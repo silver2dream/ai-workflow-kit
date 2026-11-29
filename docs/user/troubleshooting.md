@@ -92,6 +92,8 @@ awkit run
 
 審查通過的 pull request，如果工單寫了 `risk: high` 或 `release: true`，或改到 migration、CI 與建置、相依套件、認證與密碼學相關的路徑、刪掉很多檔案，或符合你在 `guardrails.high_risk.paths` 加的路徑，就不會直接合併，而是等你核可（完整的規則見[設定](configuration.md#guardrails)）。issue 上的留言寫出是哪條規則、哪些檔案；`awkit status` 的 `Lanes` 也寫著。
 
+在工作台點開那張工單，核可畫面列出為什麼、改了哪些檔、審查分數與摘要、CI 與防護的判定，直接按「核可」或「退回」（見[工作台](workbench.md#執行)）。終端機：
+
 ```bash
 awkit lane approve 42                          # 核可：進合併佇列
 awkit lane reject 42 --note "版本鎖在 1.4，不要升級"   # 退回：說明交給下一次的執行者
