@@ -439,9 +439,9 @@ func nextStep(v statusView) string {
 func approvalNext(waiting []int) string {
 	if len(waiting) == 1 {
 		n := waiting[0]
-		return fmt.Sprintf("#%d waits for your approval: awkit lane approve %d sends it to the merge queue, awkit lane reject %d --note \"…\" returns it to its implementer; then awkit run.", n, n, n)
+		return fmt.Sprintf("#%d waits for your approval: open it in the workbench (awkit ui) to approve or return it, or awkit lane approve %d sends it to the merge queue, awkit lane reject %d --note \"…\" returns it to its implementer; then awkit run.", n, n, n)
 	}
-	return fmt.Sprintf("%s wait for your approval: awkit lane approve N sends one to the merge queue, awkit lane reject N --note \"…\" returns it to its implementer; then awkit run.", issueList(waiting))
+	return fmt.Sprintf("%s wait for your approval: open one in the workbench (awkit ui) to approve or return it, or awkit lane approve N sends one to the merge queue, awkit lane reject N --note \"…\" returns it to its implementer; then awkit run.", issueList(waiting))
 }
 
 // issueList names issues: "#9, #14".

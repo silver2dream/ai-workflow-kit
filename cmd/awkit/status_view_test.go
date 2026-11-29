@@ -146,11 +146,11 @@ func TestNextStep(t *testing.T) {
 		{"a change waits for approval", project(statusView{
 			Engine:  engine.View{Lanes: []engine.LaneView{{Lane: engine.Lane{Issue: 29, State: engine.AwaitingApproval}}}},
 			Tickets: ticketsOf(status.Ticket{Number: 29, Stage: status.StageNeedsYou}),
-		}), `#29 waits for your approval: awkit lane approve 29 sends it to the merge queue, awkit lane reject 29 --note "…" returns it to its implementer; then awkit run.`},
+		}), `#29 waits for your approval: open it in the workbench (awkit ui) to approve or return it, or awkit lane approve 29 sends it to the merge queue, awkit lane reject 29 --note "…" returns it to its implementer; then awkit run.`},
 		{"changes wait for approval, and another ticket needs you", project(statusView{
 			Engine:  engine.View{Lanes: []engine.LaneView{{Lane: engine.Lane{Issue: 31, State: engine.AwaitingApproval}}, {Lane: engine.Lane{Issue: 9, State: engine.NeedsYou}}, {Lane: engine.Lane{Issue: 29, State: engine.AwaitingApproval}}}},
 			Tickets: ticketsOf(status.Ticket{Number: 9, Stage: status.StageNeedsYou}, status.Ticket{Number: 29, Stage: status.StageNeedsYou}, status.Ticket{Number: 31, Stage: status.StageNeedsYou}),
-		}), `#29, #31 wait for your approval: awkit lane approve N sends one to the merge queue, awkit lane reject N --note "…" returns it to its implementer; then awkit run. Look at #9 as well (gh issue view 9 --comments).`},
+		}), `#29, #31 wait for your approval: open one in the workbench (awkit ui) to approve or return it, or awkit lane approve N sends one to the merge queue, awkit lane reject N --note "…" returns it to its implementer; then awkit run. Look at #9 as well (gh issue view 9 --comments).`},
 		{"a change waits for approval, GitHub not asked", project(statusView{
 			NoTickets: "x", Stopped: true, StopReason: "needs_human_review",
 			Engine: engine.View{Lanes: []engine.LaneView{{Lane: engine.Lane{Issue: 29, State: engine.AwaitingApproval}}}},

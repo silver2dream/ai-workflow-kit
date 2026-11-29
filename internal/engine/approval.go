@@ -34,9 +34,12 @@ type ApprovalRequest struct {
 	Head    string             `json:"head,omitempty"`
 	Reasons []guard.RiskReason `json:"reasons"`
 	// Score and Summary are the review's.
-	Score   int       `json:"score,omitempty"`
-	Summary string    `json:"summary,omitempty"`
-	At      time.Time `json:"at"`
+	Score   int    `json:"score,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	// Files are the files of the change, as the diff the review read has
+	// them; none in what was kept before they were.
+	Files []ChangedFile `json:"files,omitempty"`
+	At    time.Time     `json:"at"`
 }
 
 func approvalFile(root string, issue int) string {
@@ -115,8 +118,8 @@ func approvalComment(l Lane, reasons []guard.RiskReason, names config.Labels) st
 			}
 		}
 	}
-	fmt.Fprintf(&b, "\n核可：在終端機執行 `awkit lane approve %d`，它就進合併佇列。\n", l.Issue)
-	fmt.Fprintf(&b, "退回：`awkit lane reject %d --note \"要改什麼\"`，你寫的說明會交給下一次的執行者。\n\n", l.Issue)
+	fmt.Fprintf(&b, "\n核可：在工作台（`awkit ui`）打開這張工單按「核可」，或在終端機執行 `awkit lane approve %d`，它就進合併佇列。\n", l.Issue)
+	fmt.Fprintf(&b, "退回：在工作台按「退回」寫要改什麼，或執行 `awkit lane reject %d --note \"要改什麼\"`，你寫的說明會交給下一次的執行者。\n\n", l.Issue)
 	fmt.Fprintf(&b, "拿掉 `%s` 標籤不算核可。細節在這台電腦的 `awkit events --issue %d`。", names.NeedsHumanReview, l.Issue)
 	return b.String()
 }

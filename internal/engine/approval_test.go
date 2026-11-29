@@ -41,6 +41,10 @@ func TestReview_AHighRiskChangeWaitsForItsOwner(t *testing.T) {
 	if !ok || req.PR != 30 || req.Head != "abc123" || req.Score != 9 || req.Summary == "" || len(req.Reasons) != 1 || req.Reasons[0].Rule != "high-risk/1#dependency" {
 		t.Errorf("what the owner is shown: %+v, %v", req, ok)
 	}
+	// The files of the change, as the diff the review read has them.
+	if len(req.Files) != 2 || req.Files[0] != (ChangedFile{Path: "score.go", Status: FileModified, Added: 1}) || req.Files[1] != (ChangedFile{Path: "go.mod", Status: FileModified, Added: 1}) {
+		t.Errorf("files: %+v", req.Files)
+	}
 
 	// The ticket says its risk is high.
 	f = newReviewFixture(t)
@@ -120,8 +124,8 @@ func TestEngine_AChangeThatWaitsForItsOwner(t *testing.T) {
 
 // What the engine says on the issue: each reason in words, with its files;
 // without what the review kept (or what it kept is of another pull
-// request), the lane's note. Approving is said in the terminal only, until
-// the workbench does it (2.5b).
+// request), the lane's note. Approving and returning are said in the
+// workbench and in the terminal.
 func TestApprovalComment(t *testing.T) {
 	names := config.Labels{NeedsHumanReview: "needs-human-review"}
 	l := Lane{Issue: 29, PR: 30, Note: "high risk: its ticket says its risk is high; it deletes 31 files, more than 20"}
@@ -138,15 +142,15 @@ func TestApprovalComment(t *testing.T) {
 		"- 刪掉 31 個檔案，超過 20 個\n",
 		"- 改到資料庫的 migration：`a.go`、`b.go`、`c.go`、`d.go`、`e.go` 等 7 個\n",
 		"- a rule of a newer engine：`x.go`\n",
-		"核可：在終端機執行 `awkit lane approve 29`，它就進合併佇列。",
-		"退回：`awkit lane reject 29 --note \"要改什麼\"`",
+		"核可：在工作台（`awkit ui`）打開這張工單按「核可」，或在終端機執行 `awkit lane approve 29`，它就進合併佇列。",
+		"退回：在工作台按「退回」寫要改什麼，或執行 `awkit lane reject 29 --note \"要改什麼\"`",
 		"拿掉 `needs-human-review` 標籤不算核可。",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the comment has no %q:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "工作台") || strings.Contains(got, "its ticket says") {
+	if strings.Contains(got, "its ticket says") {
 		t.Errorf("the comment:\n%s", got)
 	}
 	// Without the reasons, the note.
