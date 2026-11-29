@@ -80,6 +80,33 @@ func TestMergeConfig_TheAgents(t *testing.T) {
 	}
 }
 
+// The high-risk settings are merged one by one: the paths as one setting,
+// the threshold as a number.
+func TestMergeConfig_HighRisk(t *testing.T) {
+	was := readConfig(t, configFile)
+	was.HighRisk = HighRisk{Paths: []string{"billing/**"}}
+	// Mine changed the paths; theirs the threshold, and the paths too.
+	mine := readConfig(t, configFile)
+	mine.HighRisk = HighRisk{Paths: []string{"billing/**", "infra/**"}}
+	theirs := readConfig(t, configFile)
+	theirs.HighRisk = HighRisk{Paths: []string{"money/**"}, DeleteThreshold: intOf(8)}
+	merged, err := mergeConfig(was, mine, theirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(merged.HighRisk.Paths) != 2 || merged.HighRisk.Paths[1] != "infra/**" || merged.HighRisk.DeleteThreshold == nil || *merged.HighRisk.DeleteThreshold != 8 {
+		t.Errorf("merged = %+v", merged.HighRisk)
+	}
+	// Paths mine only wrote another way (a space, an empty line) are not
+	// changed: theirs stay. A threshold mine changed is mine.
+	mine = readConfig(t, configFile)
+	mine.HighRisk = HighRisk{Paths: []string{" billing/** ", ""}, DeleteThreshold: intOf(3)}
+	merged, _ = mergeConfig(was, mine, theirs)
+	if len(merged.HighRisk.Paths) != 1 || merged.HighRisk.Paths[0] != "money/**" || *merged.HighRisk.DeleteThreshold != 3 {
+		t.Errorf("merged = %+v", merged.HighRisk)
+	}
+}
+
 // How much the engine does at once is merged number by number, backend by
 // backend: what the person changed, over what the branch has.
 func TestMergeConfig_TheEngine(t *testing.T) {

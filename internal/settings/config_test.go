@@ -191,7 +191,7 @@ func TestApplyConfig_RefusesWhatARunCannotUse(t *testing.T) {
 
 func TestDefaultsOfConfig(t *testing.T) {
 	defaults := DefaultsOfConfig()
-	if defaults.Backend != "codex" || defaults.ScoreThreshold != 7 || defaults.WorkerRetries != 2 || defaults.VerifyMinutes != 10 || defaults.MaxParallel != 1 || len(defaults.Strategies) != 3 {
+	if defaults.Backend != "codex" || defaults.ScoreThreshold != 7 || defaults.WorkerRetries != 2 || defaults.VerifyMinutes != 10 || defaults.MaxParallel != 1 || defaults.DeleteThreshold != 20 || len(defaults.Strategies) != 3 {
 		t.Errorf("defaults = %+v", defaults)
 	}
 }
@@ -284,6 +284,77 @@ func TestDefaultsOfConfig_TheAgents(t *testing.T) {
 	}
 	if len(a.CodexEfforts) == 0 || a.CodexEfforts[0] != "minimal" {
 		t.Errorf("codex efforts = %v", a.CodexEfforts)
+	}
+}
+
+// What the project adds to the high-risk rules: read as the file has it,
+// written under guardrails.high_risk after engine (each path trimmed, the
+// empty and the repeated left out), beside what else the guardrails have,
+// and taken out again when set back to the defaults. A path that is no glob
+// is refused before it is saved.
+func TestApplyConfig_HighRisk(t *testing.T) {
+	cfg := readConfig(t, configFile)
+	if cfg.HighRisk.Paths == nil || len(cfg.HighRisk.Paths) != 0 || cfg.HighRisk.DeleteThreshold != nil {
+		t.Errorf("high risk of a file without it = %+v", cfg.HighRisk)
+	}
+	cfg.HighRisk = HighRisk{Paths: []string{" billing/** ", "", "infra/*.tf", "billing/**"}, DeleteThreshold: intOf(5)}
+	cfg.Engine.MaxParallel = intOf(2)
+	out, err := ApplyConfig([]byte(configFile), *cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "engine:\n  max_parallel: 2\n\nguardrails:\n  high_risk:\n    paths:\n      - billing/**\n      - infra/*.tf\n    delete_threshold: 5\n\nreview:\n"; !strings.Contains(string(out), want) {
+		t.Errorf("the file has no %q:\n%s", want, out)
+	}
+	back := readConfig(t, string(out))
+	if len(back.HighRisk.Paths) != 2 || back.HighRisk.Paths[0] != "billing/**" || back.HighRisk.Paths[1] != "infra/*.tf" || *back.HighRisk.DeleteThreshold != 5 {
+		t.Errorf("read back = %+v", back.HighRisk)
+	}
+	loaded, err := config.Parse("config.yaml", out)
+	if err != nil || len(loaded.Guardrails.HighRisk.Paths) != 2 || loaded.Guardrails.HighRisk.DeleteThreshold != 5 {
+		t.Errorf("the engine reads %+v, %v", loaded.Guardrails.HighRisk, err)
+	}
+
+	// What else the guardrails have stays, with its comment; the threshold
+	// back to the default goes.
+	file := strings.Replace(string(out), "guardrails:\n  high_risk:\n", "guardrails:\n  # Ours.\n  later: {on: true}\n  high_risk:\n    # The money.\n", 1)
+	back = readConfig(t, file)
+	back.HighRisk.DeleteThreshold = intOf(0)
+	if out, err = ApplyConfig([]byte(file), *back); err != nil {
+		t.Fatal(err)
+	}
+	if want := "guardrails:\n  # Ours.\n  later: {on: true}\n  high_risk:\n    # The money.\n    paths:\n      - billing/**\n      - infra/*.tf\n\nreview:\n"; !strings.Contains(string(out), want) {
+		t.Errorf("the rest kept:\n%s", out)
+	}
+
+	// Back to the defaults: high_risk goes, and guardrails with it when
+	// nothing else is under it.
+	back = readConfig(t, string(out))
+	back.HighRisk = HighRisk{Paths: []string{" "}}
+	if out, err = ApplyConfig(out, *back); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "high_risk") || !strings.Contains(string(out), "  later: {on: true}\n") {
+		t.Errorf("defaults are written down, or the rest is gone:\n%s", out)
+	}
+	cfg = readConfig(t, configFile)
+	cfg.HighRisk = HighRisk{Paths: []string{"a/**"}}
+	out, _ = ApplyConfig([]byte(configFile), *cfg)
+	back = readConfig(t, string(out))
+	back.HighRisk = HighRisk{}
+	if out, err = ApplyConfig(out, *back); err != nil || strings.Contains(string(out), "guardrails") {
+		t.Errorf("guardrails left empty: %v\n%s", err, out)
+	}
+
+	// A path that is no glob, or outside the project, is refused, and said.
+	cfg = readConfig(t, configFile)
+	cfg.HighRisk = HighRisk{Paths: []string{"billing/[a-z]"}}
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "guardrails.high_risk.paths[0]") {
+		t.Errorf("no glob: %v", err)
+	}
+	cfg.HighRisk = HighRisk{Paths: []string{"../elsewhere/**"}}
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "guardrails.high_risk.paths[0]") {
+		t.Errorf("outside: %v", err)
 	}
 }
 
