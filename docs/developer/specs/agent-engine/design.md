@@ -747,6 +747,30 @@ P0（還沒有 engine）時：主控的 session 也掛上同一個 hook（1.7b �
 - **影子**：等核可的線與需要人的線同一類（`lane_stop`）：analyzer 看到 `needs-human-review` 就停下整輪。
 - **設定**：`guardrails.high_risk.paths`（glob 清單，`awkit validate` 檢查寫法）、`guardrails.high_risk.delete_threshold`（預設 20，沒寫、0 或負數都是 20）。設定頁的編輯在 2.5b。
 
+實作（2.5b，`internal/engine/approval.go`、`internal/workbench/approvals.go`、`internal/settings`、頁面的工單側欄與設定頁）：
+
+- **核可畫面在工單側欄**：執行頁、收件匣、總覽、看板點等核可的票，都是打開它的工單側欄，所以核可畫面就放在側欄最上面，不另開一頁。由上而下：
+  - **為什麼要你核可**：審查存下的每條理由，白話加檔案（與 issue 上的留言同一套說法）。
+  - **改了哪些檔**：PR 的每個檔、加減幾行、新增／刪除／改名，碰到高風險規則的檔標出來；最多列 30 個，其餘連到 GitHub。資料是審查讀的那份 diff，判高風險時一起存進核可檔（`files`）。2.5a 存的核可檔沒有這一項，就說沒存，連到 GitHub。
+  - **審查**：分數（滿分 10）與摘要。
+  - **防護的判定**：這張工單所有沒通過的判定（擋下、標記），新的在前，最多 50 筆。判定只記沒通過的，所以沒有就說「沒有擋下或標記過任何東西」。高風險的理由已經在最上面，不重複列。
+  - **CI**：PR 現在每一項檢查的名稱、結果與連結。打開側欄時工作台問 GitHub（`gh pr view --json state,headRefOid,url,statusCheckRollup`，與合併佇列讀的同一份），同一個 PR 30 秒內不重問。PR 的 head 不是審查核准的 commit 時說出來（合併佇列會重驗）；問不到 GitHub 就說問不到，其他照常顯示。有沒過的檢查時，核可按鈕旁說：合併佇列會等 CI，沒過就交回執行者。
+  - **你之前說過的**：這張工單主人的說明（`lanenote`），例如上次退回寫的。
+  - **核可、退回**：核可要再按一次確認（「確定核可」），因為它就是這道關卡。退回打開說明框，選填、最多 4000 字（`lanenote.MaxText`）；空著送出就說執行者會照原本的工單重做。
+- **送出**（`POST /api/projects/{id}/lanes/{issue}/approve`、`…/reject`，`{note}`）：與 `awkit lane` 走同一條路。
+  - engine 在跑：經收件匣問它，等 10 秒；回覆照實說（收下了：進合併佇列／交回執行者；沒收下：它說的原因）。
+  - 沒在跑：寫進收件匣，說下一次開始工作時生效，側欄給「只做這張」開始工作。
+  - 送出前伺服器先檢查：線要在等核可；收件匣裡已經有這張工單還沒處理的核可或退回，就不再送（頁面顯示「已送出，等 engine 收下」，不再給按鈕），避免按兩次變成一次被拒的指令。
+  - 命令的 `By` 是 `the workbench`；線的轉換寫「approved by the workbench」。
+- **讀**（`GET /api/projects/{id}/lanes/{issue}/approval`）：線、核可檔（PR 對得上才給）、判定、主人的說明、收件匣裡這張工單還沒處理的指令、PR 的 CI（或問不到的原因）。線不在等核可就回 409。engine 那半（`engine.ApprovalOf`）不碰 GitHub；CI 由工作台問（測試換成假的）。
+- **判定怎麼讀**（`engine.TicketVerdicts`）：掃 `.ai/state/events/` 每個事件檔，只解讀有判定類型的那幾行（與「最近的判定」同一個做法），留下這張工單的。
+- **說法跟著改**：issue 上的留言、側欄、`approvalHow`、`awkit status` 的下一步與 run 結束的說明，都改成在工作台打開工單按核可或退回，或用 `awkit lane`。
+- **設定頁**：「專案設定」多一塊「高風險的改動」：
+  - 內建規則列出來，說明不能關。
+  - 自己加的路徑：一行一個 glob，寫法與工單的 `paths` 相同，存檔前由 `config.Validate` 檢查（`awkit validate` 用的那個）。
+  - 刪掉幾個檔案以上算高風險：空著是預設 20，只收 1 以上的整數。
+  - 存檔照設定頁現有的三方合併：`guardrails.high_risk.paths`、`guardrails.high_risk.delete_threshold` 各自比對；`guardrails` 底下其他的鍵與註解不動。
+
 ## 11. LLM 輔助角色的契約
 
 | 角色 | 何時 | 輸入 | 輸出 schema | engine 怎麼用 |
