@@ -2,7 +2,7 @@
 // person who does not write code reads. The server says it with the
 // engine's own names (internal/engine); they are put in words here, and a
 // name this page does not know is shown as it is.
-import type { Decision, EngineRun, EngineStep, EngineView, Lane, LaneState } from "./api";
+import type { Decision, EngineRun, EngineStep, EngineView, Lane, LaneState, Ticket } from "./api";
 import type { StageMeta } from "./words";
 
 /**
@@ -19,9 +19,20 @@ export function approvalWhy(waiting: Map<number, Lane>, issue: number): string |
   return waiting.has(issue) ? `等你核可：${LANES.awaiting_approval.means}` : undefined;
 }
 
-/** approvalHow says how a ticket whose change waits for approval is approved or returned, until the workbench does it itself. */
+/**
+ * startable says which tickets a run limited to one can be given: ready to be
+ * written, or sent back to be written again; and one whose change waits for
+ * approval when the owner approved or returned it and no run took that yet.
+ */
+export function startable(view: EngineView | null | undefined): (t: Ticket) => boolean {
+  const waiting = awaitingApproval(view);
+  const given = new Set((view?.pending ?? []).filter((c) => c.kind === "approve" || c.kind === "reject").map((c) => c.issue));
+  return (t) => t.stage === "ready" || t.stage === "rework" || (waiting.has(t.number) && given.has(t.number));
+}
+
+/** approvalHow says how a ticket whose change waits for approval is approved or returned: on its sheet, or in a terminal. */
 export function approvalHow(issue: number): string {
-  return `在終端機用 awkit lane approve ${issue} 核可，或 awkit lane reject ${issue} --note "要改什麼" 退回。`;
+  return `點開工單就能核可或退回；終端機也可以用 awkit lane approve ${issue}、awkit lane reject ${issue} --note "要改什麼"。`;
 }
 
 /** Where a ticket is in the engine's hands. */

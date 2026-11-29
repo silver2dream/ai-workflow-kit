@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Decision, EngineView, Lane, LaneState } from "./api";
-import { approvalHow, approvalWhy, awaitingApproval, decisionWords, endedWords, KNOWN, laneMeta, LANES, runEndWords, stepWords, WHY, whyWords, workingSteps } from "./engine";
+import type { Decision, EngineView, Lane, LaneState, Ticket } from "./api";
+import { approvalHow, approvalWhy, awaitingApproval, decisionWords, endedWords, KNOWN, laneMeta, LANES, runEndWords, startable, stepWords, WHY, whyWords, workingSteps } from "./engine";
 import { titleOf } from "./tickets";
 import { counts } from "@/pages/run/Lanes";
 
@@ -97,7 +97,27 @@ describe("a change that waits for its owner", () => {
     expect(approvalWhy(waiting, 7)).toBe("等你核可：改動有風險，合併前要你看過。");
     expect(approvalWhy(waiting, 2)).toBeUndefined();
     expect(awaitingApproval(undefined).size).toBe(0);
-    expect(approvalHow(7)).toBe('在終端機用 awkit lane approve 7 核可，或 awkit lane reject 7 --note "要改什麼" 退回。');
+    expect(approvalHow(7)).toBe('點開工單就能核可或退回；終端機也可以用 awkit lane approve 7、awkit lane reject 7 --note "要改什麼"。');
+  });
+
+  it("can be started alone once the owner approved or returned it and no run took that yet", () => {
+    const lane = (issue: number, state: LaneState): Lane => ({ issue, state, attempts: {}, since: "2026-11-28T10:00:00Z" });
+    const ticket = (number: number, stage: Ticket["stage"]): Ticket => ({ number, title: `#${number}`, stage });
+    const command = (kind: string, issue?: number) => ({ id: `c-${kind}-${issue}`, kind, issue, by: "the workbench", at: "" });
+    const view: EngineView = {
+      going: false,
+      lanes: [lane(7, "awaiting_approval"), lane(8, "awaiting_approval"), lane(9, "awaiting_approval"), lane(2, "needs_you")],
+      earlier: 0,
+      limits: { failures: 3, reviews: 3, conflicts: 3 },
+      pending: [command("approve", 7), command("reject", 8), command("stop"), command("approve", 2)],
+      replies: [],
+    };
+    const can = startable(view);
+    const shown = [ticket(1, "ready"), ticket(3, "rework"), ticket(4, "in_review"), ticket(7, "needs_you"), ticket(8, "needs_you"), ticket(9, "needs_you"), ticket(2, "needs_you")]
+      .filter(can)
+      .map((t) => t.number);
+    expect(shown).toEqual([1, 3, 7, 8]);
+    expect([ticket(1, "ready"), ticket(7, "needs_you")].filter(startable(undefined)).map((t) => t.number)).toEqual([1]);
   });
 });
 

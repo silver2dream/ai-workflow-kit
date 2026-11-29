@@ -47,6 +47,14 @@ export interface Config {
   verify_minutes: number | null;
   /** How much the engine does at once: null is one step at a time; a backend left out has no limit of its own. */
   engine: { max_parallel: number | null; max_per_backend: Record<string, number> };
+  /** What the project adds to the built-in high-risk rules: paths (globs, as a ticket's), and how many deleted files make a change high risk (null is the default). */
+  high_risk: HighRisk;
+}
+
+/** guardrails.high_risk: the paths are kept as typed, a line each; the server trims them and leaves the empty ones out. */
+export interface HighRisk {
+  paths: string[];
+  delete_threshold: number | null;
 }
 
 export type AgentRoleName = "reviewer" | "resolver";
@@ -80,6 +88,8 @@ export interface Defaults {
     worker_retries: number;
     verify_minutes: number;
     max_parallel: number;
+    /** How many deleted files make a change high risk. */
+    delete_threshold: number;
     backends: string[];
     strategies: string[];
     efforts: string[];

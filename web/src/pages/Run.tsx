@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, PageHead, Panel, PanelHead, Problem } from "@/components/bits";
 import { useProject } from "@/app/project";
-import { api, type EngineStep, type RunLog, type StopView, type Ticket } from "@/lib/api";
-import { endedWords, stepWords, workingSteps } from "@/lib/engine";
+import { api, type EngineStep, type RunLog, type StopView } from "@/lib/api";
+import { endedWords, startable, stepWords, workingSteps } from "@/lib/engine";
 import { useResource } from "@/lib/resource";
 import { href } from "@/lib/router";
 import { cn } from "@/lib/utils";
@@ -28,8 +28,6 @@ const ENDED: Record<string, string> = {
   aborted: "上一輪沒有正常結束。",
 };
 
-/** The tickets a run limited to one can be given: ready to be written, or sent back to be written again. */
-const startable = (t: Ticket) => t.stage === "ready" || t.stage === "rework";
 
 /** Console follows one log of the run, a piece at a time, scrolled to its end while the person does not scroll up. */
 function Console({ log, going }: { log: string; going: boolean }) {
@@ -147,8 +145,8 @@ function Output({ going, target, prefer }: { going: boolean; target?: number; pr
 
 /** StartDialog starts a run: of every ticket that can be worked on, or of one. */
 function StartDialog({ open, onClose, preset, onStarted }: { open: boolean; onClose: () => void; preset?: number; onStarted: () => void }) {
-  const { project, tickets, status } = useProject();
-  const choices = (tickets.data?.tickets?.open ?? []).filter(startable);
+  const { project, tickets, status, engine } = useProject();
+  const choices = (tickets.data?.tickets?.open ?? []).filter(startable(engine.data));
   const [scope, setScope] = useState<"all" | "one">(preset ? "one" : "all");
   const [issue, setIssue] = useState<number | undefined>(preset);
   const [busy, setBusy] = useState(false);

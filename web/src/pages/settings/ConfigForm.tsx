@@ -1,7 +1,7 @@
 import { GitBranch, TriangleAlert } from "lucide-react";
 import { Panel, PanelHead, Tag } from "@/components/bits";
 import type { AgentRole, AgentRoleName, Config, Defaults } from "@/lib/settings";
-import { EffortSelect, ModelSelect, MoneyField, NumberField, SelectField, TextField } from "./fields";
+import { EffortSelect, Field, ModelSelect, MoneyField, NumberField, SelectField, TextField } from "./fields";
 import { AGENT_ROLES, agentDefaults, agentProfile, BACKENDS, effortLabel, implementerOf, modelLabel, STRATEGIES, withLimit } from "./model";
 
 /** EXAMPLES are the commands a repo of a language is usually built and tested with, shown as examples in its empty fields. */
@@ -172,6 +172,72 @@ function EngineFields({
   );
 }
 
+/** BUILT_IN_RISKS are the built-in high-risk rules (guard.HighRisk), in words. */
+const BUILT_IN_RISKS = [
+  "工單寫了 risk: high，或要合併到發版分支（release: true）",
+  "改到資料庫的 migration",
+  "改到 CI、建置或容器的設定",
+  "改到相依套件的清單或 lock 檔（go.mod、package.json、requirements.txt…）",
+  "路徑裡有認證、授權或加密的字（auth、login、password、secret、crypto、jwt、permission…）",
+  "一次刪掉太多檔案（下面設定幾個）",
+];
+
+/** HighRiskFields edit what the project adds to the built-in high-risk rules: paths, a line each, and the number of deleted files. */
+function HighRiskFields({
+  config,
+  onChange,
+  defaults,
+  problems,
+}: {
+  config: Config;
+  onChange: (config: Config) => void;
+  defaults: Defaults["config"];
+  problems: Record<string, string>;
+}) {
+  const risk = config.high_risk ?? { paths: [], delete_threshold: null };
+  const set = (change: Partial<Config["high_risk"]>) => onChange({ ...config, high_risk: { ...risk, ...change } });
+  return (
+    <div className="grid gap-4 px-5 pb-5">
+      <div className="rounded-lg border border-border bg-background p-4">
+        <div className="text-[14px] font-bold">內建的規則（不能關）</div>
+        <ul className="mt-1.5 grid list-disc gap-0.5 pl-5 text-[13.5px] text-ink2">
+          {BUILT_IN_RISKS.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      </div>
+      <Field
+        label="也算高風險的路徑"
+        hint="一行一個，從專案根目錄寫起，寫法和工單的 paths 一樣：* 是一層裡的任何名字，** 是任何層的資料夾。例如 billing/** 或 infra/*.tf。"
+        error={problems["high_risk.paths"]}
+      >
+        {(id, describedBy) => (
+          <textarea
+            id={id}
+            rows={Math.min(8, Math.max(3, risk.paths.length + 1))}
+            value={risk.paths.join("\n")}
+            placeholder={"billing/**\ninfra/*.tf"}
+            spellCheck={false}
+            aria-invalid={problems["high_risk.paths"] ? true : undefined}
+            aria-describedby={describedBy}
+            onChange={(e) => set({ paths: e.target.value === "" ? [] : e.target.value.split("\n") })}
+            className="min-h-20 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 py-2 font-mono text-[13.5px] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+          />
+        )}
+      </Field>
+      <NumberField
+        label="一次刪掉超過幾個檔案算高風險"
+        unit="個"
+        min={1}
+        value={risk.delete_threshold}
+        fallback={defaults.delete_threshold}
+        error={problems["high_risk.delete_threshold"]}
+        onChange={(delete_threshold) => set({ delete_threshold })}
+      />
+    </div>
+  );
+}
+
 /** ConfigForm edits the part of the configuration a person changes: the name, the commands, who writes the code, the review. */
 export function ConfigForm({
   config,
@@ -301,6 +367,11 @@ export function ConfigForm({
       <Panel data-settings="engine">
         <PanelHead title="同時做幾件事" sub="engine 同時寫、審、解衝突的工單數。不填就一次一件。" />
         <EngineFields config={config} onChange={onChange} defaults={d} problems={problems} />
+      </Panel>
+
+      <Panel data-settings="high-risk">
+        <PanelHead title="高風險的改動" sub="這些改動審查通過後不會直接合併，先停下來等你核可。只停那一張，其他工單照做。" />
+        <HighRiskFields config={config} onChange={onChange} defaults={d} problems={problems} />
       </Panel>
 
       <Panel>
