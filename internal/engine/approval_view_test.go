@@ -72,6 +72,12 @@ func TestChangedFiles(t *testing.T) {
 		"diff --git a/logo.png b/logo.png",
 		"index 7777777..8888888 100644",
 		"Binary files a/logo.png and b/logo.png differ",
+		// A name with " b/" in it: the header cannot be split; the rename
+		// says the names.
+		"diff --git a/a b/c.go b/d b/e.go",
+		"similarity index 100%",
+		"rename from a b/c.go",
+		"rename to d b/e.go",
 	}, "\r\n")
 	got := changedFiles(diff)
 	want := []ChangedFile{
@@ -81,6 +87,7 @@ func TestChangedFiles(t *testing.T) {
 		{Path: "b/name.go", From: "a/name.go", Status: FileRenamed},
 		{Path: "lib/y.go", From: "lib/x.go", Status: FileRenamed, Added: 1, Removed: 1},
 		{Path: "logo.png", Status: FileModified, Binary: true},
+		{Path: "d b/e.go", From: "a b/c.go", Status: FileRenamed},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("files:\n%+v\nwant:\n%+v", got, want)
