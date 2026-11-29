@@ -67,8 +67,11 @@ type Options struct {
 	// Kill ends a process and what it started; killTree when nil.
 	Kill func(pid int) error
 	// StopWait is how long a stop waits for the engine to answer it; ten
-	// seconds when zero.
+	// seconds when zero. An approval or a return waits as long.
 	StopWait time.Duration
+	// AskPR asks GitHub about a pull request of a project, from the
+	// project's folder, for prFields; gh in that folder when nil.
+	AskPR func(ctx context.Context, root string, pr int) ([]byte, error)
 }
 
 // Server is the workbench of one awkit process.
@@ -80,6 +83,10 @@ type Server struct {
 
 	ticketsMu sync.Mutex
 	tickets   map[string]ticketCache
+	prsMu     sync.Mutex
+	prs       map[string]prCache
+	// lanesMu has the owner's commands of a lane given one at a time.
+	lanesMu sync.Mutex
 }
 
 // New makes a workbench server with a new token.
@@ -111,11 +118,14 @@ func New(opts Options) (*Server, error) {
 	if opts.StopWait <= 0 {
 		opts.StopWait = 10 * time.Second
 	}
+	if opts.AskPR == nil {
+		opts.AskPR = askPRWithGhIn
+	}
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, err
 	}
-	s := &Server{opts: opts, token: hex.EncodeToString(raw), mux: http.NewServeMux(), tickets: map[string]ticketCache{}}
+	s := &Server{opts: opts, token: hex.EncodeToString(raw), mux: http.NewServeMux(), tickets: map[string]ticketCache{}, prs: map[string]prCache{}}
 	s.routes()
 	return s, nil
 }
