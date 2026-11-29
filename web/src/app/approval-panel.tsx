@@ -348,9 +348,10 @@ function CI({ view }: { view: ApprovalView }) {
 
 function OutLink({ href: to, children }: { href: string; children: ReactNode }) {
   return (
-    <a href={to} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-ring underline-offset-4 hover:underline">
+    // Inline, not a box of its own: a sentence goes on after it on the same line.
+    <a href={to} target="_blank" rel="noreferrer" className="break-words text-ring underline-offset-4 hover:underline">
       {children}
-      <ExternalLink className="size-3.5" aria-hidden />
+      <ExternalLink className="ml-1 inline size-3.5 align-[-0.15em]" aria-hidden />
     </a>
   );
 }
