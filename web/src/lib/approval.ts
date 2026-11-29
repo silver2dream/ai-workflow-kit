@@ -68,10 +68,12 @@ export function ciWords(pr: PullRequest): { words: string; tone: Tone; failed: n
   const count = (b: string) => pr.checks.filter((c) => c.bucket === b).length;
   const failed = count("fail");
   const pending = count("pending");
-  if (pr.checks.length === 0) return { words: "這個 PR 沒有 CI 檢查。", tone: "muted", failed };
-  if (failed > 0) return { words: `${pr.checks.length} 項檢查有 ${failed} 項沒過。`, tone: "stop", failed };
-  if (pending > 0) return { words: `${pr.checks.length} 項檢查有 ${pending} 項還在跑。`, tone: "live", failed };
-  return { words: `${pr.checks.length} 項檢查都過了。`, tone: "go", failed };
+  const n = pr.checks.length;
+  if (n === 0) return { words: "這個 PR 沒有 CI 檢查。", tone: "muted", failed };
+  // One check is said alone: "1 項檢查都過了" is no sentence.
+  if (failed > 0) return { words: n === 1 ? "只有 1 項檢查，沒過。" : `${n} 項檢查有 ${failed} 項沒過。`, tone: "stop", failed };
+  if (pending > 0) return { words: n === 1 ? "只有 1 項檢查，還在跑。" : `${n} 項檢查有 ${pending} 項還在跑。`, tone: "live", failed };
+  return { words: n === 1 ? "只有 1 項檢查，過了。" : `${n} 項檢查都過了。`, tone: "go", failed };
 }
 
 /** headMoved says the pull request's head is not the commit the review approved: the merge queue checks it again. */

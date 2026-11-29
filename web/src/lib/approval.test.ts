@@ -72,6 +72,10 @@ describe("its CI", () => {
     expect(ciWords(pr(["pass", "pass", "skipping"]))).toEqual({ words: "3 項檢查都過了。", tone: "go", failed: 0 });
     expect(ciWords(pr(["pass", "pending"]))).toEqual({ words: "2 項檢查有 1 項還在跑。", tone: "live", failed: 0 });
     expect(ciWords(pr(["fail", "pending", "fail"]))).toEqual({ words: "3 項檢查有 2 項沒過。", tone: "stop", failed: 2 });
+    // One check alone.
+    expect(ciWords(pr(["pass"])).words).toBe("只有 1 項檢查，過了。");
+    expect(ciWords(pr(["fail"]))).toEqual({ words: "只有 1 項檢查，沒過。", tone: "stop", failed: 1 });
+    expect(ciWords(pr(["pending"])).words).toBe("只有 1 項檢查，還在跑。");
   });
 
   it("says each check", () => {
