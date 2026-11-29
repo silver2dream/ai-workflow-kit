@@ -190,8 +190,12 @@ func TestApproval_WithoutARun(t *testing.T) {
 		t.Errorf("the screen's pending: %+v", v.Pending)
 	}
 
-	// An approval, of a lane with nothing waiting: no note.
+	// An approval, of a lane with no approval or return waiting: another
+	// command of the ticket does not keep it. No note.
 	writeLane(t, root, engine.Lane{Issue: 15, State: engine.AwaitingApproval, PR: 33})
+	if _, err := engine.Send(root, engine.Command{Kind: "note", Issue: 15, Args: map[string]string{"note": "later"}, By: "awkit lane"}); err != nil {
+		t.Fatal(err)
+	}
 	w = do(t, s, http.MethodPost, base+"/lanes/15/approve", `{}`)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("approve: %d %s", w.Code, w.Body)
