@@ -271,13 +271,20 @@ func (e *Engine) round(ctx context.Context, ended chan<- stepEnd) (string, error
 		return analyzer.ReasonGitHubAPIError, err
 	}
 	e.takeCommands(ctx, inLoop, nil)
+	if d := e.Analyzer.Precheck(); d != nil {
+		e.logf("next: %s%s", d.NextAction, describe(d))
+		return e.decided(ctx, d)
+	}
 	// What the run's agents used may reach its budget: no agent starts, and
 	// what runs ends; the merge queue goes on merging what was approved,
-	// which spends nothing (design.md §5.10).
-	if why := e.runBudget(); why != "" {
+	// which spends nothing (design.md §5.10). The round decides as ever: the
+	// run ends for its budget where an agent would start, and as it would
+	// (all done, a ticket for a person) where none would.
+	spent := e.runBudget()
+	if spent != "" {
 		if !e.budgetSaid {
 			e.budgetSaid = true
-			e.logf("the run's budget is reached: %s", why)
+			e.logf("the run's budget is reached: %s", spent)
 		}
 		if d := e.queued(); d != nil && d.NextAction == ActionMerge && e.canStart(d) {
 			e.logf("next: %s%s", d.NextAction, describe(d))
@@ -286,11 +293,6 @@ func (e *Engine) round(ctx context.Context, ended chan<- stepEnd) (string, error
 			}
 			return "", nil
 		}
-		return e.decided(ctx, &analyzer.Decision{NextAction: analyzer.ActionNone, ExitReason: EndBudget})
-	}
-	if d := e.Analyzer.Precheck(); d != nil {
-		e.logf("next: %s%s", d.NextAction, describe(d))
-		return e.decided(ctx, d)
 	}
 	r := &roundState{mergeable: e.mergeability()}
 	for {
@@ -320,10 +322,21 @@ func (e *Engine) round(ctx context.Context, ended chan<- stepEnd) (string, error
 			}
 			return e.decided(ctx, d)
 		}
+		if spent != "" && spends(d.NextAction) {
+			e.logf("it does not start: the run's budget is reached")
+			return e.decided(ctx, &analyzer.Decision{NextAction: analyzer.ActionNone, ExitReason: EndBudget})
+		}
 		if err := e.start(ctx, d, ended); err != nil {
 			return "error_exit", err
 		}
 	}
+}
+
+// spends says whether a step runs an agent: the Worker (who writes, or
+// resolves a conflict) or the reviewer. Reading a Worker's result and the
+// merge do not.
+func spends(action string) bool {
+	return action == analyzer.ActionDispatchWorker || action == analyzer.ActionReviewPR
 }
 
 // decided acts on a decision that is not a step: it moves the lane it names,

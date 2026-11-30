@@ -258,16 +258,44 @@ func TestEngine_TheLanesBudgetLeavesWhoWaits(t *testing.T) {
 	}
 }
 
-// Past the run's budget the queue merges what has a pull request; a lane in
-// it without one is no merge, and the run ends for its budget.
-func TestEngine_TheRunsBudgetAndAQueueWithoutAPR(t *testing.T) {
+// Past the run's budget, what runs an agent does not start; reading a
+// Worker's result and the merge do.
+func TestSpends(t *testing.T) {
+	for action, want := range map[string]bool{
+		analyzer.ActionDispatchWorker: true, analyzer.ActionReviewPR: true,
+		analyzer.ActionCheckResult: false, ActionMerge: false,
+	} {
+		if spends(action) != want {
+			t.Errorf("%s spends: %v", action, !want)
+		}
+	}
+}
+
+// Past the run's budget the round decides as ever, and only an agent does
+// not start: a run with nothing for an agent to do ends as it would. A lane
+// in the queue without a pull request is no merge: it goes to a person.
+func TestEngine_PastTheRunsBudgetNothingForAnAgent(t *testing.T) {
 	f := newEngineFixture(t, task(12))
+	f.e.Shadow = nil
 	f.e.Budget = config.Budget{RunMinutes: 1}
 	f.e.runSpent = Spent{Runs: 1, DurationMS: 2 * minute}
 	f.put(12, Transition{To: Ready, Cause: CauseOpened}, Transition{To: Implementing, Cause: CauseDispatched},
 		Transition{To: Reviewing, Cause: CauseImplemented}, Transition{To: Queued, Cause: CauseApproved})
-	if end := f.run(); end != EndBudget {
+	if end := f.run(); end != analyzer.ReasonNeedsHumanReview {
 		t.Fatalf("ended %q\n%s", end, f.log.String())
+	}
+	if l := f.e.Journal.Lane(12); l.State != NeedsYou {
+		t.Errorf("lane %+v", l)
+	}
+
+	// All done: the run says so, not that its budget was spent.
+	g := newEngineFixture(t)
+	g.e.Shadow = nil
+	g.e.Budget = config.Budget{RunUSD: 0.01}
+	g.e.runSpent = Spent{Runs: 1, CostUSD: 0.2}
+	g.an.next = []*analyzer.Decision{{NextAction: analyzer.ActionAllComplete}}
+	if end := g.run(); end != EndComplete {
+		t.Fatalf("ended %q\n%s", end, g.log.String())
 	}
 }
 
