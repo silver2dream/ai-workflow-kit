@@ -221,6 +221,26 @@ func Look(root string, cfg *config.Config, now time.Time) View {
 // are read: a verdict of the run is in one of them, wherever it was made
 // (the run's session, the guard's own file for a hook or a Worker).
 func latestVerdicts(root string, since time.Time, lanes []LaneView) error {
+	at := map[int]int{}
+	for i, l := range lanes {
+		at[l.Issue] = i
+	}
+	return eachVerdict(root, since, func(ev trace.Event, verdict guard.Verdict) {
+		i, ok := at[ev.IssueID]
+		if !ok {
+			return
+		}
+		if have := lanes[i].Verdict; have == nil || !ev.Timestamp.Before(have.At) {
+			lanes[i].Verdict = &LaneVerdict{Verdict: verdict, At: ev.Timestamp}
+		}
+	})
+}
+
+// eachVerdict gives each verdict made since a time that was not a pass, in
+// the order of each file. Only the event files written since then are
+// read: a verdict is in one of them, wherever it was made (the run's
+// session, the guard's own file for a hook or a Worker).
+func eachVerdict(root string, since time.Time, each func(trace.Event, guard.Verdict)) error {
 	dir := filepath.Join(root, filepath.FromSlash(layout.StateDir), "events")
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
@@ -228,10 +248,6 @@ func latestVerdicts(root string, since time.Time, lanes []LaneView) error {
 	}
 	if err != nil {
 		return err
-	}
-	at := map[int]int{}
-	for i, l := range lanes {
-		at[l.Issue] = i
 	}
 	needles := [][]byte{[]byte(trace.TypeGuardrailVerdict)}
 	for _, entry := range entries {
@@ -243,17 +259,14 @@ func latestVerdicts(root string, since time.Time, lanes []LaneView) error {
 			continue
 		}
 		err = scanEvents(filepath.Join(dir, entry.Name()), needles, func(ev trace.Event) {
-			i, ok := at[ev.IssueID]
-			if !ok || ev.Type != trace.TypeGuardrailVerdict || ev.Timestamp.Before(since) {
+			if ev.Type != trace.TypeGuardrailVerdict || ev.Timestamp.Before(since) {
 				return
 			}
 			var verdict guard.Verdict
 			if decode(ev.Data, &verdict) != nil || verdict.Result == "" || verdict.Result == guard.Pass {
 				return
 			}
-			if have := lanes[i].Verdict; have == nil || !ev.Timestamp.Before(have.At) {
-				lanes[i].Verdict = &LaneVerdict{Verdict: verdict, At: ev.Timestamp}
-			}
+			each(ev, verdict)
 		})
 		if err != nil {
 			return err

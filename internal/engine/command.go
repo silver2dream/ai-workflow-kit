@@ -229,6 +229,11 @@ func (e *Engine) resume(ctx context.Context, c Command) (string, string) {
 	if _, err := e.record(ctx, t, true); err != nil {
 		return Rejected, err.Error()
 	}
+	// A person looked at a lane one guard rule fired on in step after
+	// step: the rule counts again from none (the rounds do in Apply).
+	if l.State == Paused && l.Why == WhyGuardRepeated {
+		e.forgetRepeats(l.Issue)
+	}
 	e.comment(ctx, l.Issue, fmt.Sprintf("## AWK：這張工單接著做了\n\n%s讓它接著做。", byWords(c)))
 	if t.Cause == CauseReleased {
 		return Applied, fmt.Sprintf("it goes on (%s)", t.To)

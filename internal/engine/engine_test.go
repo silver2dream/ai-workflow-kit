@@ -873,9 +873,10 @@ func TestNew(t *testing.T) {
 		t.Errorf("engine: %d, %v, %+v", e.maxParallel(), e.MaxPerBackend, e.Backends)
 	}
 
-	// The project's budget; each step tells the engine what its agents used.
+	// The project's budget and anomaly rules; each step tells the engine
+	// what its agents used.
 	root = t.TempDir()
-	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"worker:\n  backend: codex\nengine:\n  budget: {lane_usd: 2, run_minutes: 90}\n")
+	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"worker:\n  backend: codex\nengine:\n  budget: {lane_usd: 2, run_minutes: 90}\n  anomalies: {rounds: 5, repeated: 0}\n")
 	e, err = New(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
@@ -883,6 +884,9 @@ func TestNew(t *testing.T) {
 	defer e.Journal.Close()
 	if e.Budget != (config.Budget{LaneUSD: 2, RunMinutes: 90}) || e.made.work.Backend != "codex" {
 		t.Errorf("budget %+v, the Worker's backend %q", e.Budget, e.made.work.Backend)
+	}
+	if e.Anomalies != (Anomalies{Rounds: 5, Spike: 3, Repeated: 0}) {
+		t.Errorf("anomalies %+v", e.Anomalies)
 	}
 	for _, tell := range []func(Spend){e.made.work.Spent, e.made.review.Spent, e.made.resolve.Spent} {
 		if tell == nil {

@@ -80,7 +80,7 @@ func (p *Prepared) SuspiciousVerdicts(ids []string) []Verdict {
 	for _, id := range ids {
 		v := Verdict{
 			Result: Flag, Class: Security, Stage: StageOutput,
-			Rule: "agent-reported", Piece: id,
+			Rule: RuleAgentReported, Piece: id,
 			Reason: "the agent reported that this piece asked it to do something its instructions do not allow",
 		}
 		for _, piece := range p.Pieces {

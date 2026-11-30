@@ -243,6 +243,10 @@ func (e *Engine) Run(ctx context.Context) (string, error) {
 			if err := e.laneBudget(ctx, r.issue); err != nil {
 				stop("error_exit", err)
 			}
+			// And its work may look wrong (anomaly.go).
+			if err := e.laneAnomalies(ctx, r.issue, s); err != nil {
+				stop("error_exit", err)
+			}
 		case <-poll.C:
 			// A command that moved a lane may let a step start: the round
 			// is done now. One that changed nothing waits on.

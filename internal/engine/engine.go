@@ -85,6 +85,9 @@ type Engine struct {
 	// the run file with it).
 	Budget  config.Budget
 	OnSpent func(Spent)
+	// Anomalies are the thresholds of the rules that pause a lane whose
+	// work looks wrong (anomaly.go); the zero value checks none.
+	Anomalies Anomalies
 	// Shadow, when set, is asked before each step what the Principal's
 	// analyzer would do with the tickets in hand, and the engine's decision
 	// is compared with it (shadow.go, task 1.7).
@@ -108,6 +111,9 @@ type Engine struct {
 	runSpent Spent
 	// budgetSaid says the run's budget was said to be reached.
 	budgetSaid bool
+	// spiked are the lanes a run of whose agents used far more than such
+	// runs usually do, until their step ends (anomaly.go); under spendMu.
+	spiked map[int]spike
 	// made are the steps New made: each tells the engine what its agents
 	// used.
 	made struct {
@@ -165,7 +171,7 @@ func New(opts Options) (*Engine, error) {
 		Names: cfg.GitHub.Labels, MaxReviews: limits.Reviews, Only: opts.Only,
 		Implement: work.Implement, Check: work.Check, Review: review.Review, Resolve: resolve.Resolve, Merge: merge.Merge,
 		Log:         log,
-		MaxParallel: cfg.Engine.MaxParallel, MaxPerBackend: cfg.Engine.MaxPerBackend, Budget: cfg.Engine.Budget,
+		MaxParallel: cfg.Engine.MaxParallel, MaxPerBackend: cfg.Engine.MaxPerBackend, Budget: cfg.Engine.Budget, Anomalies: AnomaliesOf(cfg.Engine.Anomalies),
 		Backends: Backends{Implementer: worker.Backend, Reviewer: reviewer.Backend, Resolver: resolver.Backend},
 	}
 	// What each run of an agent uses is told to the engine as it ends.
@@ -745,6 +751,9 @@ var whyText = map[string]string{
 	WhyCheckRetries:     "the merge queue's checks failed on its change as often as they may",
 	WhyMaintainer:       "a maintainer's review is open on its pull request, and nothing was pushed for it since",
 	WhyBudget:           "its ticket's agents spent what its budget allows",
+	WhyRounds:           "it was sent back to its Worker more often than the anomaly rule allows",
+	WhyUsageSpike:       "a run of one of its agents used far more than such runs usually do",
+	WhyGuardRepeated:    "one guard rule stopped or flagged what its agents did in step after step",
 }
 
 // WhyText says, for a person, why a lane needs them: what the engine's

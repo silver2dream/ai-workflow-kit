@@ -36,6 +36,10 @@ const (
 	Info = "info"
 )
 
+// RuleAgentReported is the rule of an agent's own report that a piece of
+// what it read asked it to do something its instructions do not allow.
+const RuleAgentReported = "agent-reported"
+
 // Where in the pipeline a check ran.
 const (
 	StageInput   = "input"
