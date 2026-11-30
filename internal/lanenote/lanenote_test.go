@@ -41,3 +41,21 @@ func TestNotes(t *testing.T) {
 		t.Errorf("text:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// Each kind of note is said as what it is.
+func TestText_TheKinds(t *testing.T) {
+	root := t.TempDir()
+	at := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	for _, n := range []Note{
+		{At: at, Kind: Paused, Text: "Not in util.go."},
+		{At: at, Kind: Said, Text: "Use UTC."},
+	} {
+		if err := Add(root, 3, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "What the owner paused the work to correct (2026-11-30 09:00 UTC):\nNot in util.go.\n\nA note (2026-11-30 09:00 UTC):\nUse UTC."
+	if got := Text(root, 3); got != want {
+		t.Errorf("text:\n%s\nwant:\n%s", got, want)
+	}
+}

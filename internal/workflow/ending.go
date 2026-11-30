@@ -26,7 +26,7 @@ func EndingFor(reason string) Ending {
 	case "user_stopped", "interrupted", "":
 		return Ending{Done: true, Summary: "The run was stopped, as asked.", Next: "awkit run goes on from where it stopped."}
 	case "needs_human_review", "escalation_triggered":
-		return Ending{Summary: "A ticket needs you.", Next: "awkit status shows which one, why, and what to do. A high-risk change that waits for your approval is approved or returned in the workbench (awkit ui) or with awkit lane approve or reject; taking the label off is no approval. Another one, deal with it and take its needs-human-review label off. Then awkit run."}
+		return Ending{Summary: "A ticket needs you.", Next: "awkit status shows which one, why, and what to do. A high-risk change that waits for your approval is approved or returned in the workbench (awkit ui) or with awkit lane approve or reject; taking the label off is no approval. One you paused goes on with awkit lane resume N, one you held from its merge with awkit lane release N. Another one, deal with it, then awkit lane resume N (or take its needs-human-review label off). Then awkit run."}
 	case "review_max_retries":
 		return Ending{Summary: "A pull request was turned back by the review as often as a review is tried.", Next: "awkit status shows which one. Read the review comments on it, then awkit run."}
 	case "worker_failed", "max_failures":

@@ -61,6 +61,12 @@ const KnownQueue = "queue"
 // that lane only, and goes on.
 const KnownLaneStop = "lane_stop"
 
+// KnownPaused is the known difference of a lane a person paused (task 2.6):
+// its ticket keeps the labels it had, so the analyzer acts on it, and the
+// engine leaves it. A lane in the merge queue the person holds is the queue
+// (KnownQueue): the analyzer reviews it again.
+const KnownPaused = "paused"
+
 // Shadow decides as the Principal's analyzer, from the tickets given, what
 // to do with the tickets in the workflow's hands (analyzer.LabelDecision):
 // nil is none in its hands. mergeable answers what the engine was told of a
@@ -219,6 +225,16 @@ func (e *Engine) judge(mine, theirs *analyzer.Decision, tickets []Ticket) (same 
 	}
 	if mine != nil && mine.NextAction == ActionMerge {
 		return false, KnownQueue
+	}
+	if theirs != nil && theirs.IssueNumber != 0 && (mine == nil || *mine != *theirs) {
+		if l := e.Journal.Lane(theirs.IssueNumber); l != nil {
+			switch {
+			case l.State == Paused:
+				return false, KnownPaused
+			case l.State == Queued:
+				return false, KnownQueue
+			}
+		}
 	}
 	if theirs != nil && theirs.NextAction == analyzer.ActionNone && (mine == nil || *mine != *theirs) &&
 		(theirs.ExitReason == analyzer.ReasonWorkerFailed || theirs.ExitReason == analyzer.ReasonNeedsHumanReview) {

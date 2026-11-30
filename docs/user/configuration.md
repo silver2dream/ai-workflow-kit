@@ -163,7 +163,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 
 同時進行的工單不會改到同樣的檔案：一張工單的 `paths` 和進行中的工單有交集時，它會等那張做完。沒寫 `paths` 的舊工單（schema 1）當作可能改到任何檔案：其他工單都做完它才開工，它在做的時候其他工單也等它。
 
-**合併佇列。** 審查通過的 PR 不會馬上合併，而是排進合併佇列，依審查通過的先後一次合併一個。輪到的那個：
+**合併佇列。** 審查通過的 PR 不會馬上合併，而是排進合併佇列，依審查通過的先後一次合併一個（`awkit lane priority` 給了優先的排在前面，`awkit lane hold` 的先跳過）。輪到的那個：
 
 1. 接上整合分支最新的版本（rebase）。有衝突就交給解衝突者，解完回到佇列。
 2. 跟審查通過時不是同一個 commit 的話，再檢查一次：改動照 Worker 交出改動時的規則檢查（AWK 自己的檔案、密鑰），再跑一次 repo 的 `verify.test`。
@@ -173,7 +173,9 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 
 所以兩個同時做好的 PR，後合併的那個也是對著已經有前一個的整合分支驗過的。合併大部分時間在等 CI，所以不佔 `max_parallel` 的名額：合併的時候，其他工單照樣寫、照樣審。等 CI 最多 40 分鐘；專案有替 PR 跑的 workflow，CI 卻 10 分鐘都沒開始，就交給你。
 
-每一張進行中的工單都有自己的 worktree 與一個 agent 程序，記憶體與 API 用量會跟著乘上去：先從 `2` 試起。`max_per_backend` 適合訂閱有同時連線上限的 backend。
+每一張進行中的工單都有自己的 worktree 與一個 agent 程序，記憶體與 API 用量會跟著乘上去：先從 `2` 試起。`max_per_backend` 適合訂閱有同時連線上限的 backend。run 在跑的時候，`awkit lane parallel N` 只改這一輪同時做幾步，設定檔不變。
+
+先開工哪一張：依賴都完成的工單依編號；`awkit lane priority` 給了優先的先做（它等的工單也跟著先做），`awkit lane pin` 指定一起做的幾張排在它們後面、其他工單前面。
 
 ## `guardrails`
 

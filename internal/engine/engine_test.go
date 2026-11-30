@@ -26,6 +26,8 @@ type fakeGitHub struct {
 	tickets   map[int]*Ticket
 	mergeable map[int]string // by pull request; "" is MERGEABLE
 	comments  []string
+	// listed counts the lists of open tickets: one a round.
+	listed int
 }
 
 func newFakeGitHub(tickets ...Ticket) *fakeGitHub {
@@ -40,6 +42,7 @@ func newFakeGitHub(tickets ...Ticket) *fakeGitHub {
 func (g *fakeGitHub) Tickets(ctx context.Context) ([]Ticket, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.listed++
 	var out []Ticket
 	for _, t := range g.tickets {
 		if !t.Closed && slices.Contains(t.Labels, "ai-task") {
@@ -143,12 +146,16 @@ type fakeAnalyzer struct {
 }
 
 func (a *fakeAnalyzer) Precheck() *analyzer.Decision { return a.precheck }
-func (a *fakeAnalyzer) Candidates(ctx context.Context, max int, skip analyzer.Skip) (analyzer.Picks, error) {
+func (a *fakeAnalyzer) Candidates(ctx context.Context, max int, skip analyzer.Skip, order analyzer.Order) (analyzer.Picks, error) {
 	a.asked++
 	a.maxAsked = append(a.maxAsked, max)
 	if a.pending != nil {
 		var picks analyzer.Picks
-		for _, t := range a.pending() {
+		pending := a.pending()
+		if order != nil {
+			slices.SortStableFunc(pending, func(x, y Ticket) int { return order(x.Number, y.Number) })
+		}
+		for _, t := range pending {
 			meta, found, _ := ticket.Parse(t.Body)
 			if skip != nil && skip(t.Number, meta, found) {
 				picks.Skipped = append(picks.Skipped, t.Number)

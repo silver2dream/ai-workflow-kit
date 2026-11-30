@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
+	"github.com/silver2dream/ai-workflow-kit/internal/lanenote"
 	"github.com/silver2dream/ai-workflow-kit/internal/reviewer"
 )
 
@@ -307,6 +308,36 @@ func TestReview_ARoundOfReview(t *testing.T) {
 	}
 	if _, ok := o.Publisher.(EnginePublisher); !ok {
 		t.Errorf("publisher %T, want the engine's", o.Publisher)
+	}
+}
+
+// The owner's notes on the ticket are given to the reviewer, as the owner's
+// word beside the ticket: what they asked for is not beyond the ticket.
+func TestReview_TheOwnersNotes(t *testing.T) {
+	f := newReviewFixture(t)
+	if err := lanenote.Add(f.root, 12, lanenote.Note{Kind: lanenote.Returned, By: "the workbench", Text: "Keep the tiebreak as a named constant."}); err != nil {
+		t.Fatal(err)
+	}
+	f.review()
+	prompt := f.agents.asked[0].Prompt
+	for _, want := range []string{"Why the owner returned the change they were to approve", "Keep the tiebreak as a named constant.", "## The owner's notes", "the ticket and the owner's notes ask"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the prompt lacks %q", want)
+		}
+	}
+	var kept struct {
+		Pieces []agent.PieceRecord `json:"pieces"`
+	}
+	raw, err := os.ReadFile(filepath.Join(agent.RunDir(f.root, 12, 41), "envelope.json"))
+	if err != nil || json.Unmarshal(raw, &kept) != nil {
+		t.Fatalf("envelope: %v", err)
+	}
+	var kinds []string
+	for _, p := range kept.Pieces {
+		kinds = append(kinds, string(p.Kind)+"/"+p.Trust)
+	}
+	if got := strings.Join(kinds, " "); !strings.HasPrefix(got, "instructions/system ticket/owner owner_note/owner rules/repo") {
+		t.Errorf("pieces: %s", got)
 	}
 }
 

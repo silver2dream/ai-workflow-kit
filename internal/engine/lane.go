@@ -138,8 +138,16 @@ type Lane struct {
 	// The queue checks again a head that is not this commit.
 	Approved string   `json:"approved,omitempty"`
 	Attempts Attempts `json:"attempts"`
-	// Priority orders the lanes that can start: lower first; 0 is none.
+	// Priority is the person's order of the lane: 1 first, up to
+	// MaxPriority; 0 is none, after every lane that has one.
 	Priority int `json:"priority,omitempty"`
+	// Pinned is when the person pinned the lane in a group to be done
+	// together: the lanes pinned at one time are a group, and an earlier
+	// group goes first. Zero is in no group.
+	Pinned time.Time `json:"pinned,omitzero"`
+	// Hold says the person wants the lane not merged yet: the merge queue
+	// passes it over until they let it go.
+	Hold bool `json:"hold,omitempty"`
 	// Since is when the lane came to its state.
 	Since time.Time `json:"since"`
 	// Seq is the sequence number, in the event log, of its last transition.
@@ -178,8 +186,30 @@ const (
 	CauseResumed        Cause = "resumed"
 	CauseCancelled      Cause = "cancelled"
 	CauseReopened       Cause = "reopened" // a closed ticket was opened again
-	CausePrioritized    Cause = "prioritized"
+	// A person stopped the step a lane was at (to pause or cancel it): the
+	// lane goes back to where the step began, and nothing is counted.
+	CauseInterrupted Cause = "interrupted"
+
+	// What a person changes of a lane, in the state it is in.
+	CausePrioritized  Cause = "prioritized"
+	CausePinned       Cause = "pinned"
+	CauseUnpinned     Cause = "unpinned"
+	CauseHeld         Cause = "held"          // not to be merged until the person lets it go
+	CauseHoldReleased Cause = "hold_released" // the person let it go
 )
+
+// MaxPriority is the last of the person's priorities: 1 goes first.
+const MaxPriority = 99
+
+// inPlace says whether a cause changes something of a lane other than its
+// state: the person's order, and their hold.
+func inPlace(c Cause) bool {
+	switch c {
+	case CausePrioritized, CausePinned, CauseUnpinned, CauseHeld, CauseHoldReleased:
+		return true
+	}
+	return false
+}
 
 // Transition is one move of a lane: what the event log keeps.
 type Transition struct {
@@ -189,13 +219,15 @@ type Transition struct {
 	Cause Cause `json:"cause"`
 	// PR, Resolve, Why, Note, Priority and Approved set the lane's fields
 	// of the same names; zero leaves them as they are, except as Apply says.
-	PR       int       `json:"pr,omitempty"`
-	Resolve  string    `json:"resolve,omitempty"`
-	Approved string    `json:"approved,omitempty"`
-	Why      string    `json:"why,omitempty"`
-	Note     string    `json:"note,omitempty"`
-	Priority int       `json:"priority,omitempty"`
-	At       time.Time `json:"at"`
+	PR       int    `json:"pr,omitempty"`
+	Resolve  string `json:"resolve,omitempty"`
+	Approved string `json:"approved,omitempty"`
+	Why      string `json:"why,omitempty"`
+	Note     string `json:"note,omitempty"`
+	Priority int    `json:"priority,omitempty"`
+	// Pinned is the time of the group a lane is pinned in (CausePinned).
+	Pinned time.Time `json:"pinned,omitzero"`
+	At     time.Time `json:"at"`
 }
 
 // edge is a move the state machine allows.
@@ -226,6 +258,10 @@ var edges = []edge{
 	{Implementing, Completed, CauseNoChanges},
 	{Implementing, Rework, CauseImplementFail},
 	{Implementing, Resolving, CauseResolveFailed},
+	// A person stopped the Worker, or the resolver: the ticket is written,
+	// or the pull request resolved, again.
+	{Implementing, Rework, CauseInterrupted},
+	{Implementing, Resolving, CauseInterrupted},
 	// An implementer that resolved the pull request's conflict, as the
 	// Principal's workflow has it done: the pull request is reviewed again.
 	// One the merge queue met goes back to the queue, which checks it.
@@ -272,7 +308,7 @@ var edges = []edge{
 
 // Allowed says whether the state machine has the move.
 func Allowed(from, to State, cause Cause) bool {
-	if cause == CausePrioritized {
+	if inPlace(cause) {
 		return from == to && from != "" && !from.Terminal()
 	}
 	if cause == CauseResumed {
@@ -316,13 +352,35 @@ func Apply(lane *Lane, t Transition) (*Lane, error) {
 	if lane != nil {
 		next = *lane
 	}
+	if inPlace(t.Cause) {
+		// The lane stays as it is, and where it is since: a lane's place in
+		// the merge queue is when it came into it.
+		switch t.Cause {
+		case CausePrioritized:
+			next.Priority = t.Priority
+		case CausePinned:
+			next.Pinned = t.Pinned
+		case CauseUnpinned:
+			next.Pinned = time.Time{}
+		case CauseHeld:
+			next.Hold = true
+		case CauseHoldReleased:
+			next.Hold = false
+		}
+		return &next, nil
+	}
 	next.State = t.To
 	next.Since = t.At
 	if t.PR != 0 {
 		next.PR = t.PR
 	}
-	if t.Priority != 0 || t.Cause == CausePrioritized {
+	if t.Priority != 0 {
 		next.Priority = t.Priority
+	}
+	if t.To.Terminal() {
+		// The person's order and hold are for getting the lane done: a
+		// ticket opened again starts without them, as its attempts do.
+		next.Priority, next.Pinned, next.Hold = 0, time.Time{}, false
 	}
 
 	// What a person is told belongs to the state that needs them.

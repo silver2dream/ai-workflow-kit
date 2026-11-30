@@ -135,14 +135,21 @@ func Look(root string, cfg *config.Config, now time.Time) View {
 		}
 		v.Lanes = append(v.Lanes, lv)
 	}
-	for place, l := range queue(lanes) {
+	// A lane the person holds is passed over: it has no place to be merged
+	// in until they let it go.
+	place := 0
+	for _, l := range queue(lanes) {
+		if l.Hold {
+			continue
+		}
+		place++
 		for i := range v.Lanes {
 			if v.Lanes[i].Issue == l.Issue {
-				v.Lanes[i].Queue = place + 1
+				v.Lanes[i].Queue = place
 			}
 		}
 	}
-	rank := func(l LaneView) int {
+	kind := func(l LaneView) int {
 		switch {
 		case l.Step != nil:
 			return 0
@@ -155,12 +162,16 @@ func Look(root string, cfg *config.Config, now time.Time) View {
 	}
 	sort.SliceStable(v.Lanes, func(i, j int) bool {
 		a, b := v.Lanes[i], v.Lanes[j]
-		if rank(a) != rank(b) {
-			return rank(a) < rank(b)
+		if kind(a) != kind(b) {
+			return kind(a) < kind(b)
 		}
-		if rank(a) == 3 {
+		if kind(a) == 3 {
 			// What ended last first.
 			return a.Since.After(b.Since)
+		}
+		// The person's order, as the engine takes the lanes up.
+		if c := rankOf(&a.Lane).compare(rankOf(&b.Lane)); c != 0 {
+			return c < 0
 		}
 		return a.Issue < b.Issue
 	})

@@ -81,7 +81,7 @@ awkit run
 
 流程在這些情況下會把票交給你：同一個 pull request 的審查重來的次數達到 `escalation.max_review_attempts`；衝突解不掉；票的 `awk-ticket` 區塊讀不懂；幾張票的 `depends_on` 互相等待、繞成一圈（每一張都會轉給你，留言說是哪幾張、怎麼繞的）；pull request 上有你留下的審查意見，而 Worker 被退回之後沒有推任何修改；Worker 要讀的內容，或它的 pull request 要寫到 GitHub 的內容，被 guardrail 擋下（見下一節）。issue 上的留言會說是哪一種。
 
-處理完之後拿掉標籤，票就回到佇列：
+處理完之後拿掉標籤，票就回到佇列（`awkit lane resume 42` 也一樣，不必到 GitHub）：
 
 ```bash
 gh issue edit 42 --remove-label needs-human-review
@@ -100,6 +100,27 @@ awkit lane reject 42 --note "版本鎖在 1.4，不要升級"   # 退回：說�
 ```
 
 run 在跑時立刻生效；沒有 run 時，下一次 `awkit run` 一開始就生效。拿掉 `needs-human-review` 標籤不算核可。
+
+### 暫停、取消、補說明、調順序
+
+run 在跑的時候也可以下這些指令，engine 馬上收下；沒有 run 時，下一次 `awkit run` 一開始收下。`awkit status` 的 `Lanes` 會寫出你設了什麼。
+
+```bash
+awkit lane pause 42 --note "不要動 util.go"   # 暫停：正在做的那一步馬上停，說明交給之後的執行者與審查
+awkit lane resume 42                         # 接著做：從暫停前的地方開始，被停下的那一步從頭再做
+awkit lane cancel 42                         # 取消：不再做這張，工作標籤拿掉；pull request 留給你決定
+awkit lane note 42 "時間一律用 UTC"            # 補說明：下一次派工與審查都會拿到
+awkit lane priority 42 1                     # 優先：1 最先，0 拿掉；它等的工單也跟著先做
+awkit lane pin 42 43 44                      # 這幾張一起做：排在有優先的後面、其他工單前面
+awkit lane unpin 43                          # 拿出它的組
+awkit lane hold 42                           # 先別合併：照常寫、審，合併佇列先跳過它
+awkit lane release 42                        # 可以合併了
+awkit lane parallel 3                        # 這一輪同時做幾步（只改這一輪，設定檔的 engine.max_parallel 不變）
+```
+
+- **暫停為什麼馬上停**：會暫停通常是發現問題要修正，讓它做完一樣是浪費。被停下的那一步不算失敗，也不算重試；接著做時從頭再做那一步，用的是最新的工單與說明。暫停時寫的說明，就是要它修正什麼。
+- **說明給誰**：你寫的說明（退回、暫停、補說明）會交給這張工單之後的每一個執行者與審查，與工單同等。審查不會把照說明做的改動當成超出工單。
+- **只剩暫停或先別合併的工單時**，run 會停下，原因是「有工單需要你」。
 
 ### 改到工單範圍外的檔案（`scope`）
 

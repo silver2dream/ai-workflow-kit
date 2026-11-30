@@ -16,6 +16,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/hooks"
+	"github.com/silver2dream/ai-workflow-kit/internal/lanenote"
 	"github.com/silver2dream/ai-workflow-kit/internal/reviewer"
 	"github.com/silver2dream/ai-workflow-kit/internal/rules"
 )
@@ -385,13 +386,19 @@ func (s *ReviewStep) after(lane Lane, res *reviewer.SubmitReviewResult) Transiti
 }
 
 // inputs are what the reviewer is given (design.md §5.6): its instructions,
-// the ticket, the project's rules that apply to the files the change
+// the ticket and the owner's notes on it, the project's rules that apply to the files the change
 // touches, the change, the engine's run of the tests, a maintainer's review
 // comments, and the review lessons.
 func (s *ReviewStep) inputs(lane Lane, rc *reviewer.ReviewContext, run *reviewer.TestRun, diff string, settings reviewer.ReviewSettings) []agent.Input {
 	in := []agent.Input{
 		{Kind: agent.KindInstructions, Source: "awkit", Title: "Your task", Text: instructionsFor(lane, rc.Language, settings.ScoreThreshold)},
 		{Kind: agent.KindTicket, Source: fmt.Sprintf("issue #%d", lane.Issue), Title: "The ticket", Text: rc.Ticket},
+	}
+	// What the owner said of the ticket since it was written (why they
+	// returned a change, what they paused it to correct, a note): part of
+	// it, as the Worker was told (design.md §5.9).
+	if notes := lanenote.Text(s.Root, lane.Issue); notes != "" {
+		in = append(in, agent.Input{Kind: agent.KindOwnerNote, Source: fmt.Sprintf("issue #%d, the owner's notes", lane.Issue), Title: "The owner's notes on the ticket", Text: notes})
 	}
 	in = append(in, s.rulesFor(reviewer.ChangedPaths(diff))...)
 

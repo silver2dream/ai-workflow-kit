@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
 )
@@ -241,5 +244,97 @@ func round(waits map[int][]int, members []int) []int {
 func sortedCopy(numbers []int) []int {
 	out := append([]int(nil), numbers...)
 	sort.Ints(out)
+	return out
+}
+
+// rank is a person's order of a lane (design.md §5.9, task 2.6): its
+// priority, 1 first and none after every one, then its group, the earlier
+// pinned first and none after every group. Lanes of one rank go by number.
+type rank struct {
+	priority int
+	pinned   time.Time
+}
+
+// noRank is the rank of a lane the person did not order.
+var noRank = rank{priority: MaxPriority + 1}
+
+func rankOf(l *Lane) rank {
+	if l == nil {
+		return noRank
+	}
+	r := rank{priority: l.Priority, pinned: l.Pinned}
+	if r.priority < 1 || r.priority > MaxPriority {
+		r.priority = MaxPriority + 1
+	}
+	return r
+}
+
+// compare orders two ranks: the first goes first when it is below 0.
+func (a rank) compare(b rank) int {
+	if c := cmp.Compare(a.priority, b.priority); c != 0 {
+		return c
+	}
+	switch {
+	case a.pinned.Equal(b.pinned):
+		return 0
+	case a.pinned.IsZero():
+		return 1
+	case b.pinned.IsZero():
+		return -1
+	}
+	return a.pinned.Compare(b.pinned)
+}
+
+// byRank orders lanes by the person's order, and then by number.
+func byRank(lanes []Lane) {
+	slices.SortStableFunc(lanes, func(a, b Lane) int {
+		if c := rankOf(&a).compare(rankOf(&b)); c != 0 {
+			return c
+		}
+		return a.Issue - b.Issue
+	})
+}
+
+// ranks are the ranks the open tickets start by: each its own, or the best
+// of a ticket that waits for it, directly or through others. A ticket cannot
+// start before the tickets it depends on land, so the person's order of a
+// ticket goes to what it waits for: else a priority on #9 leaves the #7 it
+// waits for at the end of the line, and #9 never starts. waits maps a ticket
+// to the tickets it depends on.
+func ranks(waits map[int][]int, own func(issue int) rank) map[int]rank {
+	out := map[int]rank{}
+	for issue := range waits {
+		out[issue] = own(issue)
+	}
+	// Each ordered ticket hands its rank down what it waits for.
+	issues := make([]int, 0, len(waits))
+	for issue := range waits {
+		issues = append(issues, issue)
+	}
+	sort.Ints(issues)
+	for _, issue := range issues {
+		r := own(issue)
+		if r == noRank {
+			continue
+		}
+		seen := map[int]bool{issue: true}
+		next := append([]int(nil), waits[issue]...)
+		for len(next) > 0 {
+			dep := next[0]
+			next = next[1:]
+			if seen[dep] {
+				continue
+			}
+			seen[dep] = true
+			if _, open := waits[dep]; !open {
+				// A closed ticket waits for nothing, and starts no more.
+				continue
+			}
+			if r.compare(out[dep]) < 0 {
+				out[dep] = r
+			}
+			next = append(next, waits[dep]...)
+		}
+	}
 	return out
 }

@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -44,6 +43,10 @@ type RunInfo struct {
 	Beat    time.Time `json:"beat"`
 	// Only is the one ticket the run is limited to.
 	Only int `json:"only,omitempty"`
+	// Parallel is how many steps the run runs at once: engine.max_parallel,
+	// or what a person set for the run (set_parallel). 0 in a run file of an
+	// awkit before task 2.6.
+	Parallel int `json:"parallel,omitempty"`
 	// Steps are what the engine is doing: the steps that run, each the
 	// decision it acts on, and since when; the oldest first.
 	Steps []StepInfo `json:"steps,omitempty"`
@@ -103,9 +106,12 @@ func Serve(ctx context.Context, e *Engine, o ServeOptions) (string, error) {
 	if o.Poll == 0 {
 		o.Poll = 2 * time.Second
 	}
+	if e.Poll == 0 {
+		e.Poll = o.Poll
+	}
 	host, _ := os.Hostname()
 	started := e.clock()
-	info := RunInfo{PID: os.Getpid(), Host: host, Started: started, Beat: started, Only: e.Only}
+	info := RunInfo{PID: os.Getpid(), Host: host, Started: started, Beat: started, Only: e.Only, Parallel: e.maxParallel()}
 	var mu sync.Mutex
 	write := func(change func(*RunInfo)) {
 		mu.Lock()
@@ -134,14 +140,20 @@ func Serve(ctx context.Context, e *Engine, o ServeOptions) (string, error) {
 		}
 	}
 	defer func() { e.OnSteps = onSteps }()
-
-	// What was asked of the engine while no run went is taken first: an
-	// approval given then is not lost to a run that finds nothing else.
-	if e.wake == nil {
-		e.wake = make(chan struct{}, 1)
+	onParallel := e.OnParallel
+	e.OnParallel = func(n int) {
+		write(func(r *RunInfo) { r.Parallel = n })
+		if onParallel != nil {
+			onParallel(n)
+		}
 	}
-	e.takeCommands(stopNow)
+	defer func() { e.OnParallel = onParallel }()
+	e.over = false
 
+	// The stops are taken here, at once, while the run's loop may be busy;
+	// it takes the other commands (Run): the first round takes what was
+	// asked of the engine while no run went, once the open tickets have
+	// lanes.
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -158,7 +170,7 @@ func Serve(ctx context.Context, e *Engine, o ServeOptions) (string, error) {
 			case <-beat.C:
 				write(func(r *RunInfo) { r.Beat = e.clock() })
 			case <-poll.C:
-				e.takeCommands(stopNow)
+				e.takeCommands(ctx, isStop, stopNow)
 			}
 		}
 	}()
@@ -166,8 +178,10 @@ func Serve(ctx context.Context, e *Engine, o ServeOptions) (string, error) {
 	reason, err := e.Run(ctx)
 	close(done)
 	wg.Wait()
-	// A command given as the run ended is answered all the same.
-	e.takeCommands(nil)
+	// A command given as the run ended is answered all the same: no step
+	// runs now.
+	e.over = true
+	e.takeCommands(context.Background(), anyKind, nil)
 
 	// The steps were taken out as each ended: a run ends when none runs.
 	write(func(r *RunInfo) { r.Ended, r.Reason, r.Beat = e.clock(), reason, e.clock() })
@@ -179,15 +193,20 @@ func Serve(ctx context.Context, e *Engine, o ServeOptions) (string, error) {
 	return reason, err
 }
 
-// takeCommands answers what is in the inbox, in order. stopNow ends the run
-// at once; nil when it has ended.
-func (e *Engine) takeCommands(stopNow func()) {
+// takeCommands answers the commands in the inbox that take says are its to
+// take, in order, and says whether it applied any. stopNow ends the run at
+// once; nil when it has ended. The stops are taken beside the run's loop;
+// the others in it (command.go), or with no run going.
+func (e *Engine) takeCommands(ctx context.Context, take func(kind string) bool, stopNow func()) (applied bool) {
 	commands, err := Pending(e.Root)
 	if err != nil {
 		e.logf("the inbox could not be read: %v", err)
-		return
+		return false
 	}
 	for _, c := range commands {
+		if !take(c.Kind) {
+			continue
+		}
 		result, reason := Applied, ""
 		switch c.Kind {
 		case CommandStop:
@@ -207,17 +226,16 @@ func (e *Engine) takeCommands(stopNow func()) {
 			} else {
 				reason = "the run had ended"
 			}
-		case CommandApprove, CommandReject:
-			result, reason = e.approval(context.Background(), c)
-		case "":
-			result, reason = Rejected, "the file is not a command"
 		default:
-			result, reason = Rejected, fmt.Sprintf("the engine takes %q from task 2.6 on; until then only %s, %s, %s and %s", c.Kind, CommandStop, CommandStopNow, CommandApprove, CommandReject)
+			result, reason = e.command(ctx, c)
 		}
 		r, err := answer(e.Root, c, result, reason, e.clock())
 		if err != nil {
 			e.logf("command %s could not be answered: %v", c.ID, err)
 			continue
+		}
+		if result == Applied {
+			applied = true
 		}
 		level := trace.LevelInfo
 		if result == Rejected {
@@ -226,4 +244,5 @@ func (e *Engine) takeCommands(stopNow func()) {
 		_ = e.Journal.Note(TypeCommand, level, c.Issue, map[string]any{"command": c, "reply": r})
 		e.logf("command %s (%s, by %s): %s%s", c.ID, c.Kind, c.By, result, noteOf(reason))
 	}
+	return applied
 }

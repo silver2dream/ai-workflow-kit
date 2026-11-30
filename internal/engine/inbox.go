@@ -17,10 +17,11 @@ import (
 // The command channel (design.md §5.9). A person, the workbench or the CLI
 // writes a command into the engine's inbox, a file of its own; the engine
 // takes the commands in the order they were written, and answers each in its
-// outbox: applied, or rejected and why. Every command is an event. P1 takes
-// the two stops, and 2.5 the owner's approval and return of a high-risk
-// change (approval.go); the other kinds come with the workbench's controls
-// (task 2.6), and are rejected until then.
+// outbox: applied, or rejected and why. Every command is an event. The two
+// stops are taken at once, beside the run's loop (process.go); the others —
+// the owner's approval and return of a high-risk change (approval.go), and
+// a person's commands of a lane and of the run (command.go) — by the run's
+// loop, or as a run starts and ends.
 
 // Where the commands and their replies are, under the project.
 const (
@@ -88,7 +89,8 @@ func Send(root string, c Command) (Command, error) {
 }
 
 // Pending are the commands in a project's inbox, oldest first. A file that
-// is not a command is given back with only its id, and Kind "".
+// is not a command is given back with only its id, and Kind ""; one that
+// cannot be read now is left for the next time.
 func Pending(root string) ([]Command, error) {
 	dir := filepath.Join(root, filepath.FromSlash(InboxDir))
 	entries, err := os.ReadDir(dir)
@@ -107,7 +109,14 @@ func Pending(root string) ([]Command, error) {
 		id := strings.TrimSuffix(name, ".json")
 		var c Command
 		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil || json.Unmarshal(data, &c) != nil {
+		if err != nil {
+			// Answered and taken out since the folder was read (the stops
+			// are taken beside the run's loop; on Windows a file on its way
+			// out cannot be opened), or not to be read now: it is read the
+			// next time, if it is still there.
+			continue
+		}
+		if json.Unmarshal(data, &c) != nil {
 			c = Command{}
 		}
 		c.ID = id

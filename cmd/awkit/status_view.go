@@ -128,6 +128,9 @@ func printStatus(w io.Writer, v statusView) {
 					fmt.Fprintf(w, "%-9s the engine: %s%s\n", "", doing, since(s.Since.Format(time.RFC3339)))
 				}
 			}
+			if n := v.Engine.Run.Parallel; n > 0 {
+				fmt.Fprintf(w, "%-9s up to %d step%s at once; awkit lane parallel N changes it for this run\n", "", n, plural(n))
+			}
 		}
 	case v.Stopped:
 		ending := workflow.EndingFor(v.StopReason)
@@ -312,6 +315,12 @@ func printLanes(w io.Writer, v statusView) {
 	fmt.Fprintf(w, "%-9s %s\n\n", "Lanes", summary)
 	for _, l := range e.Lanes {
 		parts := []string{laneState(l.Lane)}
+		if l.State == engine.Paused && l.Resume != "" {
+			was := l.Lane
+			was.State = l.Resume
+			parts[0] = fmt.Sprintf("paused (it was %s)", laneState(was))
+		}
+		parts = append(parts, personsOrder(l.Lane, e.Lanes)...)
 		if l.Queue > 0 {
 			parts = append(parts, queuePlace(l.Queue))
 		}
@@ -369,6 +378,15 @@ func printLanes(w io.Writer, v statusView) {
 			}
 			fmt.Fprintf(w, "          a guardrail %s %s at %s: %s\n", what, where, l.Verdict.At.Local().Format("15:04"), l.Verdict.Reason)
 		}
+		// What the person can do of it.
+		switch {
+		case l.State == engine.Paused:
+			fmt.Fprintf(w, "          awkit lane resume %d lets it go on; awkit lane cancel %d drops it\n", l.Issue, l.Issue)
+		case l.State == engine.NeedsYou:
+			fmt.Fprintf(w, "          awkit lane resume %d lets it go on once it is dealt with\n", l.Issue)
+		case l.Hold && !l.State.Terminal():
+			fmt.Fprintf(w, "          awkit lane release %d lets it be merged\n", l.Issue)
+		}
 	}
 	if e.Earlier > 0 {
 		fmt.Fprintf(w, "    %d more ended before the last run; awkit events --issue N shows one\n", e.Earlier)
@@ -376,8 +394,69 @@ func printLanes(w io.Writer, v statusView) {
 	fmt.Fprintln(w)
 }
 
-// nextStep is the one thing a person does next.
+// personsOrder says what a person set of a lane: its priority, the
+// tickets it is to be done with, its hold.
+func personsOrder(l engine.Lane, lanes []engine.LaneView) []string {
+	var parts []string
+	if l.Priority > 0 {
+		parts = append(parts, fmt.Sprintf("priority %d", l.Priority))
+	}
+	if !l.Pinned.IsZero() {
+		var with []int
+		for _, other := range lanes {
+			if other.Issue != l.Issue && other.Pinned.Equal(l.Pinned) {
+				with = append(with, other.Issue)
+			}
+		}
+		if len(with) == 0 {
+			parts = append(parts, "pinned to go early")
+		} else {
+			sort.Ints(with)
+			parts = append(parts, "done together with "+issueList(with))
+		}
+	}
+	if l.Hold && !l.State.Terminal() {
+		parts = append(parts, "held: not to be merged yet")
+	}
+	return parts
+}
+
+// nextStep is the one thing a person does next: with lanes a person paused
+// or held, how they go on first.
 func nextStep(v statusView) string {
+	next := nextStepOf(v)
+	if v.Running || v.Project == "" {
+		return next
+	}
+	var paused, held []int
+	for _, l := range v.Engine.Lanes {
+		switch {
+		case l.State == engine.Paused:
+			paused = append(paused, l.Issue)
+		case l.State == engine.Queued && l.Hold:
+			held = append(held, l.Issue)
+		}
+	}
+	var said []string
+	switch len(paused) {
+	case 0:
+	case 1:
+		said = append(said, fmt.Sprintf("#%d is paused: awkit lane resume %d lets it go on.", paused[0], paused[0]))
+	default:
+		said = append(said, fmt.Sprintf("%s are paused: awkit lane resume N lets one go on.", issueList(paused)))
+	}
+	switch len(held) {
+	case 0:
+	case 1:
+		said = append(said, fmt.Sprintf("#%d is held from its merge: awkit lane release %d lets it be merged.", held[0], held[0]))
+	default:
+		said = append(said, fmt.Sprintf("%s are held from their merge: awkit lane release N lets one be merged.", issueList(held)))
+	}
+	return strings.Join(append(said, next), " ")
+}
+
+// nextStepOf is the next thing of the project's tickets and run.
+func nextStepOf(v statusView) string {
 	if v.Project == "" {
 		return "awkit init sets this directory up."
 	}

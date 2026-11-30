@@ -513,3 +513,70 @@ func TestQueuePlace(t *testing.T) {
 		}
 	}
 }
+
+// What a person set of the lanes: a pause and where it was, a priority, a
+// group, a hold; what they can do of each; the run's steps at once.
+func TestPrintStatus_WhatAPersonSet(t *testing.T) {
+	at := time.Now().Truncate(time.Minute)
+	pinned := at.Add(-time.Hour)
+	view := statusView{
+		Project: "demo", Integration: "develop", Running: true, PID: 7,
+		Engine: engine.View{
+			Going:  true,
+			Run:    &engine.RunInfo{Parallel: 3},
+			Limits: engine.Limits{Failures: 3, Reviews: 3, Conflicts: 3, Checks: 3},
+			Lanes: []engine.LaneView{
+				{Lane: engine.Lane{Issue: 5, State: engine.Paused, Resume: engine.Reviewing, PR: 12, Priority: 2, Since: at}},
+				{Lane: engine.Lane{Issue: 6, State: engine.Ready, Pinned: pinned, Since: at}},
+				{Lane: engine.Lane{Issue: 7, State: engine.Ready, Pinned: pinned, Since: at}},
+				{Lane: engine.Lane{Issue: 8, State: engine.Ready, Pinned: at, Since: at}},
+				{Lane: engine.Lane{Issue: 9, State: engine.Queued, PR: 14, Hold: true, Since: at}},
+				{Lane: engine.Lane{Issue: 10, State: engine.NeedsYou, Why: engine.WhyWorkerFailed, Since: at}},
+				{Lane: engine.Lane{Issue: 11, State: engine.Paused, Resume: engine.Resolving, Resolve: engine.ResolveRebase, Since: at}},
+			},
+		},
+	}
+	clock := at.Local().Format("15:04")
+	out := statusText(view)
+	for _, want := range []string{
+		"          up to 3 steps at once; awkit lane parallel N changes it for this run\n",
+		"    #5    paused (it was in review), priority 2, PR #12, since " + clock + "\n          awkit lane resume 5 lets it go on; awkit lane cancel 5 drops it\n",
+		"    #6    ready, done together with #7, since " + clock + "\n",
+		"    #7    ready, done together with #6, since " + clock + "\n",
+		"    #8    ready, pinned to go early, since " + clock + "\n",
+		"    #9    waits its turn to be merged, held: not to be merged yet, PR #14, since " + clock + "\n          awkit lane release 9 lets it be merged\n",
+		"    #10   needs you, since " + clock + "\n          the Worker failed as often as it may\n          awkit lane resume 10 lets it go on once it is dealt with\n",
+		"    #11   paused (it was behind its base), since " + clock + "\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status does not show %q:\n%s", want, out)
+		}
+	}
+	view.Engine.Run.Parallel = 1
+	if out := statusText(view); !strings.Contains(out, "up to 1 step at once;") {
+		t.Errorf("one step:\n%s", out)
+	}
+	view.Engine.Run.Parallel = 0
+	if out := statusText(view); strings.Contains(out, "at once;") {
+		t.Errorf("a run file without its steps at once:\n%s", out)
+	}
+
+	// With no run going, the next step says how the paused and held go on.
+	view.Running, view.Engine.Going = false, false
+	next := nextStep(view)
+	if !strings.HasPrefix(next, "#5, #11 are paused: awkit lane resume N lets one go on. #9 is held from its merge: awkit lane release 9 lets it be merged. ") {
+		t.Errorf("next: %s", next)
+	}
+	view.Engine.Lanes = view.Engine.Lanes[:1]
+	view.Engine.Lanes = append(view.Engine.Lanes,
+		engine.LaneView{Lane: engine.Lane{Issue: 9, State: engine.Queued, Hold: true}},
+		engine.LaneView{Lane: engine.Lane{Issue: 12, State: engine.Queued, Hold: true}},
+		engine.LaneView{Lane: engine.Lane{Issue: 13, State: engine.Reviewing, Hold: true}})
+	if next := nextStep(view); !strings.HasPrefix(next, "#5 is paused: awkit lane resume 5 lets it go on. #9, #12 are held from their merge: awkit lane release N lets one be merged. ") {
+		t.Errorf("next: %s", next)
+	}
+	view.Running = true
+	if next := nextStep(view); strings.Contains(next, "paused") {
+		t.Errorf("next while a run goes: %s", next)
+	}
+}

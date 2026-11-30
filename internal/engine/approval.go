@@ -212,15 +212,5 @@ func (e *Engine) approval(ctx context.Context, c Command) (result, reason string
 	if _, err := e.record(ctx, t, true); err != nil {
 		return Rejected, err.Error()
 	}
-	e.nudge()
 	return Applied, reason
-}
-
-// nudge has the run do a round now, when it waits for its steps: a lane
-// moved outside them may start one.
-func (e *Engine) nudge() {
-	select {
-	case e.wake <- struct{}{}:
-	default:
-	}
 }
