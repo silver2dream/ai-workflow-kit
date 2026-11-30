@@ -551,8 +551,11 @@
   - 每次派工的用量寫一筆 `lane_spend` 事件（`engine.jsonl`）。
   - engine 另外記每張工單的總和（`.ai/state/engine/spend/<issue>.json`，整張工單，重開也不歸零，與「整張工單的總和」相同），以及這一輪的總和（run 檔的 `spent`）。
 - **上限**（`engine.budget`，0 是不限）：`run_usd`、`run_minutes`、`lane_usd`、`lane_minutes`。
-  - 每條線：一步的用量記下時檢查。那張工單的總和到了 `lane_usd`（只算回報的金額）或 `lane_minutes`，線轉 `needs_you`（新的 why `budget`），說明到了哪一個、用了多少，issue 上留言。放行（接著做）讓它再走下去，下一步做完時仍然超過，就再停下；要讓它一路做完，到設定把上限調高。
-  - 每一輪：這一輪的總和到了 `run_usd` 或 `run_minutes`，不再開始新的步驟，在跑的做完；整輪以新的原因 `budget_exhausted` 結束。
+  - 每條線：一步做完時檢查。那張工單的總和到了 `lane_usd`（只算回報的金額）或 `lane_minutes`，線**暫停**（`paused`，why 是新的 `budget`），說明到了哪一個、用了多少，issue 上留言。
+    - 與原本寫的不同（2026-11-30 先跟使用者說明）：原本寫的是轉 `needs_you`。但從 `needs_you` 放行時，有 PR 的線會回 `rework`（與拿掉標籤相同），審查剛通過、在等合併的會被送回執行者重寫。暫停則是接著做時回到原本的地方。暫停的線照樣算「需要你」。
+    - 接著做讓它再走下去，下一步做完時仍然超過，就再暫停；要讓它一路做完，到設定把上限調高。
+    - 在合併佇列等合併的線不暫停：合併不花錢。
+  - 每一輪：這一輪的總和到了 `run_usd` 或 `run_minutes`，不再開始新的 agent（寫、審、解衝突）；在跑的做完，合併佇列照樣合併審查通過的（不花錢，也是「進行中的線收尾」）。之後整輪以新的原因 `budget_exhausted` 結束。
   - 每次派工：照舊是角色設定（`agents.reviewer`、`agents.resolver` 的 `usd`、`minutes`；執行者的時限）。
 - **看得到**：`engine.Look` 的每條線多它的用量；run 多這一輪的用量與上限。`awkit status` 的 run 那行寫這一輪用了多少（金額、分鐘）與上限；每條線寫它的用量，有金額不明的派工就說。
 - **結束的說法**：`budget_exhausted` 是「這一輪的預算用完了」，說到設定提高 `engine.budget` 或等下一輪。
