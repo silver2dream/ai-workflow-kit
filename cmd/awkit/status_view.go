@@ -343,9 +343,14 @@ func printLanes(w io.Writer, v statusView) {
 			{"reviewed again", l.Attempts.Reviews, e.Limits.Reviews},
 			{"conflicts sent to be resolved", l.Attempts.Conflicts, e.Limits.Conflicts},
 			{"checks failed in the merge queue", l.Attempts.Checks, e.Limits.Checks},
+			{"sent back to its Worker", l.Attempts.Rounds, e.Limits.Rounds},
 		} {
-			if count.used > 0 {
+			switch {
+			case count.used > 0 && count.max > 0:
 				parts = append(parts, fmt.Sprintf("%s %d of %d", count.name, count.used, count.max))
+			case count.used > 0:
+				// No limit: the anomaly rule is off.
+				parts = append(parts, fmt.Sprintf("%s %d", count.name, count.used))
 			}
 		}
 		if !l.Since.IsZero() {

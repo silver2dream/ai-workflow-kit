@@ -76,7 +76,7 @@ func TestLook_NoEngine(t *testing.T) {
 	if v.Lanes == nil || v.Pending == nil || v.Replies == nil {
 		t.Errorf("a list is null for the page: %+v", v)
 	}
-	if want := (Limits{Failures: 3, Reviews: analyzer.DefaultMaxReviewAttempts, Conflicts: analyzer.DefaultMaxReviewAttempts, Checks: analyzer.DefaultMaxReviewAttempts}); v.Limits != want {
+	if want := (Limits{Failures: 3, Reviews: analyzer.DefaultMaxReviewAttempts, Conflicts: analyzer.DefaultMaxReviewAttempts, Checks: analyzer.DefaultMaxReviewAttempts, Rounds: config.DefaultRounds}); v.Limits != want {
 		t.Errorf("limits = %+v, want %+v", v.Limits, want)
 	}
 }
@@ -250,12 +250,18 @@ func TestLook_LanesWithoutARun(t *testing.T) {
 }
 
 // The limits are the engine's: the review and the conflicts by
-// escalation.max_review_attempts, the Worker's failures by a dispatch's.
+// escalation.max_review_attempts, the Worker's failures by a dispatch's, the
+// rounds by the anomaly rule (0 when it is off).
 func TestLook_Limits(t *testing.T) {
 	cfg := config.Default()
 	cfg.Escalation.MaxReviewAttempts = 5
-	if got, want := Look(t.TempDir(), cfg, time.Now()).Limits, (Limits{Failures: 3, Reviews: 5, Conflicts: 5, Checks: 5}); got != want {
+	if got, want := Look(t.TempDir(), cfg, time.Now()).Limits, (Limits{Failures: 3, Reviews: 5, Conflicts: 5, Checks: 5, Rounds: 3}); got != want {
 		t.Errorf("limits = %+v, want %+v", got, want)
+	}
+	off := 0
+	cfg.Engine.Anomalies.Rounds = &off
+	if got := LimitsOf(cfg).Rounds; got != 0 {
+		t.Errorf("the rule off: %d", got)
 	}
 	cfg.Escalation.MaxReviewAttempts = 0
 	if got := LimitsOf(cfg); got.Reviews != analyzer.DefaultMaxReviewAttempts {

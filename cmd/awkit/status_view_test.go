@@ -631,3 +631,35 @@ func TestPrintStatus_TheSpend(t *testing.T) {
 		t.Errorf("a budget of fractions: %q", got)
 	}
 }
+
+// A lane the engine paused for an anomaly rule says why; how often a lane
+// was sent back to its Worker is said of its limit, or alone when the rule
+// is off.
+func TestPrintStatus_TheAnomalies(t *testing.T) {
+	at := time.Now().Truncate(time.Minute)
+	view := statusView{
+		Project: "demo", Integration: "develop",
+		Engine: engine.View{
+			Limits: engine.Limits{Failures: 3, Reviews: 3, Conflicts: 3, Checks: 3, Rounds: 3},
+			Lanes: []engine.LaneView{
+				{Lane: engine.Lane{Issue: 5, State: engine.Paused, Resume: engine.Rework, PR: 12, Why: engine.WhyRounds, Note: "it was sent back to its Worker 4 times, more than the 3 the rule allows", Attempts: engine.Attempts{Rounds: 4}, Since: at}},
+				{Lane: engine.Lane{Issue: 6, State: engine.Rework, PR: 13, Attempts: engine.Attempts{Rounds: 1, Checks: 1}, Since: at}},
+			},
+		},
+	}
+	clock := at.Local().Format("15:04")
+	out := statusText(view)
+	for _, want := range []string{
+		"    #5    paused (it was back to a Worker), PR #12, sent back to its Worker 4 of 3, since " + clock + "\n",
+		"          paused by the engine: it was sent back to its Worker more often than the anomaly rule allows (it was sent back to its Worker 4 times, more than the 3 the rule allows)\n",
+		"    #6    back to a Worker, PR #13, checks failed in the merge queue 1 of 3, sent back to its Worker 1 of 3, since " + clock + "\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status does not show %q:\n%s", want, out)
+		}
+	}
+	view.Engine.Limits.Rounds = 0
+	if out := statusText(view); !strings.Contains(out, "sent back to its Worker 1, since") {
+		t.Errorf("the rule off:\n%s", out)
+	}
+}

@@ -82,6 +82,9 @@ type Limits struct {
 	// Checks bounds how often the merge queue's checks may fail on a
 	// lane's change.
 	Checks int `json:"checks"`
+	// Rounds is how often a lane may be sent back to its implementer
+	// before it is paused (anomaly.go); 0 is the rule off.
+	Rounds int `json:"rounds"`
 }
 
 // LimitsOf are the limits a project's lanes are held to. The review is tried
@@ -94,7 +97,12 @@ func LimitsOf(cfg *config.Config) Limits {
 	if cfg != nil && cfg.Escalation.MaxReviewAttempts > 0 {
 		reviews = cfg.Escalation.MaxReviewAttempts
 	}
-	return Limits{Failures: worker.DefaultMaxRetries, Reviews: reviews, Conflicts: reviews, Checks: reviews}
+	var anomalies config.Anomalies
+	if cfg != nil {
+		anomalies = cfg.Engine.Anomalies
+	}
+	rounds, _, _ := anomalies.Thresholds()
+	return Limits{Failures: worker.DefaultMaxRetries, Reviews: reviews, Conflicts: reviews, Checks: reviews, Rounds: rounds}
 }
 
 // MaxReplies is how many of the engine's answers a view lists.
