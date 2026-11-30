@@ -182,34 +182,10 @@ func (s *Server) handleLaneCommand(kind string) func(w http.ResponseWriter, r *h
 				return
 			}
 		}
-		c := engine.Command{Kind: kind, Issue: issue, By: "the workbench"}
+		c := engine.Command{Kind: kind, Issue: issue}
 		if note != "" {
 			c.Args = map[string]string{"note": note}
 		}
-		var view LaneCommandView
-		if run, found := engine.ReadRun(root); found && run.Alive(s.opts.Now()) {
-			sent, reply, answered, err := engine.Ask(root, c, s.opts.StopWait)
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "the engine cannot be given it: "+err.Error())
-				return
-			}
-			view.Command, view.Going, view.Answered = sent, true, answered
-			if answered {
-				view.Reply = &reply
-				if reply.Result != engine.Applied {
-					writeError(w, http.StatusConflict, "the engine did not take it: "+reply.Reason)
-					return
-				}
-			}
-			writeJSON(w, http.StatusOK, view)
-			return
-		}
-		sent, err := engine.Send(root, c)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "the engine cannot be given it: "+err.Error())
-			return
-		}
-		view.Command = sent
-		writeJSON(w, http.StatusAccepted, view)
+		s.giveCommand(w, root, c)
 	}
 }
