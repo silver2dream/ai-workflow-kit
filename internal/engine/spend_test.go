@@ -14,6 +14,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 	"github.com/silver2dream/ai-workflow-kit/internal/worker"
+	"github.com/silver2dream/ai-workflow-kit/internal/workflow"
 )
 
 const minute = int64(60000)
@@ -288,6 +289,16 @@ func TestWorkerSteps_TheSpendOfAStoppedWorker(t *testing.T) {
 	}
 	if len(told) != 1 || told[0].DurationMS != 90000 {
 		t.Errorf("told %+v", told)
+	}
+}
+
+// awkit run reports the end of a run it knows; one it does not know it
+// reports as error_exit.
+func TestEnds_AreTheWorkflows(t *testing.T) {
+	for _, end := range []string{EndComplete, EndInterrupted, EndBudget} {
+		if !workflow.IsValidExitReason(end) {
+			t.Errorf("awkit run reports %s as error_exit", end)
+		}
 	}
 }
 

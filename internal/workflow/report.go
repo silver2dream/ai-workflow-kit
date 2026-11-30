@@ -115,6 +115,8 @@ func formatExitReasonDetails(reason string) string {
 		return "✗ **Workflow stopped: workflow config not found.**\n\nCheck `" + layout.ConfigFile + "`, or run `awkit doctor`.\n"
 	case "config_invalid":
 		return "✗ **Workflow stopped: the workflow config is not valid.**\n\nRun `awkit validate` to see what is wrong with `" + layout.ConfigFile + "`, correct it, then run `awkit run`.\n"
+	case "budget_exhausted":
+		return "⏸ **Workflow stopped: the run spent its budget.**\n\nThe run's agents spent what `engine.budget.run_usd` or `run_minutes` allows; what was approved was merged. `awkit status` shows what the run and each ticket spent. Raise the budget in `" + layout.ConfigFile + "` for more, then run `awkit run`.\n"
 	case "loop_count_error", "github_api_error":
 		return "✗ **Workflow stopped: the analyzer could not read its state.**\n\nRun `awkit doctor` and check GitHub CLI access, then run `awkit run`.\n"
 	default:
