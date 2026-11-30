@@ -533,6 +533,30 @@
 - 上限分三層：每次派工（角色設定）、每條線（整張工單的總和）、每一輪（整個 `awkit run`）。到了：派工層 → 結束那次派工；線層 → 那條線轉 `needs_you`；整輪層 → 不派新工作，進行中的線收尾。
 - 工作台顯示每條線與整輪的用量。
 
+實作分三步（2026-11-30 定）：2.7a 是用量與預算（每次派工記下用量、每條線與每一輪的上限、`awkit status`）；2.7b 是異常偵測（§9.6，自動暫停那條線並通知）；2.7c 是工作台（每條線與整輪的用量、設定頁的預算與異常門檻）。
+
+**預算的單位**（使用者 2026-11-30 定）：每條線、每一輪都可以設「最多花多少美元」與「AI 最多跑幾分鐘」。
+- 金額只算 backend 回報了的。Codex 不回報金額（用訂閱方案時也不是按 token 計費），它的派工標「金額不明」，不算進金額。
+- 時間每個工具都有，所以用 Codex 也管得住。
+- token 照實列出，不換算成金額。換算只能得到「改用 API 付費大約要多少」，不是實際花掉的錢；各模型的單價不同，快取的 token 又是另一個價格。
+
+實作（2.7a，`internal/engine/spend.go`、`internal/worker`）：
+
+- **一次派工的用量**：角色、backend、模型、時間、token（輸入、快取、輸出）、金額，以及金額是不是 backend 回報的。
+  - 審查者、解衝突者：那一步所有 agent 呼叫的用量加總（`agent.Result.Usage`，含 schema 不符的重問）。
+  - 執行者：Worker 結果的 `metrics`。原本只讀 Worker 自己的 log；Codex 與 Claude Code 的用量寫在它們每次嘗試自己的 log 裡（Codex 的 `turn.completed`、Claude Code 的 `result`），所以 Codex 執行者的結果一直沒有 token。改成加總這次派工每次嘗試的 log。
+  - 合併、讀執行者結果不用 agent，沒有用量。
+  - 金額是不是回報的：backend 是 Claude Code（它的 CLI 回報金額）或金額大於 0。
+- **帳本**：
+  - 每次派工的用量寫一筆 `lane_spend` 事件（`engine.jsonl`）。
+  - engine 另外記每張工單的總和（`.ai/state/engine/spend/<issue>.json`，整張工單，重開也不歸零，與「整張工單的總和」相同），以及這一輪的總和（run 檔的 `spent`）。
+- **上限**（`engine.budget`，0 是不限）：`run_usd`、`run_minutes`、`lane_usd`、`lane_minutes`。
+  - 每條線：一步的用量記下時檢查。那張工單的總和到了 `lane_usd`（只算回報的金額）或 `lane_minutes`，線轉 `needs_you`（新的 why `budget`），說明到了哪一個、用了多少，issue 上留言。放行（接著做）讓它再走下去，下一步做完時仍然超過，就再停下；要讓它一路做完，到設定把上限調高。
+  - 每一輪：這一輪的總和到了 `run_usd` 或 `run_minutes`，不再開始新的步驟，在跑的做完；整輪以新的原因 `budget_exhausted` 結束。
+  - 每次派工：照舊是角色設定（`agents.reviewer`、`agents.resolver` 的 `usd`、`minutes`；執行者的時限）。
+- **看得到**：`engine.Look` 的每條線多它的用量；run 多這一輪的用量與上限。`awkit status` 的 run 那行寫這一輪用了多少（金額、分鐘）與上限；每條線寫它的用量，有金額不明的派工就說。
+- **結束的說法**：`budget_exhausted` 是「這一輪的預算用完了」，說到設定提高 `engine.budget` 或等下一輪。
+
 ## 6. 線的狀態機
 
 標籤欄是現行主控流程已經在用的標籤（名稱可由設定檔的 `github.labels` 改），所以人與流程的其他指令看到的是同一件事。實作在 `internal/engine`：`lane.go`（狀態與轉換）、`labels.go`（投影，以及從標籤讀回狀態，用於匯入與對帳）、`journal.go`（事件與快照）。
