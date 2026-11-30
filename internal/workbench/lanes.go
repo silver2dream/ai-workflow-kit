@@ -51,28 +51,36 @@ func (s *Server) giveCommand(w http.ResponseWriter, root string, c engine.Comman
 	writeJSON(w, http.StatusAccepted, view)
 }
 
-// liveLane is the lane of an issue that is not over; else it answers why
-// there is none to give a command of.
-func liveLane(w http.ResponseWriter, root string, issue int) (engine.Lane, bool) {
+// liveLane says, as an answer, why a command cannot be given of an issue:
+// its lane is over, or it is no ticket. An open ticket the engine has not
+// taken up yet (opened since the last run) takes commands too: the next run
+// takes it up first, then them (design.md §5.9).
+func (s *Server) liveLane(w http.ResponseWriter, r *http.Request, root string, issue int) bool {
 	if issue == 0 {
 		writeError(w, http.StatusBadRequest, "a ticket is named by its issue number")
-		return engine.Lane{}, false
+		return false
 	}
 	lanes, err := engine.ReadLanes(root)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "the engine's lanes cannot be read: "+err.Error())
-		return engine.Lane{}, false
+		return false
 	}
-	i := slices.IndexFunc(lanes, func(l engine.Lane) bool { return l.Issue == issue })
-	switch {
-	case i < 0:
-		writeError(w, http.StatusNotFound, fmt.Sprintf("#%d has no lane: the engine has not taken it up", issue))
-		return engine.Lane{}, false
-	case lanes[i].State.Terminal():
-		writeError(w, http.StatusConflict, fmt.Sprintf("#%d is %s: its lane is over", issue, lanes[i].State))
-		return engine.Lane{}, false
+	if i := slices.IndexFunc(lanes, func(l engine.Lane) bool { return l.Issue == issue }); i >= 0 {
+		if lanes[i].State.Terminal() {
+			writeError(w, http.StatusConflict, fmt.Sprintf("#%d is %s: its lane is over", issue, lanes[i].State))
+			return false
+		}
+		return true
 	}
-	return lanes[i], true
+	if tickets := s.ticketsOf(r.Context(), root, false).tickets; tickets != nil {
+		for _, t := range tickets.Open {
+			if t.Number == issue {
+				return true
+			}
+		}
+	}
+	writeError(w, http.StatusNotFound, fmt.Sprintf("#%d has no lane, and is no open ticket", issue))
+	return false
 }
 
 // givenAlready says, as an answer, that the inbox holds a command of the
@@ -143,7 +151,7 @@ func (s *Server) handleLane(kind string) func(w http.ResponseWriter, r *http.Req
 		}
 		s.lanesMu.Lock()
 		defer s.lanesMu.Unlock()
-		if _, ok := liveLane(w, root, c.Issue); !ok {
+		if !s.liveLane(w, r, root, c.Issue) {
 			return
 		}
 		// A note is not one command given twice: each is kept.
@@ -182,7 +190,7 @@ func (s *Server) handlePin(kind string) func(w http.ResponseWriter, r *http.Requ
 		s.lanesMu.Lock()
 		defer s.lanesMu.Unlock()
 		for _, issue := range body.Issues {
-			if _, ok := liveLane(w, root, issue); !ok {
+			if !s.liveLane(w, r, root, issue) {
 				return
 			}
 		}

@@ -17,6 +17,7 @@ import {
   LANES,
   letGo,
   live,
+  notTakenUp,
   personWords,
   runEndWords,
   startable,
@@ -89,6 +90,19 @@ describe("engine words", () => {
     expect(letGo({ state: "queued", hold: true })).toEqual(["release_merge"]);
     expect(letGo({ state: "queued" })).toEqual([]);
     expect(letGo({ state: "paused" })).toEqual(["resume"]);
+    // A ticket opened since the last run, waiting to start, has a lane to
+    // come; one the engine has, or one under way, has none.
+    const t = (number: number, stage: Ticket["stage"]): Ticket => ({ number, title: `#${number}`, stage });
+    expect(notTakenUp(view, t(11, "ready"))).toMatchObject({ issue: 11, state: "ready" });
+    expect(notTakenUp(view, t(11, "rework"))?.issue).toBe(11);
+    expect(notTakenUp(view, t(5, "ready"))).toBeUndefined();
+    expect(notTakenUp(view, t(11, "in_progress"))).toBeUndefined();
+    expect(notTakenUp(view, undefined)).toBeUndefined();
+    // One whose lane is over is taken up again by the next run; one the
+    // engine cancelled is no ticket.
+    expect(notTakenUp(view, t(7, "ready"))?.issue).toBe(7);
+    const cancelled = { ...view, lanes: [...lanes, lane(12, { state: "cancelled" })] } as EngineView;
+    expect(notTakenUp(cancelled, t(12, "ready"))).toBeUndefined();
   });
 
   it("says why a lane needs the person, for every reason the engine has", () => {

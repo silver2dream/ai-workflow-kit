@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -11,11 +12,22 @@ import (
 
 // The commands of a lane from the workbench (design.md §5.9, task 2.6b).
 
+// openTickets is GitHub's list of the open tickets: #12, #13, and #15, which
+// the engine has not taken up yet.
+func openTickets(ctx context.Context, label, state, fields string) ([]byte, error) {
+	if label == "ai-task" && state == "open" {
+		return []byte(`[{"number": 12, "title": "[feat] a", "labels": [{"name": "ai-task"}, {"name": "in-progress"}], "body": ""},
+			{"number": 13, "title": "[feat] b", "labels": [{"name": "ai-task"}], "body": ""},
+			{"number": 15, "title": "[feat] new", "labels": [{"name": "ai-task"}], "body": ""}]`), nil
+	}
+	return []byte(`[]`), nil
+}
+
 // Each command of a lane with no run going is left in the inbox, as the
 // workbench's, with what goes with it; what keeps a click from being a
 // command for nothing is refused here.
 func TestLanes_WithoutARun(t *testing.T) {
-	s, root, base := added(t, nil)
+	s, root, base := added(t, openTickets)
 	now := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
 	writeLane(t, root, engine.Lane{Issue: 12, State: engine.Implementing, Since: now})
 	writeLane(t, root, engine.Lane{Issue: 13, State: engine.Ready, Since: now})
@@ -34,7 +46,7 @@ func TestLanes_WithoutARun(t *testing.T) {
 
 	for path, body := range map[string]string{"pause": `{"note":"n"}`, "resume": `{}`, "cancel": `{}`, "note": `{"note":"n"}`, "priority": `{"priority":1}`, "hold": `{}`, "release": `{}`} {
 		refused("/lanes/x/"+path, body, http.StatusBadRequest, "a ticket is named by its issue number")
-		refused("/lanes/99/"+path, body, http.StatusNotFound, "#99 has no lane")
+		refused("/lanes/99/"+path, body, http.StatusNotFound, "#99 has no lane, and is no open ticket")
 		refused("/lanes/14/"+path, body, http.StatusConflict, "#14 is merged: its lane is over")
 	}
 	refused("/lanes/12/note", `{"note":"  "}`, http.StatusBadRequest, "a note needs its text")
@@ -79,7 +91,14 @@ func TestLanes_WithoutARun(t *testing.T) {
 		}
 	}
 
-	// Tickets done together: two or more, each a lane that is not over.
+	// A ticket opened since the last run has no lane yet: the next run takes
+	// it up, then its command.
+	if c := given("/lanes/15/priority", `{"priority":1}`); c.Kind != engine.CommandPriority || c.Issue != 15 {
+		t.Errorf("a ticket with no lane yet: %+v", c)
+	}
+
+	// Tickets done together: two or more, each a lane that is not over, or
+	// a ticket not taken up yet.
 	refused("/lanes/pin", `{"issues":[12]}`, http.StatusBadRequest, "two or more")
 	refused("/lanes/pin", `{"issues":[12,12]}`, http.StatusBadRequest, "two or more")
 	refused("/lanes/pin", `{"issues":[12,0]}`, http.StatusBadRequest, "issue number")
@@ -88,6 +107,8 @@ func TestLanes_WithoutARun(t *testing.T) {
 	if c := given("/lanes/pin", `{"issues":[13,12,13]}`); c.Kind != engine.CommandPin || c.Issue != 0 || c.Args["issues"] != "13,12" {
 		t.Errorf("pin: %+v", c)
 	}
+	refused("/lanes/pin", `{"issues":[12,99]}`, http.StatusNotFound, "#99 has no lane, and is no open ticket")
+	given("/lanes/pin", `{"issues":[15,13]}`)
 	if c := given("/lanes/unpin", `{"issues":[12]}`); c.Kind != engine.CommandUnpin || c.Args["issues"] != "12" {
 		t.Errorf("unpin: %+v", c)
 	}
@@ -97,7 +118,7 @@ func TestLanes_WithoutARun(t *testing.T) {
 	refused("/engine/parallel", `{"parallel":0}`, http.StatusBadRequest, "1 or more")
 
 	pending, err := engine.Pending(root)
-	if err != nil || len(pending) != 10 {
+	if err != nil || len(pending) != 12 {
 		t.Errorf("the inbox: %d commands, %v", len(pending), err)
 	}
 }
@@ -106,7 +127,7 @@ func TestLanes_WithoutARun(t *testing.T) {
 // refuses is said with its reason, and one it does not answer in time is
 // said to be given.
 func TestLanes_TheEngineAnswers(t *testing.T) {
-	s, root, base := added(t, nil)
+	s, root, base := added(t, openTickets)
 	s.opts.StopWait = 2 * time.Second
 	writeLane(t, root, engine.Lane{Issue: 12, State: engine.Reviewing, PR: 30})
 	writeLane(t, root, engine.Lane{Issue: 13, State: engine.Ready})

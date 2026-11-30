@@ -30,6 +30,21 @@ export function laneOf(view: EngineView | null | undefined, issue: number): Lane
 }
 
 /**
+ * notTakenUp is the lane a ticket will have: one waiting to start (ready, or
+ * to be written again) that the engine has no lane of yet, because it was
+ * opened since the last run. Its commands wait for the next run, which takes
+ * it up first. None for another ticket.
+ */
+export function notTakenUp(view: EngineView | null | undefined, ticket: Ticket | undefined): Lane | undefined {
+  if (!ticket || laneOf(view, ticket.number)) return undefined;
+  // One the engine cancelled is no ticket any more, whatever GitHub's list
+  // read before says.
+  if ((view?.lanes ?? []).some((l) => l.issue === ticket.number && l.state === "cancelled")) return undefined;
+  if (ticket.stage !== "ready" && ticket.stage !== "rework") return undefined;
+  return { issue: ticket.number, state: "ready", attempts: {}, since: "" };
+}
+
+/**
  * letGo are the commands that let a lane that waits for the person go on, by
  * what it waits for: its approval, a resume of a pause or of what needs them,
  * the release of a hold in the merge queue. A lane that does not wait for

@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useProject } from "@/app/project";
 import { api, ApiError, type Lane, type LaneCommandView } from "@/lib/api";
 import { MAX_NOTE } from "@/lib/approval";
-import { groupOf, laneMeta, letGo, live, stepWords, whyWords } from "@/lib/engine";
+import { groupOf, laneMeta, letGo, live, notTakenUp, stepWords, whyWords } from "@/lib/engine";
 import { givenLaneWords, LANE_PATHS, laneRefusedWords, laneSentWords, pendingOf, priorityChoices, type LaneKind } from "@/lib/lanes";
 import { href } from "@/lib/router";
 import { titleOf } from "@/lib/tickets";
@@ -20,7 +20,7 @@ type Asking = "pause" | "note" | "cancel" | "pin" | null;
  * cancel it, add a note, order it, do it with others, hold its merge. Each is
  * given to the engine as `awkit lane` gives it.
  */
-export function LaneControls({ number, lane }: { number: number; lane: Lane }) {
+export function LaneControls({ number, lane, notYet = false }: { number: number; lane: Lane; notYet?: boolean }) {
   const { project, engine, status, tickets } = useProject();
   const view = engine.data;
   const lanes = view?.lanes ?? [];
@@ -35,7 +35,10 @@ export function LaneControls({ number, lane }: { number: number; lane: Lane }) {
   const [error, setError] = useState("");
 
   const given = (kind: string) => pending.some((c) => c.kind === kind);
-  const others = lanes.filter((l) => l.issue !== number && live(l));
+  // The others it can be done with: the engine's lanes that are not over,
+  // and the open tickets it has not taken up yet.
+  const waiting = (tickets.data?.tickets?.open ?? []).map((t) => notTakenUp(view, t)).filter((l): l is Lane => !!l);
+  const others = [...lanes.filter((l) => live(l)), ...waiting].filter((l) => l.issue !== number).sort((a, b) => a.issue - b.issue);
   const group = groupOf(lane, lanes);
   const waitsForYou = lane.state === "paused" || lane.state === "needs_you";
   const canPause = lane.state !== "paused" && lane.state !== "needs_you" && lane.state !== "awaiting_approval";
@@ -102,6 +105,11 @@ export function LaneControls({ number, lane }: { number: number; lane: Lane }) {
       <h3 id="lane-controls-title" className="text-[13.5px] font-bold text-muted-foreground">
         你可以做的事
       </h3>
+      {notYet && (
+        <p className="mt-1 text-[13.5px] text-ink2" data-not-yet>
+          engine 還沒接手這張工單：下的指令先存著，下一次開始工作時，engine 接手它之後就收下。
+        </p>
+      )}
 
       {pending.length > 0 && (
         <div className="mt-2 grid gap-1 rounded-md bg-muted/60 p-3 text-[14px]" data-pending={pending.map((c) => c.kind).join(",")}>
@@ -309,7 +317,7 @@ export function LaneControls({ number, lane }: { number: number; lane: Lane }) {
                   <span className="block text-[14px] font-bold tnum">
                     #{l.issue} <span className={cn("font-normal", !titleOf(tickets.data, l.issue) && "text-muted-foreground")}>{titleOf(tickets.data, l.issue) ?? "標題還沒讀到"}</span>
                   </span>
-                  <span className="block text-[12.5px] text-muted-foreground">{laneMeta(l).label}</span>
+                  <span className="block text-[12.5px] text-muted-foreground">{l.since ? laneMeta(l).label : "還沒開始"}</span>
                 </span>
               </label>
             ))}
