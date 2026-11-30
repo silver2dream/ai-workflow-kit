@@ -166,6 +166,16 @@ func (c *Config) Validate() []ValidationError {
 			errors = append(errors, ValidationError{Field: "engine.budget." + b.key, Message: fmt.Sprintf("invalid value: %v", b.value), Expected: "0 (no bound) or more"})
 		}
 	}
+	// An anomaly rule below 0 is a slip of the pen, not "off" (that is 0).
+	rounds, spike, repeated := c.Engine.Anomalies.Thresholds()
+	for _, a := range []struct {
+		key   string
+		value float64
+	}{{"rounds", float64(rounds)}, {"spike", spike}, {"repeated", float64(repeated)}} {
+		if a.value < 0 {
+			errors = append(errors, ValidationError{Field: "engine.anomalies." + a.key, Message: fmt.Sprintf("invalid value: %v", a.value), Expected: "0 (off) or more"})
+		}
+	}
 	// A high-risk path is a glob as a ticket's paths are: one written another
 	// way would match nothing, and mark nothing high risk.
 	for i, glob := range c.Guardrails.HighRisk.Paths {

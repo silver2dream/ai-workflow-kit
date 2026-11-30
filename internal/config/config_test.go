@@ -57,6 +57,10 @@ func TestLoad_Defaults(t *testing.T) {
 	if !reflect.DeepEqual(Default(), want) {
 		t.Errorf("Default() =\n%+v\nwant what an empty file gives", Default())
 	}
+	// Every anomaly rule is on, at its default.
+	if rounds, spike, repeated := cfg.Engine.Anomalies.Thresholds(); rounds != 3 || spike != 3 || repeated != 3 {
+		t.Errorf("default thresholds %d, %v, %d", rounds, spike, repeated)
+	}
 	// The names the workflow's labels have on GitHub when the file gives none.
 	if labels, want := DefaultLabels(), (Labels{Task: "ai-task", InProgress: "in-progress", PRReady: "pr-ready", WorkerFailed: "worker-failed",
 		NeedsHumanReview: "needs-human-review", ReviewFailed: "review-failed", MergeConflict: "merge-conflict", NeedsRebase: "needs-rebase", Completed: "completed"}); labels != want {
@@ -128,7 +132,7 @@ lessons:
   inject_top_k: 2
   inject_max_chars: 300
   distiller: {model: haiku, timeout_seconds: 20}
-engine: {max_parallel: 3, max_per_backend: {codex: 2, claude-code: 1}, budget: {run_usd: 20, run_minutes: 180, lane_usd: 2.5, lane_minutes: 45}}
+engine: {max_parallel: 3, max_per_backend: {codex: 2, claude-code: 1}, budget: {run_usd: 20, run_minutes: 180, lane_usd: 2.5, lane_minutes: 45}, anomalies: {rounds: 5, spike: 2.5, repeated: 0}}
 guardrails:
   high_risk: {paths: ["billing/**", "internal/payments/*.go"], delete_threshold: 8}
 `
@@ -141,6 +145,7 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	no, yes := false, true
+	five, twoAndAHalf, zero := 5, 2.5, 0
 	want := &Config{
 		Version: "1.2",
 		Project: Project{Name: "demo", Description: "A demo", Type: "monorepo"},
@@ -170,12 +175,17 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		},
 		Worker: Worker{Backend: "claude-code", Codex: Codex{FullAuto: &no},
 			ClaudeCode: ClaudeCode{Model: "opus", Effort: "xhigh", MaxTurns: 80, DangerouslySkipPermissions: true}, KnowledgeGraph: "off"},
-		Lessons:    Lessons{Enabled: &no, MaxActive: 7, InjectTopK: 2, InjectMaxChars: 300, Distiller: LessonsDistiller{Model: "haiku", TimeoutSeconds: 20}},
-		Engine:     Engine{MaxParallel: 3, MaxPerBackend: map[string]int{"codex": 2, "claude-code": 1}, Budget: Budget{RunUSD: 20, RunMinutes: 180, LaneUSD: 2.5, LaneMinutes: 45}},
+		Lessons: Lessons{Enabled: &no, MaxActive: 7, InjectTopK: 2, InjectMaxChars: 300, Distiller: LessonsDistiller{Model: "haiku", TimeoutSeconds: 20}},
+		Engine: Engine{MaxParallel: 3, MaxPerBackend: map[string]int{"codex": 2, "claude-code": 1}, Budget: Budget{RunUSD: 20, RunMinutes: 180, LaneUSD: 2.5, LaneMinutes: 45},
+			Anomalies: Anomalies{Rounds: &five, Spike: &twoAndAHalf, Repeated: &zero}},
 		Guardrails: Guardrails{HighRisk: HighRisk{Paths: []string{"billing/**", "internal/payments/*.go"}, DeleteThreshold: 8}},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("the configuration =\n%+v\nwant\n%+v", cfg, want)
+	}
+	// 0 turns a rule off: it is not the default.
+	if rounds, spike, repeated := cfg.Engine.Anomalies.Thresholds(); rounds != 5 || spike != 2.5 || repeated != 0 {
+		t.Errorf("thresholds %d, %v, %d", rounds, spike, repeated)
 	}
 
 	if cfg.Review.SeverityCheckEnabled() || cfg.Review.HumanFeedbackEnabled() || cfg.Feedback.IsEnabled() || cfg.Lessons.IsEnabled() || cfg.Worker.Codex.IsFullAuto() {
@@ -441,6 +451,8 @@ func TestValidate(t *testing.T) {
 			"engine.max_per_backend.gemini: unknown backend: gemini (expected: claude-code or codex)"},
 		{"a budget below 0", func(c *Config) { c.Engine.Budget.LaneMinutes = -5 },
 			"engine.budget.lane_minutes: invalid value: -5 (expected: 0 (no bound) or more)"},
+		{"an anomaly rule below 0", func(c *Config) { spike := -1.5; c.Engine.Anomalies.Spike = &spike },
+			"engine.anomalies.spike: invalid value: -1.5 (expected: 0 (off) or more)"},
 		{"a backend's limit in capitals", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"Codex": 1} },
 			"engine.max_per_backend.Codex: unknown backend: Codex (expected: claude-code or codex)"},
 		{"a backend that may run nothing", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"claude-code": 0} },
