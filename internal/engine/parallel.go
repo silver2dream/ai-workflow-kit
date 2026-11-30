@@ -44,6 +44,15 @@ type step struct {
 	decision analyzer.Decision
 	backend  string
 	since    time.Time
+	// stop ends the step at once (its own context).
+	stop context.CancelFunc
+	// stopped says a person stopped it (command.go): what it ends with is
+	// not the run's failure, and its lane goes back to where the step
+	// began. then is what they want of the lane once it has ended: the
+	// command that stopped it; nil when it was taken back, or the step was
+	// stopped for a hold of its merge.
+	stopped bool
+	then    *Command
 }
 
 // merges says whether a step is the merge queue's: one at a time, in no
@@ -175,11 +184,14 @@ func (e *Engine) stepsChanged() {
 // that run end first: what they did is written.
 func (e *Engine) Run(ctx context.Context) (string, error) {
 	ended := make(chan stepEnd)
-	if e.wake == nil {
-		e.wake = make(chan struct{}, 1)
-	}
 	e.running = map[int]step{}
 	defer func() { e.running = nil }()
+	every := e.Poll
+	if every <= 0 {
+		every = 2 * time.Second
+	}
+	poll := time.NewTicker(every)
+	defer poll.Stop()
 	var end string
 	var failure error
 	stop := func(reason string, err error) {
@@ -194,14 +206,16 @@ func (e *Engine) Run(ctx context.Context) (string, error) {
 			e.logf("the run ends (%s) once the %d step(s) that run end%s", reason, n, errorOf(err))
 		}
 	}
+	again := true
 	for {
-		if end == "" {
+		if end == "" && again {
 			if ctx.Err() != nil {
 				stop(EndInterrupted, nil)
 			} else if reason, err := e.round(ctx, ended); reason != "" || err != nil {
 				stop(reason, err)
 			}
 		}
+		again = true
 		if e.busy() == 0 {
 			if end == "" {
 				return "error_exit", fmt.Errorf("the round started nothing, and no step runs")
@@ -210,15 +224,31 @@ func (e *Engine) Run(ctx context.Context) (string, error) {
 		}
 		select {
 		case r := <-ended:
+			s := e.running[r.issue]
 			delete(e.running, r.issue)
 			e.stepsChanged()
-			if r.err != nil {
+			switch {
+			case s.stopped:
+				// A person stopped it: what it ended with is no failure.
+				if r.err != nil && ctx.Err() == nil {
+					e.logf("#%d: its step was stopped (%v)", r.issue, r.err)
+				}
+				if err := e.afterStop(ctx, s, r.issue); err != nil {
+					stop("error_exit", err)
+				}
+			case r.err != nil:
 				stop("error_exit", r.err)
 			}
-		case <-e.wake:
+		case <-poll.C:
+			// A command that moved a lane may let a step start: the round
+			// is done now. One that changed nothing waits on.
+			again = e.takeCommands(ctx, inLoop, nil)
 		}
 	}
 }
+
+// inLoop says whether the run's loop takes a command: all but the stops.
+func inLoop(kind string) bool { return !isStop(kind) }
 
 func errorOf(err error) string {
 	if err == nil {
@@ -230,10 +260,13 @@ func errorOf(err error) string {
 // round reconciles, and starts every step that can start. It says the run's
 // end when a decision ends it; "" when the run waits for the steps that run.
 func (e *Engine) round(ctx context.Context, ended chan<- stepEnd) (string, error) {
-	// What a person did on GitHub since the last step is taken in first.
+	// What a person did on GitHub since the last step is taken in first,
+	// then what they asked of the engine: a ticket opened since the last
+	// run has a lane by then.
 	if err := e.Reconcile(ctx); err != nil {
 		return analyzer.ReasonGitHubAPIError, err
 	}
+	e.takeCommands(ctx, inLoop, nil)
 	if d := e.Analyzer.Precheck(); d != nil {
 		e.logf("next: %s%s", d.NextAction, describe(d))
 		return e.decided(ctx, d)
@@ -334,10 +367,15 @@ func (e *Engine) start(ctx context.Context, d *analyzer.Decision, ended chan<- s
 	if e.running == nil {
 		e.running = map[int]step{}
 	}
-	e.running[lane.Issue] = step{decision: *d, backend: e.backendOf(d), since: e.clock()}
+	// Each step can be stopped on its own: a person pauses or cancels its
+	// lane, or holds its merge.
+	stepCtx, stop := context.WithCancel(ctx)
+	e.running[lane.Issue] = step{decision: *d, backend: e.backendOf(d), since: e.clock(), stop: stop}
 	e.stepsChanged()
 	go func() {
-		ended <- stepEnd{issue: lane.Issue, err: work(ctx, *lane)}
+		err := work(stepCtx, *lane)
+		stop()
+		ended <- stepEnd{issue: lane.Issue, err: err}
 	}()
 	return nil
 }

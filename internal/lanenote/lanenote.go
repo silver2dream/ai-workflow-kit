@@ -1,8 +1,10 @@
 // Package lanenote keeps what the owner said of a ticket for its
-// implementer: why they returned a change that waited for their approval
-// (design.md §10, task 2.5), a note they added (task 2.6). Each dispatch of
-// the ticket gives the notes to the Worker as the owner's word, beside the
-// ticket. The engine writes them; the Worker reads them.
+// implementer and its reviewer: why they returned a change that waited for
+// their approval (design.md §10, task 2.5), what they paused the work to
+// correct, a note they added (task 2.6). Each dispatch of the ticket gives
+// the notes to the Worker as the owner's word, beside the ticket, and each
+// review gives them to the reviewer. The engine writes them; the Worker and
+// the review read them.
 package lanenote
 
 import (
@@ -23,6 +25,10 @@ const (
 	// Returned is the owner's reason for returning a change that waited for
 	// their approval.
 	Returned = "returned"
+	// Paused is what the owner paused the ticket to correct.
+	Paused = "paused"
+	// Said is a note the owner added (awkit lane note, the workbench).
+	Said = "note"
 )
 
 // MaxText bounds a note's text: what is longer is cut.
@@ -110,8 +116,11 @@ func Text(root string, issue int) string {
 	var b strings.Builder
 	for _, n := range notes {
 		what := "A note"
-		if n.Kind == Returned {
+		switch n.Kind {
+		case Returned:
 			what = "Why the owner returned the change they were to approve"
+		case Paused:
+			what = "What the owner paused the work to correct"
 		}
 		fmt.Fprintf(&b, "%s (%s):\n%s\n\n", what, n.At.UTC().Format("2006-01-02 15:04 UTC"), n.Text)
 	}

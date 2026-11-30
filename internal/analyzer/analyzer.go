@@ -391,17 +391,17 @@ func (a *Analyzer) NextTicket(ctx context.Context) (*Decision, error) {
 // NextTicket does, and may change GitHub as it does, for the tickets it
 // looks at: with max 1 and nothing passed over, its one ticket, or else its
 // Then, is NextTicket's decision.
-func (a *Analyzer) Candidates(ctx context.Context, max int, skip Skip) (Picks, error) {
+func (a *Analyzer) Candidates(ctx context.Context, max int, skip Skip, order Order) (Picks, error) {
 	if max < 1 {
 		return Picks{}, fmt.Errorf("candidates: max is %d; at least one ticket is asked for", max)
 	}
-	return a.candidates(ctx, 0, max, skip), nil
+	return a.candidates(ctx, 0, max, skip, order), nil
 }
 
 // pickTicket is steps 3 to 5; apiErrors counts the lookups that failed
 // before it.
 func (a *Analyzer) pickTicket(ctx context.Context, apiErrors int) (*Decision, error) {
-	picks := a.candidates(ctx, apiErrors, 1, nil)
+	picks := a.candidates(ctx, apiErrors, 1, nil, nil)
 	if len(picks.Tickets) > 0 {
 		return picks.Tickets[0], nil
 	}
@@ -409,7 +409,7 @@ func (a *Analyzer) pickTicket(ctx context.Context, apiErrors int) (*Decision, er
 }
 
 // candidates is steps 3 to 5 for up to max tickets.
-func (a *Analyzer) candidates(ctx context.Context, apiErrors, max int, skip Skip) Picks {
+func (a *Analyzer) candidates(ctx context.Context, apiErrors, max int, skip Skip, order Order) Picks {
 	labels := a.Config.GitHub.Labels
 
 	// Step 3: Pick the next tickets among the pending ones: the lowest
@@ -421,7 +421,7 @@ func (a *Analyzer) candidates(ctx context.Context, apiErrors, max int, skip Skip
 		apiErrors++
 	}
 	if err == nil {
-		picks, lookupErrors := a.walk(ctx, pendingIssues, lookup, max, skip)
+		picks, lookupErrors := a.walk(ctx, pendingIssues, lookup, max, skip, order)
 		apiErrors += lookupErrors
 		if len(picks.Tickets) > 0 || picks.Then != nil || len(picks.Skipped) > 0 {
 			return picks

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -664,8 +665,10 @@ func statusBucket(state string) string {
 }
 
 // queue is the merge queue: the lanes in it, the first to be merged first.
-// A lane's place is when it came into the queue; at the same time, the
-// lower number first.
+// A lane with the person's priority goes before the others, the lower
+// first (design.md §5.9); then a lane's place is when it came into the
+// queue; at the same time, the lower number first. A lane the person holds
+// keeps its place, and is passed over (queued).
 func queue(lanes []Lane) []Lane {
 	var q []Lane
 	for _, l := range lanes {
@@ -674,6 +677,9 @@ func queue(lanes []Lane) []Lane {
 		}
 	}
 	slices.SortStableFunc(q, func(a, b Lane) int {
+		if c := cmp.Compare(rankOf(&a).priority, rankOf(&b).priority); c != 0 {
+			return c
+		}
 		if c := a.Since.Compare(b.Since); c != 0 {
 			return c
 		}

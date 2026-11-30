@@ -189,7 +189,7 @@ func TestEngine_TheOwnerApproves(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.e.takeCommands(nil)
+		f.e.takeCommands(t.Context(), anyKind, nil)
 		r, ok := ReplyOf(f.e.Root, sent.ID)
 		if !ok {
 			t.Fatalf("%s was not answered", c.Kind)
@@ -225,7 +225,7 @@ func TestEngine_TheOwnerReturns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.e.takeCommands(nil)
+	f.e.takeCommands(t.Context(), anyKind, nil)
 	if r, _ := ReplyOf(f.e.Root, sent.ID); r.Result != Applied || r.Reason != "it goes back to its implementer, with the reason" {
 		t.Fatalf("returned: %+v", r)
 	}
@@ -245,7 +245,7 @@ func TestEngine_TheOwnerReturns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.e.takeCommands(nil)
+	f.e.takeCommands(t.Context(), anyKind, nil)
 	if r, _ := ReplyOf(f.e.Root, again.ID); r.Result != Rejected || !strings.Contains(r.Reason, "only a lane that waits for approval") {
 		t.Errorf("returned again: %+v", r)
 	}
@@ -280,6 +280,7 @@ func TestEngine_AnApprovalWakesTheRun(t *testing.T) {
 	p := newParallelFixture(t, 1, apart(1)...)
 	p.e.Shadow = nil
 	p.holdMerges = true
+	p.e.Poll = 10 * time.Millisecond
 	p.gh.mu.Lock()
 	p.gh.tickets[2] = &Ticket{Number: 2, Labels: []string{"ai-task", "needs-human-review"}, Body: body("part2/**")}
 	p.gh.mu.Unlock()
@@ -290,7 +291,7 @@ func TestEngine_AnApprovalWakesTheRun(t *testing.T) {
 	if _, err := Send(p.e.Root, Command{Kind: CommandApprove, Issue: 2, By: "awkit lane"}); err != nil {
 		t.Fatal(err)
 	}
-	p.e.takeCommands(nil)
+	// The run's loop takes it while it waits for the Worker.
 	p.expect("merge #2")
 	p.let("merge #2", "implement #1")
 	p.expect("review #1")

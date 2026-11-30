@@ -63,7 +63,7 @@ func (a stopAnalyzer) Precheck() *analyzer.Decision {
 	}
 	return nil
 }
-func (a stopAnalyzer) Candidates(context.Context, int, analyzer.Skip) (analyzer.Picks, error) {
+func (a stopAnalyzer) Candidates(context.Context, int, analyzer.Skip, analyzer.Order) (analyzer.Picks, error) {
 	return analyzer.Picks{Tickets: []*analyzer.Decision{dispatch(12)}}, nil
 }
 func (a stopAnalyzer) PRNumber(int, string) int { return 0 }
@@ -155,20 +155,58 @@ func TestServe_Stop(t *testing.T) {
 	}
 }
 
-// What comes with the workbench's controls is refused until then, and said
-// why.
-func TestServe_RejectsWhatComesLater(t *testing.T) {
+// A command the engine does not have is refused, and said why.
+func TestServe_RefusesWhatItDoesNotHave(t *testing.T) {
 	f := serveFixture(t, func(ctx context.Context) error { return nil })
-	c, _ := Send(f.e.Root, Command{Kind: "pause", Issue: 12, By: "workbench"})
+	c, _ := Send(f.e.Root, Command{Kind: "dance", Issue: 12, By: "workbench"})
 	stop, _ := Send(f.e.Root, Command{Kind: CommandStop, By: "test", At: c.At.Add(time.Millisecond)})
 	if end, err := Serve(context.Background(), f.e, quick); err != nil || end != stopmark.ByUser {
 		t.Fatalf("ended %q, %v", end, err)
 	}
-	if r, _ := ReplyOf(f.e.Root, c.ID); r.Result != Rejected || !strings.Contains(r.Reason, "2.6") {
-		t.Errorf("pause: %+v", r)
+	if r, _ := ReplyOf(f.e.Root, c.ID); r.Result != Rejected || r.Reason != `the engine has no command "dance"` {
+		t.Errorf("dance: %+v", r)
 	}
 	if r, _ := ReplyOf(f.e.Root, stop.ID); r.Result != Applied {
 		t.Errorf("stop: %+v", r)
+	}
+}
+
+// The run's number of steps at once is in its run file: what the project
+// sets, then what a person set for the run. A command of a lane the run
+// takes up as it starts is taken once the lane is there.
+func TestServe_TheRunsParallel(t *testing.T) {
+	f := serveFixture(t, func(ctx context.Context) error { return nil })
+	f.e.MaxParallel = 2
+	set, _ := Send(f.e.Root, Command{Kind: CommandParallel, Args: map[string]string{"parallel": "4"}})
+	note, _ := Send(f.e.Root, Command{Kind: CommandNote, Issue: 12, Args: map[string]string{"note": "Mind the clock."}, At: set.At.Add(time.Millisecond)})
+	stop, _ := Send(f.e.Root, Command{Kind: CommandStop, By: "test", At: set.At.Add(2 * time.Millisecond)})
+	if end, err := Serve(context.Background(), f.e, quick); err != nil || end != stopmark.ByUser {
+		t.Fatalf("ended %q, %v", end, err)
+	}
+	for _, c := range []Command{set, note, stop} {
+		if r, _ := ReplyOf(f.e.Root, c.ID); r.Result != Applied {
+			t.Errorf("%s: %+v", c.Kind, r)
+		}
+	}
+	if r, _ := ReadRun(f.e.Root); r.Parallel != 4 {
+		t.Errorf("run file: parallel %d", r.Parallel)
+	}
+	// Taken once the run is over, it is refused: there is no run to set.
+	late, _ := Send(f.e.Root, Command{Kind: CommandParallel, Args: map[string]string{"parallel": "1"}})
+	f.e.takeCommands(t.Context(), anyKind, nil)
+	if r, _ := ReplyOf(f.e.Root, late.ID); r.Result != Rejected {
+		t.Errorf("after the run: %+v", r)
+	}
+
+	// Without a command, the run file says the project's number.
+	g := serveFixture(t, func(ctx context.Context) error { return nil })
+	g.e.MaxParallel = 3
+	Send(g.e.Root, Command{Kind: CommandStop, By: "test"})
+	if _, err := Serve(context.Background(), g.e, quick); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := ReadRun(g.e.Root); r.Parallel != 3 {
+		t.Errorf("run file: parallel %d", r.Parallel)
 	}
 }
 

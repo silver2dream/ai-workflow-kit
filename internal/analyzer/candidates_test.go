@@ -119,7 +119,7 @@ func TestCandidates_OneIsNextTicket(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: NextTicket: %v", tc.name, err)
 		}
-		picks, err := newTestAnalyzer(dirB, defaultTestConfig(), mockB).Candidates(context.Background(), 1, nil)
+		picks, err := newTestAnalyzer(dirB, defaultTestConfig(), mockB).Candidates(context.Background(), 1, nil, nil)
 		if err != nil {
 			t.Fatalf("%s: Candidates: %v", tc.name, err)
 		}
@@ -187,7 +187,7 @@ func TestCandidates_Several(t *testing.T) {
 		dir := t.TempDir()
 		mock := setup(t, dir)
 
-		picks, err := newTestAnalyzer(dir, defaultTestConfig(), mock).Candidates(context.Background(), tt.max, nil)
+		picks, err := newTestAnalyzer(dir, defaultTestConfig(), mock).Candidates(context.Background(), tt.max, nil, nil)
 
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
@@ -236,7 +236,7 @@ func TestCandidates_Skip(t *testing.T) {
 		return issue == 3
 	}
 
-	picks, err := newTestAnalyzer(t.TempDir(), defaultTestConfig(), mock).Candidates(context.Background(), 5, skipA)
+	picks, err := newTestAnalyzer(t.TempDir(), defaultTestConfig(), mock).Candidates(context.Background(), 5, skipA, nil)
 
 	if err != nil {
 		t.Fatal(err)
@@ -252,19 +252,58 @@ func TestCandidates_Skip(t *testing.T) {
 	// Every one passed over, or waiting: not blocked by dependencies, for
 	// the ones passed over can start once the paths are free.
 	all := func(int, ticket.Meta, bool) bool { return true }
-	picks, _ = newTestAnalyzer(t.TempDir(), defaultTestConfig(), mock).Candidates(context.Background(), 5, all)
+	picks, _ = newTestAnalyzer(t.TempDir(), defaultTestConfig(), mock).Candidates(context.Background(), 5, all, nil)
 	if len(picks.Tickets) != 0 || !reflect.DeepEqual(picks.Skipped, []int{3, 5, 9}) || picks.Then != nil {
 		t.Errorf("all passed over: picked %v, skipped %v, then %+v", pickedIssues(picks), picks.Skipped, picks.Then)
 	}
 
 	// Once enough are picked, the ones after are not looked at.
 	told = map[int]seen{}
-	picks, _ = newTestAnalyzer(t.TempDir(), defaultTestConfig(), mock).Candidates(context.Background(), 1, skipA)
+	picks, _ = newTestAnalyzer(t.TempDir(), defaultTestConfig(), mock).Candidates(context.Background(), 1, skipA, nil)
 	if got := pickedIssues(picks); !reflect.DeepEqual(got, []int{5}) || len(told) != 2 {
 		t.Errorf("one asked for: picked %v, skip told about %v; want 5, and only 3 and 5 looked at", got, told)
 	}
 
-	if _, err := newTestAnalyzer(t.TempDir(), defaultTestConfig(), mock).Candidates(context.Background(), 0, nil); err == nil {
+	if _, err := newTestAnalyzer(t.TempDir(), defaultTestConfig(), mock).Candidates(context.Background(), 0, nil, nil); err == nil {
 		t.Error("none asked for was taken")
+	}
+}
+
+// The engine's order: the tickets are looked at in it, and by number where
+// it tells them not apart; one that waits is passed as it would be.
+func TestCandidates_Order(t *testing.T) {
+	mock := NewMockGitHubClient()
+	mock.PendingIssues = []Issue{
+		{Number: 3, Body: pathsBody("a/**")},
+		{Number: 9, Body: pathsBody("b/**")},
+		{Number: 5, Body: pathsBody("c/**")},
+		{Number: 7, Body: pathsBody("d/**", "depends_on: [20]")},
+		{Number: 4, Body: pathsBody("e/**")},
+	}
+	mock.OpenIssueCount = 6
+	mock.TaskStatuses = map[int]IssueStatus{3: open, 4: open, 5: open, 7: open, 9: open, 20: open}
+	// #9 first, then #7 and #5 alike, then the rest alike.
+	first := map[int]int{9: 0, 7: 1, 5: 1}
+	order := func(a, b int) int {
+		ra, ok := first[a]
+		if !ok {
+			ra = 2
+		}
+		rb, ok := first[b]
+		if !ok {
+			rb = 2
+		}
+		return ra - rb
+	}
+	picks, err := newTestAnalyzer(t.TempDir(), defaultTestConfig(), mock).Candidates(context.Background(), 5, nil, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pickedIssues(picks); !reflect.DeepEqual(got, []int{9, 5, 3, 4}) {
+		t.Errorf("picked %v, want 9, 5 (7 waits), then 3 and 4", got)
+	}
+	picks, _ = newTestAnalyzer(t.TempDir(), defaultTestConfig(), mock).Candidates(context.Background(), 2, nil, nil)
+	if got := pickedIssues(picks); !reflect.DeepEqual(got, []int{3, 4}) {
+		t.Errorf("with no order: picked %v, want 3 and 4", got)
 	}
 }

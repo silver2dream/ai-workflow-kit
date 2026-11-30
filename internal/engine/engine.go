@@ -33,7 +33,7 @@ import (
 // (*analyzer.Analyzer).
 type Analyzer interface {
 	Precheck() *analyzer.Decision
-	Candidates(ctx context.Context, max int, skip analyzer.Skip) (analyzer.Picks, error)
+	Candidates(ctx context.Context, max int, skip analyzer.Skip, order analyzer.Order) (analyzer.Picks, error)
 	PRNumber(issue int, body string) int
 }
 
@@ -73,8 +73,13 @@ type Engine struct {
 	MaxPerBackend map[string]int
 	Backends      Backends
 	// OnSteps, when set, is told the steps that run whenever they change
-	// (Serve keeps the run file with it).
-	OnSteps func([]StepInfo)
+	// (Serve keeps the run file with it); OnParallel, the number of steps at
+	// once a person set for the run (set_parallel).
+	OnSteps    func([]StepInfo)
+	OnParallel func(int)
+	// Poll is how often the run looks at its inbox while it waits for its
+	// steps; 0 is two seconds.
+	Poll time.Duration
 	// Shadow, when set, is asked before each step what the Principal's
 	// analyzer would do with the tickets in hand, and the engine's decision
 	// is compared with it (shadow.go, task 1.7).
@@ -90,9 +95,8 @@ type Engine struct {
 	// running are the steps that run, by lane: only the run's loop reads
 	// and changes them (parallel.go).
 	running map[int]step
-	// wake has the run do a round while it waits for its steps: a lane was
-	// moved outside them (an approval).
-	wake chan struct{}
+	// over says the run has ended: a command taken then finds no run.
+	over bool
 }
 
 // Options are what `awkit run` gives the engine.
@@ -364,10 +368,17 @@ func (e *Engine) pick(ctx context.Context) ([]*analyzer.Decision, error) {
 		return nil, err
 	}
 	paths := map[int][]string{}
-	known := map[int]bool{}
+	waits := map[int][]int{}
 	for _, t := range e.open {
-		paths[t.Number], known[t.Number] = pathsOfBody(t.Body), true
+		paths[t.Number] = pathsOfBody(t.Body)
+		waits[t.Number] = nil
+		if meta, found, err := ticket.Parse(t.Body); err == nil && found {
+			waits[t.Number] = meta.DependsOn
+		}
 	}
+	// The person's order of the tickets, handed down what they wait for
+	// (design.md §5.9).
+	order := ranks(waits, func(issue int) rank { return rankOf(e.Journal.Lane(issue)) })
 	var holds []hold
 	for _, l := range lanes {
 		if holdsPaths(l) {
@@ -393,6 +404,16 @@ func (e *Engine) pick(ctx context.Context) ([]*analyzer.Decision, error) {
 		// off what it may change.
 		holds = append(holds, hold{Issue: issue, Paths: paths})
 		return false
+	}, func(a, b int) int {
+		ra, ok := order[a]
+		if !ok {
+			ra = noRank
+		}
+		rb, ok := order[b]
+		if !ok {
+			rb = noRank
+		}
+		return ra.compare(rb)
 	})
 	if err != nil {
 		return nil, err
@@ -482,7 +503,9 @@ func (e *Engine) inHand(ctx context.Context, mergeable Mergeability) *analyzer.D
 	if d := e.queued(); d != nil && e.canStart(d) {
 		return d
 	}
+	// Of the lanes of one kind, the person's order first, then the number.
 	lanes := e.live()
+	byRank(lanes)
 	first := func(match func(Lane) bool, decide func(*Lane) *analyzer.Decision) *analyzer.Decision {
 		for i := range lanes {
 			if e.runs(lanes[i].Issue) || !match(lanes[i]) {
@@ -547,10 +570,11 @@ func (e *Engine) inHand(ctx context.Context, mergeable Mergeability) *analyzer.D
 	return nil
 }
 
-// queued is what to do with the head of the merge queue: merge it. nil when
-// the queue is empty, or its head's step runs.
+// queued is what to do with the head of the merge queue: merge it. A lane
+// the person holds is passed over (design.md §5.9). nil when the queue is
+// empty, holds only lanes held, or its head's step runs.
 func (e *Engine) queued() *analyzer.Decision {
-	q := queue(e.live())
+	q := slices.DeleteFunc(queue(e.live()), func(l Lane) bool { return l.Hold })
 	if len(q) == 0 || e.runs(q[0].Issue) {
 		return nil
 	}
@@ -780,7 +804,7 @@ func (e *Engine) forAPerson(end string) string {
 		switch {
 		case l.State == NeedsYou && l.Why == WhyWorkerFailed:
 			reason = analyzer.ReasonWorkerFailed
-		case l.State == NeedsYou, l.State == Paused, l.State == AwaitingApproval:
+		case l.State == NeedsYou, l.State == Paused, l.State == AwaitingApproval, l.State == Queued && l.Hold:
 			return analyzer.ReasonNeedsHumanReview
 		}
 	}

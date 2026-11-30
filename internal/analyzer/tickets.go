@@ -61,6 +61,10 @@ func (a *Analyzer) taskLabel() string {
 // picked after it can be kept off what it holds.
 type Skip func(issue int, meta ticket.Meta, found bool) bool
 
+// Order orders the tickets Candidates looks at, when they are not to go by
+// number: a below 0 goes before b. Tickets it tells not apart go by number.
+type Order func(a, b int) int
+
 // Picks is what Candidates found among the pending tickets.
 type Picks struct {
 	// Tickets are the tickets to start, in the order to start them: lowest
@@ -89,8 +93,13 @@ type Picks struct {
 // an issue that does not exist. A dependency that was closed without its work
 // landing is reopened and dispatched first. When every pending ticket waits
 // for a dependency, Then says so instead of calling the run complete.
-func (a *Analyzer) walk(ctx context.Context, pending []Issue, lookup *ticketLookup, max int, skip Skip) (picks Picks, apiErrors int) {
+func (a *Analyzer) walk(ctx context.Context, pending []Issue, lookup *ticketLookup, max int, skip Skip, order Order) (picks Picks, apiErrors int) {
 	sort.Slice(pending, func(i, j int) bool { return pending[i].Number < pending[j].Number })
+	if order != nil {
+		// The engine's order of the tickets (a person's priority), and
+		// the number among the ones it does not tell apart.
+		sort.SliceStable(pending, func(i, j int) bool { return order(pending[i].Number, pending[j].Number) < 0 })
+	}
 
 	firstWaiting := 0
 	for _, issue := range pending {
