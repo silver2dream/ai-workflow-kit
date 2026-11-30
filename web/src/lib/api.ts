@@ -166,6 +166,8 @@ export interface EngineRun {
   started: string;
   beat: string;
   only?: number;
+  /** How many steps the run runs at once: engine.max_parallel, or what a person set for the run. */
+  parallel?: number;
   /** The steps that run, the oldest first. */
   steps?: EngineStep[];
   ended?: string;
@@ -211,6 +213,14 @@ export interface Lane {
   why?: string;
   note?: string;
   attempts: { failures?: number; reviews?: number; conflicts?: number; checks?: number };
+  /** The person's priority: 1 first; none is after every lane that has one. */
+  priority?: number;
+  /** When the person pinned it in a group to be done together: the lanes pinned at one time are a group. */
+  pinned?: string;
+  /** The person wants it not merged yet. */
+  hold?: boolean;
+  /** Where a paused lane goes back to. */
+  resume?: LaneState;
   since: string;
   /** Its place in the merge queue, 1 the next to be merged; none when it is not in it. */
   queue?: number;
@@ -257,6 +267,9 @@ export interface EngineView {
   replies: EngineReply[];
   problems?: string[];
 }
+
+/** The commands of one lane the workbench gives, by the last part of their address. */
+export type LaneCommand = "pause" | "resume" | "cancel" | "note" | "priority" | "hold" | "release";
 
 /** A command the engine has not answered yet. */
 export interface EngineCommand {
@@ -427,6 +440,11 @@ export const api = {
   approval: (id: string, issue: number) => request<ApprovalView>("GET", `${project(id)}/lanes/${issue}/approval`),
   approveLane: (id: string, issue: number) => request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/approve`, {}),
   returnLane: (id: string, issue: number, note: string) => request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/reject`, { note }),
+  laneCommand: (id: string, issue: number, command: LaneCommand, body: { note?: string; priority?: number } = {}) =>
+    request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/${command}`, body),
+  pinLanes: (id: string, issues: number[]) => request<LaneCommandView>("POST", `${project(id)}/lanes/pin`, { issues }),
+  unpinLanes: (id: string, issues: number[]) => request<LaneCommandView>("POST", `${project(id)}/lanes/unpin`, { issues }),
+  setParallel: (id: string, parallel: number) => request<LaneCommandView>("POST", `${project(id)}/engine/parallel`, { parallel }),
   runLogs: (id: string) => request<{ logs: RunLog[] }>("GET", `${project(id)}/run/logs`),
   runOutput: (id: string, log: string, since: number) => request<RunOutput>("GET", `${project(id)}/run/output?log=${encodeURIComponent(log)}&since=${since}`),
   lessons: (id: string) => request<LessonsView>("GET", `${project(id)}/lessons`),

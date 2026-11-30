@@ -56,6 +56,15 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/projects/{id}/lanes/{issue}/approval", s.project(s.handleApproval))
 	s.mux.HandleFunc("POST /api/projects/{id}/lanes/{issue}/approve", s.project(s.handleLaneCommand(engine.CommandApprove)))
 	s.mux.HandleFunc("POST /api/projects/{id}/lanes/{issue}/reject", s.project(s.handleLaneCommand(engine.CommandReject)))
+	for path, kind := range map[string]string{
+		"pause": engine.CommandPause, "resume": engine.CommandResume, "cancel": engine.CommandCancel, "note": engine.CommandNote,
+		"priority": engine.CommandPriority, "hold": engine.CommandHold, "release": engine.CommandRelease,
+	} {
+		s.mux.HandleFunc("POST /api/projects/{id}/lanes/{issue}/"+path, s.project(s.handleLane(kind)))
+	}
+	s.mux.HandleFunc("POST /api/projects/{id}/lanes/pin", s.project(s.handlePin(engine.CommandPin)))
+	s.mux.HandleFunc("POST /api/projects/{id}/lanes/unpin", s.project(s.handlePin(engine.CommandUnpin)))
+	s.mux.HandleFunc("POST /api/projects/{id}/engine/parallel", s.project(s.handleParallel))
 	s.mux.HandleFunc("GET /api/projects/{id}/stream", s.project(s.handleStream))
 	s.mux.HandleFunc("GET /api/projects/{id}/lessons", s.project(s.handleLessons))
 	s.mux.HandleFunc("POST /api/projects/{id}/lessons/{lesson}/approve", s.project(s.handleLessonDecision(guard.ApproveDecision)))

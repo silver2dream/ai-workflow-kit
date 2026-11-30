@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, PageHead, Panel, PanelHead, Problem } from "@/components/bits";
 import { useProject } from "@/app/project";
-import { api, type EngineStep, type RunLog, type StopView } from "@/lib/api";
+import { api, ApiError, type EngineStep, type RunLog, type StopView } from "@/lib/api";
 import { endedWords, startable, stepWords, workingSteps } from "@/lib/engine";
+import { laneRefusedWords, laneSentWords, MAX_PARALLEL } from "@/lib/lanes";
 import { useResource } from "@/lib/resource";
 import { href } from "@/lib/router";
 import { cn } from "@/lib/utils";
@@ -143,6 +144,51 @@ function Output({ going, target, prefer }: { going: boolean; target?: number; pr
   );
 }
 
+/** Parallel sets how many steps the run that goes runs at once: for this run only. */
+function Parallel({ now }: { now: number }) {
+  const { project, engine } = useProject();
+  const [busy, setBusy] = useState(false);
+  const pending = (engine.data?.pending ?? []).find((c) => c.kind === "set_parallel");
+  async function set(n: number) {
+    setBusy(true);
+    try {
+      const sent = await api.setParallel(project.id, n);
+      const said = laneSentWords("set_parallel", [], sent, n);
+      toast.success(said.title, { description: said.description });
+    } catch (e) {
+      const said = e instanceof Error ? e.message : String(e);
+      toast.error("改不了", { description: e instanceof ApiError && e.status === 409 ? laneRefusedWords(said) : said });
+    } finally {
+      setBusy(false);
+      engine.reload();
+    }
+  }
+  const choices = Array.from({ length: Math.max(MAX_PARALLEL, now) }, (_, i) => i + 1);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[14px]" data-parallel={now}>
+      <label className="flex items-center gap-2 font-bold">
+        同時做幾件事
+        <select
+          aria-label="同時做幾件事"
+          value={now}
+          disabled={busy || !!pending}
+          onChange={(e) => set(Number(e.target.value))}
+          className="h-8 rounded-md border border-input bg-card px-2 text-[14px] font-normal tnum"
+        >
+          {choices.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="text-[12.5px] text-muted-foreground">
+        {pending ? `改成 ${pending.args?.parallel ?? "?"} 了，等 engine 收下。` : "只改這一輪；以後的預設在設定頁的「同時做幾件事」。"}
+      </span>
+    </div>
+  );
+}
+
 /** StartDialog starts a run: of every ticket that can be worked on, or of one. */
 function StartDialog({ open, onClose, preset, onStarted }: { open: boolean; onClose: () => void; preset?: number; onStarted: () => void }) {
   const { project, tickets, status, engine } = useProject();
@@ -150,13 +196,35 @@ function StartDialog({ open, onClose, preset, onStarted }: { open: boolean; onCl
   const [scope, setScope] = useState<"all" | "one">(preset ? "one" : "all");
   const [issue, setIssue] = useState<number | undefined>(preset);
   const [busy, setBusy] = useState(false);
+  // What the dialog starts with is set as it opens; as the tickets come in,
+  // the one shown is the one started. A ticket asked for that cannot start
+  // alone (taken up since, or waiting for the person) is not started in its
+  // place: the dialog offers every ticket instead.
+  const numbers = choices.map((t) => t.number).join(",");
+  const opened = useRef(false);
   useEffect(() => {
-    if (open) {
-      setScope(preset ? "one" : "all");
-      setIssue(preset ?? choices[0]?.number);
+    if (!open) {
+      opened.current = false;
+      return;
     }
-    // The choices are read when the dialog opens, not as they change.
-  }, [open, preset]); // eslint-disable-line react-hooks/exhaustive-deps
+    const known = choices.length > 0;
+    const fits = (n?: number) => n !== undefined && choices.some((t) => t.number === n);
+    if (!opened.current) {
+      opened.current = true;
+      if (preset && (!known || fits(preset))) {
+        setScope("one");
+        setIssue(preset);
+      } else {
+        setScope("all");
+        setIssue(choices[0]?.number);
+      }
+      return;
+    }
+    if (known && !fits(issue)) {
+      if (preset && issue === preset) setScope("all");
+      setIssue(choices[0].number);
+    }
+  }, [open, preset, numbers]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function start() {
     setBusy(true);
@@ -338,6 +406,7 @@ export function RunPage({ preset }: { preset?: number }) {
                               : "主控在看下一步要做什麼。"}
                     </p>
                   )}
+                  {view?.going && !winding && view.run?.parallel ? <Parallel now={view.run.parallel} /> : null}
                   <div className="flex flex-wrap gap-2">
                     {!winding && (
                       <Button variant="outline" onClick={() => stop(false)} disabled={busy}>

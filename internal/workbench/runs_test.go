@@ -143,24 +143,23 @@ func runningEngine(t *testing.T, root string) *engineAt {
 				return
 			case <-time.After(10 * time.Millisecond):
 			}
+			// The whole pass holds the lock: a test that changes the answer
+			// (set) waits for it, so a command it gives after is never
+			// answered as the one before would be.
 			e.mu.Lock()
-			answer := e.answer
+			if e.answer != nil {
+				pending, _ := engine.Pending(root)
+				for _, c := range pending {
+					result, reason := e.answer(c)
+					data, _ := json.Marshal(engine.Reply{ID: c.ID, Kind: c.Kind, Result: result, Reason: reason, At: time.Now().UTC()})
+					out := filepath.Join(root, filepath.FromSlash(engine.OutboxDir))
+					os.MkdirAll(out, 0o755)
+					os.WriteFile(filepath.Join(out, c.ID+".json"), data, 0o644)
+					os.Remove(filepath.Join(root, filepath.FromSlash(engine.InboxDir), c.ID+".json"))
+					e.given = append(e.given, c)
+				}
+			}
 			e.mu.Unlock()
-			if answer == nil {
-				continue
-			}
-			pending, _ := engine.Pending(root)
-			for _, c := range pending {
-				result, reason := answer(c)
-				data, _ := json.Marshal(engine.Reply{ID: c.ID, Kind: c.Kind, Result: result, Reason: reason, At: time.Now().UTC()})
-				out := filepath.Join(root, filepath.FromSlash(engine.OutboxDir))
-				os.MkdirAll(out, 0o755)
-				os.WriteFile(filepath.Join(out, c.ID+".json"), data, 0o644)
-				os.Remove(filepath.Join(root, filepath.FromSlash(engine.InboxDir), c.ID+".json"))
-				e.mu.Lock()
-				e.given = append(e.given, c)
-				e.mu.Unlock()
-			}
 		}
 	}()
 	return e

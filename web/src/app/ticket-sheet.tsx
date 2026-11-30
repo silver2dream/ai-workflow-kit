@@ -5,7 +5,8 @@ import { DOT, Empty, Tag, TONE } from "@/components/bits";
 import { useProject } from "@/app/project";
 import { useOnboarding } from "@/onboarding/state";
 import { ApprovalPanel } from "@/app/approval-panel";
-import { awaitingApproval, laneMeta } from "@/lib/engine";
+import { LaneControls } from "@/app/lane-controls";
+import { awaitingApproval, laneMeta, laneOf, letGo, notTakenUp, startable } from "@/lib/engine";
 import { titleOf } from "@/lib/tickets";
 import { describe, eventKey, STAGES, when } from "@/lib/words";
 import { href, useRoute } from "@/lib/router";
@@ -65,9 +66,13 @@ function TicketDetail({ number, onOpen }: { number: number; onOpen: (n: number) 
   const history = (events.data?.events ?? []).filter((e) => e.issue_id === number);
   const prs = [...new Set(history.map((e) => e.pr_number).filter((n): n is number => !!n))];
   // A high-risk change that waits for its owner: its label says it needs
-  // you, the engine says what for.
+  // you, the engine says what for. So it is of a lane that waits for the
+  // person in another way: paused (its labels are as they were), held in
+  // the merge queue, or in need of them.
   const waiting = awaitingApproval(engine.data).get(number);
-  const meta = waiting ? laneMeta(waiting) : ticket ? STAGES[ticket.stage] : STAGES.done;
+  const lane = laneOf(engine.data, number);
+  const enginesWord = lane && (lane.state === "paused" || lane.state === "needs_you" || lane.state === "awaiting_approval" || (lane.state === "queued" && lane.hold));
+  const meta = lane && enginesWord ? laneMeta(lane) : ticket ? STAGES[ticket.stage] : STAGES.done;
   const prURL = (pr: number) => ticket?.url?.replace(/\/issues\/\d+$/, `/pull/${pr}`);
 
   return (
@@ -77,14 +82,15 @@ function TicketDetail({ number, onOpen }: { number: number; onOpen: (n: number) 
         <SheetTitle className="text-[20px] font-extrabold leading-snug">{title ?? "這張工單不在進行中的清單裡"}</SheetTitle>
         <SheetDescription asChild>
           <div className="flex flex-wrap items-center gap-2">
-            <Tag tone={meta.tone}>{ticket || waiting ? meta.label : "已合併或已關閉"}</Tag>
-            <span className="text-[13.5px] text-muted-foreground">{ticket || waiting ? meta.means : "它可能已經合併，或在 GitHub 上被關掉了。"}</span>
+            <Tag tone={meta.tone}>{ticket || lane ? meta.label : "已合併或已關閉"}</Tag>
+            <span className="text-[13.5px] text-muted-foreground">{ticket || lane ? meta.means : "它可能已經合併，或在 GitHub 上被關掉了。"}</span>
           </div>
         </SheetDescription>
       </SheetHeader>
       <div className="flex-1 overflow-y-auto px-6 py-5">
         {waiting && <ApprovalPanel number={number} lane={waiting} />}
-        {!waiting && ticket?.stage === "needs_you" && (
+        {lane ? <LaneControls number={number} lane={lane} /> : notTakenUp(engine.data, ticket) && <LaneControls number={number} lane={notTakenUp(engine.data, ticket)!} notYet />}
+        {!lane && ticket?.stage === "needs_you" && (
           <div className="mb-6 overflow-hidden rounded-lg bg-signal/15 ring-1 ring-inset ring-[#D29A00]/50">
             <div className="hazard h-1.5" />
             <div className="p-4">
@@ -99,7 +105,8 @@ function TicketDetail({ number, onOpen }: { number: number; onOpen: (n: number) 
             </div>
           </div>
         )}
-        {ticket && (ticket.stage === "ready" || ticket.stage === "rework") && status.data?.run.state !== "running" && (
+        {/* A lane that waits for the person says it in its controls, once let go. */}
+        {ticket && (ticket.stage === "ready" || ticket.stage === "rework") && !(lane && letGo(lane).length > 0) && startable(engine.data)(ticket) && status.data?.run.state !== "running" && (
           <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-border p-3.5">
             <p className="min-w-0 flex-1 text-[14px] text-ink2">現在沒有在工作。可以只讓執行者做這一張，做完就停。</p>
             <a
