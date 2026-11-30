@@ -94,7 +94,7 @@ var kindTrust = map[Kind]string{
 // needs (design.md §5.6).
 var roleKinds = map[Role][]Kind{
 	Implementer: {KindInstructions, KindTicket, KindOwnerNote, KindRules, KindCodeMap, KindReview, KindPRComment, KindLesson, KindStatistics},
-	Reviewer:    {KindInstructions, KindTicket, KindRules, KindDiff, KindTestResult, KindPRComment, KindLesson},
+	Reviewer:    {KindInstructions, KindTicket, KindOwnerNote, KindRules, KindDiff, KindTestResult, KindPRComment, KindLesson},
 	Resolver:    {KindInstructions, KindConflict, KindTicketSummary, KindRules},
 	Triage:      {KindInstructions, KindLog, KindActions},
 	Interpreter: {KindInstructions, KindRequest, KindActions},
