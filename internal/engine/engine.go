@@ -108,6 +108,13 @@ type Engine struct {
 	runSpent Spent
 	// budgetSaid says the run's budget was said to be reached.
 	budgetSaid bool
+	// made are the steps New made: each tells the engine what its agents
+	// used.
+	made struct {
+		work    *WorkerSteps
+		review  *ReviewStep
+		resolve *ResolveStep
+	}
 }
 
 // Options are what `awkit run` gives the engine.
@@ -163,6 +170,7 @@ func New(opts Options) (*Engine, error) {
 	}
 	// What each run of an agent uses is told to the engine as it ends.
 	work.Spent, work.Backend, review.Spent, resolve.Spent = e.spend, worker.Backend, e.spend, e.spend
+	e.made.work, e.made.review, e.made.resolve = work, review, resolve
 	if opts.Shadow {
 		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}

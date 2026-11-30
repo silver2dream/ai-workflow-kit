@@ -872,6 +872,27 @@ func TestNew(t *testing.T) {
 	if e.maxParallel() != 3 || e.MaxPerBackend["codex"] != 2 || e.Backends != (Backends{Implementer: "codex", Reviewer: "claude-code", Resolver: "claude-code"}) {
 		t.Errorf("engine: %d, %v, %+v", e.maxParallel(), e.MaxPerBackend, e.Backends)
 	}
+
+	// The project's budget; each step tells the engine what its agents used.
+	root = t.TempDir()
+	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"worker:\n  backend: codex\nengine:\n  budget: {lane_usd: 2, run_minutes: 90}\n")
+	e, err = New(Options{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Journal.Close()
+	if e.Budget != (config.Budget{LaneUSD: 2, RunMinutes: 90}) || e.made.work.Backend != "codex" {
+		t.Errorf("budget %+v, the Worker's backend %q", e.Budget, e.made.work.Backend)
+	}
+	for _, tell := range []func(Spend){e.made.work.Spent, e.made.review.Spent, e.made.resolve.Spent} {
+		if tell == nil {
+			t.Fatal("a step tells no one what its agents used")
+		}
+		tell(Spend{Issue: 12, DurationMS: minute})
+	}
+	if s := e.RunSpent(); s.Runs != 3 {
+		t.Errorf("the run spent %+v", s)
+	}
 }
 
 // What a person does on GitHub between the engine's steps moves the lanes:

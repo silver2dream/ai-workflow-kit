@@ -230,6 +230,41 @@ func TestEngine_TheRunsBudget(t *testing.T) {
 	}
 }
 
+// A lane a step left waiting for a person is left so, past its budget: why it
+// waits is its own.
+func TestEngine_TheLanesBudgetLeavesWhoWaits(t *testing.T) {
+	p := newParallelFixture(t, 1, apart(1)...)
+	p.e.Shadow = nil
+	p.e.Budget = config.Budget{LaneMinutes: 30}
+	p.spending("implement", SpendImplementer, func(Lane) Spend { return Spend{Backend: "codex", DurationMS: 40 * minute} })
+	p.answer("implement", goTo(NeedsYou, CauseEscalated, withWhy(WhyWorkerFailed)))
+	done := p.runAsync(t.Context())
+	p.expect("implement #1")
+	p.let("implement #1")
+	if r := p.wait(done); r.end != analyzer.ReasonWorkerFailed || r.err != nil {
+		t.Fatalf("ended %q, %v\n%s", r.end, r.err, p.log.String())
+	}
+	if l := p.lane(1); l.State != NeedsYou || l.Why != WhyWorkerFailed {
+		t.Errorf("lane %+v", l)
+	}
+	if c := p.comments(); strings.Contains(c, "預算") {
+		t.Errorf("comments: %s", c)
+	}
+}
+
+// Past the run's budget the queue merges what has a pull request; a lane in
+// it without one is no merge, and the run ends for its budget.
+func TestEngine_TheRunsBudgetAndAQueueWithoutAPR(t *testing.T) {
+	f := newEngineFixture(t, task(12))
+	f.e.Budget = config.Budget{RunMinutes: 1}
+	f.e.runSpent = Spent{Runs: 1, DurationMS: 2 * minute}
+	f.put(12, Transition{To: Ready, Cause: CauseOpened}, Transition{To: Implementing, Cause: CauseDispatched},
+		Transition{To: Reviewing, Cause: CauseImplemented}, Transition{To: Queued, Cause: CauseApproved})
+	if end := f.run(); end != EndBudget {
+		t.Fatalf("ended %q\n%s", end, f.log.String())
+	}
+}
+
 // The Worker's spend is its result's metrics, of the result it wrote for this
 // dispatch; one older is not counted again.
 func TestWorkerSteps_TheSpend(t *testing.T) {
