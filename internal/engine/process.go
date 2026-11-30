@@ -47,6 +47,8 @@ type RunInfo struct {
 	// or what a person set for the run (set_parallel). 0 in a run file of an
 	// awkit before task 2.6.
 	Parallel int `json:"parallel,omitempty"`
+	// Spent is what the run's agents used so far (spend.go).
+	Spent Spent `json:"spent"`
 	// Steps are what the engine is doing: the steps that run, each the
 	// decision it acts on, and since when; the oldest first.
 	Steps []StepInfo `json:"steps,omitempty"`
@@ -148,6 +150,14 @@ func Serve(ctx context.Context, e *Engine, o ServeOptions) (string, error) {
 		}
 	}
 	defer func() { e.OnParallel = onParallel }()
+	onSpent := e.OnSpent
+	e.OnSpent = func(s Spent) {
+		write(func(r *RunInfo) { r.Spent = s })
+		if onSpent != nil {
+			onSpent(s)
+		}
+	}
+	defer func() { e.OnSpent = onSpent }()
 	e.over = false
 
 	// The stops are taken here, at once, while the run's loop may be busy;

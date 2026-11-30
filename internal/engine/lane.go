@@ -95,6 +95,7 @@ const (
 	WhyChecksStuck      = "checks_stuck"         // the checks of its pull request did not start, or did not end, in the time they may take
 	WhyCheckRetries     = "check_max_retries"    // the merge queue's checks failed on its change as often as they may
 	WhyMaintainer       = "maintainer_feedback"  // a maintainer's review is open on its pull request, and nothing was pushed for it since
+	WhyBudget           = "budget"               // paused: its ticket's agents spent what the lane's budget allows
 )
 
 // Attempts are the counts a lane's limits are checked against, as the

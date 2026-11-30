@@ -239,6 +239,10 @@ func (e *Engine) Run(ctx context.Context) (string, error) {
 			case r.err != nil:
 				stop("error_exit", r.err)
 			}
+			// What the step's agents used may reach its lane's budget.
+			if err := e.laneBudget(ctx, r.issue); err != nil {
+				stop("error_exit", err)
+			}
 		case <-poll.C:
 			// A command that moved a lane may let a step start: the round
 			// is done now. One that changed nothing waits on.
@@ -267,6 +271,23 @@ func (e *Engine) round(ctx context.Context, ended chan<- stepEnd) (string, error
 		return analyzer.ReasonGitHubAPIError, err
 	}
 	e.takeCommands(ctx, inLoop, nil)
+	// What the run's agents used may reach its budget: no agent starts, and
+	// what runs ends; the merge queue goes on merging what was approved,
+	// which spends nothing (design.md §5.10).
+	if why := e.runBudget(); why != "" {
+		if !e.budgetSaid {
+			e.budgetSaid = true
+			e.logf("the run's budget is reached: %s", why)
+		}
+		if d := e.queued(); d != nil && d.NextAction == ActionMerge && e.canStart(d) {
+			e.logf("next: %s%s", d.NextAction, describe(d))
+			if err := e.start(ctx, d, ended); err != nil {
+				return "error_exit", err
+			}
+			return "", nil
+		}
+		return e.decided(ctx, &analyzer.Decision{NextAction: analyzer.ActionNone, ExitReason: EndBudget})
+	}
 	if d := e.Analyzer.Precheck(); d != nil {
 		e.logf("next: %s%s", d.NextAction, describe(d))
 		return e.decided(ctx, d)

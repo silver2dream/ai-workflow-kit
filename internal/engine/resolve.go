@@ -40,6 +40,8 @@ type ResolveStep struct {
 	// without a role is the resolver's defaults.
 	Agents  AgentRunner
 	Profile agent.Profile
+	// Spent, when set, is told what each run of the resolver used.
+	Spent func(Spend)
 	// GHTimeout bounds each call to GitHub, GitTimeout each git command; 0
 	// is a minute and five minutes.
 	GHTimeout  time.Duration
@@ -355,6 +357,9 @@ func (r *resolution) round(ctx context.Context, round int, conflicted []string, 
 		return r.failed("the worktree could not be read: " + err.Error()), false
 	}
 	res := r.step.Agents.Run(ctx, env)
+	if r.step.Spent != nil {
+		r.step.Spent(SpendOf(r.lane.Issue, SpendResolver, env.Profile, res.Usage))
+	}
 	if ctx.Err() != nil {
 		return Transition{}, false
 	}
