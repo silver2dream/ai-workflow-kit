@@ -545,6 +545,7 @@
 - **一次派工的用量**：角色、backend、模型、時間、token（輸入、快取、輸出）、金額，以及金額是不是 backend 回報的。
   - 審查者、解衝突者：那一步所有 agent 呼叫的用量加總（`agent.Result.Usage`，含 schema 不符的重問）。
   - 執行者：Worker 結果的 `metrics`。原本只讀 Worker 自己的 log；Codex 與 Claude Code 的用量寫在它們每次嘗試自己的 log 裡（Codex 的 `turn.completed`、Claude Code 的 `result`），所以 Codex 執行者的結果一直沒有 token。改成加總這次派工每次嘗試的 log。
+  - 被停下的一步（暫停、取消、立即停止）也記：已經花掉的照樣算。
   - 合併、讀執行者結果不用 agent，沒有用量。
   - 金額是不是回報的：backend 是 Claude Code（它的 CLI 回報金額）或金額大於 0。
 - **帳本**：
@@ -558,7 +559,7 @@
   - 每一輪：這一輪的總和到了 `run_usd` 或 `run_minutes`，不再開始新的 agent（寫、審、解衝突）；在跑的做完，合併佇列照樣合併審查通過的（不花錢，也是「進行中的線收尾」）。之後整輪以新的原因 `budget_exhausted` 結束。
   - 每次派工：照舊是角色設定（`agents.reviewer`、`agents.resolver` 的 `usd`、`minutes`；執行者的時限）。
 - **看得到**：`engine.Look` 的每條線多它的用量；run 多這一輪的用量與上限。`awkit status` 的 run 那行寫這一輪用了多少（金額、分鐘）與上限；每條線寫它的用量，有金額不明的派工就說。
-- **結束的說法**：`budget_exhausted` 是「這一輪的預算用完了」，說到設定提高 `engine.budget` 或等下一輪。
+- **結束的說法**：`budget_exhausted` 是「這一輪的預算用完了」，說到設定提高 `engine.budget` 或等下一輪。它是 `awkit run` 認得的結束原因（`workflow.ValidExitReasons`），報告照實寫，不會變成 `error_exit`。
 
 ## 6. 線的狀態機
 
