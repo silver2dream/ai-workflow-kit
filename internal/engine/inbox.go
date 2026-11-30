@@ -90,7 +90,9 @@ func Send(root string, c Command) (Command, error) {
 
 // Pending are the commands in a project's inbox, oldest first. A file that
 // is not a command is given back with only its id, and Kind ""; one that
-// cannot be read now is left for the next time.
+// cannot be read now is left for the next time. A command answered already
+// is not given again: its file is taken out now. On Windows a file another
+// reader has open cannot be removed, and answer leaves it there.
 func Pending(root string) ([]Command, error) {
 	dir := filepath.Join(root, filepath.FromSlash(InboxDir))
 	entries, err := os.ReadDir(dir)
@@ -107,6 +109,10 @@ func Pending(root string) ([]Command, error) {
 			continue
 		}
 		id := strings.TrimSuffix(name, ".json")
+		if _, answered := ReplyOf(root, id); answered {
+			_ = os.Remove(filepath.Join(dir, name))
+			continue
+		}
 		var c Command
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {

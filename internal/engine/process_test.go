@@ -48,6 +48,19 @@ func TestInbox(t *testing.T) {
 	if pending, _ := Pending(root); len(pending) != 2 {
 		t.Errorf("the answered command is still in the inbox: %+v", pending)
 	}
+	// One whose file could not be taken out then (on Windows, as another
+	// reader had it open) is not given again, and is taken out now.
+	r, err = answer(root, second, Applied, "paused", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, filepath.FromSlash(InboxDir), second.ID+".json"), `{"kind":"pause","issue":12}`)
+	if pending, _ := Pending(root); len(pending) != 1 || pending[0].Kind != "" {
+		t.Errorf("an answered command is given again: %+v", pending)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(InboxDir), second.ID+".json")); !os.IsNotExist(err) {
+		t.Errorf("an answered command's file is left: %v", err)
+	}
 	if _, err := Send(root, Command{ID: "../out", Kind: CommandStop}); err == nil {
 		t.Error("a command whose id names a path")
 	}
@@ -175,7 +188,24 @@ func TestServe_RefusesWhatItDoesNotHave(t *testing.T) {
 // sets, then what a person set for the run. A command of a lane the run
 // takes up as it starts is taken once the lane is there.
 func TestServe_TheRunsParallel(t *testing.T) {
-	f := serveFixture(t, func(ctx context.Context) error { return nil })
+	// The Worker works until the stop is taken: a Worker done at once runs
+	// out of its tries before a slow poll takes the stop, and the run ends
+	// with nothing to do instead.
+	var root string
+	f := serveFixture(t, func(ctx context.Context) error {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+			if _, stopped := stopmark.Read(root); stopped {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+		return nil
+	})
+	root = f.e.Root
 	f.e.MaxParallel = 2
 	set, _ := Send(f.e.Root, Command{Kind: CommandParallel, Args: map[string]string{"parallel": "4"}})
 	note, _ := Send(f.e.Root, Command{Kind: CommandNote, Issue: 12, Args: map[string]string{"note": "Mind the clock."}, At: set.At.Add(time.Millisecond)})
