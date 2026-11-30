@@ -196,13 +196,35 @@ function StartDialog({ open, onClose, preset, onStarted }: { open: boolean; onCl
   const [scope, setScope] = useState<"all" | "one">(preset ? "one" : "all");
   const [issue, setIssue] = useState<number | undefined>(preset);
   const [busy, setBusy] = useState(false);
+  // What the dialog starts with is set as it opens; as the tickets come in,
+  // the one shown is the one started. A ticket asked for that cannot start
+  // alone (taken up since, or waiting for the person) is not started in its
+  // place: the dialog offers every ticket instead.
+  const numbers = choices.map((t) => t.number).join(",");
+  const opened = useRef(false);
   useEffect(() => {
-    if (open) {
-      setScope(preset ? "one" : "all");
-      setIssue(preset ?? choices[0]?.number);
+    if (!open) {
+      opened.current = false;
+      return;
     }
-    // The choices are read when the dialog opens, not as they change.
-  }, [open, preset]); // eslint-disable-line react-hooks/exhaustive-deps
+    const known = choices.length > 0;
+    const fits = (n?: number) => n !== undefined && choices.some((t) => t.number === n);
+    if (!opened.current) {
+      opened.current = true;
+      if (preset && (!known || fits(preset))) {
+        setScope("one");
+        setIssue(preset);
+      } else {
+        setScope("all");
+        setIssue(choices[0]?.number);
+      }
+      return;
+    }
+    if (known && !fits(issue)) {
+      if (preset && issue === preset) setScope("all");
+      setIssue(choices[0].number);
+    }
+  }, [open, preset, numbers]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function start() {
     setBusy(true);

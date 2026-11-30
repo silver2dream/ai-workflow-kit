@@ -143,8 +143,8 @@ export function LaneControls({ number, lane }: { number: number; lane: Lane }) {
       </div>
 
       <dl className="mt-4 grid gap-3 text-[14px]">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <dt className="w-24 shrink-0 font-bold">優先</dt>
+        <div className="grid gap-1.5 sm:flex sm:items-center sm:gap-3">
+          <dt className="shrink-0 font-bold sm:w-24">優先</dt>
           <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <select
               aria-label="優先"
@@ -162,8 +162,8 @@ export function LaneControls({ number, lane }: { number: number; lane: Lane }) {
             <span className="text-[12.5px] text-muted-foreground">數字小的先做，它等的工單也跟著先做；合併佇列也照這個順序。</span>
           </dd>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <dt className="w-24 shrink-0 font-bold">一起做</dt>
+        <div className="grid gap-1.5 sm:flex sm:items-center sm:gap-3">
+          <dt className="shrink-0 font-bold sm:w-24">一起做</dt>
           <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-2" data-group={group.join(",")}>
             {group.length > 0 ? (
               <>
@@ -191,8 +191,8 @@ export function LaneControls({ number, lane }: { number: number; lane: Lane }) {
             )}
           </dd>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <dt className="w-24 shrink-0 font-bold">合併</dt>
+        <div className="grid gap-1.5 sm:flex sm:items-center sm:gap-3">
+          <dt className="shrink-0 font-bold sm:w-24">合併</dt>
           <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {lane.hold ? (
               <>
