@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
@@ -26,14 +27,44 @@ const ByUser = "user_stopped"
 // Path returns the marker's path in the project at root.
 func Path(root string) string { return layout.In(root, File) }
 
-// Write puts the marker there, saying who asked for the stop and why.
+// Write puts the marker there, saying who asked for the stop and why. It is
+// there whole or not at all: a run that reads it as it is written would
+// read no reason (one written by hand) and end for another. On Windows a
+// marker being read cannot be replaced (access denied, or in use): it is
+// tried again a while, as the reader is done at once.
 func Write(root, by, reason string) error {
 	path := Path(root)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(fmt.Sprintf("STOP requested by %s\nReason: %s\n", by, reason)), 0o644)
+	tmp, err := os.CreateTemp(dir, ".STOP-*")
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(tmp, "STOP requested by %s\nReason: %s\n", by, reason)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		for try := 1; ; try++ {
+			if err = os.Rename(tmp.Name(), path); err == nil || try == renameTries {
+				break
+			}
+			time.Sleep(renameWait)
+		}
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	return err
 }
+
+// How often, and how far apart, a marker being read is tried again.
+const (
+	renameTries = 100
+	renameWait  = 10 * time.Millisecond
+)
 
 // Read says whether the marker is there, and the reason it carries. A marker
 // made by hand carries none.

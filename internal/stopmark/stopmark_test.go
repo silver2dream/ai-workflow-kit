@@ -63,3 +63,39 @@ func TestWriteReadClear(t *testing.T) {
 		t.Error("the marker is still there after Clear")
 	}
 }
+
+// A run that reads the marker while it is written reads it whole: never a
+// marker without its reason. And no part of a write is left beside it.
+func TestWrite_ReadWhileWritten(t *testing.T) {
+	root := t.TempDir()
+	if err := Write(root, "awkit stop", ByUser); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 100; i++ {
+			if err := Write(root, "the engine's inbox", ByUser); err != nil {
+				t.Errorf("Write: %v", err)
+				return
+			}
+		}
+	}()
+	for reading := true; reading; {
+		select {
+		case <-done:
+			reading = false
+		default:
+		}
+		if reason, present := Read(root); present && reason != ByUser {
+			t.Fatalf("read as it was written: %q", reason)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Dir(Path(root)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "STOP" {
+		t.Errorf("beside the marker: %v", entries)
+	}
+}
