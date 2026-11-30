@@ -2,7 +2,10 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +32,10 @@ func openTickets(ctx context.Context, label, state, fields string) ([]byte, erro
 func TestLanes_WithoutARun(t *testing.T) {
 	s, root, base := added(t, openTickets)
 	now := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	// The last run ended: none goes, and none is asked.
+	s.opts.StopWait = 50 * time.Millisecond
+	run, _ := json.Marshal(engine.RunInfo{PID: os.Getpid(), Host: "here", Started: now.Add(-time.Hour), Beat: now.Add(-time.Minute), Ended: now.Add(-time.Minute), Reason: "needs_human_review"})
+	write(t, root, filepath.ToSlash(engine.RunFile), string(run))
 	writeLane(t, root, engine.Lane{Issue: 12, State: engine.Implementing, Since: now})
 	writeLane(t, root, engine.Lane{Issue: 13, State: engine.Ready, Since: now})
 	writeLane(t, root, engine.Lane{Issue: 14, State: engine.Merged, Since: now})
