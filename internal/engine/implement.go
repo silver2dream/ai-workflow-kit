@@ -158,10 +158,11 @@ func (w *WorkerSteps) Implement(ctx context.Context, lane Lane) (Transition, err
 	}
 	started := w.now()
 	out, err := w.dispatch(ctx, opts)
+	// What it used counts, stopped or not.
+	w.spent(lane.Issue, started)
 	if ctx.Err() != nil {
 		return Transition{}, ctx.Err()
 	}
-	w.spent(lane.Issue, started)
 	if err != nil {
 		return w.failed(lane, "the Worker could not be dispatched: "+err.Error()), nil
 	}

@@ -267,6 +267,30 @@ func TestWorkerSteps_TheSpend(t *testing.T) {
 	}
 }
 
+// A Worker stopped as it works used what it used: it counts.
+func TestWorkerSteps_TheSpendOfAStoppedWorker(t *testing.T) {
+	f := newEngineFixture(t, task(12))
+	tw := withTheWorker(f, 0, 0)
+	w := tw.steps()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w.dispatch = func(context.Context, worker.DispatchOptions) (*worker.DispatchOutput, error) {
+		cancel()
+		return nil, context.Canceled
+	}
+	var told []Spend
+	w.Spent, w.Backend = func(s Spend) { told = append(told, s) }, "codex"
+	w.result = func(string, int) (*worker.IssueResult, error) {
+		return &worker.IssueResult{TimestampUTC: tw.clock.Format(time.RFC3339), Metrics: worker.ResultMetrics{DurationSeconds: 90}}, nil
+	}
+	if _, err := w.Implement(ctx, Lane{Issue: 12, State: Implementing}); err == nil {
+		t.Fatal("a stopped Worker's step ended well")
+	}
+	if len(told) != 1 || told[0].DurationMS != 90000 {
+		t.Errorf("told %+v", told)
+	}
+}
+
 // The run file keeps the run's spend; the view gives each lane its ticket's
 // spend, and the budgets.
 func TestServe_TheRunsSpend(t *testing.T) {
