@@ -593,7 +593,7 @@ func TestPrintStatus_TheSpend(t *testing.T) {
 			Budget: config.Budget{RunUSD: 5, RunMinutes: 60, LaneMinutes: 30},
 			Limits: engine.Limits{Failures: 3, Reviews: 3, Conflicts: 3, Checks: 3},
 			Lanes: []engine.LaneView{
-				{Lane: engine.Lane{Issue: 5, State: engine.Paused, Resume: engine.Reviewing, Why: engine.WhyBudget, Note: "its ticket reached its budget: its agents ran 40 of the 30 minutes they may", Since: at},
+				{Lane: engine.Lane{Issue: 5, State: engine.Paused, Resume: engine.Reviewing, Why: engine.WhyBudget, Note: "its ticket reached its budget: its agents ran 40 minutes of the 30 minutes they may", Since: at},
 					Spent: &engine.Spent{Runs: 1, DurationMS: 40 * 60000, InputTokens: 613_166, OutputTokens: 2_447, Unknown: 1}},
 				{Lane: engine.Lane{Issue: 6, State: engine.Reviewing, Since: at}, Spent: &engine.Spent{Runs: 1, DurationMS: 20_000, CostUSD: 0.2}},
 			},
@@ -602,8 +602,8 @@ func TestPrintStatus_TheSpend(t *testing.T) {
 	out := statusText(view)
 	for _, want := range []string{
 		"          this run: $0.45, 25 minutes, 1.2M tokens in and 4k out; the cost of 2 runs is not known (Codex reports none) (budget $5.00, 60 minutes)\n",
-		"          paused by the engine: its ticket's agents spent what its budget allows (its ticket reached its budget: its agents ran 40 of the 30 minutes they may)\n",
-		"          agents: $0.00, 40 minutes, 613k tokens in and 2k out; the cost of 1 run is not known (Codex reports none) (budget 30 minutes)\n",
+		"          paused by the engine: its ticket's agents spent what its budget allows (its ticket reached its budget: its agents ran 40 minutes of the 30 minutes they may)\n",
+		"          agents: cost not known (Codex reports none), 40 minutes, 613k tokens in and 2k out (budget 30 minutes)\n",
 		"          agents: $0.20, under a minute (budget 30 minutes)\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -623,5 +623,11 @@ func TestPrintStatus_TheSpend(t *testing.T) {
 	}
 	if got := budgetOf(0, 0); got != "" {
 		t.Errorf("no budget: %q", got)
+	}
+	if got := budgetOf(0, 1); got != " (budget 1 minute)" {
+		t.Errorf("a budget of a minute: %q", got)
+	}
+	if got := budgetOf(0.5, 2.5); got != " (budget $0.50, 2.5 minutes)" {
+		t.Errorf("a budget of fractions: %q", got)
 	}
 }

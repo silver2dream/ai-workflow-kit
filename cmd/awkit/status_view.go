@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -414,11 +415,16 @@ func printLanes(w io.Writer, v statusView) {
 // spentWords say what agents used: their cost of what was reported, their
 // minutes, their tokens, and the runs whose cost is not known.
 func spentWords(s engine.Spent) string {
-	words := fmt.Sprintf("$%.2f, %s", s.CostUSD, minutesWords(s.Minutes()))
+	cost := fmt.Sprintf("$%.2f", s.CostUSD)
+	if s.Unknown > 0 && s.Unknown == s.Runs {
+		// None was reported: it did not cost $0.
+		cost = "cost not known (Codex reports none)"
+	}
+	words := cost + ", " + minutesWords(s.Minutes())
 	if s.InputTokens > 0 || s.OutputTokens > 0 {
 		words += fmt.Sprintf(", %s tokens in and %s out", tokens(s.InputTokens), tokens(s.OutputTokens))
 	}
-	if s.Unknown > 0 {
+	if s.Unknown > 0 && s.Unknown < s.Runs {
 		words += fmt.Sprintf("; the cost of %d run%s is not known (Codex reports none)", s.Unknown, plural(s.Unknown))
 	}
 	return words
@@ -450,7 +456,11 @@ func budgetOf(usd, minutes float64) string {
 		parts = append(parts, fmt.Sprintf("$%.2f", usd))
 	}
 	if minutes > 0 {
-		parts = append(parts, fmt.Sprintf("%.0f minutes", minutes))
+		unit := "minutes"
+		if minutes == 1 {
+			unit = "minute"
+		}
+		parts = append(parts, strconv.FormatFloat(minutes, 'f', -1, 64)+" "+unit)
 	}
 	if len(parts) == 0 {
 		return ""

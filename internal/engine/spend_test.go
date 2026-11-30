@@ -36,9 +36,11 @@ func TestSpent(t *testing.T) {
 		{0, 0, ""},
 		{0.25, 0, "it spent $0.25 of the $0.25 it may"},
 		{0.26, 0, ""},
-		{0, 5, "its agents ran 5 of the 5 minutes they may"},
+		{0, 5, "its agents ran 5 minutes of the 5 minutes they may"},
 		{0, 6, ""},
-		{1, 4, "its agents ran 5 of the 4 minutes they may"},
+		{1, 4, "its agents ran 5 minutes of the 4 minutes they may"},
+		{0, 1, "its agents ran 5 minutes of the 1 minute they may"},
+		{0, 2.5, "its agents ran 5 minutes of the 2.5 minutes they may"},
 	} {
 		if got := over(s, c.usd, c.minutes); got != c.want {
 			t.Errorf("over $%v, %v minutes: %q, want %q", c.usd, c.minutes, got, c.want)
@@ -56,8 +58,12 @@ func TestSpent(t *testing.T) {
 	if sp != (Spend{Issue: 7, Role: SpendReviewer, Backend: "claude-code", Model: "opus", DurationMS: 14105, InputTokens: 21286, CachedTokens: 31720, OutputTokens: 1208, CostUSD: 0.2, CostKnown: true}) {
 		t.Errorf("spend of a run: %+v", sp)
 	}
-	words := budgetWords(Spent{DurationMS: 31 * minute, CostUSD: 1.5, Unknown: 2}, config.Budget{LaneUSD: 2, LaneMinutes: 30})
+	words := budgetWords(Spent{Runs: 3, DurationMS: 31 * minute, CostUSD: 1.5, Unknown: 2}, config.Budget{LaneUSD: 2, LaneMinutes: 30})
 	if words != "AI 跑了 31 分鐘（上限 30 分鐘），花了 $1.50（上限 $2.00），另有 2 次的金額不明" {
+		t.Errorf("words: %s", words)
+	}
+	// None reported its cost: it did not cost $0.
+	if words := budgetWords(Spent{Runs: 1, DurationMS: 3 * minute, Unknown: 1}, config.Budget{LaneMinutes: 1}); words != "AI 跑了 3 分鐘（上限 1 分鐘），金額不明（Codex 不回報金額）" {
 		t.Errorf("words: %s", words)
 	}
 }
@@ -157,10 +163,10 @@ func TestEngine_TheLanesBudget(t *testing.T) {
 		t.Fatalf("ended %q, %v\n%s", r.end, r.err, p.log.String())
 	}
 	l := p.lane(1)
-	if l.State != Paused || l.Resume != Reviewing || l.Why != WhyBudget || !strings.Contains(l.Note, "its agents ran 40 of the 30 minutes they may") {
+	if l.State != Paused || l.Resume != Reviewing || l.Why != WhyBudget || !strings.Contains(l.Note, "its agents ran 40 minutes of the 30 minutes they may") {
 		t.Fatalf("paused by its budget: %+v", l)
 	}
-	if c := p.comments(); !strings.Contains(c, "#1 ## AWK：這張工單的預算到了，先暫停\n\nAI 跑了 40 分鐘（上限 30 分鐘），花了 $0.00") || !strings.Contains(c, "awkit lane resume 1") {
+	if c := p.comments(); !strings.Contains(c, "#1 ## AWK：這張工單的預算到了，先暫停\n\nAI 跑了 40 分鐘（上限 30 分鐘），金額不明（Codex 不回報金額）。") || !strings.Contains(c, "awkit lane resume 1") {
 		t.Errorf("comments: %s", c)
 	}
 

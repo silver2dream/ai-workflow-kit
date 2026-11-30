@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -156,9 +157,17 @@ func over(s Spent, usd, minutes float64) string {
 	case usd > 0 && s.CostUSD >= usd:
 		return fmt.Sprintf("it spent $%.2f of the $%.2f it may", s.CostUSD, usd)
 	case minutes > 0 && s.Minutes() >= minutes:
-		return fmt.Sprintf("its agents ran %.0f of the %.0f minutes they may", s.Minutes(), minutes)
+		return fmt.Sprintf("its agents ran %s of the %s they may", minutesOf(math.Round(s.Minutes())), minutesOf(minutes))
 	}
 	return ""
+}
+
+// minutesOf says a number of minutes: "1 minute", "40 minutes", "1.5 minutes".
+func minutesOf(m float64) string {
+	if m == 1 {
+		return "1 minute"
+	}
+	return strconv.FormatFloat(m, 'f', -1, 64) + " minutes"
 }
 
 // laneBudget pauses a lane whose ticket's spend reached the lane's budget,
@@ -202,10 +211,14 @@ func budgetWords(s Spent, b config.Budget) string {
 		minutes += fmt.Sprintf("（上限 %.0f 分鐘）", b.LaneMinutes)
 	}
 	cost := fmt.Sprintf("花了 $%.2f", s.CostUSD)
+	if s.Unknown > 0 && s.Unknown == s.Runs {
+		// None was reported: it did not cost $0.
+		cost = "金額不明（Codex 不回報金額）"
+	}
 	if b.LaneUSD > 0 {
 		cost += fmt.Sprintf("（上限 $%.2f）", b.LaneUSD)
 	}
-	if s.Unknown > 0 {
+	if s.Unknown > 0 && s.Unknown < s.Runs {
 		cost += fmt.Sprintf("，另有 %d 次的金額不明", s.Unknown)
 	}
 	return minutes + "，" + cost
