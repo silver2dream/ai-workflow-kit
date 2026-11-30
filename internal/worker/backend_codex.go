@@ -64,8 +64,11 @@ func (b *CodexBackend) Execute(ctx context.Context, opts BackendOptions) Backend
 			opts.Trace.StepStart(fmt.Sprintf("codex_exec_attempt_%d", attempt))
 		}
 
+		// The log is appended to: an attempt reads what it wrote.
+		from := logSize(logFile)
 		exitCode := runCodexAttempt(ctx, cmdArgs, opts, logFile)
 		result.ExitCode = exitCode
+		result.Usage.Add(ScanUsageFromLogSince(logFile, from))
 		result.Attempts = attempt
 
 		if opts.Trace != nil {

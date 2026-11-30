@@ -112,8 +112,11 @@ func (b *ClaudeCodeBackend) Execute(ctx context.Context, opts BackendOptions) Ba
 			opts.Trace.StepStart(fmt.Sprintf("claude_exec_attempt_%d", attempt))
 		}
 
+		// The log is appended to: an attempt reads what it wrote.
+		from := logSize(logFile)
 		exitCode := b.runAttempt(ctx, opts, logFile, args)
 		result.ExitCode = exitCode
+		result.Usage.Add(ScanUsageFromLogSince(logFile, from))
 		result.Attempts = attempt
 
 		if opts.Trace != nil {

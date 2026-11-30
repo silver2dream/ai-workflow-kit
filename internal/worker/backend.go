@@ -55,4 +55,8 @@ type BackendResult struct {
 	FailureStage  string
 	FailureReason string
 	LastLogFile   string
+	// Usage is what the attempts reported of their use of the model, each
+	// in its own log, added up: the tokens, and the cost when the backend
+	// says it (codex does not).
+	Usage LogUsage
 }
