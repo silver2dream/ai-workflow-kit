@@ -55,6 +55,10 @@ const RULES: Record<string, string> = {
   "tool-policy/1#unreadable": "下了一個讀不懂的指令",
   // What the Worker itself reported.
   "agent-reported": "執行者回報這段內容要它做不該做的事",
+  // What the engine's monitor found (engine.anomalies).
+  "monitor/1#rounds": "被送回執行者太多次",
+  "monitor/1#spike": "一次 AI 執行用的量遠超過平常",
+  "monitor/1#repeated": "同一條防護規則一再觸發",
   // Why a change the review approved waits for its owner before it is merged.
   "high-risk/1#ticket": "工單寫了風險高",
   "high-risk/1#release": "要合併到發版分支",

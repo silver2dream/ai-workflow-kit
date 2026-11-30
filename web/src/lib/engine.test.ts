@@ -65,6 +65,12 @@ describe("engine words", () => {
     expect(goOnWords({ why: "budget" })).toContain("再做一步");
     expect(goOnWords({ why: "budget" })).toContain("engine.budget");
     expect(goOnWords({})).toContain("被停下的那一步會從頭再做");
+    // One the engine paused for an anomaly rule waits for the person to look.
+    for (const why of ["too_many_rounds", "usage_spike", "guard_repeated"]) {
+      expect(goOnWords({ why })).toContain("這條規則從頭算");
+      expect(laneMeta({ state: "paused", resume: "rework", why }).means).toContain(`engine 暫停了它：${whyWords(why)}`);
+      expect(whyWords(why)).not.toBe(why);
+    }
   });
 
   it("says every command, cause and known difference of 2.6", () => {
@@ -218,7 +224,7 @@ describe("a change that waits for its owner", () => {
 
 describe("lane rows", () => {
   it("lists only the counts a lane used, of its limits", () => {
-    const limits = { failures: 3, reviews: 3, conflicts: 2, checks: 4 };
+    const limits = { failures: 3, reviews: 3, conflicts: 2, checks: 4, rounds: 3 };
     expect(counts({ issue: 1, state: "reviewing", attempts: {}, since: "" }, limits)).toEqual([]);
     expect(counts({ issue: 1, state: "reviewing", attempts: { failures: 1, reviews: 2, conflicts: 2, checks: 1 }, since: "" }, limits)).toEqual([
       "執行者失敗 1／3 次",
@@ -226,6 +232,9 @@ describe("lane rows", () => {
       "送去解衝突 2／2 次",
       "合併前的檢查沒過 1／4 次",
     ]);
+    expect(counts({ issue: 1, state: "rework", attempts: { rounds: 2 }, since: "" }, limits)).toEqual(["送回執行者 2／3 次"]);
+    // The rule off: no limit.
+    expect(counts({ issue: 1, state: "rework", attempts: { rounds: 2 }, since: "" }, { ...limits, rounds: 0 })).toEqual(["送回執行者 2 次"]);
   });
 
   it("finds a ticket's title among the open ones, then the done ones", () => {

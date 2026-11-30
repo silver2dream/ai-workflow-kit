@@ -176,6 +176,9 @@ export const WHY: Record<string, string> = {
   check_max_retries: "合併前的檢查（測試或 CI）沒過，退回重做的次數用完了。",
   maintainer_feedback: "維護者在 PR 上的意見還沒處理，執行者上一輪也沒有為它推修改。",
   budget: "這張工單的 AI 用量到了它的預算",
+  too_many_rounds: "這張工單被送回執行者的次數超過異常規則的上限",
+  usage_spike: "有一次 AI 執行用的量遠超過平常",
+  guard_repeated: "同一條防護規則在好幾個步驟裡都擋下或標記了 AI 的動作",
 };
 
 export function whyWords(why?: string): string {
@@ -185,10 +188,15 @@ export function whyWords(why?: string): string {
 
 /** goOnWords says how a paused lane goes on: one the person paused, after what they correct; one the engine paused for its budget, a step at a time. */
 export function goOnWords(lane: Pick<Lane, "why">): string {
-  return lane.why === "budget"
-    ? "按「接著做」讓它再做一步；那一步做完仍超過預算，就再暫停。要讓它一路做完，把專案設定的 engine.budget 調高。"
-    : "要修正的地方處理好之後按「接著做」；被停下的那一步會從頭再做，用的是最新的工單與說明。";
+  if (lane.why === "budget") return "按「接著做」讓它再做一步；那一步做完仍超過預算，就再暫停。要讓它一路做完，把專案設定的 engine.budget 調高。";
+  if (lane.why && ANOMALIES.has(lane.why)) {
+    return "engine 覺得這張工單不對勁，停下來等你看：工單 issue 上的留言說了發現什麼、要看哪裡。看過之後按「接著做」，這條規則從頭算；要改做法，先「補說明」。";
+  }
+  return "要修正的地方處理好之後按「接著做」；被停下的那一步會從頭再做，用的是最新的工單與說明。";
 }
+
+/** The whys of a lane the engine paused for an anomaly rule (engine.anomalies). */
+const ANOMALIES = new Set(["too_many_rounds", "usage_spike", "guard_repeated"]);
 
 /** tokenWords says a count of tokens shortly: 613k, 1.2M. */
 export function tokenWords(n: number): string {
