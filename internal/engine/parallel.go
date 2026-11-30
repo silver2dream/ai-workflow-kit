@@ -276,23 +276,15 @@ func (e *Engine) round(ctx context.Context, ended chan<- stepEnd) (string, error
 		return e.decided(ctx, d)
 	}
 	// What the run's agents used may reach its budget: no agent starts, and
-	// what runs ends; the merge queue goes on merging what was approved,
-	// which spends nothing (design.md §5.10). The round decides as ever: the
-	// run ends for its budget where an agent would start, and as it would
-	// (all done, a ticket for a person) where none would.
+	// what runs ends; the merge queue, first of the lanes in hand, goes on
+	// merging what was approved, which spends nothing (design.md §5.10). The
+	// round decides as ever: the run ends for its budget where an agent would
+	// start, and as it would (all done, a ticket for a person) where none
+	// would.
 	spent := e.runBudget()
-	if spent != "" {
-		if !e.budgetSaid {
-			e.budgetSaid = true
-			e.logf("the run's budget is reached: %s", spent)
-		}
-		if d := e.queued(); d != nil && d.NextAction == ActionMerge && e.canStart(d) {
-			e.logf("next: %s%s", d.NextAction, describe(d))
-			if err := e.start(ctx, d, ended); err != nil {
-				return "error_exit", err
-			}
-			return "", nil
-		}
+	if spent != "" && !e.budgetSaid {
+		e.budgetSaid = true
+		e.logf("the run's budget is reached: %s", spent)
 	}
 	r := &roundState{mergeable: e.mergeability()}
 	for {
