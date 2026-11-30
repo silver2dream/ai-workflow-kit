@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, PageHead, Panel, PanelHead, Problem } from "@/components/bits";
 import { useProject } from "@/app/project";
-import { api, type EngineStep, type RunLog, type StopView } from "@/lib/api";
+import { api, ApiError, type EngineStep, type RunLog, type StopView } from "@/lib/api";
 import { endedWords, startable, stepWords, workingSteps } from "@/lib/engine";
+import { laneRefusedWords, laneSentWords, MAX_PARALLEL } from "@/lib/lanes";
 import { useResource } from "@/lib/resource";
 import { href } from "@/lib/router";
 import { cn } from "@/lib/utils";
@@ -140,6 +141,51 @@ function Output({ going, target, prefer }: { going: boolean; target?: number; pr
         </>
       )}
     </Panel>
+  );
+}
+
+/** Parallel sets how many steps the run that goes runs at once: for this run only. */
+function Parallel({ now }: { now: number }) {
+  const { project, engine } = useProject();
+  const [busy, setBusy] = useState(false);
+  const pending = (engine.data?.pending ?? []).find((c) => c.kind === "set_parallel");
+  async function set(n: number) {
+    setBusy(true);
+    try {
+      const sent = await api.setParallel(project.id, n);
+      const said = laneSentWords("set_parallel", [], sent, n);
+      toast.success(said.title, { description: said.description });
+    } catch (e) {
+      const said = e instanceof Error ? e.message : String(e);
+      toast.error("改不了", { description: e instanceof ApiError && e.status === 409 ? laneRefusedWords(said) : said });
+    } finally {
+      setBusy(false);
+      engine.reload();
+    }
+  }
+  const choices = Array.from({ length: Math.max(MAX_PARALLEL, now) }, (_, i) => i + 1);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[14px]" data-parallel={now}>
+      <label className="flex items-center gap-2 font-bold">
+        同時做幾件事
+        <select
+          aria-label="同時做幾件事"
+          value={now}
+          disabled={busy || !!pending}
+          onChange={(e) => set(Number(e.target.value))}
+          className="h-8 rounded-md border border-input bg-card px-2 text-[14px] font-normal tnum"
+        >
+          {choices.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="text-[12.5px] text-muted-foreground">
+        {pending ? `改成 ${pending.args?.parallel ?? "?"} 了，等 engine 收下。` : "只改這一輪；以後的預設在設定頁的「同時做幾件事」。"}
+      </span>
+    </div>
   );
 }
 
@@ -338,6 +384,7 @@ export function RunPage({ preset }: { preset?: number }) {
                               : "主控在看下一步要做什麼。"}
                     </p>
                   )}
+                  {view?.going && !winding && view.run?.parallel ? <Parallel now={view.run.parallel} /> : null}
                   <div className="flex flex-wrap gap-2">
                     {!winding && (
                       <Button variant="outline" onClick={() => stop(false)} disabled={busy}>

@@ -1,10 +1,10 @@
-import { ListChecks, ShieldAlert } from "lucide-react";
+import { Inbox, ListChecks, ShieldAlert } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Empty, Panel, PanelHead, Problem, Tag } from "@/components/bits";
 import { useProject } from "@/app/project";
 import { useTicketSheet } from "@/app/ticket-sheet";
 import type { EngineView, Lane } from "@/lib/api";
-import { approvalHow, laneMeta, stepWords, whyWords } from "@/lib/engine";
+import { approvalHow, byWords, commandWords, laneMeta, personWords, stepWords, whyWords } from "@/lib/engine";
 import { isHighRisk, ruleWords, sourceWords } from "@/lib/guard";
 import { titleOf } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,7 @@ function LaneRow({ lane, view }: { lane: Lane; view: EngineView }) {
   const doing = lane.step ? stepWords(lane.step) : "";
   const over = lane.state === "merged" || lane.state === "completed" || lane.state === "cancelled";
   const verdict = lane.verdict;
+  const set = personWords(lane, view.lanes);
   return (
     <li>
       <button
@@ -37,12 +38,19 @@ function LaneRow({ lane, view }: { lane: Lane; view: EngineView }) {
         onClick={() => open(lane.issue)}
         className={cn(
           "grid w-full gap-1.5 px-5 py-3.5 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none",
-          (lane.state === "needs_you" || lane.state === "awaiting_approval") && "bg-signal/10 hover:bg-signal/15",
+          (lane.state === "needs_you" || lane.state === "awaiting_approval" || lane.state === "paused" || (lane.state === "queued" && lane.hold)) &&
+            "bg-signal/10 hover:bg-signal/15",
         )}
+        data-lane={lane.issue}
       >
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span className="text-[13px] font-extrabold text-ink2 tnum">工單 #{lane.issue}</span>
           <Tag tone={meta.tone}>{meta.label}</Tag>
+          {set.map((w) => (
+            <Tag key={w} tone="muted">
+              {w}
+            </Tag>
+          ))}
           {lane.pr ? <span className="text-[13px] text-muted-foreground tnum">PR #{lane.pr}</span> : null}
           {lane.since && (
             <time dateTime={lane.since} title={new Date(lane.since).toLocaleString()} className="ml-auto text-[12.5px] text-muted-foreground tnum">
@@ -63,10 +71,18 @@ function LaneRow({ lane, view }: { lane: Lane; view: EngineView }) {
             </span>
           </div>
         )}
+        {lane.state === "paused" && (
+          <div className="text-[14px] leading-snug">
+            <b>暫停中。</b>
+            {meta.means}
+            <span className="mt-0.5 block text-[12.5px] text-muted-foreground">點開這張工單就能接著做、補說明或取消。</span>
+          </div>
+        )}
         {lane.state === "needs_you" && (
           <div className="text-[14px] leading-snug">
             <b>需要你。</b>
             {whyWords(lane.why) || meta.means}
+            <span className="mt-0.5 block text-[12.5px] text-muted-foreground">點開這張工單，處理好就能接著做；也可以補說明或取消。</span>
             {/* What a guardrail stopped is said by its verdict, below. */}
             {lane.note && !(verdict && lane.why?.startsWith("guard_")) && (
               <span className="mt-0.5 block text-[12.5px] text-muted-foreground">engine 的說明：{lane.note}</span>
@@ -137,6 +153,25 @@ export function Lanes() {
             <LaneRow key={lane.issue} lane={lane} view={view} />
           ))}
         </ul>
+      )}
+      {view.pending.length > 0 && (
+        <div className="border-t border-border px-5 py-3" data-inbox={view.pending.length}>
+          <div className="flex items-center gap-2 text-[13.5px] font-bold">
+            <Inbox className="size-4 text-muted-foreground" aria-hidden />
+            送出了、engine 還沒收下的
+          </div>
+          <ul className="mt-1.5 grid gap-1 text-[13.5px]">
+            {view.pending.map((c) => (
+              <li key={c.id} className="flex flex-wrap gap-x-2">
+                <span>{commandWords(c)}</span>
+                <span className="text-muted-foreground">
+                  {byWords(c.by)} · {when(c.at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {!view.going && <p className="mt-1.5 text-[12.5px] text-muted-foreground">現在沒有在工作：開始工作之後，engine 一開始就會收下。</p>}
+        </div>
       )}
       {view.earlier > 0 && (
         <p className="border-t border-border px-5 py-3 text-[13px] text-muted-foreground">

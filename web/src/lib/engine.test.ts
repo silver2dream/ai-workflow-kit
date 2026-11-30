@@ -1,6 +1,30 @@
 import { describe, expect, it } from "vitest";
 import type { Decision, EngineView, Lane, LaneState, Ticket } from "./api";
-import { approvalHow, approvalWhy, awaitingApproval, decisionWords, endedWords, KNOWN, laneMeta, LANES, runEndWords, startable, stepWords, WHY, whyWords, workingSteps } from "./engine";
+import {
+  approvalHow,
+  approvalWhy,
+  awaitingApproval,
+  byWords,
+  CAUSES,
+  commandWords,
+  COMMANDS,
+  decisionWords,
+  endedWords,
+  groupOf,
+  KNOWN,
+  laneMeta,
+  laneOf,
+  LANES,
+  letGo,
+  live,
+  personWords,
+  runEndWords,
+  startable,
+  stepWords,
+  WHY,
+  whyWords,
+  workingSteps,
+} from "./engine";
 import { titleOf } from "./tickets";
 import { counts } from "@/pages/run/Lanes";
 
@@ -12,7 +36,7 @@ describe("engine words", () => {
     for (const s of states) {
       expect(LANES[s].label, s).toBeTruthy();
       expect(LANES[s].means, s).toBeTruthy();
-      expect(LANES[s].tone === "signal", s).toBe(s === "needs_you" || s === "awaiting_approval");
+      expect(LANES[s].tone === "signal", s).toBe(s === "needs_you" || s === "awaiting_approval" || s === "paused");
     }
     expect(laneMeta({ state: "resolving", resolve: "conflict" }).label).toBe("PR 有衝突");
     expect(laneMeta({ state: "resolving", resolve: "rebase" }).label).toBe("PR 落後了");
@@ -25,6 +49,46 @@ describe("engine words", () => {
     expect(laneMeta({ state: "queued", queue: 3 }).label).toBe("排隊合併，第 3 個");
     expect(laneMeta({ state: "queued", queue: 3 }).means).toContain("前面還有 2 個");
     expect(laneMeta({ state: "queued" }).label).toBe("排隊合併");
+    // One the person holds says so, wherever it is in the queue; one they
+    // paused says where it was.
+    expect(laneMeta({ state: "queued", queue: 1, hold: true })).toMatchObject({ label: "先別合併", tone: "signal" });
+    expect(laneMeta({ state: "reviewing", hold: true }).label).toBe("審查中");
+    expect(laneMeta({ state: "paused", resume: "resolving", resolve: "rebase" }).means).toBe("你把它暫停了（暫停前：PR 落後了）。接著做之前，engine 不碰它。");
+    expect(laneMeta({ state: "paused" }).means).toBe(LANES.paused.means);
+  });
+
+  it("says every command, cause and known difference of 2.6", () => {
+    for (const kind of ["pause", "resume", "cancel", "note", "priority", "pin", "unpin", "hold_merge", "release_merge", "set_parallel", "approve", "reject"]) {
+      expect(COMMANDS[kind], kind).toBeTruthy();
+    }
+    for (const cause of ["interrupted", "pinned", "unpinned", "held", "hold_released"]) {
+      expect(CAUSES[cause], cause).toBeTruthy();
+    }
+    expect(KNOWN.paused && KNOWN.lane_stop).toBeTruthy();
+    expect(byWords("awkit lane")).toBe("終端機");
+    expect(commandWords({ kind: "pause", issue: 5 })).toBe("工單 #5：暫停");
+    expect(commandWords({ kind: "priority", issue: 5, args: { priority: "2" } })).toBe("工單 #5：優先 2");
+    expect(commandWords({ kind: "priority", issue: 5, args: { priority: "0" } })).toBe("工單 #5：拿掉優先");
+    expect(commandWords({ kind: "pin", args: { issues: "3,5" } })).toBe("#3、#5：一起做");
+    expect(commandWords({ kind: "set_parallel", args: { parallel: "3" } })).toBe("同時做 3 件事");
+    expect(commandWords({ kind: "dance", issue: 5 })).toBe("工單 #5：dance");
+  });
+
+  it("says what the person set of a lane, and who is done with it", () => {
+    const at = "2026-11-30T09:00:00Z";
+    const lane = (issue: number, more: Partial<Lane> = {}): Lane => ({ issue, state: "ready", attempts: {}, since: at, ...more });
+    const lanes = [lane(3, { pinned: at, priority: 2 }), lane(5, { pinned: at }), lane(7, { pinned: at, state: "merged" }), lane(8, { pinned: "2026-11-30T10:00:00Z", hold: true }), lane(9, { hold: true, state: "merged" })];
+    expect(groupOf(lanes[0], lanes)).toEqual([5]);
+    expect(personWords(lanes[0], lanes)).toEqual(["優先 2", "和 #5 一起做"]);
+    expect(personWords(lanes[3], lanes)).toEqual(["排在前面做", "先別合併"]);
+    expect(personWords(lanes[4], lanes)).toEqual([]);
+    expect(live(lanes[2])).toBe(false);
+    const view = { going: false, lanes, earlier: 0, limits: { failures: 3, reviews: 3, conflicts: 3 }, pending: [], replies: [] } as EngineView;
+    expect(laneOf(view, 5)?.issue).toBe(5);
+    expect(laneOf(view, 7)).toBeUndefined();
+    expect(letGo({ state: "queued", hold: true })).toEqual(["release_merge"]);
+    expect(letGo({ state: "queued" })).toEqual([]);
+    expect(letGo({ state: "paused" })).toEqual(["resume"]);
   });
 
   it("says why a lane needs the person, for every reason the engine has", () => {
@@ -106,17 +170,25 @@ describe("a change that waits for its owner", () => {
     const command = (kind: string, issue?: number) => ({ id: `c-${kind}-${issue}`, kind, issue, by: "the workbench", at: "" });
     const view: EngineView = {
       going: false,
-      lanes: [lane(7, "awaiting_approval"), lane(8, "awaiting_approval"), lane(9, "awaiting_approval"), lane(2, "needs_you")],
+      lanes: [
+        lane(7, "awaiting_approval"), lane(8, "awaiting_approval"), lane(9, "awaiting_approval"), lane(2, "needs_you"),
+        // Paused with its labels as they were: let go, or not; held in the
+        // queue, let go; and a resume of one that does not wait.
+        lane(10, "paused"), lane(11, "paused"), { ...lane(12, "queued"), hold: true }, lane(13, "needs_you"), lane(14, "ready"),
+      ],
       earlier: 0,
       limits: { failures: 3, reviews: 3, conflicts: 3 },
-      pending: [command("approve", 7), command("reject", 8), command("stop"), command("approve", 2)],
+      pending: [command("approve", 7), command("reject", 8), command("stop"), command("approve", 2), command("resume", 10), command("release_merge", 12), command("resume", 13), command("release_merge", 11)],
       replies: [],
     };
     const can = startable(view);
-    const shown = [ticket(1, "ready"), ticket(3, "rework"), ticket(4, "in_review"), ticket(7, "needs_you"), ticket(8, "needs_you"), ticket(9, "needs_you"), ticket(2, "needs_you")]
+    const shown = [
+      ticket(1, "ready"), ticket(3, "rework"), ticket(4, "in_review"), ticket(7, "needs_you"), ticket(8, "needs_you"), ticket(9, "needs_you"), ticket(2, "needs_you"),
+      ticket(10, "ready"), ticket(11, "ready"), ticket(12, "in_review"), ticket(13, "needs_you"), ticket(14, "ready"),
+    ]
       .filter(can)
       .map((t) => t.number);
-    expect(shown).toEqual([1, 3, 7, 8]);
+    expect(shown).toEqual([1, 3, 7, 8, 10, 12, 13, 14]);
     expect([ticket(1, "ready"), ticket(7, "needs_you")].filter(startable(undefined)).map((t) => t.number)).toEqual([1]);
   });
 });

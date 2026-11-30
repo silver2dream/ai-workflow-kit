@@ -2,7 +2,7 @@
 // person who does not write code reads. The server says it with the
 // engine's own names (internal/engine); they are put in words here, and a
 // name this page does not know is shown as it is.
-import type { Decision, EngineRun, EngineStep, EngineView, Lane, LaneState, Ticket } from "./api";
+import type { Decision, EngineCommand, EngineRun, EngineStep, EngineView, Lane, LaneState, Ticket } from "./api";
 import type { StageMeta } from "./words";
 
 /**
@@ -19,15 +19,77 @@ export function approvalWhy(waiting: Map<number, Lane>, issue: number): string |
   return waiting.has(issue) ? `等你核可：${LANES.awaiting_approval.means}` : undefined;
 }
 
+/** live says whether a lane is not over. */
+export function live(lane: Pick<Lane, "state">): boolean {
+  return lane.state !== "merged" && lane.state !== "completed" && lane.state !== "cancelled";
+}
+
+/** laneOf is the engine's lane of a ticket that is not over. */
+export function laneOf(view: EngineView | null | undefined, issue: number): Lane | undefined {
+  return (view?.lanes ?? []).find((l) => l.issue === issue && live(l));
+}
+
+/**
+ * letGo are the commands that let a lane that waits for the person go on, by
+ * what it waits for: its approval, a resume of a pause or of what needs them,
+ * the release of a hold in the merge queue. A lane that does not wait for
+ * them has none.
+ */
+export function letGo(lane: Pick<Lane, "state" | "hold">): string[] {
+  if (lane.state === "awaiting_approval") return ["approve", "reject"];
+  if (lane.state === "paused" || lane.state === "needs_you") return ["resume"];
+  if (lane.state === "queued" && lane.hold) return ["release_merge"];
+  return [];
+}
+
 /**
  * startable says which tickets a run limited to one can be given: ready to be
- * written, or sent back to be written again; and one whose change waits for
- * approval when the owner approved or returned it and no run took that yet.
+ * written, or sent back to be written again; and one that waits for the
+ * person (its approval, a pause, what needs them, a hold) once they let it
+ * go and no run took that yet. One that waits and was not let go is not:
+ * the run would find nothing to do with it.
  */
 export function startable(view: EngineView | null | undefined): (t: Ticket) => boolean {
-  const waiting = awaitingApproval(view);
-  const given = new Set((view?.pending ?? []).filter((c) => c.kind === "approve" || c.kind === "reject").map((c) => c.issue));
-  return (t) => t.stage === "ready" || t.stage === "rework" || (waiting.has(t.number) && given.has(t.number));
+  const pending = view?.pending ?? [];
+  return (t) => {
+    const lane = laneOf(view, t.number);
+    const waits = lane ? letGo(lane) : [];
+    if (waits.length > 0) return pending.some((c) => c.issue === t.number && waits.includes(c.kind));
+    return t.stage === "ready" || t.stage === "rework";
+  };
+}
+
+/** groupOf are the other tickets pinned in a lane's group, by number. */
+export function groupOf(lane: Pick<Lane, "issue" | "pinned">, lanes: Lane[]): number[] {
+  if (!lane.pinned) return [];
+  return lanes
+    .filter((l) => l.issue !== lane.issue && live(l) && l.pinned === lane.pinned)
+    .map((l) => l.issue)
+    .sort((a, b) => a - b);
+}
+
+/** personWords say what the person set of a lane: its priority, its group, its hold. */
+export function personWords(lane: Lane, lanes: Lane[]): string[] {
+  const out: string[] = [];
+  if (lane.priority) out.push(`優先 ${lane.priority}`);
+  if (lane.pinned) {
+    const with_ = groupOf(lane, lanes);
+    out.push(with_.length > 0 ? `和 ${with_.map((n) => `#${n}`).join("、")} 一起做` : "排在前面做");
+  }
+  if (lane.hold && live(lane)) out.push("先別合併");
+  return out;
+}
+
+/** commandWords say a command the engine has not taken yet: what of which ticket. */
+export function commandWords(c: Pick<EngineCommand, "kind" | "issue" | "args">): string {
+  const what = COMMANDS[c.kind] ?? c.kind;
+  if (c.kind === "pin" || c.kind === "unpin") {
+    const issues = (c.args?.issues ?? "").split(",").filter(Boolean).map((n) => `#${n}`).join("、");
+    return issues ? `${issues}：${what}` : what;
+  }
+  if (c.kind === "set_parallel") return `同時做 ${c.args?.parallel ?? "?"} 件事`;
+  if (c.kind === "priority") return `工單 #${c.issue}：${c.args?.priority === "0" ? "拿掉優先" : `優先 ${c.args?.priority ?? "?"}`}`;
+  return c.issue ? `工單 #${c.issue}：${what}` : what;
 }
 
 /** approvalHow says how a ticket whose change waits for approval is approved or returned: on its sheet, or in a terminal. */
@@ -50,12 +112,18 @@ export const LANES: Record<LaneState, StageMeta> = {
   merged: { label: "已合併", tone: "go", means: "審查通過，已經合併。" },
   completed: { label: "不用改", tone: "go", means: "執行者看過之後，發現不用改任何東西。" },
   needs_you: { label: "需要你", tone: "signal", means: "只有你能決定接下來怎麼辦。" },
-  paused: { label: "暫停", tone: "muted", means: "有人把它暫停了。" },
-  cancelled: { label: "取消了", tone: "muted", means: "工單被關掉，或拿掉了工作標籤，engine 不再做它。" },
+  paused: { label: "暫停", tone: "signal", means: "你把它暫停了：接著做之前，engine 不碰它。" },
+  cancelled: { label: "取消了", tone: "muted", means: "你取消了它，或工單在 GitHub 上被關掉、拿掉了工作標籤；engine 不再做它。" },
 };
 
 /** laneMeta is where a lane is, with what resolving does to its pull request and its place in the merge queue. */
-export function laneMeta(lane: Pick<Lane, "state" | "resolve" | "queue">): StageMeta {
+export function laneMeta(lane: Pick<Lane, "state" | "resolve" | "queue"> & Partial<Pick<Lane, "hold" | "resume">>): StageMeta {
+  if (lane.state === "queued" && lane.hold)
+    return { label: "先別合併", tone: "signal", means: "審查通過了，你要它先別合併：合併佇列會跳過它，按「可以合併了」才合併。" };
+  if (lane.state === "paused" && lane.resume && lane.resume !== "paused") {
+    const was = laneMeta({ state: lane.resume, resolve: lane.resolve });
+    return { label: "暫停", tone: "signal", means: `你把它暫停了（暫停前：${was.label}）。接著做之前，engine 不碰它。` };
+  }
   if (lane.state === "queued" && lane.queue === 1)
     return { label: "下一個合併", tone: "review", means: "審查通過，輪到它合併：接上整合分支最新的版本、再檢查一次、等 CI，然後合併。" };
   if (lane.state === "queued" && lane.queue)
@@ -209,10 +277,15 @@ export const CAUSES: Record<string, string> = {
   escalated: "交給你",
   released: "你放行了",
   paused: "暫停",
-  resumed: "繼續",
+  resumed: "接著做",
   cancelled: "取消",
   reopened: "工單重新打開",
+  interrupted: "正在做的那一步被停下，回到這一步之前",
   prioritized: "調了優先順序",
+  pinned: "排進一起做的組",
+  unpinned: "拿出一起做的組",
+  held: "先別合併",
+  hold_released: "可以合併了",
 };
 
 /** How a run of the engine ended, in a line of the activity. */
@@ -232,6 +305,7 @@ export function runEndWords(reason: string): string {
 /** Who gave the engine a command. */
 export function byWords(by: string): string {
   if (by === "the workbench") return "工作台";
+  if (by === "awkit lane") return "終端機";
   return by;
 }
 
@@ -239,6 +313,18 @@ export function byWords(by: string): string {
 export const COMMANDS: Record<string, string> = {
   stop: "收尾後停",
   stop_now: "立刻停",
+  approve: "核可",
+  reject: "退回",
+  pause: "暫停",
+  resume: "接著做",
+  cancel: "取消",
+  note: "補說明",
+  priority: "調優先",
+  pin: "一起做",
+  unpin: "拿出一起做的組",
+  hold_merge: "先別合併",
+  release_merge: "可以合併了",
+  set_parallel: "改同時做幾件事",
 };
 
 /** The roles of the agents the engine runs, by who the activity says did it. */
@@ -253,4 +339,6 @@ export const KNOWN: Record<string, string> = {
   order: "兩張工單的狀態一樣，兩邊先挑了不同的一張",
   check_first: "engine 先看執行者有沒有留下結果，主控直接再派一次",
   queue: "engine 用合併佇列合併審查通過的 PR；主控沒有合併佇列，會再審一次",
+  lane_stop: "需要你的工單，engine 只停那一張、其他照做；主控會停下整輪",
+  paused: "你暫停的工單 engine 不碰；主控只看標籤，會照暫停前的樣子做下去",
 };
