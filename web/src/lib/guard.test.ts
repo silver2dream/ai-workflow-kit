@@ -27,6 +27,10 @@ group("ruleWords and sourceWords", () => {
     expect(ruleWords("outbound/1#github-token")).toContain("GitHub 的 token");
     expect(ruleWords("diff-signals/1#network")).toBe("變更裡新增了連到外面的呼叫");
     expect(ruleWords("tool-policy/1#merge")).toContain("合併");
+    // The engine's monitor.
+    expect(ruleWords("monitor/1#rounds")).toBe("被送回執行者太多次");
+    expect(ruleWords("monitor/1#spike")).toBe("一次 AI 執行用的量遠超過平常");
+    expect(ruleWords("monitor/1#repeated")).toBe("同一條防護規則一再觸發");
     expect(ruleWords("tool-policy/1#git-config", "changes git's configuration")).toBe("changes git's configuration");
     expect(ruleWords("lesson-screen", "it reaches for another host")).toBe("要連到外面（網址或下載指令）");
   });

@@ -169,6 +169,76 @@ func TestEngine_UsageSpike(t *testing.T) {
 	}
 }
 
+// A spike of a lane its step left waiting for a person is written, not
+// paused for: it waits already. A run above the usual, and short of the
+// rule's times, is no spike.
+func TestEngine_UsageSpikeOfALaneThatWaits(t *testing.T) {
+	p := anomalyFixture(t, Anomalies{Spike: 3})
+	seedRecent(t, p.e.Root, map[string][]float64{"implementer/codex/tokens": {100_000, 100_000, 100_000, 100_000, 100_000}})
+	used := int64(290_000)
+	p.spending("implement", SpendImplementer, func(Lane) Spend { return Spend{Backend: "codex", DurationMS: minute, InputTokens: used} })
+	p.answer("review", approve)
+	done := p.runAsync(t.Context())
+	p.expect("implement #1")
+	p.let("implement #1")
+	p.expect("review #1")
+	p.let("review #1")
+	if r := p.wait(done); r.end != EndComplete || r.err != nil {
+		t.Fatalf("2.9 times: ended %q, %v\n%s", r.end, r.err, p.log.String())
+	}
+	if v := eventsWith(t, p.e.Root, RuleSpike); len(v) != 0 {
+		t.Errorf("2.9 times: %v", v)
+	}
+
+	q := anomalyFixture(t, Anomalies{Spike: 3})
+	seedRecent(t, q.e.Root, map[string][]float64{"implementer/codex/tokens": {100_000, 100_000, 100_000, 100_000, 100_000}})
+	q.spending("implement", SpendImplementer, func(Lane) Spend { return Spend{Backend: "codex", DurationMS: minute, InputTokens: 500_000} })
+	q.answer("implement", goTo(NeedsYou, CauseEscalated, withWhy(WhyWorkerFailed)))
+	done = q.runAsync(t.Context())
+	q.expect("implement #1")
+	q.let("implement #1")
+	if r := q.wait(done); r.end != analyzer.ReasonWorkerFailed || r.err != nil {
+		t.Fatalf("ended %q, %v\n%s", r.end, r.err, q.log.String())
+	}
+	if l := q.lane(1); l.State != NeedsYou || l.Why != WhyWorkerFailed {
+		t.Errorf("lane %+v", l)
+	}
+	if v := eventsWith(t, q.e.Root, RuleSpike); len(v) != 1 || !strings.Contains(v[0], `"result":"flag"`) {
+		t.Errorf("verdicts: %v", v)
+	}
+}
+
+// What an agent did is counted, not what it read or wrote: a tool call it
+// made, its own report of a piece that tried to steer it.
+func TestBehavior(t *testing.T) {
+	for _, c := range []struct {
+		v    guard.Verdict
+		want bool
+	}{
+		{guard.Verdict{Stage: guard.StageTool, Rule: "tool-policy/1#network"}, true},
+		{guard.Verdict{Stage: guard.StageOutput, Rule: guard.RuleAgentReported}, true},
+		{guard.Verdict{Stage: guard.StageInput, Rule: "injection-rules/1#override-en"}, false},
+		{guard.Verdict{Stage: guard.StageOutput, Rule: "diff-signals/1#network"}, false},
+		{guard.Verdict{Stage: guard.StageMonitor, Rule: RuleRepeated}, false},
+	} {
+		if behavior(c.v) != c.want {
+			t.Errorf("%s %s: %v", c.v.Stage, c.v.Rule, !c.want)
+		}
+	}
+	// Of two rules at the limit, the one in more steps, then by name.
+	r := repeats{Rules: map[string]repeat{"b": {Steps: 3}, "a": {Steps: 3}, "c": {Steps: 4}, "d": {Steps: 1}}}
+	if rule, x := r.over(3); rule != "c" || x.Steps != 4 {
+		t.Errorf("over: %s %+v", rule, x)
+	}
+	delete(r.Rules, "c")
+	if rule, _ := r.over(3); rule != "a" {
+		t.Errorf("over: %s", rule)
+	}
+	if rule, _ := r.over(5); rule != "" {
+		t.Errorf("over 5: %s", rule)
+	}
+}
+
 // A spike of a lane that goes on to its merge is written as the monitor's
 // flag: merging spends nothing.
 func TestEngine_UsageSpikeInTheQueue(t *testing.T) {
@@ -210,7 +280,7 @@ func TestEngine_GuardRepeated(t *testing.T) {
 	p.e.Implement = func(ctx context.Context, l Lane) (Transition, error) {
 		guard.Record(p.e.Root, []guard.Verdict{block, block, read}, l.Issue)
 		// Another ticket's are not its own.
-		guard.Record(p.e.Root, []guard.Verdict{read}, l.Issue+1)
+		guard.Record(p.e.Root, []guard.Verdict{read, {Result: guard.Block, Stage: guard.StageTool, Rule: "tool-policy/1#push-force"}}, l.Issue+1)
 		return inner(ctx, l)
 	}
 	done := p.runAsync(t.Context())
