@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AgentRole, Config, Defaults, Roster } from "@/lib/settings";
-import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, decimalOf, editable, freeID, implementerOf, numberOf, rosterProblems, same, sendable, withLimit } from "./model";
+import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, decimalOf, editable, freeID, globProblem, implementerOf, numberOf, riskPaths, rosterProblems, same, sendable, withLimit } from "./model";
 
 const roster = (): Roster => ({
   language: "",
@@ -27,6 +27,7 @@ const config = (): Config => ({
   retries: { review_attempts: null, worker: null },
   verify_minutes: null,
   engine: { max_parallel: null, max_per_backend: {} },
+  high_risk: { paths: [], delete_threshold: null },
 });
 
 function role(set: Partial<AgentRole> = {}): AgentRole {
@@ -43,6 +44,7 @@ const defaults: Defaults["config"] = {
   worker_retries: 2,
   verify_minutes: 10,
   max_parallel: 1,
+  delete_threshold: 20,
   backends: ["codex", "claude-code"],
   strategies: ["squash", "merge", "rebase"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
@@ -162,6 +164,47 @@ describe("configProblems", () => {
     c.agents.reviewer = role({ minutes: 120, usd: 0.5 });
     c.agents.resolver = role({ minutes: 1 });
     expect(configProblems(c, defaults).count).toBe(0);
+  });
+});
+
+describe("the high-risk settings", () => {
+  // The engine's rule (ticket.CheckGlob) and the page's read the same cases:
+  // a change to either one alone fails one of the two.
+  const cases: { take: string[]; refuse: string[] } = JSON.parse(readFileSync(join(repoRoot(), "internal", "ticket", "testdata", "globs.json"), "utf8"));
+
+  it("take a path as the engine takes it, and refuse one it refuses", () => {
+    expect(cases.take.length).toBeGreaterThan(0);
+    expect(cases.refuse.length).toBeGreaterThan(0);
+    for (const glob of cases.take) expect([glob, globProblem(glob)]).toEqual([glob, ""]);
+    for (const glob of cases.refuse) expect(globProblem(glob), glob).not.toBe("");
+  });
+
+  it("say what is wrong with a path, in words", () => {
+    expect(globProblem("/billing/**")).toBe("開頭是 /：從專案根目錄寫起，不要 /。");
+    expect(globProblem("billing/")).toBe("結尾是 /：要寫檔案；資料夾裡的全部是 billing/**。");
+    expect(globProblem("billing\\x.go")).toBe("有 \\：資料夾用 / 隔開。");
+    expect(globProblem("billing/{a,b}.go")).toBe("有 {：只能用 *、? 和 **（名字會變的地方寫 * 或 ?）。");
+    expect(globProblem("../x/**")).toBe("有 ..：從專案根目錄寫起，不要 . 或 ..。");
+  });
+
+  it("check the paths a line each, the empty lines and the spaces around them aside, and say the first wrong line", () => {
+    const c = config();
+    c.high_risk = { paths: ["billing/**", "", "  infra/*.tf  "], delete_threshold: null };
+    expect(configProblems(c).count).toBe(0);
+    c.high_risk.paths = ["billing/**", "", "infra/[a].tf", "/x"];
+    expect(configProblems(c).fields).toEqual({ "high_risk.paths": "第 3 行有 [：只能用 *、? 和 **（名字會變的地方寫 * 或 ?）。" });
+  });
+
+  it("hold the threshold to one or more; empty is the default", () => {
+    const c = config();
+    c.high_risk = { paths: [], delete_threshold: 0 };
+    expect(configProblems(c).fields).toEqual({ "high_risk.delete_threshold": "至少是 1；用預設就空著。" });
+    c.high_risk.delete_threshold = 1;
+    expect(configProblems(c).count).toBe(0);
+  });
+
+  it("keep the paths as the server does: trimmed, without the empty or the repeated", () => {
+    expect(riskPaths([" billing/** ", "", "infra/*.tf", "billing/**", "   "])).toEqual(["billing/**", "infra/*.tf"]);
   });
 });
 

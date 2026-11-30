@@ -1,7 +1,9 @@
 package ticket
 
 import (
+	"encoding/json"
 	"math/bits"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -50,6 +52,35 @@ func TestCheckGlob(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: error %q, want it to say %q", glob, err, want)
+		}
+	}
+}
+
+// The cases the workbench's settings page checks too (testdata/globs.json):
+// what one takes, the other takes.
+func TestCheckGlob_TheSharedCases(t *testing.T) {
+	data, err := os.ReadFile("testdata/globs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases struct {
+		Take   []string `json:"take"`
+		Refuse []string `json:"refuse"`
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases.Take) == 0 || len(cases.Refuse) == 0 {
+		t.Fatalf("no cases: %+v", cases)
+	}
+	for _, glob := range cases.Take {
+		if err := CheckGlob(glob); err != nil {
+			t.Errorf("%.40q was refused: %v", glob, err)
+		}
+	}
+	for _, glob := range cases.Refuse {
+		if CheckGlob(glob) == nil {
+			t.Errorf("%.40q was taken", glob)
 		}
 	}
 }

@@ -87,17 +87,23 @@ type MergeStep struct {
 // PullRequest is what the queue reads of a pull request.
 type PullRequest struct {
 	// State is OPEN, CLOSED or MERGED.
-	State string
+	State string `json:"state"`
 	// Head is the commit at its head; Base the branch it goes into.
-	Head, Base string
+	Head string `json:"head"`
+	Base string `json:"base,omitempty"`
+	// URL is its page on GitHub, when it was asked for.
+	URL string `json:"url,omitempty"`
 	// Checks are the checks of its head.
-	Checks []Check
+	Checks []Check `json:"checks"`
 }
 
 // Check is one check of a pull request's head: its name, and where it is
 // (pass, fail, pending, skipping, cancel), as gh's buckets say it.
 type Check struct {
-	Name, Bucket string
+	Name   string `json:"name"`
+	Bucket string `json:"bucket"`
+	// Link is where its details are, when GitHub gave one.
+	Link string `json:"link,omitempty"`
 }
 
 func (s *MergeStep) defaults() { s.once.Do(s.setDefaults) }
@@ -586,17 +592,19 @@ func (s *MergeStep) readPR(ctx context.Context, pr int) (PullRequest, error) {
 	if err != nil {
 		return PullRequest{}, err
 	}
-	return parsePR(out)
+	return ParsePR(out)
 }
 
-// parsePR reads what `gh pr view --json state,headRefOid,baseRefName,
-// statusCheckRollup` says. The rollup has a check run (a GitHub Actions job)
-// or a commit status for each check; each is put in gh's buckets.
-func parsePR(data []byte) (PullRequest, error) {
+// ParsePR reads what `gh pr view --json state,headRefOid,baseRefName,
+// statusCheckRollup` says (and url, when it was asked for). The rollup has a
+// check run (a GitHub Actions job) or a commit status for each check; each
+// is put in gh's buckets.
+func ParsePR(data []byte) (PullRequest, error) {
 	var raw struct {
 		State       string `json:"state"`
 		HeadRefOid  string `json:"headRefOid"`
 		BaseRefName string `json:"baseRefName"`
+		URL         string `json:"url"`
 		Rollup      []struct {
 			Typename   string `json:"__typename"`
 			Name       string `json:"name"`
@@ -604,16 +612,18 @@ func parsePR(data []byte) (PullRequest, error) {
 			Conclusion string `json:"conclusion"`
 			Context    string `json:"context"`
 			State      string `json:"state"`
+			DetailsURL string `json:"detailsUrl"`
+			TargetURL  string `json:"targetUrl"`
 		} `json:"statusCheckRollup"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return PullRequest{}, fmt.Errorf("gh pr view said what cannot be read: %w", err)
 	}
-	pr := PullRequest{State: raw.State, Head: raw.HeadRefOid, Base: raw.BaseRefName}
+	pr := PullRequest{State: raw.State, Head: raw.HeadRefOid, Base: raw.BaseRefName, URL: raw.URL, Checks: []Check{}}
 	for _, c := range raw.Rollup {
-		check := Check{Name: c.Name}
+		check := Check{Name: c.Name, Link: c.DetailsURL}
 		if c.Typename == "StatusContext" || (c.Context != "" && c.Name == "") {
-			check.Name = c.Context
+			check.Name, check.Link = c.Context, c.TargetURL
 			check.Bucket = statusBucket(c.State)
 		} else {
 			check.Bucket = runBucket(c.Status, c.Conclusion)

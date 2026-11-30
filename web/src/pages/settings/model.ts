@@ -125,6 +125,42 @@ export function decimalOf(text: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * globProblem says what keeps a path from being a glob the engine takes, as
+ * ticket.CheckGlob does: written from the project's root, of *, ? and ** only.
+ * Nothing when it is one.
+ */
+export function globProblem(glob: string): string {
+  if (glob === "") return "是空的。";
+  if (glob.trim() !== glob) return "前後有空白。";
+  if ([...glob].length > 256) return "超過 256 個字。";
+  if (glob.startsWith("/")) return "開頭是 /：從專案根目錄寫起，不要 /。";
+  if (glob.startsWith("./")) return "開頭是 ./：從專案根目錄寫起，不要 ./。";
+  if (glob.endsWith("/")) return `結尾是 /：要寫檔案；資料夾裡的全部是 ${glob}**。`;
+  if (glob.includes("\\")) return "有 \\：資料夾用 / 隔開。";
+  if (glob.startsWith("!")) return "開頭是 !：這裡只能加，不能排除。";
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(glob)) return "有控制字元。";
+  const bracket = /[[\]{}]/.exec(glob);
+  if (bracket) return `有 ${bracket[0]}：只能用 *、? 和 **（名字會變的地方寫 * 或 ?）。`;
+  for (const name of glob.split("/")) {
+    if (name === "") return "有空的資料夾名稱（//）。";
+    if (name === "." || name === "..") return `有 ${name}：從專案根目錄寫起，不要 . 或 ..。`;
+    if (name !== "**" && name.includes("**")) return "** 和名字連在一起：** 代表任何層的資料夾，要單獨夾在兩個 / 之間。";
+  }
+  return "";
+}
+
+/** riskPaths are the paths as the server keeps them: trimmed, the empty ones and the second of the same left out. */
+export function riskPaths(lines: string[]): string[] {
+  const out: string[] = [];
+  for (const line of lines) {
+    const p = line.trim();
+    if (p !== "" && !out.includes(p)) out.push(p);
+  }
+  return out;
+}
+
 /** What is wrong with the configuration, for the page, by field. */
 export function configProblems(config: Config, d?: Defaults["config"]): { fields: Record<string, string>; count: number } {
   const fields: Record<string, string> = {};
@@ -149,6 +185,16 @@ export function configProblems(config: Config, d?: Defaults["config"]): { fields
   for (const [backend, limit] of Object.entries(config.engine?.max_per_backend ?? {})) {
     if (limit < 1) fields[`engine.${backend}`] = "至少是 1；不限就空著。";
   }
+  const lines = config.high_risk?.paths ?? [];
+  for (let i = 0; i < lines.length; i++) {
+    const problem = lines[i].trim() === "" ? "" : globProblem(lines[i].trim());
+    if (problem) {
+      fields["high_risk.paths"] = `第 ${i + 1} 行${problem}`;
+      break;
+    }
+  }
+  const threshold = config.high_risk?.delete_threshold;
+  if (threshold !== null && threshold !== undefined && threshold < 1) fields["high_risk.delete_threshold"] = "至少是 1；用預設就空著。";
   return { fields, count: Object.keys(fields).length };
 }
 

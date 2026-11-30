@@ -253,9 +253,102 @@ export interface EngineView {
   earlier: number;
   limits: { failures: number; reviews: number; conflicts: number; checks?: number };
   shadow?: ShadowRun;
-  pending: { id: string; kind: string; by: string; at: string }[];
+  pending: EngineCommand[];
   replies: EngineReply[];
   problems?: string[];
+}
+
+/** A command the engine has not answered yet. */
+export interface EngineCommand {
+  id: string;
+  kind: string;
+  issue?: number;
+  args?: Record<string, string>;
+  by: string;
+  at: string;
+}
+
+/** Why a change is high risk: a rule, its reason in the server's words, and the files it found. */
+export interface RiskReason {
+  rule: string;
+  reason: string;
+  files?: string[];
+}
+
+/** One file of a change, as the diff the review read has it. */
+export interface ChangedFile {
+  path: string;
+  /** The path it had, when it was renamed. */
+  from?: string;
+  status: "added" | "deleted" | "renamed" | "modified" | string;
+  added: number;
+  removed: number;
+  /** The diff does not show its lines. */
+  binary?: boolean;
+}
+
+/** What the review kept for the owner of a change that waits for their approval. */
+export interface ApprovalRequest {
+  issue: number;
+  pr: number;
+  /** The commit the review approved. */
+  head?: string;
+  reasons: RiskReason[];
+  score?: number;
+  summary?: string;
+  /** None in what was kept before the files were. */
+  files?: ChangedFile[];
+  at: string;
+}
+
+/** One check of a pull request's head, in gh's buckets. */
+export interface PullCheck {
+  name: string;
+  bucket: "pass" | "fail" | "pending" | "skipping" | "cancel" | string;
+  link?: string;
+}
+
+/** A pull request as GitHub has it now. */
+export interface PullRequest {
+  state: string;
+  head: string;
+  base?: string;
+  url?: string;
+  checks: PullCheck[];
+}
+
+/** Something the owner said of a ticket: a reason they returned it with. */
+export interface OwnerNote {
+  at: string;
+  kind: string;
+  by?: string;
+  text: string;
+}
+
+/** What the owner is shown of a change that waits for their approval. */
+export interface ApprovalView {
+  lane: Lane;
+  /** None when the review kept nothing, or what it kept is of another pull request. */
+  request?: ApprovalRequest;
+  /** The guardrails' verdicts on the ticket that were not a pass, the latest first. */
+  verdicts: LaneVerdict[];
+  /** The verdicts past those listed. */
+  more?: number;
+  notes: OwnerNote[];
+  /** The ticket's commands the engine has not answered yet. */
+  pending: EngineCommand[];
+  problems?: string[];
+  /** None when GitHub could not be asked; pr_problem says why. */
+  pr?: PullRequest;
+  pr_problem?: string;
+}
+
+/** What became of an approval or a return: answered by the run that goes, or left in the inbox for the next run. */
+export interface LaneCommandView {
+  command: EngineCommand;
+  going: boolean;
+  answered: boolean;
+  reply?: EngineReply;
 }
 
 /** What became of a stop: given to the engine, and answered; or the run's process ended from the workbench. */
@@ -331,6 +424,9 @@ export const api = {
   startRun: (id: string, issue?: number) => request<void>("POST", `${project(id)}/run`, { issue: issue ?? 0 }),
   stopRun: (id: string, now: boolean) => request<StopView>("POST", `${project(id)}/run/stop`, { now }),
   engine: (id: string) => request<EngineView>("GET", `${project(id)}/engine`),
+  approval: (id: string, issue: number) => request<ApprovalView>("GET", `${project(id)}/lanes/${issue}/approval`),
+  approveLane: (id: string, issue: number) => request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/approve`, {}),
+  returnLane: (id: string, issue: number, note: string) => request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/reject`, { note }),
   runLogs: (id: string) => request<{ logs: RunLog[] }>("GET", `${project(id)}/run/logs`),
   runOutput: (id: string, log: string, since: number) => request<RunOutput>("GET", `${project(id)}/run/output?log=${encodeURIComponent(log)}&since=${since}`),
   lessons: (id: string) => request<LessonsView>("GET", `${project(id)}/lessons`),

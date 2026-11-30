@@ -194,7 +194,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 - 刪掉的檔案超過 `high_risk.delete_threshold`；
 - 符合 `high_risk.paths`。
 
-這些內建規則不能關掉，`high_risk.paths` 只能再加。只停那一張，其他工單照做。核可：`awkit lane approve <issue>`，它就進合併佇列。退回：`awkit lane reject <issue> --note "要改什麼"`，你寫的說明會在下一次派工時交給執行者。拿掉 `needs-human-review` 標籤不算核可。
+這些內建規則不能關掉，`high_risk.paths` 只能再加。只停那一張，其他工單照做。在工作台點開那張工單，核可畫面列出為什麼、改了哪些檔、審查與 CI 的結果，按「核可」或「退回」（見[工作台](workbench.md#執行)）。終端機也可以：核可是 `awkit lane approve <issue>`，它就進合併佇列；退回是 `awkit lane reject <issue> --note "要改什麼"`，你寫的說明會在下一次派工時交給執行者。拿掉 `needs-human-review` 標籤不算核可。`high_risk` 的兩個鍵也可以在工作台的「設定 → 專案設定 → 高風險的改動」改。
 
 另外，工單的 `paths` 也是改動的範圍：執行者改到 `paths` 以外的檔案（刪掉的也算），這次的改動就不交出去，退回重做，說明哪些檔案超出了；重做的次數算在執行者失敗的次數裡。沒有寫 `paths` 的舊工單不檢查。
 

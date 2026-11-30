@@ -69,7 +69,7 @@ func TestEndingFor(t *testing.T) {
 	}
 	// A ticket that needs you may be a change that waits for approval:
 	// taking its label off is no approval.
-	if next := EndingFor("needs_human_review").Next; !strings.Contains(next, "awkit lane approve or reject") || !strings.Contains(next, "taking the label off is no approval") {
+	if next := EndingFor("needs_human_review").Next; !strings.Contains(next, "in the workbench (awkit ui) or with awkit lane approve or reject") || !strings.Contains(next, "taking the label off is no approval") {
 		t.Errorf("needs_human_review: %q", next)
 	}
 	// A marker made by hand carries no reason: a person asked.

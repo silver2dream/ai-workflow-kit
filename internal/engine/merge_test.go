@@ -566,8 +566,8 @@ func TestMerge_NotALaneToMerge(t *testing.T) {
 
 // What gh says of a pull request's checks is put in its buckets.
 func TestParsePR(t *testing.T) {
-	data := `{"state":"OPEN","headRefOid":"abc","baseRefName":"develop","statusCheckRollup":[
-		{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"},
+	data := `{"state":"OPEN","headRefOid":"abc","baseRefName":"develop","url":"https://github.com/o/r/pull/7","statusCheckRollup":[
+		{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/1/job/2"},
 		{"__typename":"CheckRun","name":"web","status":"IN_PROGRESS","conclusion":""},
 		{"__typename":"CheckRun","name":"e2e","status":"COMPLETED","conclusion":"FAILURE"},
 		{"__typename":"CheckRun","name":"docs","status":"COMPLETED","conclusion":"SKIPPED"},
@@ -576,15 +576,19 @@ func TestParsePR(t *testing.T) {
 		{"__typename":"CheckRun","name":"queued","status":"QUEUED","conclusion":""},
 		{"__typename":"CheckRun","name":"rerun","status":"IN_PROGRESS","conclusion":"SUCCESS"},
 		{"__typename":"StatusContext","context":"ci/legacy","state":"PENDING"},
-		{"__typename":"StatusContext","context":"ci/ok","state":"SUCCESS"},
+		{"__typename":"StatusContext","context":"ci/ok","state":"SUCCESS","targetUrl":"https://ci.example/ok"},
 		{"__typename":"StatusContext","context":"ci/bad","state":"ERROR"}
 	]}`
-	pr, err := parsePR([]byte(data))
+	pr, err := ParsePR([]byte(data))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pr.State != "OPEN" || pr.Head != "abc" || pr.Base != "develop" {
+	if pr.State != "OPEN" || pr.Head != "abc" || pr.Base != "develop" || pr.URL != "https://github.com/o/r/pull/7" {
 		t.Errorf("pr: %+v", pr)
+	}
+	// Where each check's details are: a check run's, a status's.
+	if pr.Checks[0].Link != "https://github.com/o/r/actions/runs/1/job/2" || pr.Checks[9].Link != "https://ci.example/ok" || pr.Checks[1].Link != "" {
+		t.Errorf("links: %+v", pr.Checks)
 	}
 	var got []string
 	for _, c := range pr.Checks {
@@ -594,7 +598,7 @@ func TestParsePR(t *testing.T) {
 	if strings.Join(got, " ") != want {
 		t.Errorf("checks:\n%s\nwant:\n%s", strings.Join(got, " "), want)
 	}
-	if _, err := parsePR([]byte("not json")); err == nil {
+	if _, err := ParsePR([]byte("not json")); err == nil {
 		t.Error("what cannot be read was read")
 	}
 }

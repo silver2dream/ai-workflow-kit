@@ -34,6 +34,18 @@ type Config struct {
 	VerifyMinutes *int `json:"verify_minutes"`
 	// Engine is how much the engine does at once.
 	Engine Engine `json:"engine"`
+	// HighRisk is what the project adds to the built-in rules of a change
+	// that waits for its owner's approval.
+	HighRisk HighRisk `json:"high_risk"`
+}
+
+// HighRisk is what the project adds to the high-risk rules
+// (guardrails.high_risk): the paths a change to which waits for its owner,
+// and how many deleted files do; nil for the default. It adds to the
+// built-in rules, and cannot take one away.
+type HighRisk struct {
+	Paths           []string `json:"paths"`
+	DeleteThreshold *int     `json:"delete_threshold"`
 }
 
 // Engine is how much the engine does at once (engine.max_parallel,
@@ -101,17 +113,19 @@ type Retries struct {
 // ConfigDefaults are what a configuration that leaves a value out gets, and
 // the values a choice may take.
 type ConfigDefaults struct {
-	Backend        string   `json:"backend"`
-	Model          string   `json:"model"`
-	ScoreThreshold int      `json:"score_threshold"`
-	MergeStrategy  string   `json:"merge_strategy"`
-	ReviewAttempts int      `json:"review_attempts"`
-	WorkerRetries  int      `json:"worker_retries"`
-	VerifyMinutes  int      `json:"verify_minutes"`
-	MaxParallel    int      `json:"max_parallel"`
-	Backends       []string `json:"backends"`
-	Strategies     []string `json:"strategies"`
-	Efforts        []string `json:"efforts"`
+	Backend        string `json:"backend"`
+	Model          string `json:"model"`
+	ScoreThreshold int    `json:"score_threshold"`
+	MergeStrategy  string `json:"merge_strategy"`
+	ReviewAttempts int    `json:"review_attempts"`
+	WorkerRetries  int    `json:"worker_retries"`
+	VerifyMinutes  int    `json:"verify_minutes"`
+	MaxParallel    int    `json:"max_parallel"`
+	// DeleteThreshold is how many deleted files make a change high risk.
+	DeleteThreshold int      `json:"delete_threshold"`
+	Backends        []string `json:"backends"`
+	Strategies      []string `json:"strategies"`
+	Efforts         []string `json:"efforts"`
 	// Agents are what the reviewer's and the resolver's settings may be;
 	// their defaults follow the Worker, and the page works them out by the
 	// rules of agent.Defaults.
@@ -132,18 +146,19 @@ type AgentLimits struct {
 func DefaultsOfConfig() ConfigDefaults {
 	defaults := config.Default()
 	return ConfigDefaults{
-		Backend:        defaults.Worker.Backend,
-		Model:          defaults.Worker.ClaudeCode.Model,
-		ScoreThreshold: defaults.Review.ScoreThreshold,
-		MergeStrategy:  defaults.Review.MergeStrategy,
-		ReviewAttempts: defaults.Escalation.MaxReviewAttempts,
-		WorkerRetries:  defaults.Escalation.RetryCount,
-		VerifyMinutes:  defaults.Timeouts.VerifyMinutes,
-		MaxParallel:    defaults.Engine.MaxParallel,
-		Backends:       []string{"codex", "claude-code"},
-		Strategies:     []string{"squash", "merge", "rebase"},
-		Efforts:        claudecli.Efforts,
-		Agents:         agentLimits(defaults),
+		Backend:         defaults.Worker.Backend,
+		Model:           defaults.Worker.ClaudeCode.Model,
+		ScoreThreshold:  defaults.Review.ScoreThreshold,
+		MergeStrategy:   defaults.Review.MergeStrategy,
+		ReviewAttempts:  defaults.Escalation.MaxReviewAttempts,
+		WorkerRetries:   defaults.Escalation.RetryCount,
+		VerifyMinutes:   defaults.Timeouts.VerifyMinutes,
+		MaxParallel:     defaults.Engine.MaxParallel,
+		DeleteThreshold: defaults.Guardrails.HighRisk.DeleteThreshold,
+		Backends:        []string{"codex", "claude-code"},
+		Strategies:      []string{"squash", "merge", "rebase"},
+		Efforts:         claudecli.Efforts,
+		Agents:          agentLimits(defaults),
 	}
 }
 
@@ -186,6 +201,7 @@ func ReadConfig(data []byte) (*Config, error) {
 		Retries:       Retries{ReviewAttempts: positive(file.Escalation.MaxReviewAttempts)},
 		VerifyMinutes: positive(file.Timeouts.VerifyMinutes),
 		Engine:        Engine{MaxParallel: positive(file.Engine.MaxParallel), MaxPerBackend: map[string]int{}},
+		HighRisk:      HighRisk{Paths: append([]string{}, file.Guardrails.HighRisk.Paths...), DeleteThreshold: positive(file.Guardrails.HighRisk.DeleteThreshold)},
 	}
 	for backend, limit := range file.Engine.MaxPerBackend {
 		cfg.Engine.MaxPerBackend[backend] = limit
@@ -245,7 +261,7 @@ func CheckConfig(data []byte) error {
 
 // The sections of a configuration, in the order a new project's has them: a
 // section that is added goes where this order puts it.
-var configKeys = []string{"version", "project", "repos", "git", "github", "rules", "agents", "worker", "engine", "review", "escalation", "timeouts", "feedback", "hooks", "lessons"}
+var configKeys = []string{"version", "project", "repos", "git", "github", "rules", "agents", "worker", "engine", "guardrails", "review", "escalation", "timeouts", "feedback", "hooks", "lessons"}
 
 // ApplyConfig writes the part of a configuration the workbench changes over
 // what the file holds, and returns the file as it then is: every other key,
@@ -362,6 +378,16 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		})
 		arrange(engine, []string{"max_parallel", "max_per_backend"}, had)
 	})
+	// The rest of the guardrails, and of high_risk, stay as the file has
+	// them; a path that is no glob is refused by the check below.
+	section(top, "guardrails", func(guardrails *yaml.Node) {
+		section(guardrails, "high_risk", func(highRisk *yaml.Node) {
+			had := keysOf(highRisk)
+			setList(highRisk, "paths", riskPaths(cfg.HighRisk.Paths))
+			setOptionalInt(highRisk, "delete_threshold", positiveOrNil(cfg.HighRisk.DeleteThreshold))
+			arrange(highRisk, []string{"paths", "delete_threshold"}, had)
+		})
+	})
 	arrange(top, configKeys, had)
 
 	out, err := encode(doc, data, topLevelKey)
@@ -372,6 +398,22 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// riskPaths are the project's high-risk paths as they are written: each
+// trimmed, the empty ones and the second of the same left out.
+func riskPaths(paths []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
 }
 
 // section edits the mapping under a key: one that was not there is added

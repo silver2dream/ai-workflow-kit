@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ExternalLink, GitPullRequest, Hand, History, Link2, Play, ShieldAlert, Ticket as TicketIcon } from "lucide-react";
+import { ExternalLink, GitPullRequest, Hand, History, Link2, Play, Ticket as TicketIcon } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { DOT, Empty, Tag, TONE } from "@/components/bits";
 import { useProject } from "@/app/project";
 import { useOnboarding } from "@/onboarding/state";
-import { approvalHow, awaitingApproval, laneMeta } from "@/lib/engine";
+import { ApprovalPanel } from "@/app/approval-panel";
+import { awaitingApproval, laneMeta } from "@/lib/engine";
 import { titleOf } from "@/lib/tickets";
 import { describe, eventKey, STAGES, when } from "@/lib/words";
 import { href, useRoute } from "@/lib/router";
@@ -82,22 +83,7 @@ function TicketDetail({ number, onOpen }: { number: number; onOpen: (n: number) 
         </SheetDescription>
       </SheetHeader>
       <div className="flex-1 overflow-y-auto px-6 py-5">
-        {waiting && (
-          <div className="mb-6 overflow-hidden rounded-lg bg-signal/15 ring-1 ring-inset ring-[#D29A00]/50">
-            <div className="hazard h-1.5" />
-            <div className="p-4">
-              <div className="flex items-center gap-2 text-[15px] font-extrabold">
-                <ShieldAlert className="size-4" aria-hidden />
-                等你核可
-              </div>
-              <p className="mt-1 text-[14.5px] leading-relaxed">審查通過了，但改動有風險，合併前要你看過。工單上的留言寫著是哪條規則、哪些檔案。</p>
-              {waiting.note && <p className="mt-1 break-words text-[13px] text-muted-foreground">engine 的說明：{waiting.note}</p>}
-              <p className="mt-2 text-[13.5px] leading-relaxed text-ink2">
-                {approvalHow(number)}核可的會進合併佇列；退回的交回執行者，你寫的說明會交給它。拿掉 needs-human-review 標籤不算核可。在工作台裡直接核可或退回，會在之後的版本加上。
-              </p>
-            </div>
-          </div>
-        )}
+        {waiting && <ApprovalPanel number={number} lane={waiting} />}
         {!waiting && ticket?.stage === "needs_you" && (
           <div className="mb-6 overflow-hidden rounded-lg bg-signal/15 ring-1 ring-inset ring-[#D29A00]/50">
             <div className="hazard h-1.5" />

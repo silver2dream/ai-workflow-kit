@@ -268,7 +268,7 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 				verdicts[i] = r.Verdict()
 			}
 			guard.Record(s.Root, verdicts, lane.Issue)
-			req := ApprovalRequest{Issue: lane.Issue, PR: lane.PR, Head: next.Approved, Reasons: reasons, Score: review.Score, Summary: review.Summary, At: s.now().UTC()}
+			req := ApprovalRequest{Issue: lane.Issue, PR: lane.PR, Head: next.Approved, Reasons: reasons, Score: review.Score, Summary: review.Summary, Files: changedFiles(diff), At: s.now().UTC()}
 			if err := SaveApprovalRequest(s.Root, req); err != nil {
 				return retry("what the owner is to be shown could not be kept: " + err.Error()), nil
 			}

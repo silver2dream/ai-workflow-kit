@@ -1,0 +1,117 @@
+// The owner's gate, in words: why a change waits for their approval, what it
+// changes, what its review and CI said, and what became of their approval or
+// return (design.md §10, task 2.5b). The server says these with the
+// engine's names; they are put in words here.
+import type { ApprovalView, ChangedFile, EngineCommand, LaneCommandView, LaneVerdict, PullRequest, RiskReason } from "./api";
+import { isHighRisk, ruleWords } from "./guard";
+import type { Tone } from "./words";
+
+/** How many files the screen lists; the rest are on GitHub. */
+export const SHOWN_FILES = 30;
+
+/** The longest note a return takes (lanenote.MaxText). */
+export const MAX_NOTE = 4000;
+
+/** riskWords says one reason a change is high risk, with the files it found: five at most. */
+export function riskWords(r: RiskReason): string {
+  const said = ruleWords(r.rule, r.reason);
+  const files = r.files ?? [];
+  if (files.length === 0) return said;
+  const more = files.length > 5 ? ` 等 ${files.length} 個` : "";
+  return `${said}：${files.slice(0, 5).join("、")}${more}`;
+}
+
+/** riskyFiles are the files a high-risk rule found, each with the rules' words. */
+export function riskyFiles(reasons: RiskReason[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const r of reasons) {
+    for (const f of r.files ?? []) out.set(f, [...(out.get(f) ?? []), ruleWords(r.rule, r.reason)]);
+  }
+  return out;
+}
+
+const FILE_STATUS: Record<string, string> = { added: "新增", deleted: "刪除", renamed: "改名", modified: "修改" };
+
+/** fileStatus says what became of a file. */
+export function fileStatus(f: ChangedFile): string {
+  return FILE_STATUS[f.status] ?? f.status;
+}
+
+/** fileLines says the lines a file adds and removes, or that the diff does not show them. */
+export function fileLines(f: ChangedFile): string {
+  if (f.binary) return "二進位檔";
+  return `+${f.added} −${f.removed}`;
+}
+
+/** changeWords says how big a change is: its files, the lines it adds and removes. */
+export function changeWords(files: ChangedFile[]): string {
+  const added = files.reduce((n, f) => n + f.added, 0);
+  const removed = files.reduce((n, f) => n + f.removed, 0);
+  return `改了 ${files.length} 個檔，+${added} −${removed} 行`;
+}
+
+const BUCKETS: Record<string, { words: string; tone: Tone }> = {
+  pass: { words: "通過", tone: "go" },
+  fail: { words: "沒過", tone: "stop" },
+  pending: { words: "還在跑", tone: "live" },
+  skipping: { words: "跳過", tone: "muted" },
+  cancel: { words: "取消了", tone: "muted" },
+};
+
+/** bucketMeta says where one check is. */
+export function bucketMeta(bucket: string): { words: string; tone: Tone } {
+  return BUCKETS[bucket] ?? { words: bucket, tone: "muted" };
+}
+
+/** ciWords says where a pull request's checks are, all of them at once, and in which tone. */
+export function ciWords(pr: PullRequest): { words: string; tone: Tone; failed: number } {
+  const count = (b: string) => pr.checks.filter((c) => c.bucket === b).length;
+  const failed = count("fail");
+  const pending = count("pending");
+  const n = pr.checks.length;
+  if (n === 0) return { words: "這個 PR 沒有 CI 檢查。", tone: "muted", failed };
+  // One check is said alone: "1 項檢查都過了" is no sentence.
+  if (failed > 0) return { words: n === 1 ? "只有 1 項檢查，沒過。" : `${n} 項檢查有 ${failed} 項沒過。`, tone: "stop", failed };
+  if (pending > 0) return { words: n === 1 ? "只有 1 項檢查，還在跑。" : `${n} 項檢查有 ${pending} 項還在跑。`, tone: "live", failed };
+  return { words: n === 1 ? "只有 1 項檢查，過了。" : `${n} 項檢查都過了。`, tone: "go", failed };
+}
+
+/** headMoved says the pull request's head is not the commit the review approved: the merge queue checks it again. */
+export function headMoved(view: Pick<ApprovalView, "request" | "pr">): boolean {
+  const approved = view.request?.head ?? "";
+  const head = view.pr?.head ?? "";
+  if (!approved || !head) return false;
+  return !(head.startsWith(approved) || approved.startsWith(head));
+}
+
+/** ownerVerdicts are the verdicts the screen lists: its high-risk reasons are said above them. */
+export function ownerVerdicts(verdicts: LaneVerdict[]): LaneVerdict[] {
+  return verdicts.filter((v) => !isHighRisk(v.rule));
+}
+
+/** givenCommand is the approval or return of the ticket the engine has not taken yet, if one was given. */
+export function givenCommand(pending: EngineCommand[]): EngineCommand | undefined {
+  return pending.find((c) => c.kind === "approve" || c.kind === "reject");
+}
+
+/** givenWords says what was given and not taken yet. */
+export function givenWords(c: EngineCommand): string {
+  return c.kind === "approve" ? "你核可了，等 engine 收下。" : "你退回了，等 engine 收下。";
+}
+
+/** sentWords says what became of an approval or a return the page gave. */
+export function sentWords(kind: "approve" | "reject", issue: number, v: LaneCommandView): { title: string; description?: string } {
+  const done = kind === "approve" ? `#${issue} 核可了` : `#${issue} 退回了`;
+  if (!v.going) return { title: done, description: "現在沒有在工作：下一次開始工作時，engine 一開始就會收下。" };
+  if (!v.answered) return { title: done, description: "已經交給 engine，它還沒回覆；收下之後這裡會更新。" };
+  return { title: done, description: kind === "approve" ? "它進合併佇列了：CI 過了就合併。" : "它交回執行者了，你寫的說明會交給它。" };
+}
+
+/** refusedWords says why an approval or a return was not given, from what the server said of it. */
+export function refusedWords(issue: number, said: string): string {
+  if (said.includes("does not wait for approval")) return `#${issue} 已經不在等你核可了：可能在別的視窗或終端機處理過。`;
+  if (said.includes("given to the engine already")) return `#${issue} 已經送出過了，等 engine 收下。`;
+  const refused = /^the engine did not take it: (.*)$/.exec(said);
+  if (refused) return `engine 沒有收下：${refused[1]}`;
+  return said;
+}

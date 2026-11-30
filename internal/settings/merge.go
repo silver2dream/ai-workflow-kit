@@ -3,6 +3,7 @@ package settings
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -174,6 +175,10 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 		MaxParallel:   pickInt(was.Engine.MaxParallel, mine.Engine.MaxParallel, theirs.Engine.MaxParallel),
 		MaxPerBackend: pickLimits(was.Engine.MaxPerBackend, mine.Engine.MaxPerBackend, theirs.Engine.MaxPerBackend),
 	}
+	merged.HighRisk = HighRisk{
+		Paths:           pickList(was.HighRisk.Paths, mine.HighRisk.Paths, theirs.HighRisk.Paths),
+		DeleteThreshold: pickInt(was.HighRisk.DeleteThreshold, mine.HighRisk.DeleteThreshold, theirs.HighRisk.DeleteThreshold),
+	}
 
 	byName := func(repos []RepoCommands, name string) *RepoCommands {
 		for i := range repos {
@@ -204,6 +209,15 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 		}
 	}
 	return &merged, nil
+}
+
+// pickList is a list as the person left it when they changed it, as the
+// branch has it otherwise: the list is one setting, not its items.
+func pickList(was, mine, theirs []string) []string {
+	if !slices.Equal(riskPaths(mine), riskPaths(was)) {
+		return mine
+	}
+	return theirs
 }
 
 // pickRetries is pickInt for a count where 0 is a value: none.
