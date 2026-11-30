@@ -154,6 +154,18 @@ func (c *Config) Validate() []ValidationError {
 			errors = append(errors, ValidationError{Field: field, Message: fmt.Sprintf("invalid limit: %d: a backend that may run no step never runs its roles", limit), Expected: "1 or more"})
 		}
 	}
+	// A budget below 0 is a slip of the pen, not "no bound" (that is 0).
+	for _, b := range []struct {
+		key   string
+		value float64
+	}{
+		{"run_usd", c.Engine.Budget.RunUSD}, {"run_minutes", c.Engine.Budget.RunMinutes},
+		{"lane_usd", c.Engine.Budget.LaneUSD}, {"lane_minutes", c.Engine.Budget.LaneMinutes},
+	} {
+		if b.value < 0 {
+			errors = append(errors, ValidationError{Field: "engine.budget." + b.key, Message: fmt.Sprintf("invalid value: %v", b.value), Expected: "0 (no bound) or more"})
+		}
+	}
 	// A high-risk path is a glob as a ticket's paths are: one written another
 	// way would match nothing, and mark nothing high risk.
 	for i, glob := range c.Guardrails.HighRisk.Paths {

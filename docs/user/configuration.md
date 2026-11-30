@@ -160,6 +160,12 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 |---|---|---|
 | `max_parallel` | `1` | 同時在跑的步驟。執行者寫一張工單、審查一個 PR、解一次衝突，各算一步；合併不算（見下面的合併佇列）。它也是進行中工單的上限：寫、審、解衝突中的工單到了這個數字，就不再開新的工單。`1` 是一次一張；`0` 或負數都當作 `1` |
 | `max_per_backend` | 不限 | 每個 agent backend 同時在跑的步驟，例如 `{codex: 2, claude-code: 1}`。一步算在做那一步的角色的 backend 上：寫是 `worker.backend`，審查是 `agents.reviewer`，解衝突是 `agents.resolver`。只接受 `claude-code` 與 `codex`，數字至少是 `1`；沒列的 backend 只受 `max_parallel` 限制 |
+| `budget.lane_usd` | `0`（不限） | 一張工單最多花多少美元，所有派工加起來（重開也不歸零）。只算 backend 回報了的金額：Codex 不回報金額，它的派工不算進來 |
+| `budget.lane_minutes` | `0`（不限） | 一張工單的 AI 最多跑幾分鐘，所有派工加起來。每個工具都有時間，用 Codex 也管得住 |
+| `budget.run_usd` | `0`（不限） | 一輪 `awkit run` 最多花多少美元（同上，只算回報的金額） |
+| `budget.run_minutes` | `0`（不限） | 一輪的 AI 最多跑幾分鐘 |
+
+**預算到了。** 一張工單的用量到了它的預算，那一步做完就暫停，issue 上會留言說用了多少；按「接著做」（`awkit lane resume`）讓它再走一步，要讓它一路做完就把預算調高。審查通過、在合併佇列等合併的不暫停，合併不花錢。一輪的用量到了 `run_usd` 或 `run_minutes`，不再開始新的執行者、審查與解衝突，在跑的做完，合併佇列照樣把審查通過的合併完，這一輪就停下。`awkit status` 列出這一輪與每張工單用了多少：金額（只算回報的）、分鐘、token。
 
 同時進行的工單不會改到同樣的檔案：一張工單的 `paths` 和進行中的工單有交集時，它會等那張做完。沒寫 `paths` 的舊工單（schema 1）當作可能改到任何檔案：其他工單都做完它才開工，它在做的時候其他工單也等它。
 

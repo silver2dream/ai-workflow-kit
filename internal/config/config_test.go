@@ -128,7 +128,7 @@ lessons:
   inject_top_k: 2
   inject_max_chars: 300
   distiller: {model: haiku, timeout_seconds: 20}
-engine: {max_parallel: 3, max_per_backend: {codex: 2, claude-code: 1}}
+engine: {max_parallel: 3, max_per_backend: {codex: 2, claude-code: 1}, budget: {run_usd: 20, run_minutes: 180, lane_usd: 2.5, lane_minutes: 45}}
 guardrails:
   high_risk: {paths: ["billing/**", "internal/payments/*.go"], delete_threshold: 8}
 `
@@ -171,7 +171,7 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		Worker: Worker{Backend: "claude-code", Codex: Codex{FullAuto: &no},
 			ClaudeCode: ClaudeCode{Model: "opus", Effort: "xhigh", MaxTurns: 80, DangerouslySkipPermissions: true}, KnowledgeGraph: "off"},
 		Lessons:    Lessons{Enabled: &no, MaxActive: 7, InjectTopK: 2, InjectMaxChars: 300, Distiller: LessonsDistiller{Model: "haiku", TimeoutSeconds: 20}},
-		Engine:     Engine{MaxParallel: 3, MaxPerBackend: map[string]int{"codex": 2, "claude-code": 1}},
+		Engine:     Engine{MaxParallel: 3, MaxPerBackend: map[string]int{"codex": 2, "claude-code": 1}, Budget: Budget{RunUSD: 20, RunMinutes: 180, LaneUSD: 2.5, LaneMinutes: 45}},
 		Guardrails: Guardrails{HighRisk: HighRisk{Paths: []string{"billing/**", "internal/payments/*.go"}, DeleteThreshold: 8}},
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -439,6 +439,8 @@ func TestValidate(t *testing.T) {
 			"worker.claude_code.effort: invalid effort: High (expected: low, medium, high, xhigh or max, or no value for the claude CLI's own default)"},
 		{"a limit for a backend the engine has none of", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"codex": 1, "gemini": 2} },
 			"engine.max_per_backend.gemini: unknown backend: gemini (expected: claude-code or codex)"},
+		{"a budget below 0", func(c *Config) { c.Engine.Budget.LaneMinutes = -5 },
+			"engine.budget.lane_minutes: invalid value: -5 (expected: 0 (no bound) or more)"},
 		{"a backend's limit in capitals", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"Codex": 1} },
 			"engine.max_per_backend.Codex: unknown backend: Codex (expected: claude-code or codex)"},
 		{"a backend that may run nothing", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"claude-code": 0} },
