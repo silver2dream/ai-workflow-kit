@@ -396,3 +396,20 @@ func TestHasMarker(t *testing.T) {
 		}
 	}
 }
+
+// Each run of the resolver says what it used, as the resolver's.
+func TestResolve_TheSpend(t *testing.T) {
+	f := newConflictFixture(t, true)
+	var told []Spend
+	f.step.Spent = func(s Spend) { told = append(told, s) }
+	f.step.Profile = agent.Profile{Role: agent.Resolver, Backend: "codex", Model: "gpt-5"}
+	f.agents.answer = func(env agent.Envelope) agent.Result {
+		write(filepath.Join(env.Dir, "score.txt"), scoreResolved)
+		out, _ := json.Marshal(map[string]any{"result": ResolverResolved, "files": []string{"score.txt"}, "reason": "kept both sides", "suspicious": []string{}})
+		return agent.Result{Status: agent.StatusOK, Output: out, Usage: agent.Usage{DurationMS: 90000, InputTokens: 5000, OutputTokens: 300}}
+	}
+	f.resolve()
+	if len(told) != 1 || told[0] != (Spend{Issue: 12, Role: SpendResolver, Backend: "codex", Model: "gpt-5", DurationMS: 90000, InputTokens: 5000, OutputTokens: 300}) {
+		t.Errorf("told %+v", told)
+	}
+}

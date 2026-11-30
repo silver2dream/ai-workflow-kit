@@ -57,6 +57,8 @@ type ReviewStep struct {
 	// without a role is the reviewer's defaults.
 	Agents  AgentRunner
 	Profile agent.Profile
+	// Spent, when set, is told what each run of the reviewer used.
+	Spent func(Spend)
 	// Publisher does what the review does on GitHub; nil is the engine's.
 	Publisher reviewer.Publisher
 	// GHTimeout bounds each call to GitHub; 0 is a minute.
@@ -288,6 +290,9 @@ func (s *ReviewStep) ask(ctx context.Context, lane Lane, c *agent.Context, env a
 		env.Prompt = prompt
 		env.RunDir = filepath.Join(dir, "reviewer-"+strconv.Itoa(try))
 		res := s.Agents.Run(ctx, env)
+		if s.Spent != nil {
+			s.Spent(SpendOf(lane.Issue, SpendReviewer, env.Profile, res.Usage))
+		}
 		if ctx.Err() != nil {
 			return nil, Transition{}, ctx.Err()
 		}

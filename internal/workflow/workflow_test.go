@@ -111,6 +111,7 @@ func TestFormatExitReasonDetails(t *testing.T) {
 		{"interrupted", "interrupted"},
 		{"config_not_found", "config not found"},
 		{"config_invalid", "awkit validate"},
+		{"budget_exhausted", "spent its budget"},
 		{"unknown_reason", "unknown_reason"},
 	}
 

@@ -19,15 +19,42 @@ type LogUsage struct {
 	CostUSD   float64
 }
 
+// Add adds another log's usage: the attempts of one dispatch, each in its
+// own log.
+func (u *LogUsage) Add(o LogUsage) {
+	u.TokensIn += o.TokensIn
+	u.TokensOut += o.TokensOut
+	u.CostUSD += o.CostUSD
+}
+
 // ScanUsageFromLog tolerantly scans a log file for JSON lines carrying LLM
 // usage data (claude stream-json "result" events, codex --json events) and
 // returns the last-reported usage. Missing or unparseable files return zeros.
 func ScanUsageFromLog(logPath string) LogUsage {
+	return ScanUsageFromLogSince(logPath, 0)
+}
+
+// logSize is how long a log is now; 0 when there is none.
+func logSize(path string) int64 {
+	if info, err := os.Stat(path); err == nil {
+		return info.Size()
+	}
+	return 0
+}
+
+// ScanUsageFromLogSince is ScanUsageFromLog of what a log holds past an
+// offset: an attempt's own lines, in a log earlier attempts appended to.
+func ScanUsageFromLogSince(logPath string, offset int64) LogUsage {
 	f, err := os.Open(logPath)
 	if err != nil {
 		return LogUsage{}
 	}
 	defer f.Close()
+	if offset > 0 {
+		if _, err := f.Seek(offset, 0); err != nil {
+			return LogUsage{}
+		}
+	}
 
 	var usage LogUsage
 	scanner := bufio.NewScanner(f)

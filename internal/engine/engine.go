@@ -80,6 +80,11 @@ type Engine struct {
 	// Poll is how often the run looks at its inbox while it waits for its
 	// steps; 0 is two seconds.
 	Poll time.Duration
+	// Budget bounds what a lane's ticket and the run may spend (spend.go);
+	// OnSpent, when set, is told the run's spend as it grows (Serve keeps
+	// the run file with it).
+	Budget  config.Budget
+	OnSpent func(Spent)
 	// Shadow, when set, is asked before each step what the Principal's
 	// analyzer would do with the tickets in hand, and the engine's decision
 	// is compared with it (shadow.go, task 1.7).
@@ -97,6 +102,19 @@ type Engine struct {
 	running map[int]step
 	// over says the run has ended: a command taken then finds no run.
 	over bool
+	// spendMu keeps the spends the steps record side by side apart;
+	// runSpent is what the run's agents used.
+	spendMu  sync.Mutex
+	runSpent Spent
+	// budgetSaid says the run's budget was said to be reached.
+	budgetSaid bool
+	// made are the steps New made: each tells the engine what its agents
+	// used.
+	made struct {
+		work    *WorkerSteps
+		review  *ReviewStep
+		resolve *ResolveStep
+	}
 }
 
 // Options are what `awkit run` gives the engine.
@@ -147,9 +165,12 @@ func New(opts Options) (*Engine, error) {
 		Names: cfg.GitHub.Labels, MaxReviews: limits.Reviews, Only: opts.Only,
 		Implement: work.Implement, Check: work.Check, Review: review.Review, Resolve: resolve.Resolve, Merge: merge.Merge,
 		Log:         log,
-		MaxParallel: cfg.Engine.MaxParallel, MaxPerBackend: cfg.Engine.MaxPerBackend,
+		MaxParallel: cfg.Engine.MaxParallel, MaxPerBackend: cfg.Engine.MaxPerBackend, Budget: cfg.Engine.Budget,
 		Backends: Backends{Implementer: worker.Backend, Reviewer: reviewer.Backend, Resolver: resolver.Backend},
 	}
+	// What each run of an agent uses is told to the engine as it ends.
+	work.Spent, work.Backend, review.Spent, resolve.Spent = e.spend, worker.Backend, e.spend, e.spend
+	e.made.work, e.made.review, e.made.resolve = work, review, resolve
 	if opts.Shadow {
 		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}
@@ -723,6 +744,7 @@ var whyText = map[string]string{
 	WhyChecksStuck:      "the checks of its pull request did not start, or did not end, in the time they may take",
 	WhyCheckRetries:     "the merge queue's checks failed on its change as often as they may",
 	WhyMaintainer:       "a maintainer's review is open on its pull request, and nothing was pushed for it since",
+	WhyBudget:           "its ticket's agents spent what its budget allows",
 }
 
 // WhyText says, for a person, why a lane needs them: what the engine's

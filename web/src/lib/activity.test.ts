@@ -31,6 +31,16 @@ group("the engine's events", () => {
     expect(describe(event({ type: "lane_transition", issue_id: 8, data: { from: "awaiting_approval", to: "queued", cause: "owner_approved" } })).tone).not.toBe("signal");
   });
 
+  it("says a lane the engine paused for its budget, and what each run of an agent used", () => {
+    const paused = describe(event({ type: "lane_transition", issue_id: 42, data: { from: "reviewing", to: "paused", cause: "paused", why: "budget" } }));
+    expect(paused).toEqual({ who: "engine", text: "工單 #42：審查中 → 暫停（暫停）。這張工單的 AI 用量到了它的預算", tone: "signal" });
+    expect(describe(event({ type: "lane_transition", issue_id: 42, data: { from: "reviewing", to: "paused", cause: "paused" } })).tone).not.toBe("signal");
+    expect(describe(event({ type: "lane_spend", issue_id: 42, data: { issue: 42, role: "implementer", backend: "codex", duration_ms: 164000, input_tokens: 742835, output_tokens: 3245, cost_known: false } })).text).toBe(
+      "工單 #42 的執行者用了：3 分鐘，token 進 743k、出 3k，金額不明",
+    );
+    expect(describe(event({ type: "lane_spend", data: { issue: 42, role: "reviewer", duration_ms: 20000, cost_usd: 0.183, cost_known: true } })).text).toBe("工單 #42 的審查用了：不到 1 分鐘，$0.18");
+  });
+
   it("says a run's start and end, a command and what became of it", () => {
     expect(describe(event({ type: "engine_run", data: { event: "started" } })).text).toBe("engine 開始派工");
     expect(describe(event({ type: "engine_run", data: { event: "ended", reason: "all_tasks_complete" } })).text).toBe("engine 停了：工單都做完了");

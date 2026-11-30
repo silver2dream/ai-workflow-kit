@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -35,6 +36,9 @@ type View struct {
 	Earlier int `json:"earlier"`
 	// Limits are the counts at which a lane is handed to a person.
 	Limits Limits `json:"limits"`
+	// Budget is what a lane's ticket and a run may spend (design.md
+	// §5.10); the run's spend is in Run.
+	Budget config.Budget `json:"budget"`
 	// Shadow is how the last run's decisions compared with the Principal's
 	// workflow's, when it had a shadow (AWKIT_ENGINE=shadow).
 	Shadow *ShadowRun `json:"shadow,omitempty"`
@@ -58,6 +62,9 @@ type LaneView struct {
 	// Verdict is the latest guardrail verdict on the lane's ticket in the
 	// last run that was not a pass.
 	Verdict *LaneVerdict `json:"verdict,omitempty"`
+	// Spent is what its ticket's agents used, over its life; nil when none
+	// ran.
+	Spent *Spent `json:"spent,omitempty"`
 }
 
 // LaneVerdict is a guardrail verdict, and when it was made.
@@ -109,6 +116,9 @@ func working(action string) bool {
 // cannot be read is said in Problems, and the rest is shown.
 func Look(root string, cfg *config.Config, now time.Time) View {
 	v := View{Lanes: []LaneView{}, Limits: LimitsOf(cfg), Pending: []Command{}, Replies: []Reply{}}
+	if cfg != nil {
+		v.Budget = cfg.Engine.Budget
+	}
 	var started time.Time
 	if run, ok := ReadRun(root); ok {
 		v.Run, v.Going, started = &run, run.Alive(now), run.Started
@@ -124,6 +134,11 @@ func Look(root string, cfg *config.Config, now time.Time) View {
 			continue
 		}
 		lv := LaneView{Lane: l}
+		if spent, err := ReadSpent(root, l.Issue); err != nil {
+			v.Problems = append(v.Problems, fmt.Sprintf("what #%d's agents used cannot be read: %v", l.Issue, err))
+		} else if spent.Runs > 0 {
+			lv.Spent = &spent
+		}
 		if v.Going {
 			for _, s := range v.Run.Steps {
 				if s.Issue == l.Issue && working(s.Action) {

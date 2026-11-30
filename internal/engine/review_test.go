@@ -683,3 +683,18 @@ func TestReviewSchema_Strict(t *testing.T) {
 	_ = json.Unmarshal(withSuspicious, &s)
 	walk("review", s)
 }
+
+// Each run of the reviewer says what it used, as the reviewer's.
+func TestReview_TheSpend(t *testing.T) {
+	f := newReviewFixture(t)
+	var told []Spend
+	f.step.Spent = func(s Spend) { told = append(told, s) }
+	f.step.Profile = agent.Profile{Role: agent.Reviewer, Backend: "claude-code", Model: "opus"}
+	f.agents.replies = []agent.Result{
+		{Status: agent.StatusOK, Output: answerJSON(9, goodImplementation, ""), Usage: agent.Usage{DurationMS: 14105, InputTokens: 21286, CachedTokens: 31720, OutputTokens: 1208, CostUSD: 0.2}},
+	}
+	f.review()
+	if len(told) != 1 || told[0] != (Spend{Issue: 12, Role: SpendReviewer, Backend: "claude-code", Model: "opus", DurationMS: 14105, InputTokens: 21286, CachedTokens: 31720, OutputTokens: 1208, CostUSD: 0.2, CostKnown: true}) {
+		t.Errorf("told %+v", told)
+	}
+}

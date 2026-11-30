@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useProject } from "@/app/project";
 import { api, ApiError, type Lane, type LaneCommandView } from "@/lib/api";
 import { MAX_NOTE } from "@/lib/approval";
-import { groupOf, laneMeta, letGo, live, notTakenUp, stepWords, whyWords } from "@/lib/engine";
+import { goOnWords, groupOf, laneMeta, letGo, live, notTakenUp, stepWords, whyWords } from "@/lib/engine";
 import { givenLaneWords, LANE_PATHS, laneRefusedWords, laneSentWords, pendingOf, priorityChoices, type LaneKind } from "@/lib/lanes";
 import { href } from "@/lib/router";
 import { titleOf } from "@/lib/tickets";
@@ -88,7 +88,7 @@ export function LaneControls({ number, lane, notYet = false }: { number: number;
             {lane.state === "needs_you" && lane.note && <p className="mt-1 break-words text-[12.5px] text-muted-foreground">engine 的說明：{lane.note}</p>}
             <p className="mt-2 text-[13.5px] leading-relaxed text-ink2">
               {lane.state === "paused"
-                ? "要修正的地方處理好之後按「接著做」；被停下的那一步會從頭再做，用的是最新的工單與說明。"
+                ? goOnWords(lane)
                 : "處理好之後按「接著做」，和在 GitHub 上拿掉標籤一樣。要執行者照你的意思改，先「補說明」再接著做；也可以改 GitHub 上的工單內容，或取消它。"}
             </p>
             {!given("resume") && (

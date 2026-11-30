@@ -69,6 +69,9 @@ func TestEndingFor(t *testing.T) {
 	}
 	// A ticket that needs you may be a change that waits for approval:
 	// taking its label off is no approval.
+	if e := EndingFor("budget_exhausted"); e.Done || !strings.Contains(e.Summary, "engine.budget.run_usd or run_minutes") || !strings.Contains(e.Next, "Raise the budget") {
+		t.Errorf("budget_exhausted: %+v", e)
+	}
 	if next := EndingFor("needs_human_review").Next; !strings.Contains(next, "in the workbench (awkit ui) or with awkit lane approve or reject") || !strings.Contains(next, "taking the label off is no approval") ||
 		!strings.Contains(next, "One you paused goes on with awkit lane resume N, one you held from its merge with awkit lane release N.") {
 		t.Errorf("needs_human_review: %q", next)

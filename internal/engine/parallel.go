@@ -239,6 +239,10 @@ func (e *Engine) Run(ctx context.Context) (string, error) {
 			case r.err != nil:
 				stop("error_exit", r.err)
 			}
+			// What the step's agents used may reach its lane's budget.
+			if err := e.laneBudget(ctx, r.issue); err != nil {
+				stop("error_exit", err)
+			}
 		case <-poll.C:
 			// A command that moved a lane may let a step start: the round
 			// is done now. One that changed nothing waits on.
@@ -271,6 +275,17 @@ func (e *Engine) round(ctx context.Context, ended chan<- stepEnd) (string, error
 		e.logf("next: %s%s", d.NextAction, describe(d))
 		return e.decided(ctx, d)
 	}
+	// What the run's agents used may reach its budget: no agent starts, and
+	// what runs ends; the merge queue, first of the lanes in hand, goes on
+	// merging what was approved, which spends nothing (design.md §5.10). The
+	// round decides as ever: the run ends for its budget where an agent would
+	// start, and as it would (all done, a ticket for a person) where none
+	// would.
+	spent := e.runBudget()
+	if spent != "" && !e.budgetSaid {
+		e.budgetSaid = true
+		e.logf("the run's budget is reached: %s", spent)
+	}
 	r := &roundState{mergeable: e.mergeability()}
 	for {
 		d, err := e.decide(ctx, r)
@@ -299,10 +314,21 @@ func (e *Engine) round(ctx context.Context, ended chan<- stepEnd) (string, error
 			}
 			return e.decided(ctx, d)
 		}
+		if spent != "" && spends(d.NextAction) {
+			e.logf("it does not start: the run's budget is reached")
+			return e.decided(ctx, &analyzer.Decision{NextAction: analyzer.ActionNone, ExitReason: EndBudget})
+		}
 		if err := e.start(ctx, d, ended); err != nil {
 			return "error_exit", err
 		}
 	}
+}
+
+// spends says whether a step runs an agent: the Worker (who writes, or
+// resolves a conflict) or the reviewer. Reading a Worker's result and the
+// merge do not.
+func spends(action string) bool {
+	return action == analyzer.ActionDispatchWorker || action == analyzer.ActionReviewPR
 }
 
 // decided acts on a decision that is not a step: it moves the lane it names,

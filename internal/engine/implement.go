@@ -44,6 +44,10 @@ type WorkerSteps struct {
 	// ticket needs a person; 0 is the Worker's own default, as
 	// `awkit dispatch-worker` has it.
 	MaxRetries int
+	// Spent, when set, is told what the Worker used, of its result; Backend
+	// is the Worker's backend, which says whether its cost is reported.
+	Spent   func(Spend)
+	Backend string
 	// Log is where what the Worker's dispatch reports goes; nil is stderr.
 	// What a Worker prints goes there too, each line with its ticket's
 	// number: Workers run side by side.
@@ -55,6 +59,7 @@ type WorkerSteps struct {
 	check     func(context.Context, worker.CheckResultOptions) (*worker.CheckResultOutput, error)
 	learn     func(ctx context.Context, root string, timeout time.Duration, log io.Writer)
 	failCount func(root string, issue int) int
+	result    func(root string, issue int) (*worker.IssueResult, error)
 	stage     func(root string, issue int) string
 
 	// once sets the defaults once: Workers run side by side.
@@ -94,6 +99,9 @@ func (w *WorkerSteps) setDefaults() {
 	if w.failCount == nil {
 		w.failCount = worker.ReadFailCount
 	}
+	if w.result == nil {
+		w.result = worker.LoadResult
+	}
 	if w.stage == nil {
 		w.stage = func(root string, issue int) string {
 			if r, err := worker.LoadResult(root, issue); err == nil {
@@ -102,6 +110,29 @@ func (w *WorkerSteps) setDefaults() {
 			return ""
 		}
 	}
+}
+
+// spent tells what the Worker used, of the result it wrote for this
+// dispatch: one older than the dispatch (a Worker that wrote none) is not
+// counted again.
+func (w *WorkerSteps) spent(issue int, started time.Time) {
+	if w.Spent == nil {
+		return
+	}
+	r, err := w.result(w.Root, issue)
+	if err != nil || r == nil {
+		return
+	}
+	at, err := time.Parse(time.RFC3339, r.TimestampUTC)
+	if err != nil || at.Before(started.Truncate(time.Second)) {
+		return
+	}
+	m := r.Metrics
+	w.Spent(Spend{
+		Issue: issue, Role: SpendImplementer, Backend: w.Backend,
+		DurationMS: int64(m.DurationSeconds) * 1000, InputTokens: m.TokensIn, OutputTokens: m.TokensOut,
+		CostUSD: m.CostUSD, CostKnown: costReported(w.Backend, m.CostUSD),
+	})
 }
 
 // Implement runs the Worker for a lane an implementer was dispatched to
@@ -125,7 +156,10 @@ func (w *WorkerSteps) Implement(ctx context.Context, lane Lane) (Transition, err
 	if cfg, err := analyzer.LoadConfig(config.Path(w.Root)); err == nil {
 		opts.HookRunner = hooks.NewHookRunner(cfg.Hooks, w.Root, w.Log)
 	}
+	started := w.now()
 	out, err := w.dispatch(ctx, opts)
+	// What it used counts, stopped or not.
+	w.spent(lane.Issue, started)
 	if ctx.Err() != nil {
 		return Transition{}, ctx.Err()
 	}

@@ -95,9 +95,11 @@ type issueResultContext struct {
 	WorkerStartTime       int64
 	Duration              time.Duration
 	RetryCount            int
-	SubmoduleSHA          string
-	ConsistencyStatus     string
-	Recoverable           bool
+	// Usage is what the backend's attempts reported; zero when it ran none.
+	Usage             LogUsage
+	SubmoduleSHA      string
+	ConsistencyStatus string
+	Recoverable       bool
 }
 
 type workerLogger struct {
@@ -660,6 +662,7 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 			WorkerStartTime:       pidInfo.StartTime,
 			Duration:              execDuration,
 			RetryCount:            codex.RetryCount,
+			Usage:                 codex.Usage,
 		})
 		resultWritten = true
 
@@ -847,6 +850,7 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 				WorkerStartTime:       pidInfo.StartTime,
 				Duration:              time.Since(startTime),
 				RetryCount:            codex.RetryCount,
+				Usage:                 codex.Usage,
 				SubmoduleSHA:          submoduleState.SubmoduleSHA,
 				ConsistencyStatus:     consistencyStatus,
 			})
@@ -888,6 +892,7 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 					WorkerStartTime:       pidInfo.StartTime,
 					Duration:              time.Since(startTime),
 					RetryCount:            codex.RetryCount,
+					Usage:                 codex.Usage,
 				})
 				resultWritten = true
 				return result, fmt.Errorf("%s", result.Error)
@@ -918,6 +923,7 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 				WorkerStartTime:       pidInfo.StartTime,
 				Duration:              time.Since(startTime),
 				RetryCount:            codex.RetryCount,
+				Usage:                 codex.Usage,
 			})
 			resultWritten = true
 			// Return success (no error) for success_no_changes
@@ -972,6 +978,7 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 				WorkerStartTime:       pidInfo.StartTime,
 				Duration:              time.Since(startTime),
 				RetryCount:            codex.RetryCount,
+				Usage:                 codex.Usage,
 				SubmoduleSHA:          submoduleState.SubmoduleSHA,
 				ConsistencyStatus:     consistencyStatus,
 			})
@@ -1035,6 +1042,7 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 			WorkerStartTime:       pidInfo.StartTime,
 			Duration:              time.Since(startTime),
 			RetryCount:            codex.RetryCount,
+			Usage:                 codex.Usage,
 			SubmoduleSHA:          submoduleState.SubmoduleSHA,
 			ConsistencyStatus:     consistencyStatus,
 		})
@@ -1070,6 +1078,7 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 		WorkerStartTime:       pidInfo.StartTime,
 		Duration:              time.Since(startTime),
 		RetryCount:            codex.RetryCount,
+		Usage:                 codex.Usage,
 		SubmoduleSHA:          submoduleState.SubmoduleSHA,
 		ConsistencyStatus:     consistencyStatus,
 	}); err != nil {
@@ -2211,8 +2220,13 @@ func writeIssueResult(ctx context.Context, stateRoot string, info issueResultCon
 		},
 	}
 
-	// Best-effort LLM usage from the worker log (zeros for text-only backends).
-	logUsage := ScanUsageFromLog(layout.WorkerLog(stateRoot, info.IssueID))
+	// Best-effort LLM usage: what the backend's attempts reported in their
+	// own logs (codex turn.completed, claude's result), else what the worker
+	// log has (zeros for text-only backends).
+	logUsage := info.Usage
+	if logUsage == (LogUsage{}) {
+		logUsage = ScanUsageFromLog(layout.WorkerLog(stateRoot, info.IssueID))
+	}
 	result.Metrics.TokensIn = logUsage.TokensIn
 	result.Metrics.TokensOut = logUsage.TokensOut
 	result.Metrics.CostUSD = logUsage.CostUSD

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -140,6 +141,13 @@ func printStatus(w io.Writer, v statusView) {
 	}
 	if v.StaleLock {
 		fmt.Fprintf(w, "%-9s a run died and left its lock; the next run clears it\n", "")
+	}
+	if run := v.Engine.Run; run != nil && run.Spent.Runs > 0 {
+		when := "this run"
+		if !v.Engine.Going {
+			when = "the last run"
+		}
+		fmt.Fprintf(w, "%-9s %s: %s%s\n", "", when, spentWords(run.Spent), budgetOf(v.Engine.Budget.RunUSD, v.Engine.Budget.RunMinutes))
 	}
 	printShadow(w, v.Shadow)
 	printLanes(w, v)
@@ -361,6 +369,16 @@ func printLanes(w io.Writer, v statusView) {
 			}
 			fmt.Fprintf(w, "          %s\n", why)
 		}
+		if l.State == engine.Paused && l.Why != "" {
+			why := engine.WhyText(l.Why)
+			if l.Note != "" {
+				why += " (" + l.Note + ")"
+			}
+			fmt.Fprintf(w, "          paused by the engine: %s\n", why)
+		}
+		if l.Spent != nil {
+			fmt.Fprintf(w, "          agents: %s%s\n", spentWords(*l.Spent), budgetOf(e.Budget.LaneUSD, e.Budget.LaneMinutes))
+		}
 		if l.State == engine.AwaitingApproval {
 			if l.Note != "" {
 				fmt.Fprintf(w, "          %s\n", l.Note)
@@ -392,6 +410,62 @@ func printLanes(w io.Writer, v statusView) {
 		fmt.Fprintf(w, "    %d more ended before the last run; awkit events --issue N shows one\n", e.Earlier)
 	}
 	fmt.Fprintln(w)
+}
+
+// spentWords say what agents used: their cost of what was reported, their
+// minutes, their tokens, and the runs whose cost is not known.
+func spentWords(s engine.Spent) string {
+	cost := fmt.Sprintf("$%.2f", s.CostUSD)
+	if s.Unknown > 0 && s.Unknown == s.Runs {
+		// None was reported: it did not cost $0.
+		cost = "cost not known (Codex reports none)"
+	}
+	words := cost + ", " + minutesWords(s.Minutes())
+	if s.InputTokens > 0 || s.OutputTokens > 0 {
+		words += fmt.Sprintf(", %s tokens in and %s out", tokens(s.InputTokens), tokens(s.OutputTokens))
+	}
+	if s.Unknown > 0 && s.Unknown < s.Runs {
+		words += fmt.Sprintf("; the cost of %d run%s is not known (Codex reports none)", s.Unknown, plural(s.Unknown))
+	}
+	return words
+}
+
+func minutesWords(m float64) string {
+	if m < 1 {
+		return "under a minute"
+	}
+	n := int(m + 0.5)
+	return fmt.Sprintf("%d minute%s", n, plural(n))
+}
+
+// tokens says a count of tokens shortly: 613k, 2.4M.
+func tokens(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	case n >= 1_000:
+		return fmt.Sprintf("%.0fk", float64(n)/1_000)
+	}
+	return fmt.Sprintf("%d", n)
+}
+
+// budgetOf says a budget, when there is one: " (budget $5.00, 60 minutes)".
+func budgetOf(usd, minutes float64) string {
+	var parts []string
+	if usd > 0 {
+		parts = append(parts, fmt.Sprintf("$%.2f", usd))
+	}
+	if minutes > 0 {
+		unit := "minutes"
+		if minutes == 1 {
+			unit = "minute"
+		}
+		parts = append(parts, strconv.FormatFloat(minutes, 'f', -1, 64)+" "+unit)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (budget " + strings.Join(parts, ", ") + ")"
 }
 
 // personsOrder says what a person set of a lane: its priority, the

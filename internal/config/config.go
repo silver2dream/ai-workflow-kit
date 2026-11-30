@@ -73,6 +73,18 @@ type Engine struct {
 	// name (AgentBackends). A backend it does not name is bounded by
 	// MaxParallel alone.
 	MaxPerBackend map[string]int `yaml:"max_per_backend"`
+	// Budget bounds what a lane, and a run, may spend (design.md §5.10).
+	Budget Budget `yaml:"budget"`
+}
+
+// Budget is what a lane (all of its ticket's dispatches) and a run may
+// spend: in dollars, of what the backends report (Codex reports none), and
+// in minutes the agents ran, which every backend has. 0 is no bound.
+type Budget struct {
+	RunUSD      float64 `yaml:"run_usd"`
+	RunMinutes  float64 `yaml:"run_minutes"`
+	LaneUSD     float64 `yaml:"lane_usd"`
+	LaneMinutes float64 `yaml:"lane_minutes"`
 }
 
 // AgentBackends are the backends an agent runs on.
