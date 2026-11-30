@@ -1,5 +1,5 @@
 import type { Decision, Dispatcher, LaneState, Stage, TraceEvent } from "./api";
-import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, whyWords } from "./engine";
+import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, spendWords, whyWords } from "./engine";
 import { isHighRisk, ruleWords, sourceWords } from "./guard";
 
 /** The words of AWK a newcomer meets, said plainly; shown where they appear, and in the glossary. */
@@ -134,10 +134,17 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
         from ? `${LANES[from]?.label ?? from} → ` : "",
         laneMeta({ state: to, resolve: word(data, "resolve") }).label,
         cause ? `（${CAUSES[cause] ?? cause}）` : "",
-        to === "needs_you" && word(data, "why") ? `。${whyWords(word(data, "why"))}` : "",
+        (to === "needs_you" || to === "paused") && word(data, "why") ? `。${whyWords(word(data, "why"))}` : "",
       ].join("");
-      const t: Tone = to === "needs_you" || to === "awaiting_approval" ? "signal" : to === "merged" || to === "completed" ? "go" : to === "implementing" || to === "reviewing" ? "live" : "muted";
+      // A lane the engine paused itself (for its budget) waits for the person too.
+      const engines = to === "paused" && word(data, "why") !== "";
+      const t: Tone = to === "needs_you" || to === "awaiting_approval" || engines ? "signal" : to === "merged" || to === "completed" ? "go" : to === "implementing" || to === "reviewing" ? "live" : "muted";
       return say(`工單 ${ticket}：${said}`, t);
+    }
+    case "lane_spend": {
+      const ticket = issue || (word(data, "issue") ? `#${word(data, "issue")}` : "");
+      const role = ROLES[word(data, "role")] ?? word(data, "role");
+      return say(`工單 ${ticket} 的${role}用了：${spendWords(data)}`);
     }
     case "engine_run":
       return word(data, "event") === "started"

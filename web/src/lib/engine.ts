@@ -183,6 +183,31 @@ export function whyWords(why?: string): string {
   return WHY[why] ?? why;
 }
 
+/** goOnWords says how a paused lane goes on: one the person paused, after what they correct; one the engine paused for its budget, a step at a time. */
+export function goOnWords(lane: Pick<Lane, "why">): string {
+  return lane.why === "budget"
+    ? "按「接著做」讓它再做一步；那一步做完仍超過預算，就再暫停。要讓它一路做完，把專案設定的 engine.budget 調高。"
+    : "要修正的地方處理好之後按「接著做」；被停下的那一步會從頭再做，用的是最新的工單與說明。";
+}
+
+/** tokenWords says a count of tokens shortly: 613k, 1.2M. */
+export function tokenWords(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
+}
+
+/** spendWords says what a run of an agent used: its time, its tokens, and its cost when its backend reported one (Codex does not). */
+export function spendWords(s: Record<string, unknown> | undefined): string {
+  const minutes = Number(s?.duration_ms ?? 0) / 60000;
+  const parts = [minutes >= 1 ? `${Math.round(minutes)} 分鐘` : "不到 1 分鐘"];
+  const tokensIn = Number(s?.input_tokens ?? 0);
+  const tokensOut = Number(s?.output_tokens ?? 0);
+  if (tokensIn > 0 || tokensOut > 0) parts.push(`token 進 ${tokenWords(tokensIn)}、出 ${tokenWords(tokensOut)}`);
+  parts.push(s?.cost_known === true ? `$${Number(s?.cost_usd ?? 0).toFixed(2)}` : "金額不明");
+  return parts.join("，");
+}
+
 /** stepWords says what the engine does in a step, with the ticket's title when it is known: "" for a step that ends the run. */
 export function stepWords(step: EngineStep, title?: string): string {
   const ticket = `工單 #${step.issue ?? "?"}${title ? `「${title}」` : ""}`;
