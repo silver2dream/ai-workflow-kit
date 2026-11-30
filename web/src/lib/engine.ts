@@ -132,12 +132,14 @@ export const LANES: Record<LaneState, StageMeta> = {
 };
 
 /** laneMeta is where a lane is, with what resolving does to its pull request and its place in the merge queue. */
-export function laneMeta(lane: Pick<Lane, "state" | "resolve" | "queue"> & Partial<Pick<Lane, "hold" | "resume">>): StageMeta {
+export function laneMeta(lane: Pick<Lane, "state" | "resolve" | "queue"> & Partial<Pick<Lane, "hold" | "resume" | "why">>): StageMeta {
   if (lane.state === "queued" && lane.hold)
     return { label: "先別合併", tone: "signal", means: "審查通過了，你要它先別合併：合併佇列會跳過它，按「可以合併了」才合併。" };
   if (lane.state === "paused" && lane.resume && lane.resume !== "paused") {
     const was = laneMeta({ state: lane.resume, resolve: lane.resolve });
-    return { label: "暫停", tone: "signal", means: `你把它暫停了（暫停前：${was.label}）。接著做之前，engine 不碰它。` };
+    // The engine pauses a lane itself, and says why (its budget).
+    const who = lane.why ? `engine 暫停了它：${whyWords(lane.why)}` : "你把它暫停了";
+    return { label: "暫停", tone: "signal", means: `${who}（暫停前：${was.label}）。接著做之前，engine 不碰它。` };
   }
   if (lane.state === "queued" && lane.queue === 1)
     return { label: "下一個合併", tone: "review", means: "審查通過，輪到它合併：接上整合分支最新的版本、再檢查一次、等 CI，然後合併。" };
@@ -173,6 +175,7 @@ export const WHY: Record<string, string> = {
   checks_stuck: "它的 PR 的檢查（CI）沒有在時限內開始，或沒有跑完。",
   check_max_retries: "合併前的檢查（測試或 CI）沒過，退回重做的次數用完了。",
   maintainer_feedback: "維護者在 PR 上的意見還沒處理，執行者上一輪也沒有為它推修改。",
+  budget: "這張工單的 AI 用量到了它的預算",
 };
 
 export function whyWords(why?: string): string {
@@ -225,6 +228,7 @@ const ENDED: Record<string, string> = {
   config_invalid: "上一輪停了：專案的設定不能用。",
   github_api_error: "上一輪停了：問不到 GitHub。",
   error_exit: "上一輪出錯停下來了。看下面的輸出和活動紀錄，找出原因。",
+  budget_exhausted: "上一輪停了：這一輪的預算用完了。要再做，到設定提高預算。",
 };
 
 export function endedWords(reason: string): string {
@@ -311,6 +315,7 @@ const RUN_ENDS: Record<string, string> = {
   needs_human_review: "能做的都做完了，剩下的工單需要你",
   worker_failed: "能做的都做完了，剩下的工單執行者試了幾次都失敗",
   review_max_retries: "有張工單的審查次數用完了",
+  budget_exhausted: "這一輪的預算用完了",
 };
 
 export function runEndWords(reason: string): string {

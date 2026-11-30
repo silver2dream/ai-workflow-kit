@@ -56,6 +56,10 @@ describe("engine words", () => {
     expect(laneMeta({ state: "reviewing", hold: true }).label).toBe("審查中");
     expect(laneMeta({ state: "paused", resume: "resolving", resolve: "rebase" }).means).toBe("你把它暫停了（暫停前：PR 落後了）。接著做之前，engine 不碰它。");
     expect(laneMeta({ state: "paused" }).means).toBe(LANES.paused.means);
+    // One the engine paused for its budget says so.
+    expect(laneMeta({ state: "paused", resume: "reviewing", why: "budget" }).means).toBe("engine 暫停了它：這張工單的 AI 用量到了它的預算（暫停前：審查中）。接著做之前，engine 不碰它。");
+    expect(endedWords("budget_exhausted")).toContain("這一輪的預算用完了");
+    expect(runEndWords("budget_exhausted")).toBe("這一輪的預算用完了");
   });
 
   it("says every command, cause and known difference of 2.6", () => {
