@@ -36,14 +36,14 @@ const (
 
 // Spend is what one run of an agent used.
 type Spend struct {
-	Issue        int    `json:"issue"`
-	Role         string `json:"role"`
-	Backend      string `json:"backend,omitempty"`
-	Model        string `json:"model,omitempty"`
-	DurationMS   int64  `json:"duration_ms"`
-	InputTokens  int64  `json:"input_tokens,omitempty"`
-	CachedTokens int64  `json:"cached_tokens,omitempty"`
-	OutputTokens int64  `json:"output_tokens,omitempty"`
+	Issue        int     `json:"issue"`
+	Role         string  `json:"role"`
+	Backend      string  `json:"backend,omitempty"`
+	Model        string  `json:"model,omitempty"`
+	DurationMS   int64   `json:"duration_ms"`
+	InputTokens  int64   `json:"input_tokens,omitempty"`
+	CachedTokens int64   `json:"cached_tokens,omitempty"`
+	OutputTokens int64   `json:"output_tokens,omitempty"`
 	CostUSD      float64 `json:"cost_usd,omitempty"`
 	// CostKnown says the backend reported what the run cost: CostUSD is
 	// then the cost, where without it the cost is not known (not 0).

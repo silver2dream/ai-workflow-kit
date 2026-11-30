@@ -138,7 +138,9 @@ func TestEngine_TheLanesBudget(t *testing.T) {
 		writes++
 		return Spend{Backend: "codex", DurationMS: 40 * minute}
 	})
-	p.spending("review", SpendReviewer, func(Lane) Spend { return Spend{Backend: "claude-code", DurationMS: minute, CostUSD: 0.2, CostKnown: true} })
+	p.spending("review", SpendReviewer, func(Lane) Spend {
+		return Spend{Backend: "claude-code", DurationMS: minute, CostUSD: 0.2, CostKnown: true}
+	})
 	reviews := 0
 	p.answer("review", func(l Lane) Transition {
 		reviews++
