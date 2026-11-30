@@ -253,7 +253,7 @@ const ENDED: Record<string, string> = {
   config_invalid: "上一輪停了：專案的設定不能用。",
   github_api_error: "上一輪停了：問不到 GitHub。",
   error_exit: "上一輪出錯停下來了。看下面的輸出和活動紀錄，找出原因。",
-  budget_exhausted: "上一輪停了：這一輪的預算用完了。要再做，到設定提高預算。",
+  budget_exhausted: "上一輪停了：這一輪的預算用完了，還有工單沒做完。要再做，把專案設定的 engine.budget 調高。",
 };
 
 export function endedWords(reason: string): string {
