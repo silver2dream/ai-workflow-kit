@@ -33,11 +33,14 @@ func TestDetect(t *testing.T) {
 	write(t, filepath.Join(root, "server", "go.mod"), "module x\n\ngo 1.25.1\n\ntoolchain go1.27.3\n")
 	write(t, filepath.Join(root, "tools", "go.mod"), "module y\n\ngo 1.26\n")
 	write(t, filepath.Join(root, "game", "global.json"), `{"sdk": {"version": "9.0.100", "rollForward": "latestFeature"}}`)
+	write(t, filepath.Join(root, "tool", "global.json"), `{"sdk": {"version": "6.0.400"}}`)
 	write(t, filepath.Join(root, "web", ".nvmrc"), "v24.1.0\n")
 	write(t, filepath.Join(root, "old", ".node-version"), "18\n")
+	// The earlier of each first: the later is taken all the same.
 	cfg := repos(
-		config.Repo{Name: "server", Path: "server", Language: "go"},
 		config.Repo{Name: "tools", Path: "tools", Language: "golang"},
+		config.Repo{Name: "server", Path: "server", Language: "go"},
+		config.Repo{Name: "tool", Path: "tool", Language: "csharp"},
 		config.Repo{Name: "game", Path: "game", Language: "godot"},
 		config.Repo{Name: "web", Path: "web", Language: "typescript"},
 		config.Repo{Name: "old", Path: "old", Language: "node"},
@@ -285,6 +288,12 @@ func TestBuild(t *testing.T) {
 	d.calls = nil
 	if built, _, err := Build(context.Background(), d, root, p, BuildOptions{}); err != nil || built || len(d.said("build")) != 0 || len(d.said("run")) != 1 {
 		t.Errorf("untried: built %v, %v; asked %v", built, err, d.calls)
+	}
+	// There, with what was kept of another image: tried, not built.
+	write(t, filepath.Join(root, filepath.FromSlash(StateFile)), `{"image":"awkit-agent:other","versions":{}}`)
+	d.calls = nil
+	if built, b, err := Build(context.Background(), d, root, p, BuildOptions{}); err != nil || built || len(d.said("run")) != 1 || b.Image != p.Image {
+		t.Errorf("another's: built %v, %+v, %v; asked %v", built, b, err, d.calls)
 	}
 	// --pull builds anew, pulling.
 	d.calls = nil
