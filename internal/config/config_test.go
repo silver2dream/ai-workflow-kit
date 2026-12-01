@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -572,5 +573,14 @@ func TestValidatePaths(t *testing.T) {
 
 	if len(errs) != 1 || errs[0].Error() != "repos[2].path: path does not exist: frontend/" {
 		t.Errorf("problems = %v, want the one path that is not there", errs)
+	}
+}
+
+// The budget is said to the workbench, and by awkit status --json, by the
+// configuration's own names.
+func TestBudget_JSON(t *testing.T) {
+	data, err := json.Marshal(Budget{RunUSD: 1, RunMinutes: 30, LaneUSD: 0.5, LaneMinutes: 1})
+	if err != nil || string(data) != `{"run_usd":1,"run_minutes":30,"lane_usd":0.5,"lane_minutes":1}` {
+		t.Errorf("%s, %v", data, err)
 	}
 }
