@@ -17,7 +17,7 @@ type cliDocker struct {
 	asked  []string
 }
 
-func (d *cliDocker) Run(_ context.Context, out io.Writer, args ...string) error {
+func (d *cliDocker) Run(_ context.Context, _ io.Reader, out io.Writer, args ...string) error {
 	d.asked = append(d.asked, strings.Join(args, " "))
 	for i, a := range args {
 		if a == "--tag" {

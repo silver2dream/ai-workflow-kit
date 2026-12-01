@@ -16,19 +16,19 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
-// Docker runs the docker CLI. Run streams what it says to out; Output
-// returns what it printed.
+// Docker runs the docker CLI. Run gives it in (nil for nothing) and
+// streams what it says to out; Output returns what it printed.
 type Docker interface {
-	Run(ctx context.Context, out io.Writer, args ...string) error
+	Run(ctx context.Context, in io.Reader, out io.Writer, args ...string) error
 	Output(ctx context.Context, args ...string) (string, error)
 }
 
 // CLI is the docker on PATH.
 type CLI struct{}
 
-func (CLI) Run(ctx context.Context, out io.Writer, args ...string) error {
+func (CLI) Run(ctx context.Context, in io.Reader, out io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, "docker", args...)
-	cmd.Stdout, cmd.Stderr = out, out
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, out
 	return cmd.Run()
 }
 
@@ -127,19 +127,27 @@ func Build(ctx context.Context, d Docker, root string, p *Plan, o BuildOptions) 
 	if o.Pull {
 		args = append(args, "--pull")
 	}
-	if err := d.Run(ctx, out, append(args, dir)...); err != nil {
+	if err := d.Run(ctx, nil, out, append(args, dir)...); err != nil {
 		return false, nil, fmt.Errorf("the image could not be built: %w", err)
 	}
 	if p.Extension != nil {
+		// Its Dockerfile is given on stdin, after a line that has docker
+		// not warn of its ARG without a default: awkit always gives it.
 		ext := filepath.Join(root, filepath.FromSlash(ExtensionDir))
-		args := []string{"build", "--tag", p.Image, "--label", "org.awkit.image=agent", "--build-arg", BaseArg + "=" + p.Base, ext}
-		if err := d.Run(ctx, out, args...); err != nil {
+		dockerfile := io.MultiReader(strings.NewReader(skipArgCheck+"\n"), bytes.NewReader(p.Extension["Dockerfile"]))
+		args := []string{"build", "--tag", p.Image, "--label", "org.awkit.image=agent", "--build-arg", BaseArg + "=" + p.Base, "--file", "-", ext}
+		if err := d.Run(ctx, dockerfile, out, args...); err != nil {
 			return false, nil, fmt.Errorf("the project's extension (%s/Dockerfile) could not be built: %w", ExtensionDir, err)
 		}
 	}
 	b, err := smoke(ctx, d, root, p, o)
 	return true, b, err
 }
+
+// skipArgCheck is the parser directive that has docker not warn of an ARG
+// without a default in FROM (docker that has no build checks takes it for
+// a comment).
+const skipArgCheck = "# check=skip=InvalidDefaultArgInFrom"
 
 // smoke runs each CLI and toolchain of an image without a network, as the
 // agent user, and keeps what they said.

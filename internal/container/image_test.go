@@ -190,6 +190,7 @@ func TestPlanOf(t *testing.T) {
 // fakeDocker answers as docker would, and keeps what it was asked.
 type fakeDocker struct {
 	calls  [][]string
+	stdin  []string
 	images map[string]bool
 	run    string
 	runErr error
@@ -197,8 +198,14 @@ type fakeDocker struct {
 	noD    bool
 }
 
-func (f *fakeDocker) Run(_ context.Context, _ io.Writer, args ...string) error {
+func (f *fakeDocker) Run(_ context.Context, in io.Reader, _ io.Writer, args ...string) error {
 	f.calls = append(f.calls, args)
+	given := ""
+	if in != nil {
+		data, _ := io.ReadAll(in)
+		given = string(data)
+	}
+	f.stdin = append(f.stdin, given)
 	if args[0] == "build" {
 		if f.build != nil {
 			return f.build
@@ -296,8 +303,13 @@ func TestBuild_TheExtension(t *testing.T) {
 		t.Fatal(err)
 	}
 	builds := d.said("build")
-	if len(builds) != 2 || !contains(builds[1], "--tag", p.Image) || !contains(builds[1], "--build-arg", BaseArg+"="+p.Base) || builds[1][len(builds[1])-1] != filepath.Join(root, ".ai", "agent") {
+	if len(builds) != 2 || !contains(builds[1], "--tag", p.Image) || !contains(builds[1], "--build-arg", BaseArg+"="+p.Base) || !contains(builds[1], "--file", "-") || builds[1][len(builds[1])-1] != filepath.Join(root, ".ai", "agent") {
 		t.Errorf("builds %v", builds)
+	}
+	// Its Dockerfile, on stdin, after the line that keeps docker from
+	// warning of its ARG; the project's file as it is.
+	if d.stdin[1] != "# check=skip=InvalidDefaultArgInFrom\nARG AWKIT_AGENT_BASE\nFROM ${AWKIT_AGENT_BASE}\n" || d.stdin[0] != "" {
+		t.Errorf("given %q", d.stdin)
 	}
 	if run := d.said("run"); len(run) != 1 || !contains(run[0], p.Image) {
 		t.Errorf("tried %v", run)

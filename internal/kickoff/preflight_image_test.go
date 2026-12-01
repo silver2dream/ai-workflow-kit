@@ -21,7 +21,7 @@ type imageDocker struct {
 	ran    bool
 }
 
-func (d *imageDocker) Run(context.Context, io.Writer, ...string) error {
+func (d *imageDocker) Run(context.Context, io.Reader, io.Writer, ...string) error {
 	d.ran = true
 	return nil
 }
