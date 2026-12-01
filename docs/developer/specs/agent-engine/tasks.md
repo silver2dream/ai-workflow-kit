@@ -296,7 +296,7 @@
 
 ## P3 容器隔離
 
-- [ ] 3.1 映像
+- [x] 3.1 映像
   - 相依：1.2
   - 各語言的 Dockerfile 範本、固定版本的 agent CLI；`.ai/agent/Dockerfile` 擴充；以內容雜湊快取；`awkit doctor` 檢查
   - 需求：R10.5
@@ -305,6 +305,8 @@
     - 工具鏈版本取專案自己的檔案（`go.mod`、`global.json`、`.nvmrc`），Python 用 trixie 的 3.13 加 uv
     - 擴充檔要以 `FROM ${AWKIT_AGENT_BASE}` 開頭；tag 是產生的 Dockerfile 與擴充目錄的雜湊；`--pull` 重拉底層映像
     - 建好就在不連網路的容器裡試跑各版本；`awkit doctor` 不啟動容器，3.1 缺 Docker 或映像只是警告
+    - 實建（Docker 29.4.2）：本 repo（Go，1.41 GB）、混合專案（.NET 8、Python 3.13、Node 24 加擴充）、generic（Node 22）都建得起來、跑得動；實建發現擴充的 `ARG` 沒預設值會讓 docker 警告（改成 stdin 加略過該檢查的指示），`/cache` 裡建置時留下的 npm 快取屬於 root（改成整個 chown）
+  - 3.1 完成：#312
 - [ ] 3.2 Egress proxy
   - 相依：0.1
   - `awkit guard egress`：網域白名單（CONNECT／Host）、每次連線寫事件；認證代填（`ANTHROPIC_BASE_URL`、Codex 自訂 provider 位址）；每個專案的 Docker internal 網路
