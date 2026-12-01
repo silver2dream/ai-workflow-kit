@@ -34,6 +34,10 @@ const (
 	// AgentsDir holds the subagents the Principal hands work to.
 	AgentsDir = ".claude/agents"
 
+	// AgentImageDir holds a project's extension of its agent image
+	// (internal/container): a Dockerfile, and what it copies.
+	AgentImageDir = ".ai/agent"
+
 	// StateDir holds what a run leaves behind: what it remembers from one
 	// step to the next, its results and its logs. Nothing in it is
 	// committed.
