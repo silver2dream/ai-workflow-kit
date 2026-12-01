@@ -453,6 +453,8 @@ func TestValidate(t *testing.T) {
 			"engine.budget.lane_minutes: invalid value: -5 (expected: 0 (no bound) or more)"},
 		{"an anomaly rule below 0", func(c *Config) { spike := -1.5; c.Engine.Anomalies.Spike = &spike },
 			"engine.anomalies.spike: invalid value: -1.5 (expected: 0 (off) or more)"},
+		{"a spike below the usual", func(c *Config) { spike := 0.5; c.Engine.Anomalies.Spike = &spike },
+			"engine.anomalies.spike: invalid value: 0.5 (expected: 0 (off), or 1 or more)"},
 		{"a backend's limit in capitals", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"Codex": 1} },
 			"engine.max_per_backend.Codex: unknown backend: Codex (expected: claude-code or codex)"},
 		{"a backend that may run nothing", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"claude-code": 0} },
