@@ -490,7 +490,7 @@ func TestProxy_NoLogin(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), "awkit login") {
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), "sign in to the backend's CLI") {
 		t.Fatalf("status %d, body %q", resp.StatusCode, body)
 	}
 	if len(h.up.requests()) != 0 {
