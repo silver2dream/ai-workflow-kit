@@ -35,6 +35,9 @@ Options:
                        repository of the call's directory)
 
 awkit writes this hook into the settings it gives each agent; it is not run by hand.
+
+  awkit guard egress serve ...   runs the egress proxy of the agents'
+                                 containers by itself (awkit guard egress --help)
 `)
 }
 
@@ -51,6 +54,9 @@ type hookInput struct {
 }
 
 func cmdGuard(args []string) int {
+	if len(args) > 0 && args[0] == "egress" {
+		return cmdGuardEgress(args[1:])
+	}
 	if len(args) == 0 || args[0] != "tool" {
 		usageGuard()
 		if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {

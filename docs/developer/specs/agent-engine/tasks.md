@@ -315,6 +315,11 @@
     - 3.2a proxy 本體（`internal/egress`）：每台電腦一把 CA（私鑰只在使用者設定資料夾），每個網域的憑證在記憶體裡簽；每次派工一個監聽埠，只接受 `CONNECT`，解開 TLS 後依規則（網域、方法、路徑、Go 模組路徑的網域）放行或回 403；認證的標頭換成真的（來源是介面，3.2b 接上憑證儲存區）；轉送含 WebSocket；每條連線一筆 `egress` 事件，不在背景清單上的擋下記工具層判定。測試用本機的假上游，不連外
     - 3.2b 登入（`awkit login claude|codex|status`）：憑證儲存區（Windows 認證管理員、macOS 鑰匙圈、Linux Secret Service 或只有自己讀得到的檔案）；Claude 在虛擬終端機裡跑 `claude setup-token` 收 token，或 `--api-key`；Codex 是 awkit 自己一份的 `codex login`、到期前更新，或 `--api-key`；`awkit doctor` 與工作台健康頁顯示登入狀態（提醒）。用真的登入實測（先問使用者；登入要使用者自己在終端機做）：主機上的 Claude Code 與 Codex 經 proxy 真的跑得動，定出 Codex 一定要放行的路徑、更新 token 的做法、`setup-token` 在 Team 方案能不能用
     - 3.2c 網路與 relay、`awkit guard egress try`：每次派工的 internal 網路與 relay（映像加 `socat`），依 label 清掉殘留；容器裡的 proxy 與 CA 變數；Linux 的監聽位址。實測：容器查不到外部 DNS、連不到 IP；各工具鏈經 proxy 下載（`go mod download`、`npm install`、`pip`、`uv`、`dotnet restore`）、上傳被擋；容器裡的 Claude Code 與 Codex 經 proxy 跑得動
+  - 3.2a：細節在 `design.md` §5.8 的「實作（3.2a）」。原本沒寫清楚、這次定下的：
+    - 多了 `awkit guard egress serve`：單獨跑 proxy、每條連線結束印一行，實測用
+    - Claude Code 直接走 proxy 時會自己查組織的設定與用量限制（`/api/claude_code/`），當背景請求擋下（別處來的設定會改變角色允許的事），它照樣繼續
+    - 專案自己的套件來源與 Go 模組網域的設定鍵等 3.3 容器用到時再加
+    - 實測（在主機上，沒有登入）：npm、PyPI、NuGet、Go 模組代理與 checksum 資料庫經 proxy 讀得到；`PUT`、別的網域、別的網域的 Go 模組被擋；不信任 CA 的連不上；真的 Claude Code 與 Codex 接受 CA，要登入的請求在 proxy 被擋（沒有送到 Anthropic 或 OpenAI）；Linux 上 Go 自己的 `go get` 經 proxy 下載成功
 - [ ] 3.3 Docker runtime
   - 相依：3.1、3.2
   - 每次派工一個容器（非 root、只掛 worktree 與快取、資源上限、結束即刪）；驗證指令也在容器裡；`isolation: host` 的提醒
