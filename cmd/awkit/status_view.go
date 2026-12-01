@@ -390,16 +390,26 @@ func printLanes(w io.Writer, v statusView) {
 			}
 			fmt.Fprintf(w, "          awkit lane approve %d sends it to the merge queue; awkit lane reject %d --note \"…\" returns it\n", l.Issue, l.Issue)
 		}
-		if l.Verdict != nil {
-			what := "flagged"
-			if l.Verdict.Result == guard.Block {
-				what = "blocked"
+		if v := l.Verdict; v != nil {
+			at := v.At.Local().Format("15:04")
+			switch {
+			case v.Stage == guard.StageMonitor && l.State == engine.Paused && l.Why != "":
+				// Said above: the engine paused it for what its monitor found.
+			case v.Stage == guard.StageMonitor && v.Result == guard.Block:
+				fmt.Fprintf(w, "          the engine's monitor stopped it at %s: %s\n", at, v.Reason)
+			case v.Stage == guard.StageMonitor:
+				fmt.Fprintf(w, "          the engine's monitor flagged it at %s: %s\n", at, v.Reason)
+			default:
+				what := "flagged"
+				if v.Result == guard.Block {
+					what = "blocked"
+				}
+				where := v.Rule
+				if v.Source != "" {
+					where += " in " + v.Source
+				}
+				fmt.Fprintf(w, "          a guardrail %s %s at %s: %s\n", what, where, at, v.Reason)
 			}
-			where := l.Verdict.Rule
-			if l.Verdict.Source != "" {
-				where += " in " + l.Verdict.Source
-			}
-			fmt.Fprintf(w, "          a guardrail %s %s at %s: %s\n", what, where, l.Verdict.At.Local().Format("15:04"), l.Verdict.Reason)
 		}
 		// What the person can do of it.
 		switch {
