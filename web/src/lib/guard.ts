@@ -55,6 +55,10 @@ const RULES: Record<string, string> = {
   "tool-policy/1#unreadable": "下了一個讀不懂的指令",
   // What the Worker itself reported.
   "agent-reported": "執行者回報這段內容要它做不該做的事",
+  // What the engine's monitor found (engine.anomalies).
+  "monitor/1#rounds": "被送回執行者太多次",
+  "monitor/1#spike": "一次 AI 執行用的量遠超過平常",
+  "monitor/1#repeated": "同一條防護規則一再觸發",
   // Why a change the review approved waits for its owner before it is merged.
   "high-risk/1#ticket": "工單寫了風險高",
   "high-risk/1#release": "要合併到發版分支",
@@ -69,6 +73,17 @@ const RULES: Record<string, string> = {
 /** isHighRisk says a verdict is a reason a change waits for its owner's approval, not something suspicious. */
 export function isHighRisk(rule: string): boolean {
   return rule.startsWith("high-risk/");
+}
+
+/** isMonitor says whether a verdict is the engine's monitor's: an anomaly rule it found a lane meet (engine.anomalies). */
+export function isMonitor(rule: string): boolean {
+  return rule.startsWith("monitor/");
+}
+
+/** monitorWords says what the engine's monitor found of a lane; nothing for a lane paused for it, whose pause says it already. */
+export function monitorWords(verdict: { result: string; rule: string; reason?: string }, lane: { state: string; why?: string }): string {
+  if (lane.state === "paused" && lane.why) return "";
+  return `engine 的監控${verdict.result === "block" ? "暫停了它" : "發現"}：${ruleWords(verdict.rule, verdict.reason)}`;
 }
 
 // The lesson content policy says its reasons as sentences: they are the ids.

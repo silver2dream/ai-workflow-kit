@@ -96,6 +96,10 @@ const (
 	WhyCheckRetries     = "check_max_retries"    // the merge queue's checks failed on its change as often as they may
 	WhyMaintainer       = "maintainer_feedback"  // a maintainer's review is open on its pull request, and nothing was pushed for it since
 	WhyBudget           = "budget"               // paused: its ticket's agents spent what the lane's budget allows
+	// The anomaly rules (anomaly.go): paused for a person to look.
+	WhyRounds        = "too_many_rounds" // it was sent back to its implementer more often than the rule allows
+	WhyUsageSpike    = "usage_spike"     // a run of one of its agents used far more than such runs usually do
+	WhyGuardRepeated = "guard_repeated"  // one guard rule stopped or flagged what its agents did in step after step
 )
 
 // Attempts are the counts a lane's limits are checked against, as the
@@ -114,6 +118,10 @@ type Attempts struct {
 	// it again: a check that fails now and then would have the lane go round
 	// between the queue and its implementer.
 	Checks int `json:"checks,omitempty"`
+	// Rounds counts the times the lane was sent back to its implementer:
+	// the review asked for changes, the checks failed (anomaly.go). A
+	// person who lets it go on from the pause it led to starts it again.
+	Rounds int `json:"rounds,omitempty"`
 }
 
 // Lane is a ticket's way to the integration branch, as its transitions left
@@ -435,6 +443,15 @@ func Apply(lane *Lane, t Transition) (*Lane, error) {
 		next.Attempts.Reviews++
 	case CauseCheckFailed:
 		next.Attempts.Checks++
+		next.Attempts.Rounds++
+	case CauseChangesWanted:
+		next.Attempts.Rounds++
+	case CauseResumed:
+		// A person looked at a lane that went round too often: it may go
+		// round as often again.
+		if lane.Why == WhyRounds {
+			next.Attempts.Rounds = 0
+		}
 	case CauseConflicting:
 		if t.Resolve != ResolveRebase {
 			next.Attempts.Conflicts++

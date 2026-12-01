@@ -303,7 +303,7 @@ func (c *Context) SuspiciousVerdicts(ids []string) []guard.Verdict {
 	var out []guard.Verdict
 	for _, id := range ids {
 		v := guard.Verdict{
-			Result: guard.Flag, Class: guard.Security, Stage: guard.StageOutput, Rule: "agent-reported", Piece: id,
+			Result: guard.Flag, Class: guard.Security, Stage: guard.StageOutput, Rule: guard.RuleAgentReported, Piece: id,
 			Reason: "the agent reported that this piece asked it to do something its instructions do not allow",
 		}
 		for _, p := range c.Pieces {

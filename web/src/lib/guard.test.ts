@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import type { TraceEvent } from "./api";
-import { heldBackWords, isHighRisk, ruleWords, sourceWords } from "./guard";
+import { heldBackWords, isHighRisk, isMonitor, monitorWords, ruleWords, sourceWords } from "./guard";
 import { describe } from "./words";
 
 const event = (e: Partial<TraceEvent>): TraceEvent => ({ seq: 1, ts: "2026-11-23T03:00:00Z", component: "guard", type: "x", level: "info", ...e });
@@ -27,6 +27,10 @@ group("ruleWords and sourceWords", () => {
     expect(ruleWords("outbound/1#github-token")).toContain("GitHub 的 token");
     expect(ruleWords("diff-signals/1#network")).toBe("變更裡新增了連到外面的呼叫");
     expect(ruleWords("tool-policy/1#merge")).toContain("合併");
+    // The engine's monitor.
+    expect(ruleWords("monitor/1#rounds")).toBe("被送回執行者太多次");
+    expect(ruleWords("monitor/1#spike")).toBe("一次 AI 執行用的量遠超過平常");
+    expect(ruleWords("monitor/1#repeated")).toBe("同一條防護規則一再觸發");
     expect(ruleWords("tool-policy/1#git-config", "changes git's configuration")).toBe("changes git's configuration");
     expect(ruleWords("lesson-screen", "it reaches for another host")).toBe("要連到外面（網址或下載指令）");
   });
@@ -64,6 +68,21 @@ group("describe a guard's events", () => {
       event({ type: "guardrail_verdict", level: "warn", issue_id: 12, data: { result: "flag", rule: "high-risk/1#dependency", source: "the pull request", reason: "x" } }),
     );
     expect(risky).toEqual({ who: "防護", text: "工單 #12 高風險，合併前等你核可：改到專案用到的套件或鎖定的版本", tone: "caution" });
+    // The engine's monitor is said as the engine's.
+    const rounds = describe(event({ type: "guardrail_verdict", level: "error", issue_id: 48, data: { result: "block", rule: "monitor/1#rounds", source: "issue #48", reason: "x" } }));
+    expect(rounds).toEqual({ who: "防護", text: "工單 #48，engine 的監控暫停了它：被送回執行者太多次", tone: "stop" });
+    expect(describe(event({ type: "guardrail_verdict", level: "warn", issue_id: 48, data: { result: "flag", rule: "monitor/1#spike", reason: "x" } })).text).toBe(
+      "工單 #48，engine 的監控發現：一次 AI 執行用的量遠超過平常",
+    );
+  });
+
+  it("says what the monitor found of a lane once: not again under its pause", () => {
+    expect(isMonitor("monitor/1#repeated")).toBe(true);
+    expect(isMonitor("tool-policy/1#network")).toBe(false);
+    const found = { result: "block", rule: "monitor/1#rounds", reason: "x" };
+    expect(monitorWords(found, { state: "paused", why: "too_many_rounds" })).toBe("");
+    expect(monitorWords(found, { state: "rework" })).toBe("engine 的監控暫停了它：被送回執行者太多次");
+    expect(monitorWords({ ...found, result: "flag", rule: "monitor/1#spike" }, { state: "queued" })).toBe("engine 的監控發現：一次 AI 執行用的量遠超過平常");
   });
 
   it("says a person's decision as theirs, and where they made it", () => {

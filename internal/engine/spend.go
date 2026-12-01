@@ -138,6 +138,7 @@ func (e *Engine) spend(sp Spend) {
 		e.logf("#%d: what its agents used could not be kept: %v", sp.Issue, err)
 	}
 	e.runSpent.Add(sp)
+	e.checkSpike(sp)
 	if e.OnSpent != nil {
 		e.OnSpent(e.runSpent)
 	}

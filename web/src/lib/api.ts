@@ -212,7 +212,7 @@ export interface Lane {
   resolve?: string;
   why?: string;
   note?: string;
-  attempts: { failures?: number; reviews?: number; conflicts?: number; checks?: number };
+  attempts: { failures?: number; reviews?: number; conflicts?: number; checks?: number; rounds?: number };
   /** The person's priority: 1 first; none is after every lane that has one. */
   priority?: number;
   /** When the person pinned it in a group to be done together: the lanes pinned at one time are a group. */
@@ -261,7 +261,7 @@ export interface EngineView {
   lanes: Lane[];
   /** The lanes that ended before the last run: not listed. */
   earlier: number;
-  limits: { failures: number; reviews: number; conflicts: number; checks?: number };
+  limits: { failures: number; reviews: number; conflicts: number; checks?: number; rounds?: number };
   shadow?: ShadowRun;
   pending: EngineCommand[];
   replies: EngineReply[];

@@ -82,6 +82,9 @@ type Limits struct {
 	// Checks bounds how often the merge queue's checks may fail on a
 	// lane's change.
 	Checks int `json:"checks"`
+	// Rounds is how often a lane may be sent back to its implementer
+	// before it is paused (anomaly.go); 0 is the rule off.
+	Rounds int `json:"rounds"`
 }
 
 // LimitsOf are the limits a project's lanes are held to. The review is tried
@@ -94,7 +97,12 @@ func LimitsOf(cfg *config.Config) Limits {
 	if cfg != nil && cfg.Escalation.MaxReviewAttempts > 0 {
 		reviews = cfg.Escalation.MaxReviewAttempts
 	}
-	return Limits{Failures: worker.DefaultMaxRetries, Reviews: reviews, Conflicts: reviews, Checks: reviews}
+	var anomalies config.Anomalies
+	if cfg != nil {
+		anomalies = cfg.Engine.Anomalies
+	}
+	rounds, _, _ := anomalies.Thresholds()
+	return Limits{Failures: worker.DefaultMaxRetries, Reviews: reviews, Conflicts: reviews, Checks: reviews, Rounds: rounds}
 }
 
 // MaxReplies is how many of the engine's answers a view lists.
@@ -221,6 +229,29 @@ func Look(root string, cfg *config.Config, now time.Time) View {
 // are read: a verdict of the run is in one of them, wherever it was made
 // (the run's session, the guard's own file for a hook or a Worker).
 func latestVerdicts(root string, since time.Time, lanes []LaneView) error {
+	at := map[int]int{}
+	for i, l := range lanes {
+		at[l.Issue] = i
+	}
+	return eachVerdict(root, since, func(ev trace.Event, verdict guard.Verdict) {
+		i, ok := at[ev.IssueID]
+		if !ok {
+			return
+		}
+		if have := lanes[i].Verdict; have == nil || !ev.Timestamp.Before(have.At) {
+			lanes[i].Verdict = &LaneVerdict{Verdict: verdict, At: ev.Timestamp}
+		}
+	})
+}
+
+// eachVerdict gives each verdict made since a time that was not a pass, in
+// the order of each file. Only the event files written since then are
+// read: a verdict is in one of them, wherever it was made (the run's
+// session, the guard's own file for a hook or a Worker). A file's time is
+// coarser than the clock (on Linux it is a tick of a few milliseconds, which
+// may be before the time a write just after it began), so a file is read
+// from a little before; its events are taken by their own time.
+func eachVerdict(root string, since time.Time, each func(trace.Event, guard.Verdict)) error {
 	dir := filepath.Join(root, filepath.FromSlash(layout.StateDir), "events")
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
@@ -229,31 +260,24 @@ func latestVerdicts(root string, since time.Time, lanes []LaneView) error {
 	if err != nil {
 		return err
 	}
-	at := map[int]int{}
-	for i, l := range lanes {
-		at[l.Issue] = i
-	}
 	needles := [][]byte{[]byte(trace.TypeGuardrailVerdict)}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
 			continue
 		}
 		info, err := entry.Info()
-		if err != nil || info.ModTime().Before(since) {
+		if err != nil || info.ModTime().Before(since.Add(-fileTimeSlack)) {
 			continue
 		}
 		err = scanEvents(filepath.Join(dir, entry.Name()), needles, func(ev trace.Event) {
-			i, ok := at[ev.IssueID]
-			if !ok || ev.Type != trace.TypeGuardrailVerdict || ev.Timestamp.Before(since) {
+			if ev.Type != trace.TypeGuardrailVerdict || ev.Timestamp.Before(since) {
 				return
 			}
 			var verdict guard.Verdict
 			if decode(ev.Data, &verdict) != nil || verdict.Result == "" || verdict.Result == guard.Pass {
 				return
 			}
-			if have := lanes[i].Verdict; have == nil || !ev.Timestamp.Before(have.At) {
-				lanes[i].Verdict = &LaneVerdict{Verdict: verdict, At: ev.Timestamp}
-			}
+			each(ev, verdict)
 		})
 		if err != nil {
 			return err
@@ -261,6 +285,10 @@ func latestVerdicts(root string, since time.Time, lanes []LaneView) error {
 	}
 	return nil
 }
+
+// fileTimeSlack is how much earlier than a write a file's time may say it
+// was written: a coarse clock tick on Linux, two seconds on FAT.
+const fileTimeSlack = 2 * time.Second
 
 // scanEvents reads, in order, the events of a file whose line holds one of
 // the needles: a line without one is not decoded, so a long file is read

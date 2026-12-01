@@ -1,6 +1,6 @@
 import type { Decision, Dispatcher, LaneState, Stage, TraceEvent } from "./api";
 import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, spendWords, whyWords } from "./engine";
-import { isHighRisk, ruleWords, sourceWords } from "./guard";
+import { isHighRisk, isMonitor, ruleWords, sourceWords } from "./guard";
 
 /** The words of AWK a newcomer meets, said plainly; shown where they appear, and in the glossary. */
 export const TERMS: Record<string, string> = {
@@ -244,6 +244,11 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
       if (isHighRisk(word(data, "rule"))) {
         const risky = `高風險，合併前等你核可${why ? `：${why}` : ""}`;
         return say(issue ? `工單 ${issue} ${risky}` : risky, "caution");
+      }
+      // The engine's monitor: an anomaly rule a lane met.
+      if (isMonitor(word(data, "rule"))) {
+        const found = `engine 的監控${blocked ? "暫停了它" : "發現"}：${why}`;
+        return say(issue ? `工單 ${issue}，${found}` : found, blocked ? "stop" : "caution");
       }
       const text = `${blocked ? "擋下" : "標記為可疑"}${what ? `：${what}` : ""}${why ? `（${why}）` : ""}`;
       return say(issue ? `工單 ${issue} ${text}` : text, blocked ? "stop" : "caution");

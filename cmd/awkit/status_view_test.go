@@ -631,3 +631,46 @@ func TestPrintStatus_TheSpend(t *testing.T) {
 		t.Errorf("a budget of fractions: %q", got)
 	}
 }
+
+// A lane the engine paused for an anomaly rule says why; how often a lane
+// was sent back to its Worker is said of its limit, or alone when the rule
+// is off.
+func TestPrintStatus_TheAnomalies(t *testing.T) {
+	at := time.Now().Truncate(time.Minute)
+	view := statusView{
+		Project: "demo", Integration: "develop",
+		Engine: engine.View{
+			Limits: engine.Limits{Failures: 3, Reviews: 3, Conflicts: 3, Checks: 3, Rounds: 3},
+			Lanes: []engine.LaneView{
+				{Lane: engine.Lane{Issue: 5, State: engine.Paused, Resume: engine.Rework, PR: 12, Why: engine.WhyRounds, Note: "it was sent back to its Worker 4 times, more than the 3 the rule allows", Attempts: engine.Attempts{Rounds: 4}, Since: at},
+					Verdict: &engine.LaneVerdict{Verdict: guard.Verdict{Result: guard.Block, Stage: guard.StageMonitor, Rule: engine.RuleRounds, Source: "issue #5", Reason: "it was sent back to its Worker 4 times"}, At: at}},
+				{Lane: engine.Lane{Issue: 6, State: engine.Rework, PR: 13, Attempts: engine.Attempts{Rounds: 1, Checks: 1}, Since: at},
+					Verdict: &engine.LaneVerdict{Verdict: guard.Verdict{Result: guard.Flag, Stage: guard.StageMonitor, Rule: engine.RuleSpike, Source: "issue #6", Reason: "a run of its reviewer used 50000 tokens"}, At: at}},
+			},
+		},
+	}
+	clock := at.Local().Format("15:04")
+	out := statusText(view)
+	for _, want := range []string{
+		"    #5    paused (it was back to a Worker), PR #12, sent back to its Worker 4 of 3, since " + clock + "\n",
+		"          paused by the engine: it was sent back to its Worker more often than the anomaly rule allows (it was sent back to its Worker 4 times, more than the 3 the rule allows)\n",
+		"    #6    back to a Worker, PR #13, checks failed in the merge queue 1 of 3, sent back to its Worker 1 of 3, since " + clock + "\n",
+		"          the engine's monitor flagged it at " + clock + ": a run of its reviewer used 50000 tokens\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status does not show %q:\n%s", want, out)
+		}
+	}
+	// What paused it is said once.
+	if strings.Contains(out, "a guardrail") || strings.Contains(out, "monitor stopped") {
+		t.Errorf("the monitor's verdict is said twice:\n%s", out)
+	}
+	view.Engine.Lanes[0].State, view.Engine.Lanes[0].Why = engine.Rework, ""
+	if out := statusText(view); !strings.Contains(out, "          the engine's monitor stopped it at "+clock+": it was sent back to its Worker 4 times\n") {
+		t.Errorf("let go on:\n%s", out)
+	}
+	view.Engine.Limits.Rounds = 0
+	if out := statusText(view); !strings.Contains(out, "sent back to its Worker 1, since") {
+		t.Errorf("the rule off:\n%s", out)
+	}
+}

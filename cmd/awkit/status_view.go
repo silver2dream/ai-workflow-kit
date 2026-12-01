@@ -343,9 +343,14 @@ func printLanes(w io.Writer, v statusView) {
 			{"reviewed again", l.Attempts.Reviews, e.Limits.Reviews},
 			{"conflicts sent to be resolved", l.Attempts.Conflicts, e.Limits.Conflicts},
 			{"checks failed in the merge queue", l.Attempts.Checks, e.Limits.Checks},
+			{"sent back to its Worker", l.Attempts.Rounds, e.Limits.Rounds},
 		} {
-			if count.used > 0 {
+			switch {
+			case count.used > 0 && count.max > 0:
 				parts = append(parts, fmt.Sprintf("%s %d of %d", count.name, count.used, count.max))
+			case count.used > 0:
+				// No limit: the anomaly rule is off.
+				parts = append(parts, fmt.Sprintf("%s %d", count.name, count.used))
 			}
 		}
 		if !l.Since.IsZero() {
@@ -385,16 +390,26 @@ func printLanes(w io.Writer, v statusView) {
 			}
 			fmt.Fprintf(w, "          awkit lane approve %d sends it to the merge queue; awkit lane reject %d --note \"…\" returns it\n", l.Issue, l.Issue)
 		}
-		if l.Verdict != nil {
-			what := "flagged"
-			if l.Verdict.Result == guard.Block {
-				what = "blocked"
+		if v := l.Verdict; v != nil {
+			at := v.At.Local().Format("15:04")
+			switch {
+			case v.Stage == guard.StageMonitor && l.State == engine.Paused && l.Why != "":
+				// Said above: the engine paused it for what its monitor found.
+			case v.Stage == guard.StageMonitor && v.Result == guard.Block:
+				fmt.Fprintf(w, "          the engine's monitor stopped it at %s: %s\n", at, v.Reason)
+			case v.Stage == guard.StageMonitor:
+				fmt.Fprintf(w, "          the engine's monitor flagged it at %s: %s\n", at, v.Reason)
+			default:
+				what := "flagged"
+				if v.Result == guard.Block {
+					what = "blocked"
+				}
+				where := v.Rule
+				if v.Source != "" {
+					where += " in " + v.Source
+				}
+				fmt.Fprintf(w, "          a guardrail %s %s at %s: %s\n", what, where, at, v.Reason)
 			}
-			where := l.Verdict.Rule
-			if l.Verdict.Source != "" {
-				where += " in " + l.Verdict.Source
-			}
-			fmt.Fprintf(w, "          a guardrail %s %s at %s: %s\n", what, where, l.Verdict.At.Local().Format("15:04"), l.Verdict.Reason)
 		}
 		// What the person can do of it.
 		switch {

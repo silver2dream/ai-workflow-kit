@@ -75,6 +75,45 @@ type Engine struct {
 	MaxPerBackend map[string]int `yaml:"max_per_backend"`
 	// Budget bounds what a lane, and a run, may spend (design.md §5.10).
 	Budget Budget `yaml:"budget"`
+	// Anomalies are the rules that pause a lane for a person when its work
+	// looks wrong (design.md §9.6).
+	Anomalies Anomalies `yaml:"anomalies"`
+}
+
+// Anomalies are the engine's anomaly rules: a lane that meets one is paused
+// for a person. A rule the file leaves out is its default; 0 turns it off.
+type Anomalies struct {
+	// Rounds is how often a lane may be sent back to its Worker: the
+	// review asked for changes, the checks failed.
+	Rounds *int `yaml:"rounds"`
+	// Spike is how many times what the runs of an agent usually use one run
+	// of it may use.
+	Spike *float64 `yaml:"spike"`
+	// Repeated is in how many of a lane's steps one guard rule may stop or
+	// flag what its agents do.
+	Repeated *int `yaml:"repeated"`
+}
+
+// The anomaly rules' defaults.
+const (
+	DefaultRounds   = 3
+	DefaultSpike    = 3.0
+	DefaultRepeated = 3
+)
+
+// Thresholds are the rules' thresholds: the defaults for those not set.
+func (a Anomalies) Thresholds() (rounds int, spike float64, repeated int) {
+	rounds, spike, repeated = DefaultRounds, DefaultSpike, DefaultRepeated
+	if a.Rounds != nil {
+		rounds = *a.Rounds
+	}
+	if a.Spike != nil {
+		spike = *a.Spike
+	}
+	if a.Repeated != nil {
+		repeated = *a.Repeated
+	}
+	return rounds, spike, repeated
 }
 
 // Budget is what a lane (all of its ticket's dispatches) and a run may
