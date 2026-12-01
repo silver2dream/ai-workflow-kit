@@ -300,6 +300,11 @@
   - 相依：1.2
   - 各語言的 Dockerfile 範本、固定版本的 agent CLI；`.ai/agent/Dockerfile` 擴充；以內容雜湊快取；`awkit doctor` 檢查
   - 需求：R10.5
+  - 細節在 `design.md` §5.8 的「實作（3.1）」。原本沒寫清楚、這次定下的：
+    - 一個專案一份 Dockerfile，多語言的 repo 合在同一個映像；底是 Debian 13（trixie），Node 一定有（agent CLI 要），其他工具鏈從官方映像複製
+    - 工具鏈版本取專案自己的檔案（`go.mod`、`global.json`、`.nvmrc`），Python 用 trixie 的 3.13 加 uv
+    - 擴充檔要以 `FROM ${AWKIT_AGENT_BASE}` 開頭；tag 是產生的 Dockerfile 與擴充目錄的雜湊；`--pull` 重拉底層映像
+    - 建好就在不連網路的容器裡試跑各版本；`awkit doctor` 不啟動容器，3.1 缺 Docker 或映像只是警告
 - [ ] 3.2 Egress proxy
   - 相依：0.1
   - `awkit guard egress`：網域白名單（CONNECT／Host）、每次連線寫事件；認證代填（`ANTHROPIC_BASE_URL`、Codex 自訂 provider 位址）；每個專案的 Docker internal 網路

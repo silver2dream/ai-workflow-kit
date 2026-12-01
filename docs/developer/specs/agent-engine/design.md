@@ -448,6 +448,23 @@
 - **Windows**：以 Docker Desktop（WSL2 後端）執行 Linux 容器。worktree 從 Windows 檔案系統掛進容器有效能與行尾的成本，P3 先實測；必要時把 worktree 建在容器可快速存取的位置，再由 engine 同步。只能在 Windows 上建置的專案，只能選 `isolation: host`。
 - **`isolation: host`**：只在設定明確指定時使用；沿用角色設定、hook 與輸出檢查，但沒有檔案系統與網路的強隔離；每次啟動提醒，判定事件標明是 host 模式。
 
+實作（3.1，`internal/container`、`awkit image`）：
+
+- **一個專案一份 Dockerfile**：awkit 依設定檔每個 repo 的語言（`repo.ToolchainOf`）組出來，多個語言的 repo 就放進同一個映像。底是 `debian:trixie-slim`（目前的 Debian 穩定版），裝 `ca-certificates`、`git`、`bash`、`procps`。各工具鏈：
+  - Node：一定有，因為兩個 agent CLI 都是 npm 套件。從官方 `node:<major>-slim` 複製 `node` 與 npm。版本是 22（Claude Code 要求 22 以上）；Node 的 repo 有 `.nvmrc`／`.node-version` 寫更新的大版本就用它的。要更舊的 Node 只能在 `.ai/agent/Dockerfile` 自己處理（CLI 跑不起來的風險由專案承擔）。
+  - Go：從官方 `golang:<major.minor>` 複製 `/usr/local/go`。版本取 `go.mod` 的 `toolchain` 或 `go` 指示（取較新的），沒有就用預設。設 `GOTOOLCHAIN=local`：不在容器裡偷偷下載別的工具鏈。
+  - .NET：從 `mcr.microsoft.com/dotnet/sdk:<major.minor>` 複製 `/usr/share/dotnet`，加上它要的 `libicu`、`libssl`。版本取 `global.json` 的 `sdk.version`，沒有就是 8.0（與 CI 範本相同）。
+  - Python：用 trixie 自己的 `python3`（3.13）、`python3-venv`、`python3-pip`，另外放 `uv`（從 `ghcr.io/astral-sh/uv` 複製）。要別的 Python 版本，在擴充檔用 uv 裝。
+  - 其他語言（generic）：只有上面的底與 Node。
+  - Go 與 Node 的執行檔是在比較舊的 glibc 上編的，在 trixie 上跑得動；所以取不帶發行版字尾的官方標籤，任何版本都有。
+- **固定版本的 agent CLI**：`@anthropic-ai/claude-code` 與 `@openai/codex` 的版本寫在 awkit 裡（目前 2.1.332、0.171.0，實跑用過的版本），隨 awkit 發版更新。映像裡關掉 Claude Code 的自動更新（`DISABLE_AUTOUPDATER=1`）與非必要的連線（`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`）。
+- **非 root**：建 `agent` 使用者（uid 1000），`/work` 是工作區、`/cache` 放各工具鏈的快取（`GOMODCACHE`、`GOCACHE`、`npm_config_cache`、`NUGET_PACKAGES`、`UV_CACHE_DIR`、`PIP_CACHE_DIR` 都指到它下面），3.3 掛 volume。3.3 啟動容器時另外以 `--user 1000:1000` 強制，不靠映像最後的 `USER`。
+- **專案擴充**：`.ai/agent/Dockerfile` 存在時，必須以 `ARG AWKIT_AGENT_BASE` 加 `FROM ${AWKIT_AGENT_BASE}` 開頭（awkit 檢查，不符就說怎麼寫）；awkit 先建自己的那份，再以 `.ai/agent/` 為 build context 建擴充。
+- **以內容雜湊快取**：映像名 `awkit-agent`，tag 是 awkit 產生的 Dockerfile 加上 `.ai/agent/` 裡每個檔案（路徑與內容）的 sha256 前 12 碼。tag 已經在就不再建；Dockerfile 或擴充一改就是新的 tag。官方映像的標籤會往前走（安全更新），雜湊不會跟著變：`awkit image build --pull` 重新拉底層映像、重建。
+- **建好就試跑**：建完在不連網路的容器裡跑每個 CLI 與工具鏈的 `--version`，有一個跑不起來就算沒建成；結果（tag、各版本、建置時間）寫進 `.ai/state/agent-image.json`。
+- **指令**：`awkit image dockerfile` 印出 awkit 產生的那份（讓人寫擴充時參考）；`awkit image build [--pull]` 建置；`awkit image` 說目前的 tag、建了沒、版本。
+- **`awkit doctor`**：「Agent image」一項。只問 Docker 連不連得到、這個 tag 的映像在不在，不啟動容器（工作台的健康檢查每次都會問，要快）；版本取自 `agent-image.json`。3.1 還沒有任何派工用映像，所以缺 Docker 或映像只是警告，不擋開工；3.3 容器模式接上之後，`isolation` 不是 `host` 時改成錯誤。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。
