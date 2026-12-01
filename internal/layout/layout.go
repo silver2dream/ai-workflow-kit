@@ -34,6 +34,10 @@ const (
 	// AgentsDir holds the subagents the Principal hands work to.
 	AgentsDir = ".claude/agents"
 
+	// AgentImageDir holds a project's extension of its agent image
+	// (internal/container): a Dockerfile, and what it copies.
+	AgentImageDir = ".ai/agent"
+
 	// StateDir holds what a run leaves behind: what it remembers from one
 	// step to the next, its results and its logs. Nothing in it is
 	// committed.
@@ -72,8 +76,10 @@ var (
 	// ProtectedDirs are directories whose every file is protected. All of
 	// .claude is, not only what AWK puts there: rules and skills are
 	// instructions to the agents, and a settings file can grant permissions
-	// and run commands in their sessions.
-	ProtectedDirs = []string{".claude/"}
+	// and run commands in their sessions. .ai/agent is what the agents' image
+	// is built from: its RUN steps run with the network at build time, and
+	// what it puts in the image every later agent runs with.
+	ProtectedDirs = []string{".claude/", AgentImageDir + "/"}
 	// ProtectedFiles are single files with the same standing: the project's
 	// configuration and roster, the guides of the Principal and the Worker,
 	// and the file that names the project's MCP servers.

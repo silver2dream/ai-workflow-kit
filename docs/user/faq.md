@@ -32,7 +32,7 @@ Worker 在 `.worktrees/` 下自己的 worktree 裡工作，只能透過 pull req
 
 | 被擋下的變更 | 票要寫什麼才放行 |
 |---|---|
-| 改到流程自己的控制檔：`.claude/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json` | `allow_script_changes: true` |
+| 改到流程自己的控制檔：`.claude/`、`.ai/agent/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json` | `allow_script_changes: true` |
 | diff 裡出現看起來像密碼、API key、私鑰的字串 | `allow_secrets: true` |
 | repo 是 submodule，卻改到 submodule 以外的檔案 | `allow_parent_changes: true` |
 

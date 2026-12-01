@@ -311,6 +311,39 @@ hooks:
 
 ---
 
+## 代理的映像：`.ai/agent/`
+
+容器模式（開發中）會讓執行者、審查與解衝突在容器裡跑，驗證指令也是。容器用的映像由 awkit 依設定檔每個 repo 的語言做出來，一個專案一個：
+
+- 底是 Debian 13，有 `git`、Node（兩個 agent CLI 都要它，至少 22）、固定版本的 Claude Code 與 Codex。
+- 每個 repo 的工具鏈，版本照 repo 自己的檔案：Go 看 `go.mod` 的 `toolchain` 或 `go`；.NET 看 `global.json` 的 `sdk.version`（沒有就是 8.0）；Node 看 `.nvmrc` 或 `.node-version`（比 22 舊就用 22）；Python 是 Debian 的 3.13，另外有 `uv`。
+- 以非 root 的 `agent` 使用者執行，工作區在 `/work`，各工具鏈的快取在 `/cache`。
+
+| 指令 | 做什麼 |
+|---|---|
+| `awkit image` | 映像的名字、建了沒、裡面各工具的版本 |
+| `awkit image dockerfile` | 印出 awkit 做的 Dockerfile |
+| `awkit image build` | 建映像（還沒建時；第一次要幾分鐘），建好在不連網路的容器裡試跑每個工具 |
+| `awkit image build --pull` | 重新拉底層映像再建（官方映像會有安全更新） |
+
+**要加東西**（別的工具、別的 Python 版本、專案自己的腳本），寫 `.ai/agent/Dockerfile`，前兩行一定是：
+
+```dockerfile
+ARG AWKIT_AGENT_BASE
+FROM ${AWKIT_AGENT_BASE}
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*
+COPY tools/ /opt/tools/
+```
+
+build context 是 `.ai/agent/`，所以 `COPY` 的檔案放在它旁邊。映像的名字（`awkit-agent:<tag>`）由 awkit 的 Dockerfile 與 `.ai/agent/` 裡的每個檔案決定：改了任何一個，下一次 `awkit image build` 就是新的映像。
+
+`.ai/agent/` 與 `.claude/` 一樣是受保護的：之後每個代理都在這個映像裡跑，建置時的 `RUN` 也連得到網路，所以 Worker 改到它，runner 會擋下，除非工單的 `awk-ticket` 區塊寫了 `allow_script_changes: true`。
+
+需要 Docker（Windows 是 Docker Desktop），`awkit doctor` 的「Agent image」一項說它在不在、映像建了沒；容器模式還沒接上之前只是提醒。
+
+---
+
 ## 名冊：`.ai/roster.yaml`
 
 `awkit plan` 開會時坐在桌邊的角色。`awkit init` 依 preset 與專案的 repo 寫下第一份：每個角色負責一個資料夾，工程的資料夾跟著各 repo（`<repo>/docs/`；整個 repository 就是一個 repo 時是 `docs/engineering/`），和專案起始的規則說的位置一致。這個檔案是你的，升級不會動它。名冊裡未知的鍵是錯誤，`awkit validate` 會檢查。

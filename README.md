@@ -25,6 +25,7 @@ awkit run  ──►  next ticket ──► Worker writes the change ──► r
 | [`claude`](https://claude.com/claude-code) (Claude Code) | plays the reviewer and the council |
 | `codex`, or `claude` again | plays the Worker (`worker.backend`, `codex` unless you change it) |
 | On Windows: Git for Windows | Claude Code needs its Git Bash, and the build and test commands run through it |
+| Docker (Docker Desktop on Windows and macOS), for container mode | container mode, coming, runs the agents and the build and test commands in containers (`awkit image build`); not needed yet |
 
 `awkit doctor` checks all of this in a project and says what is missing.
 
@@ -190,6 +191,7 @@ A CI workflow follows the configuration until you delete the comment at its top;
 | `awkit events`, `awkit lessons` | what a run did; what the reviews taught |
 | `awkit upgrade` | bring a project's kit files up to the installed version |
 | `awkit reset` | clear what earlier runs left behind |
+| `awkit image` | the image the agents will run in, in container mode: show it, `build` it |
 | `awkit uninstall` | take AWK out of a project |
 
 `awkit help <command>` says more; `awkit help --all` lists the commands the workflow itself runs.

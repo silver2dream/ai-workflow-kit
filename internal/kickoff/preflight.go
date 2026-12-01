@@ -1,14 +1,19 @@
 package kickoff
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/stopmark"
 	"github.com/silver2dream/ai-workflow-kit/internal/upgrade"
@@ -448,6 +453,53 @@ func (p *PreflightChecker) CheckAgents() CheckResult {
 		Warning: true,
 		Message: fmt.Sprintf("Missing: %v. Run 'awkit upgrade' to fix.", missing),
 	}
+}
+
+// versionIn finds the version in what a tool says of itself: "2.1.332
+// (Claude Code)", "go version go1.27.4 linux/amd64", "v22.23.5".
+var versionIn = regexp.MustCompile(`\d+\.\d+(?:\.\d+)?`)
+
+// agentImageDocker is the docker the agent image's check asks; a test gives
+// its own.
+var agentImageDocker container.Docker = container.CLI{}
+
+// CheckAgentImage says where the project's agent image is (design.md §5.8):
+// whether docker answers, and whether the image is built, with what its last
+// build found in it. It starts no container: the workbench asks it every
+// time. Until container mode runs the agents (task 3.3), it warns at most.
+func (p *PreflightChecker) CheckAgentImage() CheckResult {
+	const name = "Agent image"
+	warn := func(message string) CheckResult {
+		return CheckResult{Name: name, Passed: true, Warning: true, Message: message}
+	}
+	root := layout.ProjectOf(p.configPath)
+	cfg, err := config.Load(root)
+	if err != nil {
+		return warn("the configuration cannot be read: " + err.Error())
+	}
+	plan, err := container.PlanOf(root, cfg)
+	if err != nil {
+		return warn("the image cannot be made: " + err.Error())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	s := container.StatusOf(ctx, agentImageDocker, root, plan)
+	switch {
+	case s.Docker != "":
+		return warn(s.Docker + ". Container mode, which runs the agents in " + plan.Image + ", needs it")
+	case !s.Built:
+		return warn(plan.Image + " is not built: awkit image build builds it")
+	case s.Last == nil:
+		return CheckResult{Name: name, Passed: true, Message: plan.Image + " is built; awkit image build tries what it runs"}
+	}
+	var held []string
+	for _, tool := range []string{"claude", "codex", "go", "dotnet", "node", "python"} {
+		if v := versionIn.FindString(s.Last.Versions[tool]); v != "" {
+			held = append(held, tool+" "+v)
+		}
+	}
+	slices.Sort(held)
+	return CheckResult{Name: name, Passed: true, Message: plan.Image + " is built (" + strings.Join(held, ", ") + ")"}
 }
 
 // baseDir returns the root of the project the configuration belongs to.

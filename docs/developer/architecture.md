@@ -157,6 +157,7 @@ engine 當掉重開，線從事件重建，接著做手上那一步。主控模�
 | `selfheal` | 修復結構性的壞狀態（integration branch 遺失骨架時補回去） |
 | `audit`、`evaluate` | `awkit evaluate`：給 CI 用的檢查 |
 | `repo` | 語言與工具鏈的對照 |
+| `container` | 容器模式的代理映像（[Agent Engine](specs/agent-engine/README.md) P3）：依各 repo 的語言與它們自己的版本檔（`go.mod`、`global.json`、`.nvmrc`）產生 Dockerfile、讀專案的擴充（`.ai/agent/`）、以兩者的雜湊為 tag、建置並在不連網路的容器試跑各工具，結果記在 `.ai/state/agent-image.json`；`awkit image` 與 `awkit doctor` 用它 |
 | `ghutil`、`claudecli` | 帶重試的 `gh` 呼叫；單輪 `claude` 呼叫的參數 |
 | `gitlock` | repo 的 git 鎖：engine 的線同時跑，每個 Worker 是自己的程序，共用主 repo 的 `.git`。AWK 自己下的 git 指令（Worker、審查、解衝突、教訓、文件落地）都先拿鎖再跑：作業系統的檔案鎖（Windows `LockFileEx`、其他 `flock`），鎖檔在 repo 共用的 git 目錄裡（worktree 與主 repo 同一把，submodule 另一把），程序結束就放掉；一次只鎖一個指令。碰到 git 自己的鎖衝突（agent 或人在用）等一下再試；刪「留下來的」`index.lock` 也在鎖裡做 |
 | `updatecheck`、`buildinfo`、`util` | 版本檢查、版本號、跨平台的小工具 |

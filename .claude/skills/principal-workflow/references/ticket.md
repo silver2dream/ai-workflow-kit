@@ -83,7 +83,7 @@ risk: medium
 - **`repo` 一定要填對**：填錯會讓 Worker 在錯的地方工作，或讓票被拒絕。
 - 票券要能獨立讀懂：需要參考的文件，寫出路徑，讓 Worker 自己去讀。
 
-**`allow_script_changes`**：runner 預設會拒絕 Worker 對工作流自身檔案的修改——整個 `.claude/`（規則、技能、subagent、設定）、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json`——因為這些檔案決定 Worker 如何被派工與審查。只有當任務本身就是要修改它們時，才在區塊裡加上：
+**`allow_script_changes`**：runner 預設會拒絕 Worker 對工作流自身檔案的修改——整個 `.claude/`（規則、技能、subagent、設定）、整個 `.ai/agent/`（代理的映像從它建）、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json`——因為這些檔案決定 Worker 如何被派工與審查。只有當任務本身就是要修改它們時，才在區塊裡加上：
 
 ```yaml
 allow_script_changes: true

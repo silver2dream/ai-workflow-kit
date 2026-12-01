@@ -25,10 +25,14 @@ func TestFindProtectedChanges_ControlFiles(t *testing.T) {
 		".mcp.json",
 		"CLAUDE.md",
 		"AGENTS.md",
+		// What the agents' image is built from: every later agent runs in it.
+		".ai/agent/Dockerfile",
+		".ai/agent/scripts/setup.sh",
 		// On a file system that ignores case these are the same files.
 		".Claude/settings.json",
 		".CLAUDE/agents/pr-reviewer.md",
 		".AI/Config.yaml",
+		".AI/Agent/Dockerfile",
 		"claude.md",
 		"Agents.md",
 	}
@@ -48,6 +52,8 @@ func TestFindProtectedChanges_ControlFiles(t *testing.T) {
 		".ai/state/runs/issue-7/plan.md", // what a run leaves behind
 		".claudeignore",                  // a name that starts alike
 		".ai/config.yaml.bak",            // same
+		".ai/agentic/notes.md",           // same
+		"docker/.ai/agent/Dockerfile",    // not at the repository root
 		"internal/skills/skills.go",      // similar name, ordinary code
 		".github/workflows/ci.yml",
 	}
@@ -91,7 +97,7 @@ func TestWorkerPromptListsProtectedPaths(t *testing.T) {
 			t.Errorf("prompt does not name protected path %q", path)
 		}
 	}
-	for _, want := range []string{".claude/", ".ai/config.yaml", ".ai/roster.yaml", "CLAUDE.md", "AGENTS.md", ".mcp.json"} {
+	for _, want := range []string{".claude/", ".ai/agent/", ".ai/config.yaml", ".ai/roster.yaml", "CLAUDE.md", "AGENTS.md", ".mcp.json"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt does not name %q", want)
 		}

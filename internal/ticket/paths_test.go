@@ -250,7 +250,11 @@ func TestProtectedIn(t *testing.T) {
 		"claude.md":             "CLAUDE.md",
 		"AGENTS.md":             "AGENTS.md",
 		"*":                     "CLAUDE.md",
-		".ai/**":                ".ai/config.yaml",
+		".ai/**":                ".ai/agent/",
+		".ai/agent/**":          ".ai/agent/",
+		".ai/agent/Dockerfile":  ".ai/agent/",
+		".ai/*/Dockerfile":      ".ai/agent/",
+		".AI/Agent/x.sh":        ".ai/agent/",
 		".ai/*.yaml":            ".ai/config.yaml",
 		".ai/roster.yaml":       ".ai/roster.yaml",
 		".mcp.*":                ".mcp.json",
@@ -259,7 +263,7 @@ func TestProtectedIn(t *testing.T) {
 			t.Errorf("protectedIn(%q) = %q, want %q", glob, got, want)
 		}
 	}
-	for _, glob := range []string{"docs/**", "backend/**", "src/CLAUDE.md", ".ai/state/**", ".github/**", "*.go", "src/**/*.go", ".claudex/x", "x/.claude/y", ".claude"} {
+	for _, glob := range []string{"docs/**", "backend/**", "src/CLAUDE.md", ".ai/state/**", ".github/**", "*.go", "src/**/*.go", ".claudex/x", "x/.claude/y", ".claude", ".ai/agent", ".ai/agents/x", "x/.ai/agent/Dockerfile"} {
 		if got := protectedIn(glob); got != "" {
 			t.Errorf("protectedIn(%q) = %q; it takes in none", glob, got)
 		}
