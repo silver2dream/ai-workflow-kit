@@ -18,6 +18,7 @@ import { headline } from "@/pages/plans/status";
 import { titleOf } from "@/lib/tickets";
 import { Lanes } from "@/pages/run/Lanes";
 import { Shadow } from "@/pages/run/Shadow";
+import { RunUsage } from "@/app/usage";
 
 /** How a run of the Principal's workflow ended, in words, by the reason its session ended with. */
 const ENDED: Record<string, string> = {
@@ -483,6 +484,7 @@ export function RunPage({ preset }: { preset?: number }) {
               </div>
             </dl>
           </Panel>
+          <RunUsage view={view} going={going} />
           <Shadow />
           <RecentActivity limit={8} />
           <Button variant="ghost" className="justify-self-start" onClick={() => { status.reload(); engine.reload(); health.reload(); }}>

@@ -170,8 +170,29 @@ export interface EngineRun {
   parallel?: number;
   /** The steps that run, the oldest first. */
   steps?: EngineStep[];
+  /** What the run's agents used so far. */
+  spent?: Spent;
   ended?: string;
   reason?: string;
+}
+
+/** What runs of agents used in all: a ticket's, or a run's. The cost is of what was reported; unknown counts the runs that reported none (Codex). */
+export interface Spent {
+  runs: number;
+  duration_ms: number;
+  input_tokens?: number;
+  cached_tokens?: number;
+  output_tokens?: number;
+  cost_usd: number;
+  unknown?: number;
+}
+
+/** What a lane's ticket and a run may spend (engine.budget): 0 is no bound. */
+export interface Budget {
+  run_usd: number;
+  run_minutes: number;
+  lane_usd: number;
+  lane_minutes: number;
 }
 
 export type LaneState =
@@ -228,6 +249,8 @@ export interface Lane {
   step?: EngineStep;
   /** The latest verdict on its ticket in the last run that was not a pass. */
   verdict?: LaneVerdict;
+  /** What its ticket's agents used, over its life; none when none ran. */
+  spent?: Spent;
 }
 
 export interface ShadowDifference {
@@ -262,6 +285,8 @@ export interface EngineView {
   /** The lanes that ended before the last run: not listed. */
   earlier: number;
   limits: { failures: number; reviews: number; conflicts: number; checks?: number; rounds?: number };
+  /** What a lane's ticket and a run may spend. */
+  budget?: Budget;
   shadow?: ShadowRun;
   pending: EngineCommand[];
   replies: EngineReply[];

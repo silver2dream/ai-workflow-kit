@@ -10,8 +10,12 @@ import {
   COMMANDS,
   decisionWords,
   endedWords,
+  budgetUse,
+  budgetWords,
   goOnWords,
   groupOf,
+  minutesWords,
+  spentWords,
   KNOWN,
   laneMeta,
   laneOf,
@@ -219,6 +223,33 @@ describe("a change that waits for its owner", () => {
       .map((t) => t.number);
     expect(shown).toEqual([1, 3, 7, 8, 10, 12, 13, 14]);
     expect([ticket(1, "ready"), ticket(7, "needs_you")].filter(startable(undefined)).map((t) => t.number)).toEqual([1]);
+  });
+});
+
+describe("what the agents used", () => {
+  it("says the cost reported, the minutes, the tokens, and the runs whose cost is not known; none reported is no $0.00", () => {
+    expect(spentWords({ runs: 3, duration_ms: 25 * 60000, input_tokens: 1_250_000, output_tokens: 4_500, cost_usd: 0.45, unknown: 2 })).toBe(
+      "$0.45，25 分鐘，token 進 1.3M、出 5k；另有 2 次的金額不明",
+    );
+    expect(spentWords({ runs: 1, duration_ms: 164_000, input_tokens: 742_835, output_tokens: 3_245, cost_usd: 0, unknown: 1 })).toBe("金額不明，3 分鐘，token 進 743k、出 3k");
+    expect(spentWords({ runs: 1, duration_ms: 20_000, cost_usd: 0.2 })).toBe("$0.20，不到 1 分鐘");
+    expect(minutesWords(0.4)).toBe("不到 1 分鐘");
+  });
+
+  it("says each bound a budget sets, with what was used of it; none when it sets none", () => {
+    const s = { runs: 2, duration_ms: 48 * 60000, cost_usd: 1.5 };
+    expect(budgetUse(s, 0, 0)).toEqual([]);
+    expect(budgetUse(s, 2, 60)).toEqual([
+      { what: "金額", used: "$1.50", bound: "$2.00", ratio: 0.75 },
+      { what: "時間", used: "48 分鐘", bound: "60 分鐘", ratio: 0.8 },
+    ]);
+    // Past it: the share says so.
+    expect(budgetUse(s, 1, 0)[0].ratio).toBe(1.5);
+    // Nothing spent yet: all of it is left.
+    expect(budgetUse(undefined, 0, 30)).toEqual([{ what: "時間", used: "不到 1 分鐘", bound: "30 分鐘", ratio: 0 }]);
+    expect(budgetWords(5, 60)).toBe("$5.00、60 分鐘");
+    expect(budgetWords(0, 1)).toBe("1 分鐘");
+    expect(budgetWords(0, 0)).toBe("");
   });
 });
 

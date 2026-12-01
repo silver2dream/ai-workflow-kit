@@ -6,6 +6,7 @@ import { useProject } from "@/app/project";
 import { useOnboarding } from "@/onboarding/state";
 import { ApprovalPanel } from "@/app/approval-panel";
 import { LaneControls } from "@/app/lane-controls";
+import { LaneUsage } from "@/app/usage";
 import { awaitingApproval, laneMeta, laneOf, letGo, notTakenUp, startable } from "@/lib/engine";
 import { titleOf } from "@/lib/tickets";
 import { describe, eventKey, STAGES, when } from "@/lib/words";
@@ -90,6 +91,7 @@ function TicketDetail({ number, onOpen }: { number: number; onOpen: (n: number) 
       <div className="flex-1 overflow-y-auto px-6 py-5">
         {waiting && <ApprovalPanel number={number} lane={waiting} />}
         {lane ? <LaneControls number={number} lane={lane} /> : notTakenUp(engine.data, ticket) && <LaneControls number={number} lane={notTakenUp(engine.data, ticket)!} notYet />}
+        {lane && <LaneUsage lane={lane} view={engine.data} history={history} />}
         {!lane && ticket?.stage === "needs_you" && (
           <div className="mb-6 overflow-hidden rounded-lg bg-signal/15 ring-1 ring-inset ring-[#D29A00]/50">
             <div className="hazard h-1.5" />

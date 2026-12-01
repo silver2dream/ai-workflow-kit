@@ -2,7 +2,7 @@
 // person who does not write code reads. The server says it with the
 // engine's own names (internal/engine); they are put in words here, and a
 // name this page does not know is shown as it is.
-import type { Decision, EngineCommand, EngineRun, EngineStep, EngineView, Lane, LaneState, Ticket } from "./api";
+import type { Decision, EngineCommand, EngineRun, EngineStep, EngineView, Lane, LaneState, Spent, Ticket } from "./api";
 import type { StageMeta } from "./words";
 
 /**
@@ -195,6 +195,45 @@ export function goOnWords(lane: Pick<Lane, "why">): string {
   return "要修正的地方處理好之後按「接著做」；被停下的那一步會從頭再做，用的是最新的工單與說明。";
 }
 
+/**
+ * spentWords says what runs of agents used in all: the cost reported, the
+ * minutes, the tokens, and the runs whose cost is not known. None reported
+ * is no $0.00: it is not known.
+ */
+export function spentWords(s: Spent): string {
+  const unknown = s.unknown ?? 0;
+  const parts = [unknown > 0 && unknown === s.runs ? "金額不明" : `$${s.cost_usd.toFixed(2)}`, minutesWords(s.duration_ms / 60000)];
+  const tokensIn = s.input_tokens ?? 0;
+  const tokensOut = s.output_tokens ?? 0;
+  if (tokensIn > 0 || tokensOut > 0) parts.push(`token 進 ${tokenWords(tokensIn)}、出 ${tokenWords(tokensOut)}`);
+  let out = parts.join("，");
+  if (unknown > 0 && unknown < s.runs) out += `；另有 ${unknown} 次的金額不明`;
+  return out;
+}
+
+/** One bound of a budget, and how much of it was used: ratio is the share, 1 or more when it is reached. */
+export interface BudgetUse {
+  what: "金額" | "時間";
+  used: string;
+  bound: string;
+  ratio: number;
+}
+
+/** budgetUse is each bound a budget sets, with what was spent of it; none when it sets none. */
+export function budgetUse(s: Spent | undefined, usd: number, minutes: number): BudgetUse[] {
+  const out: BudgetUse[] = [];
+  const cost = s?.cost_usd ?? 0;
+  const ran = (s?.duration_ms ?? 0) / 60000;
+  if (usd > 0) out.push({ what: "金額", used: `$${cost.toFixed(2)}`, bound: `$${usd.toFixed(2)}`, ratio: cost / usd });
+  if (minutes > 0) out.push({ what: "時間", used: minutesWords(ran), bound: `${minutes} 分鐘`, ratio: ran / minutes });
+  return out;
+}
+
+/** budgetWords says a budget shortly: "$5.00、60 分鐘"; nothing when it sets none. */
+export function budgetWords(usd: number, minutes: number): string {
+  return [usd > 0 ? `$${usd.toFixed(2)}` : "", minutes > 0 ? `${minutes} 分鐘` : ""].filter(Boolean).join("、");
+}
+
 /** The whys of a lane the engine paused for an anomaly rule (engine.anomalies). */
 const ANOMALIES = new Set(["too_many_rounds", "usage_spike", "guard_repeated"]);
 
@@ -205,10 +244,15 @@ export function tokenWords(n: number): string {
   return String(n);
 }
 
+/** minutesWords says a number of minutes shortly: under one is said as such. */
+export function minutesWords(minutes: number): string {
+  return minutes >= 1 ? `${Math.round(minutes)} 分鐘` : "不到 1 分鐘";
+}
+
 /** spendWords says what a run of an agent used: its time, its tokens, and its cost when its backend reported one (Codex does not). */
 export function spendWords(s: Record<string, unknown> | undefined): string {
   const minutes = Number(s?.duration_ms ?? 0) / 60000;
-  const parts = [minutes >= 1 ? `${Math.round(minutes)} 分鐘` : "不到 1 分鐘"];
+  const parts = [minutesWords(minutes)];
   const tokensIn = Number(s?.input_tokens ?? 0);
   const tokensOut = Number(s?.output_tokens ?? 0);
   if (tokensIn > 0 || tokensOut > 0) parts.push(`token 進 ${tokenWords(tokensIn)}、出 ${tokenWords(tokensOut)}`);
