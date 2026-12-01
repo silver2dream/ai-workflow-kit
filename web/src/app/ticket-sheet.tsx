@@ -72,6 +72,7 @@ function TicketDetail({ number, onOpen }: { number: number; onOpen: (n: number) 
   // the merge queue, or in need of them.
   const waiting = awaitingApproval(engine.data).get(number);
   const lane = laneOf(engine.data, number);
+  const spentOn = (engine.data?.lanes ?? []).find((l) => l.issue === number);
   const enginesWord = lane && (lane.state === "paused" || lane.state === "needs_you" || lane.state === "awaiting_approval" || (lane.state === "queued" && lane.hold));
   const meta = lane && enginesWord ? laneMeta(lane) : ticket ? STAGES[ticket.stage] : STAGES.done;
   const prURL = (pr: number) => ticket?.url?.replace(/\/issues\/\d+$/, `/pull/${pr}`);
@@ -91,7 +92,8 @@ function TicketDetail({ number, onOpen }: { number: number; onOpen: (n: number) 
       <div className="flex-1 overflow-y-auto px-6 py-5">
         {waiting && <ApprovalPanel number={number} lane={waiting} />}
         {lane ? <LaneControls number={number} lane={lane} /> : notTakenUp(engine.data, ticket) && <LaneControls number={number} lane={notTakenUp(engine.data, ticket)!} notYet />}
-        {lane && <LaneUsage lane={lane} view={engine.data} history={history} />}
+        {/* What its agents used, the lane over or not: a merged ticket's says what it cost. */}
+        {spentOn && <LaneUsage lane={spentOn} view={engine.data} history={history} />}
         {!lane && ticket?.stage === "needs_you" && (
           <div className="mb-6 overflow-hidden rounded-lg bg-signal/15 ring-1 ring-inset ring-[#D29A00]/50">
             <div className="hazard h-1.5" />
