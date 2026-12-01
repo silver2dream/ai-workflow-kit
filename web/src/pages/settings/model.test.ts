@@ -45,6 +45,7 @@ const defaults: Defaults["config"] = {
   verify_minutes: 10,
   max_parallel: 1,
   delete_threshold: 20,
+  anomalies: { rounds: 3, spike: 3, repeated: 3 },
   backends: ["codex", "claude-code"],
   strategies: ["squash", "merge", "rebase"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
@@ -205,6 +206,32 @@ describe("the high-risk settings", () => {
 
   it("keep the paths as the server does: trimmed, without the empty or the repeated", () => {
     expect(riskPaths([" billing/** ", "", "infra/*.tf", "billing/**", "   "])).toEqual(["billing/**", "infra/*.tf"]);
+  });
+});
+
+describe("the budget and the anomaly rules", () => {
+  it("takes a bound above 0 or none; a rule of 0 or more, a spike of 0 or 1 times and more", () => {
+    const c = config();
+    c.engine = {
+      max_parallel: null,
+      max_per_backend: {},
+      budget: { lane_usd: 0, lane_minutes: -5, run_usd: 2.5, run_minutes: null },
+      anomalies: { rounds: -1, spike: 0.5, repeated: 0 },
+    };
+    expect(configProblems(c).fields).toEqual({
+      "budget.lane_usd": "要大於 0；不限就空著。",
+      "budget.lane_minutes": "要大於 0；不限就空著。",
+      "anomalies.rounds": "不能是負的；0 是不檢查，用預設就空著。",
+      "anomalies.spike": "0 是不檢查；要檢查的話至少是 1 倍。",
+    });
+    c.engine.budget = { lane_usd: 1, lane_minutes: 30, run_usd: null, run_minutes: 90 };
+    c.engine.anomalies = { rounds: 0, spike: 0, repeated: null };
+    expect(configProblems(c).count).toBe(0);
+    c.engine.anomalies = { rounds: null, spike: 1, repeated: 5 };
+    expect(configProblems(c).count).toBe(0);
+    // A file without them: none to check.
+    c.engine = { max_parallel: null, max_per_backend: {} };
+    expect(configProblems(c).count).toBe(0);
   });
 });
 
