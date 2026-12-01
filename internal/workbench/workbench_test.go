@@ -599,6 +599,7 @@ func (p probe) CheckGitHubRepo() kickoff.CheckResult          { return p.ok("Git
 func (p probe) CheckRepoWritePermission() kickoff.CheckResult { return p.ok("Repo Write Access") }
 func (p probe) CheckPermissions() kickoff.CheckResult         { return p.ok("Permissions") }
 func (p probe) CheckAgents() kickoff.CheckResult              { return p.ok("Agents") }
+func (p probe) CheckAgentImage() kickoff.CheckResult          { return p.ok("Agent image") }
 func (p probe) CheckGitClean() kickoff.CheckResult            { return p.ok("Git Status") }
 func (p probe) CheckGitRemote() kickoff.CheckResult           { return p.ok("Git Remote") }
 

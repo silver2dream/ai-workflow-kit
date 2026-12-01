@@ -1,0 +1,99 @@
+package kickoff
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/container"
+	"github.com/silver2dream/ai-workflow-kit/internal/layout"
+)
+
+// imageDocker answers as docker would about an image, and starts nothing.
+type imageDocker struct {
+	down   bool
+	images map[string]bool
+	ran    bool
+}
+
+func (d *imageDocker) Run(context.Context, io.Writer, ...string) error {
+	d.ran = true
+	return nil
+}
+
+func (d *imageDocker) Output(_ context.Context, args ...string) (string, error) {
+	switch args[0] {
+	case "version":
+		if d.down {
+			return "", errors.New("cannot connect to the Docker daemon")
+		}
+		return "29.4.2", nil
+	case "image":
+		if d.images[args[len(args)-1]] {
+			return "sha256:abc", nil
+		}
+		return "", nil
+	}
+	d.ran = true
+	return "", nil
+}
+
+// The agent image's check: docker that does not answer, an image not built,
+// and one built, with what its build found; a warning at most, and no
+// container started.
+func TestCheckAgentImage(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".ai"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(layout.Config(root), []byte("version: \"1.0\"\nproject: {name: x, type: single-repo}\nrepos:\n  - {name: root, path: ./, type: root, language: go}\ngit: {integration_branch: develop}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := container.PlanOf(root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &imageDocker{down: true, images: map[string]bool{}}
+	was := agentImageDocker
+	agentImageDocker = d
+	defer func() { agentImageDocker = was }()
+	check := func() CheckResult { return NewPreflightChecker(layout.Config(root), "").In(root).CheckAgentImage() }
+
+	if r := check(); !r.Passed || !r.Warning || !strings.Contains(r.Message, "docker does not answer") || !strings.Contains(r.Message, "Container mode, which runs the agents in "+plan.Image+", needs it") {
+		t.Errorf("no docker: %+v", r)
+	}
+	d.down = false
+	if r := check(); !r.Passed || !r.Warning || r.Message != plan.Image+" is not built: awkit image build builds it" {
+		t.Errorf("not built: %+v", r)
+	}
+	d.images[plan.Image] = true
+	if r := check(); !r.Passed || r.Warning || r.Message != plan.Image+" is built; awkit image build tries what it runs" {
+		t.Errorf("built, untried: %+v", r)
+	}
+	state := filepath.Join(root, filepath.FromSlash(container.StateFile))
+	if err := os.MkdirAll(filepath.Dir(state), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	built := `{"image":"` + plan.Image + `","versions":{"claude":"2.1.332 (Claude Code)","codex":"codex-cli 0.171.0","go":"go version go1.27.4 linux/amd64","node":"v22.23.5","git":"git version 2.47.3"}}`
+	if err := os.WriteFile(state, []byte(built), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := check(); !r.Passed || r.Warning || r.Message != plan.Image+" is built (claude 2.1.332, codex 0.171.0, go 1.27.4, node 22.23.5)" {
+		t.Errorf("built: %+v", r)
+	}
+	if d.ran {
+		t.Error("a container was started")
+	}
+}
