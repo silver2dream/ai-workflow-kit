@@ -24,8 +24,9 @@ type Secret struct {
 	Account string
 }
 
-// Logins gives the proxy the login of a backend: the operating system's
-// credential store and awkit's own Codex login (task 3.2b), a map in tests.
+// Logins gives the proxy the login of a backend: the login of that
+// backend's CLI on this computer, or an API key from the operating system's
+// credential store (task 3.2b); a map in tests.
 type Logins interface {
 	Login(ctx context.Context, name string) (Secret, error)
 }

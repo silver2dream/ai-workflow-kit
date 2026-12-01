@@ -379,7 +379,7 @@ func (t *tunnel) refuse(w http.ResponseWriter, r *http.Request, ref *refusal) {
 // noLogin answers a request awkit has no login to put into. It is not the
 // agent's doing, so it makes no verdict.
 func (t *tunnel) noLogin(w http.ResponseWriter, r *http.Request, err error) {
-	reason := "awkit has no " + t.rule.Login + " login to put in (" + err.Error() + "); sign in with awkit login"
+	reason := "awkit has no " + t.rule.Login + " login to put in (" + err.Error() + "); sign in to the backend's CLI on this computer"
 	t.ev.refused(Refusal{Method: r.Method, Path: clip(r.URL.Path, 200), Rule: RuleVersion + "#login", Reason: reason, Background: true})
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusUnauthorized)
