@@ -120,10 +120,10 @@ func (a Anomalies) Thresholds() (rounds int, spike float64, repeated int) {
 // spend: in dollars, of what the backends report (Codex reports none), and
 // in minutes the agents ran, which every backend has. 0 is no bound.
 type Budget struct {
-	RunUSD      float64 `yaml:"run_usd"`
-	RunMinutes  float64 `yaml:"run_minutes"`
-	LaneUSD     float64 `yaml:"lane_usd"`
-	LaneMinutes float64 `yaml:"lane_minutes"`
+	RunUSD      float64 `yaml:"run_usd" json:"run_usd"`
+	RunMinutes  float64 `yaml:"run_minutes" json:"run_minutes"`
+	LaneUSD     float64 `yaml:"lane_usd" json:"lane_usd"`
+	LaneMinutes float64 `yaml:"lane_minutes" json:"lane_minutes"`
 }
 
 // AgentBackends are the backends an agent runs on.

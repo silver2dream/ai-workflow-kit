@@ -171,9 +171,22 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 		Worker:         pickRetries(was.Retries.Worker, mine.Retries.Worker, theirs.Retries.Worker),
 	}
 	merged.VerifyMinutes = pickInt(was.VerifyMinutes, mine.VerifyMinutes, theirs.VerifyMinutes)
+	wb, mb, tb := was.Engine.Budget, mine.Engine.Budget, theirs.Engine.Budget
+	wa, ma, ta := was.Engine.Anomalies, mine.Engine.Anomalies, theirs.Engine.Anomalies
 	merged.Engine = Engine{
 		MaxParallel:   pickInt(was.Engine.MaxParallel, mine.Engine.MaxParallel, theirs.Engine.MaxParallel),
 		MaxPerBackend: pickLimits(was.Engine.MaxPerBackend, mine.Engine.MaxPerBackend, theirs.Engine.MaxPerBackend),
+		Budget: Budget{
+			LaneUSD:     pickFloat(wb.LaneUSD, mb.LaneUSD, tb.LaneUSD),
+			LaneMinutes: pickFloat(wb.LaneMinutes, mb.LaneMinutes, tb.LaneMinutes),
+			RunUSD:      pickFloat(wb.RunUSD, mb.RunUSD, tb.RunUSD),
+			RunMinutes:  pickFloat(wb.RunMinutes, mb.RunMinutes, tb.RunMinutes),
+		},
+		Anomalies: Anomalies{
+			Rounds:   pickSet(wa.Rounds, ma.Rounds, ta.Rounds),
+			Spike:    pickSet(wa.Spike, ma.Spike, ta.Spike),
+			Repeated: pickSet(wa.Repeated, ma.Repeated, ta.Repeated),
+		},
 	}
 	merged.HighRisk = HighRisk{
 		Paths:           pickList(was.HighRisk.Paths, mine.HighRisk.Paths, theirs.HighRisk.Paths),
@@ -221,6 +234,22 @@ func pickList(was, mine, theirs []string) []string {
 }
 
 // pickRetries is pickInt for a count where 0 is a value: none.
+// pickSet is a number whose absence is its default and whose 0 is a choice
+// of its own (an anomaly rule turned off), as the person set it when they
+// changed it.
+func pickSet[T comparable](was, mine, theirs *T) *T {
+	same := func(a, b *T) bool {
+		if a == nil || b == nil {
+			return a == nil && b == nil
+		}
+		return *a == *b
+	}
+	if !same(mine, was) {
+		return mine
+	}
+	return theirs
+}
+
 func pickRetries(was, mine, theirs *int) *int {
 	value := func(n *int) int {
 		if n == nil {

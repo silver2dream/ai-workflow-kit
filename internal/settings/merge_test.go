@@ -109,6 +109,37 @@ func TestMergeConfig_HighRisk(t *testing.T) {
 
 // How much the engine does at once is merged number by number, backend by
 // backend: what the person changed, over what the branch has.
+// The budget and the anomaly rules: what the person changed, over what the
+// branch has; an anomaly rule turned off is a change from its default.
+func TestMergeConfig_TheBudgetAndTheAnomalies(t *testing.T) {
+	two, five, zero, three := 2.0, 5.0, 0, 3
+	was := readConfig(t, configFile)
+	was.Engine.Budget.LaneUSD = &two
+	mine := readConfig(t, configFile)
+	mine.Engine.Budget.LaneUSD = &five
+	mine.Engine.Anomalies.Rounds = &zero
+	theirs := readConfig(t, configFile)
+	theirs.Engine.Budget.LaneUSD = &two
+	theirs.Engine.Budget.RunUSD = &five
+	theirs.Engine.Anomalies.Repeated = &three
+	merged, err := mergeConfig(was, mine, theirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, a := merged.Engine.Budget, merged.Engine.Anomalies
+	if b.LaneUSD == nil || *b.LaneUSD != 5 || b.RunUSD == nil || *b.RunUSD != 5 || a.Rounds == nil || *a.Rounds != 0 || a.Repeated == nil || *a.Repeated != 3 {
+		t.Errorf("merged %+v %+v", b, a)
+	}
+	// Mine set it back to the default: nil, not the branch's value.
+	was.Engine.Anomalies.Rounds = &three
+	mine.Engine.Anomalies.Rounds = nil
+	theirs.Engine.Anomalies.Rounds = &three
+	merged, _ = mergeConfig(was, mine, theirs)
+	if merged.Engine.Anomalies.Rounds != nil {
+		t.Errorf("set back to the default: %v", *merged.Engine.Anomalies.Rounds)
+	}
+}
+
 func TestMergeConfig_TheEngine(t *testing.T) {
 	was := readConfig(t, configFile)
 	was.Engine.MaxPerBackend = map[string]int{"codex": 2, "claude-code": 1}
