@@ -191,6 +191,8 @@ func run() int {
 		return cmdEvaluate(os.Args[2:])
 	case "lessons":
 		return cmdLessons(os.Args[2:])
+	case "image":
+		return cmdImage(os.Args[2:])
 	case "context-snapshot":
 		return cmdContextSnapshot(os.Args[2:])
 	case "help":
@@ -289,6 +291,7 @@ Run the workflow:
   lane          Tell the engine what to do with a ticket: approve, pause, order
   next          Suggest what to do next from local files only
   reset         Clear what earlier runs left behind
+  image         The image the agents run in, in container mode: show, build
 
 Look into what happened:
   events          What a run did, step by step
@@ -400,6 +403,8 @@ func cmdHelp(command string) int {
 		usageEvaluate()
 	case "lessons":
 		usageLessons()
+	case "image":
+		usageImage()
 	case "generate":
 		usageGenerate()
 	case "settings":
