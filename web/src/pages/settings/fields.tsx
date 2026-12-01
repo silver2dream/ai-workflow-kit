@@ -127,23 +127,38 @@ export function NumberField({
   );
 }
 
+/** MoneyField holds an amount in dollars, cents and all, or nothing for no limit. */
+export function MoneyField(props: { label: ReactNode; hint?: ReactNode; error?: string; value: number | null; onChange: (value: number | null) => void }) {
+  return <DecimalField {...props} prefix="US$" empty="不限" step={0.01} />;
+}
+
 /**
- * MoneyField holds an amount in dollars, cents and all, or nothing for no
- * limit. What is typed is kept as typed ("1." stays while the cents come),
- * and taken again from the value when that changes from outside.
+ * DecimalField holds a number that may have a fraction, or nothing (empty
+ * says what that is). What is typed is kept as typed ("1." stays while the
+ * rest comes), and taken again from the value when that changes from
+ * outside.
  */
-export function MoneyField({
+export function DecimalField({
   label,
   hint,
   error,
   value,
   onChange,
+  prefix,
+  unit,
+  empty,
+  step = 0.1,
 }: {
   label: ReactNode;
   hint?: ReactNode;
   error?: string;
   value: number | null;
   onChange: (value: number | null) => void;
+  prefix?: string;
+  unit?: string;
+  /** What an empty field means: "不限", "預設 3". */
+  empty: string;
+  step?: number;
 }) {
   const [text, setText] = useState(value === null ? "" : String(value));
   useEffect(() => {
@@ -154,15 +169,15 @@ export function MoneyField({
     <Field label={label} hint={hint} error={error}>
       {(id, describedBy) => (
         <div className="flex items-center gap-2">
-          <span className="text-[13.5px] text-muted-foreground">US$</span>
+          {prefix && <span className="text-[13.5px] text-muted-foreground">{prefix}</span>}
           <Input
             id={id}
             type="number"
             inputMode="decimal"
             min={0}
-            step={0.01}
+            step={step}
             value={text}
-            placeholder="不限"
+            placeholder={empty}
             aria-invalid={error ? true : undefined}
             aria-describedby={describedBy}
             onChange={(e) => {
@@ -171,6 +186,7 @@ export function MoneyField({
             }}
             className="h-9 w-32 text-[14px] tnum"
           />
+          {unit && <span className="text-[13.5px] text-muted-foreground">{unit}</span>}
         </div>
       )}
     </Field>

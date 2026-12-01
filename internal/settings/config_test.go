@@ -194,6 +194,78 @@ func TestDefaultsOfConfig(t *testing.T) {
 	if defaults.Backend != "codex" || defaults.ScoreThreshold != 7 || defaults.WorkerRetries != 2 || defaults.VerifyMinutes != 10 || defaults.MaxParallel != 1 || defaults.DeleteThreshold != 20 || len(defaults.Strategies) != 3 {
 		t.Errorf("defaults = %+v", defaults)
 	}
+	if defaults.Anomalies != (AnomalyDefaults{Rounds: 3, Spike: 3, Repeated: 3}) {
+		t.Errorf("anomaly defaults = %+v", defaults.Anomalies)
+	}
+}
+
+// What the agents may spend and the anomaly rules: read as the file has
+// them, written under engine beside what else is there. A bound of 0 is
+// none and is taken out; an anomaly rule of 0 is off, and kept; one left
+// empty is its default, and taken out. What a run would refuse is refused.
+func TestApplyConfig_TheBudgetAndTheAnomalies(t *testing.T) {
+	cfg := readConfig(t, configFile)
+	if cfg.Engine.Budget != (Budget{}) || cfg.Engine.Anomalies != (Anomalies{}) {
+		t.Errorf("a file without them: %+v", cfg.Engine)
+	}
+	usd, minutes, run := 2.5, 45.0, 90.0
+	cfg.Engine.Budget = Budget{LaneUSD: &usd, LaneMinutes: &minutes, RunMinutes: &run}
+	off, spike := 0, 4.5
+	cfg.Engine.Anomalies = Anomalies{Rounds: &off, Spike: &spike}
+	out, err := ApplyConfig([]byte(configFile), *cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "engine:\n  budget:\n    lane_usd: 2.5\n    lane_minutes: 45\n    run_minutes: 90\n  anomalies:\n    rounds: 0\n    spike: 4.5\n\nreview:\n"; !strings.Contains(string(out), want) {
+		t.Errorf("the file has no %q:\n%s", want, out)
+	}
+	loaded, err := config.Parse("config.yaml", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Engine.Budget != (config.Budget{LaneUSD: 2.5, LaneMinutes: 45, RunMinutes: 90}) {
+		t.Errorf("the engine's budget %+v", loaded.Engine.Budget)
+	}
+	if rounds, s, repeated := loaded.Engine.Anomalies.Thresholds(); rounds != 0 || s != 4.5 || repeated != 3 {
+		t.Errorf("the engine's thresholds %d, %v, %d", rounds, s, repeated)
+	}
+	back := readConfig(t, string(out))
+	if *back.Engine.Budget.LaneUSD != 2.5 || back.Engine.Budget.RunUSD != nil || *back.Engine.Anomalies.Rounds != 0 || back.Engine.Anomalies.Repeated != nil {
+		t.Errorf("read back %+v %+v", back.Engine.Budget, back.Engine.Anomalies)
+	}
+
+	// A bound of 0 goes, as an anomaly rule left empty does; the rest stays.
+	zero := 0.0
+	back.Engine.Budget.LaneUSD = &zero
+	back.Engine.Anomalies.Spike = nil
+	if out, err = ApplyConfig(out, *back); err != nil {
+		t.Fatal(err)
+	}
+	if want := "engine:\n  budget:\n    lane_minutes: 45\n    run_minutes: 90\n  anomalies:\n    rounds: 0\n"; !strings.Contains(string(out), want) || strings.Contains(string(out), "lane_usd") || strings.Contains(string(out), "spike") {
+		t.Errorf("taken out:\n%s", out)
+	}
+	// All back to the defaults: engine goes.
+	back = readConfig(t, string(out))
+	back.Engine.Budget, back.Engine.Anomalies = Budget{}, Anomalies{}
+	if out, err = ApplyConfig(out, *back); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "engine:") {
+		t.Errorf("defaults are written down:\n%s", out)
+	}
+
+	// Below 0 is refused before it is saved.
+	cfg = readConfig(t, configFile)
+	below, belowInt := -1.0, -2
+	cfg.Engine.Budget.RunUSD = &below
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "engine.budget.run_usd: invalid value: -1") {
+		t.Errorf("a budget below 0: %v", err)
+	}
+	cfg = readConfig(t, configFile)
+	cfg.Engine.Anomalies.Repeated = &belowInt
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "engine.anomalies.repeated: invalid value: -2") {
+		t.Errorf("an anomaly rule below 0: %v", err)
+	}
 }
 
 // The engine's reviewer and resolver: read as the file has them, written

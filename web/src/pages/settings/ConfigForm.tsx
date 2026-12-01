@@ -1,7 +1,7 @@
 import { GitBranch, TriangleAlert } from "lucide-react";
 import { Panel, PanelHead, Tag } from "@/components/bits";
-import type { AgentRole, AgentRoleName, Config, Defaults } from "@/lib/settings";
-import { EffortSelect, Field, ModelSelect, MoneyField, NumberField, SelectField, TextField } from "./fields";
+import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults } from "@/lib/settings";
+import { DecimalField, EffortSelect, Field, ModelSelect, MoneyField, NumberField, SelectField, TextField } from "./fields";
 import { AGENT_ROLES, agentDefaults, agentProfile, BACKENDS, effortLabel, implementerOf, modelLabel, STRATEGIES, withLimit } from "./model";
 
 /** EXAMPLES are the commands a repo of a language is usually built and tested with, shown as examples in its empty fields. */
@@ -168,6 +168,111 @@ function EngineFields({
       <p className="text-[13px] leading-snug text-muted-foreground">
         改到同樣檔案的工單不會同時做，審查與解衝突一次只做一件。每多一件，就多一個工作區和一個 AI 程序同時在跑，電腦的記憶體與 AI 的用量也跟著加，先從 2 試起。
       </p>
+    </div>
+  );
+}
+
+/** BudgetFields edit what the agents may spend (engine.budget) and the anomaly rules (engine.anomalies): what makes the engine stop a ticket, or the run, for the person. */
+function BudgetFields({
+  config,
+  onChange,
+  defaults,
+  problems,
+}: {
+  config: Config;
+  onChange: (config: Config) => void;
+  defaults: Defaults["config"];
+  problems: Record<string, string>;
+}) {
+  const engine = config.engine ?? { max_parallel: null, max_per_backend: {} };
+  const budget = engine.budget ?? { lane_usd: null, lane_minutes: null, run_usd: null, run_minutes: null };
+  const anomalies = engine.anomalies ?? { rounds: null, spike: null, repeated: null };
+  const setBudget = (change: Partial<BudgetSettings>) => onChange({ ...config, engine: { ...engine, budget: { ...budget, ...change } } });
+  const setAnomalies = (change: Partial<AnomalySettings>) => onChange({ ...config, engine: { ...engine, anomalies: { ...anomalies, ...change } } });
+  const d = defaults.anomalies;
+  return (
+    <div className="grid gap-5 px-5 pb-5">
+      <div className="grid gap-3" data-settings-part="budget">
+        <div>
+          <div className="text-[15px] font-extrabold">預算</div>
+          <p className="text-[13px] leading-snug text-muted-foreground">
+            金額只算工具回報了的：Claude Code 會回報，Codex 不會，用 Codex 就設分鐘。空著就是不限。
+          </p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <MoneyField
+            label="每張工單最多花多少"
+            hint="一張工單所有 AI 執行加起來，重開也接著算。到了，那一步做完就暫停那張工單。"
+            value={budget.lane_usd}
+            error={problems["budget.lane_usd"]}
+            onChange={(lane_usd) => setBudget({ lane_usd })}
+          />
+          <NumberField
+            label="每張工單的 AI 最多跑多久"
+            hint="一張工單所有 AI 執行的時間加起來。"
+            unit="分鐘"
+            empty="不限"
+            value={budget.lane_minutes}
+            error={problems["budget.lane_minutes"]}
+            onChange={(lane_minutes) => setBudget({ lane_minutes })}
+          />
+          <MoneyField
+            label="每一輪最多花多少"
+            hint="一次「開始工作」到停下。到了就不再開始新的 AI，審查通過的照樣合併。"
+            value={budget.run_usd}
+            error={problems["budget.run_usd"]}
+            onChange={(run_usd) => setBudget({ run_usd })}
+          />
+          <NumberField
+            label="每一輪的 AI 最多跑多久"
+            unit="分鐘"
+            empty="不限"
+            value={budget.run_minutes}
+            error={problems["budget.run_minutes"]}
+            onChange={(run_minutes) => setBudget({ run_minutes })}
+          />
+        </div>
+      </div>
+      <div className="grid gap-3" data-settings-part="anomalies">
+        <div>
+          <div className="text-[15px] font-extrabold">看起來不對勁就先暫停</div>
+          <p className="text-[13px] leading-snug text-muted-foreground">
+            到了，那張工單那一步做完就暫停，issue 上會留言說發現了什麼。看過之後按「接著做」，那一條從頭算。空著用預設，0 是不檢查。
+          </p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <NumberField
+            label="最多送回執行者幾次"
+            hint="審查要求修改、合併前的檢查沒過，都算送回一次。一直送回，多半是工單做不到或互相矛盾。"
+            unit="次"
+            min={0}
+            value={anomalies.rounds}
+            fallback={d.rounds}
+            error={problems["anomalies.rounds"]}
+            onChange={(rounds) => setAnomalies({ rounds })}
+          />
+          <DecimalField
+            label="一次 AI 執行最多用平常的幾倍"
+            hint="用的 token 和同一個角色、同一個工具最近 20 次的中位數比，至少要有 5 次才比。"
+            unit="倍"
+            empty={`預設 ${d.spike}`}
+            step={0.5}
+            value={anomalies.spike}
+            error={problems["anomalies.spike"]}
+            onChange={(spike) => setAnomalies({ spike })}
+          />
+          <NumberField
+            label="同一條防護規則最多在幾個步驟觸發"
+            hint="只算 AI 自己做的事：被擋下的工具呼叫、AI 回報內容想操控它。"
+            unit="個步驟"
+            min={0}
+            value={anomalies.repeated}
+            fallback={d.repeated}
+            error={problems["anomalies.repeated"]}
+            onChange={(repeated) => setAnomalies({ repeated })}
+          />
+        </div>
+      </div>
     </div>
   );
 }
@@ -369,6 +474,11 @@ export function ConfigForm({
         <EngineFields config={config} onChange={onChange} defaults={d} problems={problems} />
       </Panel>
 
+      <Panel data-settings="budget">
+        <PanelHead title="預算與異常" sub="AI 用了多少、做得對不對勁。到了就先停下那張工單（或這一輪）等你。" />
+        <BudgetFields config={config} onChange={onChange} defaults={d} problems={problems} />
+      </Panel>
+
       <Panel data-settings="high-risk">
         <PanelHead title="高風險的改動" sub="這些改動審查通過後不會直接合併，先停下來等你核可。只停那一張，其他工單照做。" />
         <HighRiskFields config={config} onChange={onChange} defaults={d} problems={problems} />
@@ -401,8 +511,8 @@ export function ConfigForm({
         <PanelHead title="重試與時限" sub="不填就用預設。" />
         <div className="grid gap-4 px-5 pb-5 sm:grid-cols-2 lg:grid-cols-3">
           <NumberField
-            label="審查退回幾次後停下來等你"
-            hint="同一個 PR 被退回這麼多次，工單就標成「需要你」。"
+            label="審查重試、解衝突，各最多幾次"
+            hint="審查沒能做完要重來、PR 和整合分支衝突要解，各到這個次數就停下來等你。審查要求修改的次數在「預算與異常」設。"
             unit="次"
             value={config.retries.review_attempts}
             fallback={d.review_attempts}

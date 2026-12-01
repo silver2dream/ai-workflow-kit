@@ -193,6 +193,19 @@ export function configProblems(config: Config, d?: Defaults["config"]): { fields
       break;
     }
   }
+  // A bound of 0 would be none: none is an empty field.
+  const budget = config.engine?.budget;
+  for (const key of ["lane_usd", "lane_minutes", "run_usd", "run_minutes"] as const) {
+    const value = budget?.[key];
+    if (value !== null && value !== undefined && value <= 0) fields[`budget.${key}`] = "要大於 0；不限就空著。";
+  }
+  const anomalies = config.engine?.anomalies;
+  for (const key of ["rounds", "repeated"] as const) {
+    const value = anomalies?.[key];
+    if (value !== null && value !== undefined && value < 0) fields[`anomalies.${key}`] = "不能是負的；0 是不檢查，用預設就空著。";
+  }
+  const spike = anomalies?.spike;
+  if (spike !== null && spike !== undefined && (spike < 0 || (spike > 0 && spike < 1))) fields["anomalies.spike"] = "0 是不檢查；要檢查的話至少是 1 倍。";
   const threshold = config.high_risk?.delete_threshold;
   if (threshold !== null && threshold !== undefined && threshold < 1) fields["high_risk.delete_threshold"] = "至少是 1；用預設就空著。";
   return { fields, count: Object.keys(fields).length };

@@ -176,6 +176,11 @@ func (c *Config) Validate() []ValidationError {
 			errors = append(errors, ValidationError{Field: "engine.anomalies." + a.key, Message: fmt.Sprintf("invalid value: %v", a.value), Expected: "0 (off) or more"})
 		}
 	}
+	// A run that uses less than the usual is no spike: below 1 time, every
+	// other run would pause its lane.
+	if spike > 0 && spike < 1 {
+		errors = append(errors, ValidationError{Field: "engine.anomalies.spike", Message: fmt.Sprintf("invalid value: %v", spike), Expected: "0 (off), or 1 or more"})
+	}
 	// A high-risk path is a glob as a ticket's paths are: one written another
 	// way would match nothing, and mark nothing high risk.
 	for i, glob := range c.Guardrails.HighRisk.Paths {

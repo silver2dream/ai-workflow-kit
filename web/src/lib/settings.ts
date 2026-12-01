@@ -45,10 +45,25 @@ export interface Config {
   review: { score_threshold: number | null; merge_strategy: string };
   retries: { review_attempts: number | null; worker: number | null };
   verify_minutes: number | null;
-  /** How much the engine does at once: null is one step at a time; a backend left out has no limit of its own. */
-  engine: { max_parallel: number | null; max_per_backend: Record<string, number> };
+  /** How much the engine does at once: null is one step at a time; a backend left out has no limit of its own. And what its agents may spend, and the anomaly rules. */
+  engine: { max_parallel: number | null; max_per_backend: Record<string, number>; budget?: BudgetSettings; anomalies?: AnomalySettings };
   /** What the project adds to the built-in high-risk rules: paths (globs, as a ticket's), and how many deleted files make a change high risk (null is the default). */
   high_risk: HighRisk;
+}
+
+/** engine.budget: what a lane's ticket and a run may spend, in dollars of the costs reported and in minutes; null is no bound. */
+export interface BudgetSettings {
+  lane_usd: number | null;
+  lane_minutes: number | null;
+  run_usd: number | null;
+  run_minutes: number | null;
+}
+
+/** engine.anomalies: the anomaly rules' thresholds; null is the default, 0 turns a rule off. */
+export interface AnomalySettings {
+  rounds: number | null;
+  spike: number | null;
+  repeated: number | null;
 }
 
 /** guardrails.high_risk: the paths are kept as typed, a line each; the server trims them and leaves the empty ones out. */
@@ -90,6 +105,8 @@ export interface Defaults {
     max_parallel: number;
     /** How many deleted files make a change high risk. */
     delete_threshold: number;
+    /** The anomaly rules' thresholds when the file sets none. */
+    anomalies: { rounds: number; spike: number; repeated: number };
     backends: string[];
     strategies: string[];
     efforts: string[];

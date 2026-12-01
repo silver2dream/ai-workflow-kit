@@ -50,10 +50,30 @@ type HighRisk struct {
 
 // Engine is how much the engine does at once (engine.max_parallel,
 // engine.max_per_backend): nil is the default, one step at a time, and a
-// backend the map leaves out has no limit of its own.
+// backend the map leaves out has no limit of its own. And what its agents
+// may spend, and the rules that pause a lane whose work looks wrong.
 type Engine struct {
 	MaxParallel   *int           `json:"max_parallel"`
 	MaxPerBackend map[string]int `json:"max_per_backend"`
+	Budget        Budget         `json:"budget"`
+	Anomalies     Anomalies      `json:"anomalies"`
+}
+
+// Budget is what a lane's ticket and a run may spend (engine.budget), in
+// dollars of the costs reported and in minutes: nil is no bound, as 0 is.
+type Budget struct {
+	LaneUSD     *float64 `json:"lane_usd"`
+	LaneMinutes *float64 `json:"lane_minutes"`
+	RunUSD      *float64 `json:"run_usd"`
+	RunMinutes  *float64 `json:"run_minutes"`
+}
+
+// Anomalies are the thresholds of the anomaly rules (engine.anomalies): nil
+// is the default, and 0 turns a rule off.
+type Anomalies struct {
+	Rounds   *int     `json:"rounds"`
+	Spike    *float64 `json:"spike"`
+	Repeated *int     `json:"repeated"`
 }
 
 // RepoCommands are the commands that build and test a repo. The repo is
@@ -122,14 +142,23 @@ type ConfigDefaults struct {
 	VerifyMinutes  int    `json:"verify_minutes"`
 	MaxParallel    int    `json:"max_parallel"`
 	// DeleteThreshold is how many deleted files make a change high risk.
-	DeleteThreshold int      `json:"delete_threshold"`
-	Backends        []string `json:"backends"`
-	Strategies      []string `json:"strategies"`
-	Efforts         []string `json:"efforts"`
+	DeleteThreshold int `json:"delete_threshold"`
+	// Anomalies are the anomaly rules' thresholds when the file sets none.
+	Anomalies  AnomalyDefaults `json:"anomalies"`
+	Backends   []string        `json:"backends"`
+	Strategies []string        `json:"strategies"`
+	Efforts    []string        `json:"efforts"`
 	// Agents are what the reviewer's and the resolver's settings may be;
 	// their defaults follow the Worker, and the page works them out by the
 	// rules of agent.Defaults.
 	Agents AgentLimits `json:"agents"`
+}
+
+// AnomalyDefaults are the anomaly rules' thresholds when the file sets none.
+type AnomalyDefaults struct {
+	Rounds   int     `json:"rounds"`
+	Spike    float64 `json:"spike"`
+	Repeated int     `json:"repeated"`
 }
 
 // AgentLimits are what the settings of the engine's agents may be.
@@ -155,6 +184,7 @@ func DefaultsOfConfig() ConfigDefaults {
 		VerifyMinutes:   defaults.Timeouts.VerifyMinutes,
 		MaxParallel:     defaults.Engine.MaxParallel,
 		DeleteThreshold: defaults.Guardrails.HighRisk.DeleteThreshold,
+		Anomalies:       AnomalyDefaults{Rounds: config.DefaultRounds, Spike: config.DefaultSpike, Repeated: config.DefaultRepeated},
 		Backends:        []string{"codex", "claude-code"},
 		Strategies:      []string{"squash", "merge", "rebase"},
 		Efforts:         claudecli.Efforts,
@@ -206,6 +236,18 @@ func ReadConfig(data []byte) (*Config, error) {
 	for backend, limit := range file.Engine.MaxPerBackend {
 		cfg.Engine.MaxPerBackend[backend] = limit
 	}
+	// 0 is no bound, as nothing is.
+	bound := func(n float64) *float64 {
+		if n == 0 {
+			return nil
+		}
+		return &n
+	}
+	b := file.Engine.Budget
+	cfg.Engine.Budget = Budget{LaneUSD: bound(b.LaneUSD), LaneMinutes: bound(b.LaneMinutes), RunUSD: bound(b.RunUSD), RunMinutes: bound(b.RunMinutes)}
+	// 0 turns an anomaly rule off: it is not its default.
+	a := file.Engine.Anomalies
+	cfg.Engine.Anomalies = Anomalies{Rounds: copyOf(a.Rounds), Spike: copyOf(a.Spike), Repeated: copyOf(a.Repeated)}
 	// Zero retries are written -1: a file that leaves the key out reads 0.
 	switch retries := file.Escalation.RetryCount; {
 	case retries < 0:
@@ -221,6 +263,15 @@ func ReadConfig(data []byte) (*Config, error) {
 		})
 	}
 	return cfg, nil
+}
+
+// copyOf is a value of its own, or nil.
+func copyOf[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // roleOf is an agent's settings as the file has them: a number it leaves
@@ -376,7 +427,34 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 			}
 			arrange(limits, config.AgentBackends, had)
 		})
-		arrange(engine, []string{"max_parallel", "max_per_backend"}, had)
+		// A bound of 0 is none, and is taken out; one below 0 is written,
+		// and the check below refuses it.
+		section(engine, "budget", func(budget *yaml.Node) {
+			had := keysOf(budget)
+			b := cfg.Engine.Budget
+			for _, bound := range []struct {
+				key   string
+				value *float64
+			}{{"lane_usd", b.LaneUSD}, {"lane_minutes", b.LaneMinutes}, {"run_usd", b.RunUSD}, {"run_minutes", b.RunMinutes}} {
+				value := bound.value
+				if value != nil && *value == 0 {
+					value = nil
+				}
+				setOptionalFloat(budget, bound.key, value)
+			}
+			arrange(budget, []string{"lane_usd", "lane_minutes", "run_usd", "run_minutes"}, had)
+		})
+		// An anomaly rule left empty is its default, and taken out; 0 is
+		// written, as it turns the rule off.
+		section(engine, "anomalies", func(anomalies *yaml.Node) {
+			had := keysOf(anomalies)
+			a := cfg.Engine.Anomalies
+			setOptionalInt(anomalies, "rounds", a.Rounds)
+			setOptionalFloat(anomalies, "spike", a.Spike)
+			setOptionalInt(anomalies, "repeated", a.Repeated)
+			arrange(anomalies, []string{"rounds", "spike", "repeated"}, had)
+		})
+		arrange(engine, []string{"max_parallel", "max_per_backend", "budget", "anomalies"}, had)
 	})
 	// The rest of the guardrails, and of high_risk, stay as the file has
 	// them; a path that is no glob is refused by the check below.
