@@ -308,12 +308,22 @@
     - 實建（Docker 29.4.2）：本 repo（Go，1.41 GB）、混合專案（.NET 8、Python 3.13、Node 24 加擴充）、generic（Node 22）都建得起來、跑得動；實建發現擴充的 `ARG` 沒預設值會讓 docker 警告（改成 stdin 加略過該檢查的指示），`/cache` 裡建置時留下的 npm 快取屬於 root（改成整個 chown）
   - 3.1 完成：#312
 - [ ] 3.2 Egress proxy
-  - 相依：0.1
-  - `awkit guard egress`：網域白名單（CONNECT／Host）、每次連線寫事件；認證代填（`ANTHROPIC_BASE_URL`、Codex 自訂 provider 位址）；每個專案的 Docker internal 網路
+  - 相依：0.1、3.1
+  - 細節在 `design.md` §5.8 的「設計（3.2）」。和原本的設計不同的三點（2026-12-01 定）：proxy 是主機上的 awkit，中間只有一個 relay 容器；每次派工一個 internal 網路；每個放行的網域都解開 TLS，依方法與路徑放行並把認證換成你的。訂閱帳號的登入也由 proxy 代填（使用者選了 Codex 的 ChatGPT 登入「proxy 解密並代填」），容器裡沒有任何登入
   - 需求：R10.5
+  - 分三個 PR。
+    - 3.2a proxy 本體（`internal/egress`）：每台電腦一把 CA（私鑰只在使用者設定資料夾），每個網域的憑證在記憶體裡簽；每次派工一個監聽埠，只接受 `CONNECT`，解開 TLS 後依規則（網域、方法、路徑、Go 模組路徑的網域）放行或回 403；認證的標頭換成真的（來源是介面，3.2b 接上憑證儲存區）；轉送含 WebSocket；每條連線一筆 `egress` 事件，不在背景清單上的擋下記工具層判定。測試用本機的假上游，不連外
+    - 3.2b 登入（`awkit login claude|codex|status`）：憑證儲存區（Windows 認證管理員、macOS 鑰匙圈、Linux Secret Service 或只有自己讀得到的檔案）；Claude 在虛擬終端機裡跑 `claude setup-token` 收 token，或 `--api-key`；Codex 是 awkit 自己一份的 `codex login`、到期前更新，或 `--api-key`；`awkit doctor` 與工作台健康頁顯示登入狀態（提醒）。用真的登入實測（先問使用者；登入要使用者自己在終端機做）：主機上的 Claude Code 與 Codex 經 proxy 真的跑得動，定出 Codex 一定要放行的路徑、更新 token 的做法、`setup-token` 在 Team 方案能不能用
+    - 3.2c 網路與 relay、`awkit guard egress try`：每次派工的 internal 網路與 relay（映像加 `socat`），依 label 清掉殘留；容器裡的 proxy 與 CA 變數；Linux 的監聽位址。實測：容器查不到外部 DNS、連不到 IP；各工具鏈經 proxy 下載（`go mod download`、`npm install`、`pip`、`uv`、`dotnet restore`）、上傳被擋；容器裡的 Claude Code 與 Codex 經 proxy 跑得動
+  - 3.2a：細節在 `design.md` §5.8 的「實作（3.2a）」。原本沒寫清楚、這次定下的：
+    - 多了 `awkit guard egress serve`：單獨跑 proxy、每條連線結束印一行，實測用
+    - Claude Code 直接走 proxy 時會自己查組織的設定與用量限制（`/api/claude_code/`），當背景請求擋下（別處來的設定會改變角色允許的事），它照樣繼續
+    - 專案自己的套件來源與 Go 模組網域的設定鍵等 3.3 容器用到時再加
+    - 實測（在主機上，沒有登入）：npm、PyPI、NuGet、Go 模組代理與 checksum 資料庫經 proxy 讀得到；`PUT`、別的網域、別的網域的 Go 模組被擋；不信任 CA 的連不上；真的 Claude Code 與 Codex 接受 CA，要登入的請求在 proxy 被擋（沒有送到 Anthropic 或 OpenAI）；Linux 上 Go 自己的 `go get` 經 proxy 下載成功
 - [ ] 3.3 Docker runtime
   - 相依：3.1、3.2
-  - 每次派工一個容器（非 root、只掛 worktree 與快取、資源上限、結束即刪）；驗證指令也在容器裡；作業系統憑證儲存區讀取無法代填的認證；`isolation: host` 的提醒
+  - 每次派工一個容器（非 root、只掛 worktree 與快取、資源上限、結束即刪）；驗證指令也在容器裡；`isolation: host` 的提醒
+  - 3.2 定下、留給 3.3 的（`design.md` §5.8）：每條線自己一份工具鏈快取（共用的只唯讀、由 engine 照 lockfile 下載）；拿掉所有 Linux 權限、`no-new-privileges`、根目錄唯讀，開完以 `docker inspect` 核對；`awkit doctor` 檢查 Docker 是否低於修好已知逃逸漏洞的版本。認證已改由 proxy 代填，不再從憑證儲存區傳進容器
   - 實作者改走 agent runtime（1.6a 時決定）：P1 的實作者是 worker（`internal/worker`），在容器裡跑時改由 `agent.Runner` 執行，prompt 由 context builder 組，驗證、commit、push、開 PR 由 engine 做
   - 需求：R10.5
 - [ ] 3.4 `sbx` runtime 評估
@@ -322,7 +332,7 @@
   - 需求：R10.5
 - [ ] 3.5 Windows 實測
   - 相依：3.3
-  - worktree 掛載的效能與行尾；必要時改由 engine 同步；訂閱帳號 token 需要的網域清單寫進 `design.md`
+  - worktree 掛載的效能與行尾；必要時改由 engine 同步（訂閱帳號需要的網域與路徑改在 3.2b 定）
   - 需求：R10.5
 
 ## P4 完整 guardrail pipeline

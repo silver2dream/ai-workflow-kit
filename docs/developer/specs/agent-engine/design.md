@@ -441,9 +441,9 @@
 - **映像**：awkit 依專案的 repo 語言產生 Dockerfile 範本（Go、.NET、Node、Python 與 generic），內含固定版本的 agent CLI（claude、codex）、git 與該語言的工具鏈；專案可以在 `.ai/agent/Dockerfile` 擴充。awkit 以內容雜湊為 tag 建置並快取映像；`awkit doctor` 檢查映像是否能建、能跑。
 - **每次派工一個容器**：以非 root 使用者執行；只掛載該條線的 worktree（`/work`，依角色唯讀或可寫）與語言工具鏈的快取 volume；不掛家目錄、不掛 Docker socket；限制 CPU、記憶體、行程數；結束即刪。
 - **驗證指令也在容器裡跑**：建置與測試執行的是 agent 寫的程式，屬於不可信的程式碼。驗證容器只連得到套件來源（或完全不連，依設定）。
-- **網路**：awkit 為每個專案建一個 Docker internal 網路（容器在這個網路裡無法直接對外），並啟動一個 egress proxy 容器同時接在這個網路與對外網路上。proxy 就是 awkit 自己（`awkit guard egress`），依**網域**白名單放行（HTTP CONNECT／Host），每一次連線（允許或拒絕）都寫事件。agent 容器以 `HTTPS_PROXY`／`HTTP_PROXY` 使用它。不採用容器內 iptables 的做法：它要 `NET_ADMIN`，而且把網域解析成 IP 只做一次，CDN 換 IP 就失準。
-- **白名單**：依角色設定。Claude Code 需要 `api.anthropic.com`；以訂閱帳號的長期 token 認證時，還需要它更新 token 用的網域（P3 實測確認清單）。容器內設定 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`，不開放遙測與錯誤回報的網域。Codex 需要它的 API 網域。implementer 另加專案語言的套件來源。
-- **認證**：優先由 proxy 代填。backend 支援自訂 API 位址時（Claude Code 的 `ANTHROPIC_BASE_URL`、Codex 的自訂 provider 位址），容器內的 CLI 連到 proxy 的明文端點，proxy 加上認證後以 TLS 轉給真正的 API；這時容器裡沒有任何金鑰。無法代填的認證方式（例如訂閱帳號的 token），才由 awkit 從作業系統的憑證儲存區讀出，以環境變數傳給那一次的容器；不寫進專案、不寫進映像、不給驗證容器。殘餘風險（只在後者）：agent 讀得到自己的模型認證，但只能把它送到白名單上的模型 API。
+- **網路**（3.2 改過，見下面的「設計（3.2）」）：**每次派工**一個 Docker internal 網路，網路上只有那次派工的容器與一個轉接容器（relay）。relay 只把連線轉給**主機上**的 awkit，awkit 就是 proxy，每一次連線（允許或拒絕）都寫事件。agent 容器以 `HTTPS_PROXY`／`HTTP_PROXY` 使用它。不採用容器內 iptables 的做法：它要 `NET_ADMIN`，而且把網域解析成 IP 只做一次，CDN 換 IP 就失準。
+- **白名單**（3.2 改過）：依角色設定。proxy 解開每個放行網域的 TLS，依網域、方法、路徑放行，不只看網域。容器內設定 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`，不開放遙測與錯誤回報的網域。implementer 另加專案語言的套件來源，只能讀。
+- **認證**（3.2 改過）：一律由 proxy 代填，API 金鑰與訂閱帳號都是。容器裡只有佔位的值，真的認證只在主機上（作業系統的憑證儲存區、awkit 的使用者資料夾），不寫進專案、映像或任何容器。原本「訂閱帳號的 token 無法代填、才傳進容器」的假設，2026-12-01 實測不成立（見下面），那條退路拿掉。
 - **runtime 的兩種實作**：`docker`（預設：上述的 internal 網路＋awkit proxy）與 `sbx`（Docker Sandboxes：每次派工一個 microVM，對外預設全擋，認證由主機端 proxy 加上）。`sbx` 在 P3 評估：Windows 上需要 Windows Hypervisor Platform。
 - **Windows**：以 Docker Desktop（WSL2 後端）執行 Linux 容器。worktree 從 Windows 檔案系統掛進容器有效能與行尾的成本，P3 先實測；必要時把 worktree 建在容器可快速存取的位置，再由 engine 同步。只能在 Windows 上建置的專案，只能選 `isolation: host`。
 - **`isolation: host`**：只在設定明確指定時使用；沿用角色設定、hook 與輸出檢查，但沒有檔案系統與網路的強隔離；每次啟動提醒，判定事件標明是 host 模式。
@@ -465,6 +465,141 @@
 - **建好就試跑**：建完在不連網路的容器裡跑每個 CLI 與工具鏈的 `--version`，有一個跑不起來就算沒建成；結果（tag、各版本、建置時間）寫進 `.ai/state/agent-image.json`。
 - **指令**：`awkit image dockerfile` 印出 awkit 產生的那份（讓人寫擴充時參考）；`awkit image build [--pull]` 建置；`awkit image` 說目前的 tag、建了沒、版本。
 - **`awkit doctor`**：「Agent image」一項。只問 Docker 連不連得到、這個 tag 的映像在不在，不啟動容器（工作台的健康檢查每次都會問，要快）；版本取自 `agent-image.json`。3.1 還沒有任何派工用映像，所以缺 Docker 或映像只是警告，不擋開工；3.3 容器模式接上之後，`isolation` 不是 `host` 時改成錯誤。
+
+設計（3.2，`internal/egress`、`awkit login`、`awkit guard egress`）：
+
+**和上面原本的設計不同的三點**（理由都是讓「被注入了也送不出去」成立）：
+
+1. **proxy 在主機上，不在容器裡。** 原本是「一個同時接兩個網路的 proxy 容器，裡面跑 awkit」。改成 proxy 是主機上的 awkit（engine 程序裡；單獨測試時是 `awkit guard egress`），中間只放一個只會轉送的 relay 容器。這樣真的登入只在主機上，連 proxy 也不在容器裡；而且 Windows 上的 awkit 是 Windows 執行檔，放不進 Linux 容器。
+2. **每次派工一個網路，不是每個專案一個。** 同時跑的兩條線如果在同一個網路，容器之間互相連得到。每次派工自己一個網路，proxy 也從連線進來的地方就知道是哪一次派工、哪個角色。
+3. **每個放行的網域都解開 TLS，不只看網域。** 只看網域擋不住「送到允許的網站」：
+   - 套件來源也收上傳。被注入的 agent 帶著攻擊者自己的 token，就能 `npm publish` 把程式碼送出去。
+   - 模型 API 也一樣：可以用攻擊者的帳號，把資料送進攻擊者看得到的地方。
+
+   解開之後 proxy 看得到每個請求，依方法、路徑放行，並把認證換成你的。用的是 awkit 自己的 CA，只有容器信任它，你的電腦不信任。
+
+**2026-12-01 實測**（假 token，請求都由本機的假伺服器回答，沒有送到 Anthropic 或 OpenAI）：
+
+- **Claude Code 2.1.332**：設了 `ANTHROPIC_BASE_URL` 之後，只打 `POST <base>/v1/messages`，不連別的網域。
+  - 訂閱帳號送 `Authorization: Bearer`（`anthropic-beta` 含 `oauth-2025-04-20`），API 金鑰送 `x-api-key`。
+  - 兩種都是一個標頭，proxy 換得掉。
+- **Codex 0.171，ChatGPT 登入**：設了 `chatgpt_base_url` 仍直接連 `chatgpt.com`（含 WebSocket）與 `auth.openai.com`。只看網域的 proxy 換不了它的認證，這是第 3 點的另一個理由。
+  - 設 `CODEX_CA_CERTIFICATE` 之後，它接受 awkit 的 CA。解開後看得到：
+    - 帳號與設定的查詢：`/backend-api/wham/accounts/check`、`wham/settings/user`。
+    - 模型清單：`/backend-api/codex/models`。
+    - 外掛：`/backend-api/ps/plugins/*`、`ps/mcp`。
+    - 分析：`/backend-api/codex/analytics-events/events`。
+    - 401 之後去 `auth.openai.com/oauth/token` 更新 token。
+  - 認證是 `Authorization: Bearer` 加 `chatgpt-account-id`。
+- **Codex，API 金鑰**（自訂 provider）：只打 `POST <base>/v1/responses`。
+- **Docker 29.4.2（Docker Desktop）**：internal 網路上的容器查不到外面的網域（所以 DNS 也送不出資料）、連不到任何 IP、解析不到 `host.docker.internal`。同時接在預設網路上的 relay 可以把連線轉到主機 `127.0.0.1` 上的埠。
+
+**元件：**
+
+- **proxy**（`internal/egress`）：
+  - 每次派工開一個監聽埠。Windows 與 macOS 的 Docker Desktop 用主機的 `127.0.0.1`；Linux 用 Docker 預設網路的閘道位址，而且只接受那次 relay 的來源位址。
+  - 埠就代表那次派工：用哪個角色的規則、事件記在哪條線，都由它決定，容器裡不需要任何身分資訊。
+  - 只接受 `CONNECT`；明文的 HTTP 請求一律擋。
+- **relay**：
+  - 在代理映像裡跑 `socat`（3.2 把 `socat` 加進映像），把 `egress:3128` 轉到主機上那次派工的埠。
+  - 以非 root 執行，拿掉所有 Linux 權限，加 `no-new-privileges`，根目錄唯讀，限制記憶體與行程數。
+  - 接在預設網路與那次派工的 internal 網路上，在 internal 網路裡的別名是 `egress`。
+  - 派工結束就和網路一起刪掉。engine 啟動時依 label 清掉上次當掉留下的。
+- **CA**：
+  - 每台電腦一把，放在 `<使用者設定資料夾>/awkit/egress/`。私鑰只在那裡，不在任何專案裡，也不掛進任何容器。
+  - 容器只唯讀掛它的憑證。每個網域的憑證由 proxy 在記憶體裡簽，效期短。
+- **容器裡的設定**（3.3 開容器時帶，3.2c 的 `guard egress try` 先用）：
+  - `HTTPS_PROXY`、`HTTP_PROXY` 設為 `http://egress:3128`。
+  - CA 的變數：
+    - `SSL_CERT_FILE`：Go、.NET、uv、git、curl 用。
+    - `NODE_EXTRA_CA_CERTS`：Claude Code、npm 用。
+    - `CODEX_CA_CERTIFICATE`、`REQUESTS_CA_BUNDLE`、`PIP_CERT`。
+  - `SSL_CERT_FILE` 只放 awkit 的 CA：容器的每條 TLS 連線都經過 proxy，本來就只該信任它。哪個工具認哪個變數，3.2c 在映像裡逐一實測。
+
+**規則**（預設值；角色設定與 `.ai/config.yaml` 可以加，不能放寬「方法」與「認證」兩欄）：
+
+| 誰 | 網域 | 放行 | 認證 |
+|---|---|---|---|
+| Claude Code（所有角色） | `api.anthropic.com` | `POST /v1/messages`、`/v1/messages/count_tokens` | 換成你的 Claude 認證（API 金鑰或訂閱 token） |
+| Codex，ChatGPT 登入 | `chatgpt.com` | `/backend-api/codex/` 底下（含 WebSocket），以及 Codex 啟動時一定要的帳號查詢（3.2b 用真的登入實測後定清單）；外掛、分析等背景請求擋下，但不算違規 | 換成 awkit 保管的 Codex 登入（`Authorization` 與 `chatgpt-account-id`） |
+| Codex，API 金鑰 | `api.openai.com` | `POST /v1/responses`、`GET /v1/models` | 換成 OpenAI 金鑰 |
+| 執行者、驗證容器 | 專案語言的套件來源：`proxy.golang.org`、`sum.golang.org`、`registry.npmjs.org`、`pypi.org`、`files.pythonhosted.org`、`api.nuget.org` | 只有 `GET`、`HEAD` | 不帶任何認證（請求裡帶的也拿掉） |
+| 所有 | `auth.openai.com` 等登入、更新 token 的網域 | 一律擋（token 由主機上的 awkit 更新） | — |
+
+- **只能讀就關掉了上傳這條路**：npm、PyPI、NuGet 收到 `GET` 都不會替你去連別的伺服器。
+- **Go 的例外**：模組代理會替你去任何網域抓模組。要求 `proxy.golang.org/<攻擊者的網域>/<資料>/@v/list`，等於叫它把資料送到攻擊者的伺服器。所以模組路徑的網域也要在名單上：
+  - 預設是常見的程式碼託管網域（`github.com`、`golang.org`、`google.golang.org`、`gopkg.in` 等）。
+  - 加上專案 `go.sum` 裡已經用到的網域。這份從主機上專案自己的那份讀，不從 agent 的 worktree 讀，所以 agent 在 `go.sum` 加東西不會放寬它連得到的地方。
+  - 其他的寫在設定。
+- **專案自己的套件來源**（私有 registry）：在設定加網域，一樣只放行 `GET`、`HEAD`，不代填認證（需要認證的私有來源，3.3 之後再說）。
+
+**擋下與事件：**
+
+- **擋下時**：回 `403`，內容說明是政策擋的、擋的是哪一條（讓 agent 知道不是網路壞了，不會一直重試），並記事件。
+  - 不在「已知的背景請求」清單上的，另外記一筆工具層的防護判定，規則是 `egress/1#host`、`#method`、`#path`、`#module`。
+  - 2.7b 的「同一條規則反覆觸發」會把它算進去。
+- **事件**：每條連線結束時寫一筆 `egress`，內容是：
+  - 派工與角色、網域，放行或擋下與原因。
+  - 請求數、被擋的請求（最多 20 筆，只有方法與不含查詢字串的路徑）。
+  - 上下行的位元組數、時間。
+
+  不記內容、不記標頭。
+
+**登入**（`awkit login`）：
+
+- **Claude 訂閱帳號：** `awkit login claude` 執行官方的 `claude setup-token`，產生給自動化用的一年期 token。
+  - 在虛擬終端機裡跑：畫面照常給你看，token 由 awkit 直接收進憑證儲存區，不顯示，也不用你貼。
+  - 用 API 金鑰的人：`awkit login claude --api-key`，從標準輸入讀。
+- **Codex：** `awkit login codex` 以 awkit 自己的 Codex 資料夾執行 `codex login`。
+  - 這是一份獨立的登入。兩邊共用一份時，一邊更新 token 會讓另一邊的更新 token 失效；獨立之後，awkit 更新它不會影響你自己電腦上的 Codex。
+  - access token 10 天到期，Codex 自己是 8 天更新一次，awkit 照同樣的時間更新。做法用真的登入實測後定：優先讓 Codex 自己更新，不行才由 awkit 呼叫更新端點。
+  - 用 API 金鑰的人：`awkit login codex --api-key`。
+- **`awkit login status`**：每個 backend 有沒有登入、用什麼方式、什麼時候到期。`awkit doctor` 與工作台的健康頁也顯示；容器模式還沒接上之前只是提醒。
+- **憑證儲存區**：Windows 認證管理員、macOS 鑰匙圈、Linux 的 Secret Service（沒有的話用只有你讀得到的檔案，並提醒）。Codex 的登入檔太大，放不進 Windows 認證管理員，所以放在 awkit 的使用者資料夾。
+
+**`awkit guard egress try [--role <角色>] [--backend <claude-code|codex>] -- <指令>`**：
+
+- 依角色開一個網路與 relay，在代理映像裡跑指令，結束時印出每條連線放行或擋下、原因。
+- 3.2c 的實測用它。之後也給人查「為什麼這個套件裝不起來」。
+
+**留給 3.3 的：**
+
+- 派工真的在容器裡跑；驗證容器。
+- 每條線自己一份工具鏈快取，線結束就丟：一個專案共用一份可寫的快取，被注入的 agent 就能在裡面放壞掉的套件，影響之後別條線與驗證。共用的快取只唯讀掛，由 engine 照 lockfile 下載。
+- 容器的加固：
+  - 拿掉所有 Linux 權限，加 `no-new-privileges`，根目錄唯讀，限制資源。
+  - 開完容器以 `docker inspect` 核對真的是這樣，不是就不派工。
+  - `awkit doctor` 檢查 Docker 是否低於修好已知逃逸漏洞的版本。
+- 專案自己的套件來源與 Go 模組網域的設定鍵：等 3.3 容器真的用到時一起加，以免出現寫了卻沒有作用的設定（與 1.2 同一個原則）。在那之前由 `awkit guard egress serve` 的 `--source`、`--module-host` 給。
+
+實作（3.2a，`internal/egress`、`awkit guard egress serve`）：
+
+- **CA**：一個檔案 `ca.pem` 裝憑證與私鑰（只有使用者讀得到）。給容器的是 `CertPEM`，只有憑證。
+  - 兩個 awkit 同時新建時各留各的；每個程序給自己的容器的，都是自己簽章用的那把的憑證，所以不會對不上。
+  - 剩不到 30 天就換一把新的。CA 效期 5 年；每個網域的憑證在記憶體裡簽，效期 24 小時，剩不到 1 小時就重簽。
+- **一個工作階段（Session）＝一次派工的監聽埠**：`Open` 開、`Close` 關。`Close` 會結束還開著的通道，等每條都寫完事件才回來。
+- **請求怎麼判**（`Rule.check`，依序）：
+  1. CLI 自己發的背景請求，一律擋，但不記判定。
+  2. WebSocket。
+  3. 方法。
+  4. 路徑：有限定路徑的規則，路徑必須是「乾淨」的（沒有 `.`、`..` 段、空段、跳脫的斜線或點），而且要在允許的路徑底下，以整段比對。
+  5. Go 模組的網域。
+
+  通道裡請求的 `Host` 也必須是通道的網域。
+- **實跑時發現、這次定下的：**
+  - Claude Code 不設 `ANTHROPIC_BASE_URL`、直接走 proxy 時，訂閱帳號會自己去 `api.anthropic.com` 查 `GET /api/claude_code/settings` 與 `/api/claude_code/policy_limits`（組織的設定與用量限制）。
+    - 這兩個當背景請求擋下：別處來的設定會改變角色允許的事。
+    - 擋下之後 Claude Code 照樣繼續到 `/v1/messages`。
+  - Windows 的 curl（Schannel）會要求查憑證撤銷，proxy 自己簽的憑證沒有撤銷資訊，所以失敗。容器裡的 Linux 工具不查，只影響在 Windows 上手動測試，要加 `--ssl-no-revoke`。
+- **事件與判定**：
+  - 每條連線結束時寫一筆。被擋的請求列前 20 筆，其餘計數。
+  - 同一次派工裡同一條規則、同一個網域、同一個請求只記一筆判定。
+  - 少了登入不是 agent 做的事：回 401、說明要 `awkit login`，不記判定。
+  - 沒有事件串流的程序（`serve`）寫到專案的 `.ai/state/events/egress.jsonl`，這個檔與 engine、guard、agent 的一樣，在 `awkit events` 裡跟著那一輪一起讀。
+- **`awkit guard egress serve`**：設計裡沒有的指令，用來單獨跑 proxy、做實測。
+  - 依角色與 backend 開一個工作階段，從專案設定讀語言、從專案自己的 `go.sum` 讀模組網域。
+  - 把 CA 的憑證寫在 CA 旁邊的 `ca-cert.pem`。每條連線結束就印一行。
+  - 3.2a 還沒有登入，所以要登入的請求一律被擋。
 
 ### 5.9 指令通道
 
@@ -1055,7 +1190,9 @@ guardrails:
 |---|---|
 | Windows 上容器掛載 worktree 的效能 | P3 先實測；必要時改由 engine 同步 |
 | 分類模型的授權、語言覆蓋（中文） | Prompt Guard 2 未以中文評估、授權需申請；Qwen3Guard 含中文、Apache-2.0。P4 以語料評估後決定預設，評估前為 `judge` |
-| 訂閱帳號的 token 無法由 proxy 代填 | 只有這種情況容器內才有認證；以白名單限制它只能送到模型 API；P3 實測後在本文件記錄實際的網域清單 |
+| 訂閱帳號的登入要靠 CLI 的做法（`claude setup-token`、Codex 的 token 更新） | 2026-12-01 以假 token 實測可由 proxy 代填（§5.8 設計（3.2））；`setup-token` 在 Team 方案能不能用、Codex 怎麼更新，3.2b 用真的登入實測；CLI 改版改了做法時，`awkit login status` 與 doctor 會報 |
+| proxy 解開 TLS：CLI 若改成釘選憑證就連不上 | fail closed（連不上就是那次派工失敗，不會繞過 proxy）；`guard egress try` 與 doctor 測得到；那個 backend 只能改用 API 金鑰或 `isolation: host` |
+| engine 在 WSL 裡、Docker 是 Docker Desktop | `host.docker.internal` 指向 Windows 而不是 WSL；relay 連不到 proxy 時 doctor 報錯並說明，3.2c 實測 |
 | `sbx` 在 Windows 11 Home 的可用性 | P3 評估；不可用時維持 `docker` 實作 |
 | agent CLI 的旗標變動（例如 `--max-turns` 已不在 `--help`） | 能力探測＋必要限制無法展開時 fail closed |
 | 平行時多個 agent 同時呼叫同一家 API 的速率限制 | 各 backend 的上限＋退避 |

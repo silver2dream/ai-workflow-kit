@@ -25,9 +25,12 @@ const (
 	SessionGuard = "guard"
 	// SessionAgent is where an agent that runs outside a run says it ran.
 	SessionAgent = "agent"
+	// SessionEgress is where the egress proxy says what the containers'
+	// connections did, when it runs outside a run (`awkit guard egress`).
+	SessionEgress = "egress"
 )
 
-var sideSessions = []string{SessionEngine, SessionGuard, SessionAgent}
+var sideSessions = []string{SessionEngine, SessionGuard, SessionAgent, SessionEgress}
 
 // IsSide reports whether a session is one of the side files, not a run's.
 func IsSide(session string) bool {

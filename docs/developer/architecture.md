@@ -158,6 +158,7 @@ engine 當掉重開，線從事件重建，接著做手上那一步。主控模�
 | `audit`、`evaluate` | `awkit evaluate`：給 CI 用的檢查 |
 | `repo` | 語言與工具鏈的對照 |
 | `container` | 容器模式的代理映像（[Agent Engine](specs/agent-engine/README.md) P3）：依各 repo 的語言與它們自己的版本檔（`go.mod`、`global.json`、`.nvmrc`）產生 Dockerfile、讀專案的擴充（`.ai/agent/`）、以兩者的雜湊為 tag、建置並在不連網路的容器試跑各工具，結果記在 `.ai/state/agent-image.json`；`awkit image` 與 `awkit doctor` 用它 |
+| `egress` | 容器的每條對外連線都經過的 proxy（Agent Engine P3，design §5.8「設計（3.2）」）：跑在主機上的 awkit 裡，每次派工一個監聽埠；只接受 `CONNECT`，以自己的 CA（私鑰在使用者設定資料夾，只有容器信任它）解開 TLS，依角色的規則（網域、方法、路徑、Go 模組路徑的網域）放行或回 403，拿掉容器帶的任何登入、換上真的；每條連線寫一筆 `egress` 事件，agent 自己做的違規另記工具層的防護判定。`awkit guard egress serve` 單獨跑它 |
 | `ghutil`、`claudecli` | 帶重試的 `gh` 呼叫；單輪 `claude` 呼叫的參數 |
 | `gitlock` | repo 的 git 鎖：engine 的線同時跑，每個 Worker 是自己的程序，共用主 repo 的 `.git`。AWK 自己下的 git 指令（Worker、審查、解衝突、教訓、文件落地）都先拿鎖再跑：作業系統的檔案鎖（Windows `LockFileEx`、其他 `flock`），鎖檔在 repo 共用的 git 目錄裡（worktree 與主 repo 同一把，submodule 另一把），程序結束就放掉；一次只鎖一個指令。碰到 git 自己的鎖衝突（agent 或人在用）等一下再試；刪「留下來的」`index.lock` 也在鎖裡做 |
 | `updatecheck`、`buildinfo`、`util` | 版本檢查、版本號、跨平台的小工具 |
