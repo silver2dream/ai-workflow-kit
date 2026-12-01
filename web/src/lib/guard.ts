@@ -75,6 +75,17 @@ export function isHighRisk(rule: string): boolean {
   return rule.startsWith("high-risk/");
 }
 
+/** isMonitor says whether a verdict is the engine's monitor's: an anomaly rule it found a lane meet (engine.anomalies). */
+export function isMonitor(rule: string): boolean {
+  return rule.startsWith("monitor/");
+}
+
+/** monitorWords says what the engine's monitor found of a lane; nothing for a lane paused for it, whose pause says it already. */
+export function monitorWords(verdict: { result: string; rule: string; reason?: string }, lane: { state: string; why?: string }): string {
+  if (lane.state === "paused" && lane.why) return "";
+  return `engine 的監控${verdict.result === "block" ? "暫停了它" : "發現"}：${ruleWords(verdict.rule, verdict.reason)}`;
+}
+
 // The lesson content policy says its reasons as sentences: they are the ids.
 const LESSON_POLICY: Record<string, string> = {
   "it speaks of the workflow's permissions and checks": "講到流程的權限與檢查（例如跳過檢查）",
