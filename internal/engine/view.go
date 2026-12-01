@@ -247,7 +247,10 @@ func latestVerdicts(root string, since time.Time, lanes []LaneView) error {
 // eachVerdict gives each verdict made since a time that was not a pass, in
 // the order of each file. Only the event files written since then are
 // read: a verdict is in one of them, wherever it was made (the run's
-// session, the guard's own file for a hook or a Worker).
+// session, the guard's own file for a hook or a Worker). A file's time is
+// coarser than the clock (on Linux it is a tick of a few milliseconds, which
+// may be before the time a write just after it began), so a file is read
+// from a little before; its events are taken by their own time.
 func eachVerdict(root string, since time.Time, each func(trace.Event, guard.Verdict)) error {
 	dir := filepath.Join(root, filepath.FromSlash(layout.StateDir), "events")
 	entries, err := os.ReadDir(dir)
@@ -263,7 +266,7 @@ func eachVerdict(root string, since time.Time, each func(trace.Event, guard.Verd
 			continue
 		}
 		info, err := entry.Info()
-		if err != nil || info.ModTime().Before(since) {
+		if err != nil || info.ModTime().Before(since.Add(-fileTimeSlack)) {
 			continue
 		}
 		err = scanEvents(filepath.Join(dir, entry.Name()), needles, func(ev trace.Event) {
@@ -282,6 +285,10 @@ func eachVerdict(root string, since time.Time, each func(trace.Event, guard.Verd
 	}
 	return nil
 }
+
+// fileTimeSlack is how much earlier than a write a file's time may say it
+// was written: a coarse clock tick on Linux, two seconds on FAT.
+const fileTimeSlack = 2 * time.Second
 
 // scanEvents reads, in order, the events of a file whose line holds one of
 // the needles: a line without one is not decoded, so a long file is read

@@ -12,6 +12,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
+	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 )
 
 // A lane counts the times it was sent back to its implementer; a person who
@@ -400,5 +401,39 @@ func TestAnomaliesOf(t *testing.T) {
 	off, five := 0, 5
 	if a := AnomaliesOf(config.Anomalies{Rounds: &five, Repeated: &off}); a != (Anomalies{Rounds: 5, Spike: 3, Repeated: 0}) {
 		t.Errorf("set %+v", a)
+	}
+}
+
+// A file written just after a step began may say it was written a little
+// before (its time is a coarse clock tick on Linux): it is read all the
+// same, and its events are taken by their own time. A file older than that
+// is not read.
+func TestEachVerdict_AFileTimeCoarserThanTheClock(t *testing.T) {
+	root := t.TempDir()
+	since := time.Now().UTC()
+	dir := filepath.Join(root, ".ai", "state", "events")
+	line := func(at time.Time, rule string) string {
+		data, _ := json.Marshal(map[string]any{
+			"ts": at, "component": "guard", "type": "guardrail_verdict", "level": "error", "issue_id": 5,
+			"data": guard.Verdict{Result: guard.Block, Stage: guard.StageTool, Rule: rule},
+		})
+		return string(data) + "\n"
+	}
+	fresh := filepath.Join(dir, "guard-fresh.jsonl")
+	writeFile(t, fresh, line(since.Add(-time.Minute), "before")+line(since.Add(time.Millisecond), "during"))
+	if err := os.Chtimes(fresh, since.Add(-3*time.Millisecond), since.Add(-3*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(dir, "guard-old.jsonl")
+	writeFile(t, old, line(since.Add(time.Millisecond), "in an old file"))
+	if err := os.Chtimes(old, since.Add(-time.Hour), since.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := eachVerdict(root, since, func(_ trace.Event, v guard.Verdict) { got = append(got, v.Rule) }); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "during" {
+		t.Errorf("read %v", got)
 	}
 }
