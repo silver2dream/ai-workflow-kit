@@ -336,7 +336,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /v
 COPY tools/ /opt/tools/
 ```
 
-build context 是 `.ai/agent/`，所以 `COPY` 的檔案放在它旁邊。映像的名字（`awkit-agent:<tag>`）由 awkit 的 Dockerfile 與 `.ai/agent/` 裡的每個檔案決定：改了任何一個，下一次 `awkit image build` 就是新的映像。需要 Docker（Windows 是 Docker Desktop），`awkit doctor` 的「Agent image」一項說它在不在、映像建了沒；容器模式還沒接上之前只是提醒。
+build context 是 `.ai/agent/`，所以 `COPY` 的檔案放在它旁邊。映像的名字（`awkit-agent:<tag>`）由 awkit 的 Dockerfile 與 `.ai/agent/` 裡的每個檔案決定：改了任何一個，下一次 `awkit image build` 就是新的映像。
+
+`.ai/agent/` 與 `.claude/` 一樣是受保護的：之後每個代理都在這個映像裡跑，建置時的 `RUN` 也連得到網路，所以 Worker 改到它，runner 會擋下，除非工單的 `awk-ticket` 區塊寫了 `allow_script_changes: true`。
+
+需要 Docker（Windows 是 Docker Desktop），`awkit doctor` 的「Agent image」一項說它在不在、映像建了沒；容器模式還沒接上之前只是提醒。
 
 ---
 

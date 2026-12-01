@@ -460,6 +460,7 @@
 - **固定版本的 agent CLI**：`@anthropic-ai/claude-code` 與 `@openai/codex` 的版本寫在 awkit 裡（目前 2.1.332、0.171.0，實跑用過的版本），隨 awkit 發版更新。映像裡關掉 Claude Code 的自動更新（`DISABLE_AUTOUPDATER=1`）與非必要的連線（`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`）。
 - **非 root**：建 `agent` 使用者（uid 1000），`/work` 是工作區、`/cache` 放各工具鏈的快取（`GOMODCACHE`、`GOCACHE`、`npm_config_cache`、`NUGET_PACKAGES`、`UV_CACHE_DIR`、`PIP_CACHE_DIR` 都指到它下面），3.3 掛 volume。3.3 啟動容器時另外以 `--user 1000:1000` 強制，不靠映像最後的 `USER`。
 - **專案擴充**：`.ai/agent/Dockerfile` 存在時，必須以 `ARG AWKIT_AGENT_BASE` 加 `FROM ${AWKIT_AGENT_BASE}` 開頭（awkit 檢查，不符就說怎麼寫）；awkit 先建自己的那份，再以 `.ai/agent/` 為 build context 建擴充。
+- **`.ai/agent/` 是受保護路徑**（`layout.ProtectedDirs`，與 `.claude/` 同級）：之後每次派工都在它建出的映像裡跑，建置時的 `RUN` 也有網路、不經 proxy。所以 agent 改到它跟改 `.claude/` 一樣，沒有 `allow_script_changes` 就擋下；工單的 paths 包括它也要有那個旗標。
 - **以內容雜湊快取**：映像名 `awkit-agent`，tag 是 awkit 產生的 Dockerfile 加上 `.ai/agent/` 裡每個檔案（路徑與內容）的 sha256 前 12 碼。tag 已經在就不再建；Dockerfile 或擴充一改就是新的 tag。官方映像的標籤會往前走（安全更新），雜湊不會跟著變：`awkit image build --pull` 重新拉底層映像、重建。
 - **建好就試跑**：建完在不連網路的容器裡跑每個 CLI 與工具鏈的 `--version`，有一個跑不起來就算沒建成；結果（tag、各版本、建置時間）寫進 `.ai/state/agent-image.json`。
 - **指令**：`awkit image dockerfile` 印出 awkit 產生的那份（讓人寫擴充時參考）；`awkit image build [--pull]` 建置；`awkit image` 說目前的 tag、建了沒、版本。
@@ -685,7 +686,7 @@ allow_script_changes: false
 - **在 repo 的範圍內**（`Meta.CheckRepo`）：
   - repo 不是 root 時，每條都要以 repo 的資料夾開頭（那幾段不能有萬用字元），後面還要有東西（整個資料夾寫 `backend/**`）。`allow_parent_changes: true` 的工單不受這條限制。
   - 這條要知道 repo 的資料夾，所以不在 `Parse` 裡，由知道設定的地方檢查：議會、`awkit create-task`、analyzer 的 `ticketProblem`（engine 挑票也經過它；人在 GitHub 上把路徑改到 repo 外，那張票照現有做法轉人，`invalid_ticket`）。
-- **受保護的檔案**：一條路徑只要可能包括 AWK 自己的檔案（`.claude/` 底下、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json`，不分大小寫），工單就要有 `allow_script_changes: true`，否則區塊不能用。例如 `**` 與 `*.md` 都包括 `CLAUDE.md`。
+- **受保護的檔案**：一條路徑只要可能包括 AWK 自己的檔案（`.claude/` 與 `.ai/agent/` 底下、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json`，不分大小寫），工單就要有 `allow_script_changes: true`，否則區塊不能用。例如 `**` 與 `*.md` 都包括 `CLAUDE.md`。
   - 判斷用「兩個 glob 有沒有交集」（`ticket.Overlap`：有沒有一個路徑兩邊都符合）；2.2 的避撞用同一個函式。
   - 受保護的清單移到 `layout`，worker 交付前的檢查與這裡共用一份。
 - **`risk`**：`low`、`medium`、`high`。2.1 只讀、寫與顯示；依 diff 往上調與高風險的關卡在 2.5。

@@ -76,8 +76,10 @@ var (
 	// ProtectedDirs are directories whose every file is protected. All of
 	// .claude is, not only what AWK puts there: rules and skills are
 	// instructions to the agents, and a settings file can grant permissions
-	// and run commands in their sessions.
-	ProtectedDirs = []string{".claude/"}
+	// and run commands in their sessions. .ai/agent is what the agents' image
+	// is built from: its RUN steps run with the network at build time, and
+	// what it puts in the image every later agent runs with.
+	ProtectedDirs = []string{".claude/", AgentImageDir + "/"}
 	// ProtectedFiles are single files with the same standing: the project's
 	// configuration and roster, the guides of the Principal and the Worker,
 	// and the file that names the project's MCP servers.

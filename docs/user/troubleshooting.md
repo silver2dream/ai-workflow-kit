@@ -67,7 +67,7 @@ Worker 的 log 在 `.ai/state/logs/issue-42.worker.log`，它拿到的 prompt �
 - **建置或測試指令在乾淨的 checkout 裡跑不起來。** Worker 在 `.worktrees/` 下的新 worktree 裡工作；需要先安裝相依套件的 repo 要設 `verify.setup`。
 - **建置或測試超過時間上限。** 錯誤訊息是 `timeout after 10m0s, the limit of one build or test command (timeouts.verify_minutes in .ai/config.yaml)`。測試本來就要跑這麼久的話，調高 `timeouts.verify_minutes`；否則找出是哪個測試卡住。
 - **票太大或太模糊。** 把它拆開，或把驗收條件寫成可以測的句子。
-- **Worker 改了受保護的檔案**（`.claude/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json`）。票真的需要改它們時，在 `awk-ticket` 區塊加 `allow_script_changes: true`。
+- **Worker 改了受保護的檔案**（`.claude/`、`.ai/agent/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json`）。票真的需要改它們時，在 `awk-ticket` 區塊加 `allow_script_changes: true`。
 - **diff 裡有看起來像密碼或金鑰的字串。** 確實需要時（例如測試用的假金鑰），在區塊加 `allow_secrets: true`。
 
 修正之後把票放回佇列：
