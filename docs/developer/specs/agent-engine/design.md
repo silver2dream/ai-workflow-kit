@@ -786,6 +786,54 @@
   - worktree 與 `.git` 不能搬：Windows 上 engine 啟動時檢查專案在磁碟下最多 14 層（worktree 在下兩層），每次派工前再檢查每個要掛的東西；太深就不開工、不派工，說要把專案移到淺一點的地方。其他系統沒有這個限制，不檢查。
 - **真的跑過的測試**（要真的登入，CI 不跑）：`AWKIT_REAL_CONTAINERS=codex`（或 `claude-code`，逗號分隔）時，`TestRealResolveInAContainer`（`internal/engine`）讓真的解衝突者在容器裡解一個本機 git 遠端上的衝突，`TestRealHookInAContainer`（`internal/sandbox`）讓容器裡真的 Claude Code 去讀 `.netrc`，確認 hook 經 proxy 回主機被擋、判定有記。都不連 GitHub；要先為 Go 1.22 的專案 `awkit image build`。
 
+設計（3.3b，驗證在容器裡、每條線的快取；2026-12-02 寫，動工前）：
+
+- **驗證容器跑什麼**：engine 自己跑的測試，在兩個地方：審查前（`ReviewStep`，結果交給審查者與證據關卡）、合併佇列接上最新 base 之後（`MergeStep`）。指令照舊是設定裡那個 repo 的 `verify.test`（為了看得到每個測試的名字而加上 verbose），在 `sh -c` 裡跑。
+  - 設定只有 `verify.build` 與 `verify.test`，沒有原本寫的 `setup`。`build` 現在由 Worker 自己跑，engine 不跑；3.3c 實作者改走 engine 時，engine 的驗證才加上建置。這次只把 engine 現在跑的搬進容器，不加新步驟。
+  - `isolation: host` 照舊在主機上跑。
+- **驗證容器本身**：和 agent 的容器同一套加固（agent 使用者、拿掉所有 Linux 權限、`no-new-privileges`、根目錄唯讀、`/tmp` 與家目錄是 tmpfs、記憶體／行程／CPU 上限、專案與 owner 的 label）。
+  - 這套 `docker run` 參數抽成 `internal/container` 的一個函式，agent 與驗證共用，免得兩邊日後不一致。
+  - 每次驗證一個 proxy 工作階段、網路與 relay，角色 `verify`：只讀得到專案語言的套件來源與 Go 模組，沒有任何登入，連不到模型 API；沒有 hook（裡面不是 agent）。
+  - 掛載：worktree → `/work`，可寫（測試會寫檔）；repo 的 `.git` 唯讀、git 的變數同 agent（有些測試或建置會叫 git）；CA 唯讀；這條線的快取 volume → `/cache`。
+  - 時間到：停掉 docker CLI，並 `docker rm --force` 那個容器（停掉 CLI 不會停容器）。
+  - 輸出：standard output 與 standard error 合在一起，和主機上一樣交給審查者與佇列的訊息。
+- **每條線的快取**：
+  - volume 名稱 `awkit-cache-<專案>-<issue>`，帶 `awkit.project`、`awkit.issue` 兩個 label。第一次用到時建立，Docker 會把映像 `/cache` 裡原有的內容與擁有者複製進去，所以 agent 使用者寫得進去。
+  - 掛給這條線的驗證容器，也掛給這條線有 shell 或能改檔的 agent 容器（解衝突者，3.3c 起的實作者）。
+  - 這也補上 3.3a 漏掉的一件事：容器根目錄唯讀，而映像把 Go、npm、uv、NuGet 的快取都設在 `/cache`，3.3a 的解衝突者在容器裡跑 `go build`／`go test` 會寫不進快取。
+  - 線結束（`merged`、`completed`、`cancelled`）就刪 volume。engine 啟動時也清：label 是這個專案、而 issue 的線已經結束或不在 engine 手上的 volume。重開的票重新建一個。
+- **過渡期的限制**（到 3.3c 為止）：Worker 還在主機上跑，它在 worktree 裡裝的東西（`node_modules`、`.venv`）是主機系統的。Linux 容器裡的測試用到原生模組時可能載入失敗。Go 專案不受影響。3.3c 實作者進容器之後，同一條線的寫與測都在 Linux 上。
+- **驗證**：
+  - 單元測試用假的 docker：參數、volume 的建立與刪除、時間到的清理。
+  - 不需登入的真實測試（Go 專案，經 proxy 下載模組，測試一次過、一次不過）。
+  - 在測試專案上用 `awkit run` 走一張票（要先問）。
+
+實作（3.3b）：
+
+- **共用的 `docker run`**：`container.RunArgs`。agent 與驗證容器都用它；`agent.Mount` 改成 `container.Mount` 的別名，多一個 `Volume`。
+- **engine 的測試**：
+  - `TestRunner` 多帶 issue（快取是那條線的）。
+  - 主機上照舊 `reviewer.RunTests`；容器模式由 `containerTests` 把指令加上 verbose、套用同一個時間上限，交給 `Sandbox.Verify`。
+  - 時間到的錯誤訊息與主機上相同。
+  - 合併佇列只有在 commit 不是審查核准的那一個時（base 在核准之後動過）才再測，與原本相同。
+- **`Sandbox.Verify`**：
+  - 網路與 relay 和 agent 共用同一段（`network`），角色 `verify`，沒有 hook。
+  - docker CLI 的結束碼就是指令的結束碼。
+  - 結束後一律 `docker rm --force` 那個容器。
+- **快取的生命**：
+  - 線轉到結束的狀態時，`write` 刪它的 volume。
+  - engine 啟動、做好 sandbox 之後，清掉不在手上或已結束的線的 volume。
+  - 刪不掉的（還有容器在用）留給下一次清。
+- **實測**：
+  - **不需登入**：`AWKIT_REAL_CONTAINERS=verify` 時的 `TestRealVerifyInAContainer`，2026-12-02 跑過。
+    - 驗證容器經 proxy 從 Go 模組代理下載 `golang.org/x/text`，測試通過，`go.sum` 寫回 worktree。
+    - 再跑一次時 `GOPROXY=off` 也能跑，模組在這條線的快取裡。
+    - 測試不過時回報失敗與輸出；刪掉快取後沒有留下 volume。
+  - **端到端**（使用者同意，在測試專案）：#54 用 `awkit run` 跑完。
+    - 審查前的測試在驗證容器裡跑，229 個通過；審查者在容器裡核准後合併。
+    - 線結束時快取 volume 刪掉；沒有留下容器、網路、volume 與暫存資料夾，登入檔雜湊不變。
+    - 這次 base 沒有在核准後移動，所以佇列沒有再測：那一處與審查前呼叫同一個函式，由單元測試確認它走驗證容器。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。

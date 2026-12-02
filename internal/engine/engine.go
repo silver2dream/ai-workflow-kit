@@ -122,6 +122,7 @@ type Engine struct {
 		work    *WorkerSteps
 		review  *ReviewStep
 		resolve *ResolveStep
+		merge   *MergeStep
 	}
 	// sandbox is the containers of the agents, with isolation: container.
 	sandbox *sandbox.Sandbox
@@ -196,11 +197,28 @@ func New(opts Options) (*Engine, error) {
 			return nil, fmt.Errorf("isolation is container: %w", err)
 		}
 		runner = &sandbox.Runner{Inner: agent.NewRunner(), Sandbox: box}
-		fmt.Fprintf(log, "[engine] the reviewer and the resolver run in containers of %s; the Worker still runs on this computer (task 3.3c)\n", box.Image())
+		// The cache volumes of lanes that ended while no engine was there
+		// to remove them.
+		sweep, cancel := context.WithTimeout(context.Background(), time.Minute)
+		swept, err := box.SweepCaches(sweep, func(issue int) bool {
+			l := journal.Lane(issue)
+			return l != nil && !l.State.Terminal()
+		})
+		cancel()
+		if err != nil {
+			fmt.Fprintf(log, "[engine] the cache volumes of lanes that ended were not all removed: %v\n", err)
+		} else if len(swept) > 0 {
+			fmt.Fprintf(log, "[engine] removed %d cache volume(s) of lanes that ended\n", len(swept))
+		}
+		fmt.Fprintf(log, "[engine] the reviewer, the resolver and the engine's tests run in containers of %s; the Worker still runs on this computer (task 3.3c)\n", box.Image())
 	}
 	review := &ReviewStep{Root: opts.Root, Agents: runner, Profile: reviewer}
 	resolve := &ResolveStep{Root: opts.Root, Agents: runner, Profile: resolver}
 	merge := &MergeStep{Root: opts.Root, Log: log}
+	if box != nil {
+		// The engine's tests run in the lane's verify container.
+		review.test, merge.test = containerTests(box), containerTests(box)
+	}
 	e := &Engine{
 		Root: opts.Root, Journal: journal,
 		GitHub: gh, Analyzer: a,
@@ -213,7 +231,7 @@ func New(opts Options) (*Engine, error) {
 	}
 	// What each run of an agent uses is told to the engine as it ends.
 	work.Spent, work.Backend, review.Spent, resolve.Spent = e.spend, worker.Backend, e.spend, e.spend
-	e.made.work, e.made.review, e.made.resolve = work, review, resolve
+	e.made.work, e.made.review, e.made.resolve, e.made.merge = work, review, resolve, merge
 	if opts.Shadow {
 		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}
@@ -743,6 +761,9 @@ func (e *Engine) write(t Transition) (*Lane, error) {
 		return nil, err
 	}
 	e.logf("#%d: %s → %s (%s)%s", t.Issue, show(t.From), t.To, t.Cause, noteOf(t.Note))
+	if lane.State.Terminal() {
+		e.dropCache(lane.Issue)
+	}
 	return lane, nil
 }
 

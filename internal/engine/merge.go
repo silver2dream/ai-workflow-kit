@@ -79,7 +79,7 @@ type MergeStep struct {
 	merge   func(ctx context.Context, pr int, strategy, head string) error
 	state   func(ctx context.Context, pr int) string
 	ticket  func(ctx context.Context, issue int) (string, error)
-	test    func(ctx context.Context, dir, command, language string, timeout time.Duration) reviewer.TestRun
+	test    TestRunner
 	gate    func(ctx context.Context, o reviewer.MergedOptions) *reviewer.SubmitReviewResult
 	landed  func(ctx context.Context, o reviewer.MergedOptions)
 	expects func(dir, base string) bool
@@ -168,7 +168,7 @@ func (s *MergeStep) setDefaults() {
 		s.ticket = (&ResolveStep{GHTimeout: s.GHTimeout}).issueText
 	}
 	if s.test == nil {
-		s.test = reviewer.RunTests
+		s.test = hostTests
 	}
 	if s.gate == nil {
 		s.gate = reviewer.HumanGate
@@ -386,7 +386,7 @@ func (m *merging) verify(ctx context.Context) (t Transition, stop bool, err erro
 		return Transition{}, false, nil
 	}
 	m.say("testing %s: %s", short(m.head), command)
-	run := m.step.test(ctx, m.wt, command, language, reviewer.GetReviewSettings(m.root).TestTimeout)
+	run := m.step.test(ctx, m.lane.Issue, m.wt, command, language, reviewer.GetReviewSettings(m.root).TestTimeout)
 	if ctx.Err() != nil {
 		return Transition{}, false, ctx.Err()
 	}

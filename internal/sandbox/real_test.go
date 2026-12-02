@@ -75,3 +75,62 @@ func TestRealHookInAContainer(t *testing.T) {
 	}
 	t.Logf("recorded: %.600s", recorded[0])
 }
+
+// TestRealVerifyInAContainer runs a Go project's tests in a real verify
+// container: its module comes through the proxy from the Go module proxy,
+// with no login; the lane's cache keeps it for the next run; a test that
+// fails says so; and the cache goes with the lane. It is skipped unless
+// AWKIT_REAL_CONTAINERS names verify; the image of a Go 1.22 project must be
+// built (awkit image build), and AWKIT_EGRESS_DIR may name the proxy's
+// folder. No model is asked and nothing is signed in.
+func TestRealVerifyInAContainer(t *testing.T) {
+	if !slices.Contains(strings.Split(os.Getenv("AWKIT_REAL_CONTAINERS"), ","), "verify") {
+		t.Skip("set AWKIT_REAL_CONTAINERS to verify to run a real verify container")
+	}
+	nl := string(rune(10))
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, ".ai"), 0o755)
+	os.WriteFile(layout.Config(root), []byte("version: \"1.0\""+nl+"project: {name: rally, type: single-repo}"+nl+"repos:"+nl+"  - {name: root, path: ./, type: root, language: go}"+nl+"git: {integration_branch: develop}"+nl), 0o644)
+	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/rally"+nl+nl+"go 1.22"+nl), 0o644)
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	s, err := New(ctx, Options{Root: root, Cfg: cfg, Log: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	_, wt := worktree(t)
+	os.WriteFile(filepath.Join(wt, "go.mod"), []byte("module example.com/rally"+nl+nl+"go 1.22"+nl+nl+"require golang.org/x/text v0.14.0"+nl), 0o644)
+	os.WriteFile(filepath.Join(wt, "word.go"), []byte("package rally"+nl+nl+"import \"golang.org/x/text/cases\""+nl+"import \"golang.org/x/text/language\""+nl+nl+"// Title says a word with its first letter up."+nl+"func Title(s string) string { return cases.Title(language.English).String(s) }"+nl), 0o644)
+	os.WriteFile(filepath.Join(wt, "word_test.go"), []byte("package rally"+nl+nl+"import \"testing\""+nl+nl+"func TestTitle(t *testing.T) {"+nl+"\tif got := Title(\"love\"); got != \"Love\" {"+nl+"\t\tt.Fatalf(\"Title = %q\", got)"+nl+"\t}"+nl+"}"+nl), 0o644)
+	const issue = 7
+	defer s.DropCache(context.Background(), issue)
+
+	out, err := s.Verify(ctx, issue, wt, "go mod tidy && go test ./... -v")
+	t.Logf("the first run:%s%s", nl, out)
+	if err != nil || !strings.Contains(out, "--- PASS: TestTitle") {
+		t.Fatalf("the tests in the verify container: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "go.sum")); err != nil {
+		t.Fatalf("the worktree was not written: %v", err)
+	}
+	// The module is in the lane's cache for the next run, which goes without
+	// the network.
+	out, err = s.Verify(ctx, issue, wt, "ls /cache/go/mod/golang.org/x && GOFLAGS=-mod=mod GOPROXY=off go test ./... -v")
+	if err != nil || !strings.Contains(out, "text@v0.14.0") || !strings.Contains(out, "--- PASS: TestTitle") {
+		t.Fatalf("the cache of the lane: %v%s%s", err, nl, out)
+	}
+	os.WriteFile(filepath.Join(wt, "word_test.go"), []byte("package rally"+nl+nl+"import \"testing\""+nl+nl+"func TestTitle(t *testing.T) {"+nl+"\tif got := Title(\"love\"); got != \"LOVE\" {"+nl+"\t\tt.Fatalf(\"Title = %q\", got)"+nl+"\t}"+nl+"}"+nl), 0o644)
+	out, err = s.Verify(ctx, issue, wt, "go test ./... -v")
+	if err == nil || !strings.Contains(out, "--- FAIL: TestTitle") {
+		t.Fatalf("a test that fails: %v%s%s", err, nl, out)
+	}
+	t.Logf("a test that fails: %v", err)
+	if err := s.DropCache(context.Background(), issue); err != nil {
+		t.Fatal(err)
+	}
+}

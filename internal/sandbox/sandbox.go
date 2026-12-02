@@ -254,49 +254,29 @@ func (s *Sandbox) open(ctx context.Context, env agent.Envelope) (_ *box, err err
 		}
 	}()
 	p := env.Profile
-	spec := egress.ProjectSpec(s.root, s.cfg, egress.Spec{Role: string(p.Role), Backend: p.Backend, CodexLogin: s.logins.CodexLogin()})
-	policy := egress.PolicyFor(spec)
-
-	var relay atomic.Value
-	var accept func(net.Addr) bool
-	if s.gateway {
-		accept = func(a net.Addr) bool {
-			ip, _ := relay.Load().(net.IP)
-			tcp, ok := a.(*net.TCPAddr)
-			return ok && ip != nil && ip.Equal(tcp.IP)
-		}
-	}
-	if b.session, err = s.proxy.Open(net.JoinHostPort(s.host, "0"), accept, policy, egress.Dispatch{StateRoot: s.root, Issue: env.Issue}); err != nil {
-		return nil, err
-	}
-	b.session.SetHook(s.hook(env))
-	port := b.session.Addr().(*net.TCPAddr).Port
-	dispatch := container.DispatchID(s.project)
-	if b.egress, err = container.OpenEgress(ctx, s.docker, container.EgressOptions{
-		Project: s.project, Dispatch: dispatch, Owner: os.Getpid(), Image: s.image,
-		ProxyHost: s.host, ProxyPort: port, AddGateway: s.gateway,
-	}); err != nil {
-		return nil, err
-	}
-	if s.gateway {
-		ip, err := b.egress.RelayAddress(ctx)
-		if err != nil {
-			return nil, err
-		}
-		relay.Store(ip)
-	}
-	if err := b.egress.Check(ctx, port); err != nil {
+	spec := egress.Spec{Role: string(p.Role), Backend: p.Backend, CodexLogin: s.logins.CodexLogin()}
+	dispatch, err := s.network(ctx, b, spec, env.Issue, s.hook(env))
+	if err != nil {
 		return nil, err
 	}
 
 	c := &agent.Container{
 		Image: s.image, Network: b.egress.Network, Name: "awkit-agent-" + dispatch,
-		Labels:   []string{container.LabelProject + "=" + s.project, fmt.Sprintf("%s=%d", container.LabelOwner, os.Getpid())},
+		Labels:   s.labels(),
 		ReadOnly: p.Tools == agent.ReadTools,
 		Mounts:   []agent.Mount{{Source: s.certPath, Target: container.CAPath, ReadOnly: true}},
 		Env:      container.AgentEnv(),
 		Limits:   s.limits,
 		Facts:    s.facts,
+	}
+	// A role that runs commands or changes files builds and tests: the
+	// toolchains' caches are the lane's volume (the root is read only).
+	if p.Tools == agent.ShellTools || p.Tools == agent.EditTools {
+		volume, err := s.cache(ctx, env.Issue)
+		if err != nil {
+			return nil, err
+		}
+		c.Mounts = append(c.Mounts, agent.Mount{Source: volume, Target: container.Cache, Volume: true})
 	}
 	gitMount, gitEnv, err := s.gitOf(ctx, env.Dir)
 	if err != nil {
@@ -336,6 +316,55 @@ func (s *Sandbox) open(ctx context.Context, env agent.Envelope) (_ *box, err err
 	}
 	b.container = c
 	return b, nil
+}
+
+// network opens what a dispatch's container needs to reach anything: the
+// proxy's session with the spec's rules (and hook, when the container has
+// one), the dispatch's network and its relay, which is tried before it is
+// used. They are b's to close. It says the dispatch's id.
+func (s *Sandbox) network(ctx context.Context, b *box, spec egress.Spec, issue int, hook egress.HookFunc) (string, error) {
+	policy := egress.PolicyFor(egress.ProjectSpec(s.root, s.cfg, spec))
+	var relay atomic.Value
+	var accept func(net.Addr) bool
+	if s.gateway {
+		accept = func(a net.Addr) bool {
+			ip, _ := relay.Load().(net.IP)
+			tcp, ok := a.(*net.TCPAddr)
+			return ok && ip != nil && ip.Equal(tcp.IP)
+		}
+	}
+	var err error
+	if b.session, err = s.proxy.Open(net.JoinHostPort(s.host, "0"), accept, policy, egress.Dispatch{StateRoot: s.root, Issue: issue}); err != nil {
+		return "", err
+	}
+	if hook != nil {
+		b.session.SetHook(hook)
+	}
+	port := b.session.Addr().(*net.TCPAddr).Port
+	dispatch := container.DispatchID(s.project)
+	if b.egress, err = container.OpenEgress(ctx, s.docker, container.EgressOptions{
+		Project: s.project, Dispatch: dispatch, Owner: os.Getpid(), Image: s.image,
+		ProxyHost: s.host, ProxyPort: port, AddGateway: s.gateway,
+	}); err != nil {
+		return "", err
+	}
+	if s.gateway {
+		ip, err := b.egress.RelayAddress(ctx)
+		if err != nil {
+			return "", err
+		}
+		relay.Store(ip)
+	}
+	if err := b.egress.Check(ctx, port); err != nil {
+		return "", err
+	}
+	return dispatch, nil
+}
+
+// labels are what the sandbox's containers carry: the project, and this
+// awkit, whose leftovers a later one removes once it is gone.
+func (s *Sandbox) labels() []string {
+	return []string{container.LabelProject + "=" + s.project, fmt.Sprintf("%s=%d", container.LabelOwner, os.Getpid())}
 }
 
 // hook answers the container's command-policy hook with the role's policy,

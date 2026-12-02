@@ -20,15 +20,20 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
-// fakeDocker answers as docker would, and runs nothing.
+// fakeDocker answers as docker would, and runs nothing: what a run prints
+// and how it ends is run's, when it is given.
 type fakeDocker struct {
 	calls [][]string
 	built bool
 	fail  map[string]error
+	run   func(ctx context.Context, out io.Writer, args []string) error
 }
 
-func (d *fakeDocker) Run(_ context.Context, _ io.Reader, _ io.Writer, args ...string) error {
+func (d *fakeDocker) Run(ctx context.Context, _ io.Reader, out io.Writer, args ...string) error {
 	d.calls = append(d.calls, args)
+	if d.run != nil {
+		return d.run(ctx, out, args)
+	}
 	return nil
 }
 
@@ -178,6 +183,9 @@ func (c *captured) Run(_ context.Context, env agent.Envelope) agent.Result {
 	}
 	if env.Container != nil {
 		for _, m := range env.Container.Mounts {
+			if m.Volume {
+				continue
+			}
 			if _, err := os.Stat(m.Source); err != nil {
 				return agent.Result{Status: agent.StatusFailed, Error: "a mount is not there while the agent runs: " + m.Source}
 			}

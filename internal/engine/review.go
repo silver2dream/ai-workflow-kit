@@ -68,7 +68,7 @@ type ReviewStep struct {
 	now     func() time.Time
 	prepare func(context.Context, reviewer.PrepareReviewOptions) (*reviewer.ReviewContext, error)
 	diff    func(ctx context.Context, pr int, timeout time.Duration) (string, error)
-	test    func(ctx context.Context, dir, command, language string, timeout time.Duration) reviewer.TestRun
+	test    TestRunner
 	submit  func(context.Context, reviewer.SubmitReviewOptions) (*reviewer.SubmitReviewResult, error)
 }
 
@@ -149,7 +149,7 @@ func (s *ReviewStep) defaults() {
 		s.diff = reviewer.PRDiff
 	}
 	if s.test == nil {
-		s.test = reviewer.RunTests
+		s.test = hostTests
 	}
 	if s.submit == nil {
 		s.submit = reviewer.SubmitReview
@@ -203,7 +203,7 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 	// the evidence gate checks the review against the same run.
 	var run *reviewer.TestRun
 	if rc.TestCommand != "" {
-		r := s.test(ctx, rc.WorktreePath, rc.TestCommand, rc.Language, settings.TestTimeout)
+		r := s.test(ctx, lane.Issue, rc.WorktreePath, rc.TestCommand, rc.Language, settings.TestTimeout)
 		if stopped() != nil {
 			return Transition{}, stopped()
 		}
