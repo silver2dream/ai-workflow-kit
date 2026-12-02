@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -250,6 +251,13 @@ func (s *Session) serve(raw net.Conn) {
 		return
 	}
 	rule, ok := s.policy.rule(host)
+	if !ok && slices.Contains(s.policy.BackgroundHosts, host) {
+		reason := host + " is a host the CLI reaches on its own, which the dispatch does not need"
+		ev.refuse(RuleVersion+"#host", reason)
+		ev.background()
+		refuseConnection(conn, reason)
+		return
+	}
 	if !ok {
 		reason := host + " is not allowed for the " + s.policy.Role + " (allowed: " + strings.Join(s.policy.Hosts(), ", ") + ")"
 		ev.refuse(RuleVersion+"#host", reason)
@@ -325,6 +333,10 @@ func (t *tunnel) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	var secret Secret
 	if t.rule.Login != "" {
+		if own := loginHosts[t.rule.Login]; own != t.host {
+			t.refuse(w, r, &refusal{Rule: RuleVersion + "#login-host", Reason: "the " + t.rule.Login + " login is put into requests to " + own + " only, not " + t.host})
+			return
+		}
 		var err error
 		if t.session.proxy.Logins == nil {
 			err = ErrNoLogin
@@ -347,11 +359,16 @@ func (t *tunnel) handle(w http.ResponseWriter, r *http.Request) {
 			stripLogins(pr.Out.Header)
 			if t.rule.Login != "" {
 				_ = putLogin(pr.Out.Header, t.rule.Login, secret)
+				t.ev.putLogin(t.rule.Login)
 			}
 		},
 		Transport:     t.session.proxy.transport(),
 		FlushInterval: -1,
 		ErrorLog:      log.New(io.Discard, "", 0),
+		ModifyResponse: func(resp *http.Response) error {
+			t.ev.answered(resp.StatusCode)
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if errors.Is(err, context.Canceled) {
 				return
@@ -379,7 +396,7 @@ func (t *tunnel) refuse(w http.ResponseWriter, r *http.Request, ref *refusal) {
 // noLogin answers a request awkit has no login to put into. It is not the
 // agent's doing, so it makes no verdict.
 func (t *tunnel) noLogin(w http.ResponseWriter, r *http.Request, err error) {
-	reason := "awkit has no " + t.rule.Login + " login to put in (" + err.Error() + "); sign in with awkit login"
+	reason := "awkit has no " + t.rule.Login + " login to put in (" + err.Error() + "); sign in to the backend's CLI on this computer"
 	t.ev.refused(Refusal{Method: r.Method, Path: clip(r.URL.Path, 200), Rule: RuleVersion + "#login", Reason: reason, Background: true})
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusUnauthorized)
@@ -422,6 +439,30 @@ func (e *connEvent) fail(reason string) {
 func (e *connEvent) request() {
 	e.mu.Lock()
 	e.Requests++
+	e.mu.Unlock()
+}
+
+func (e *connEvent) background() {
+	e.mu.Lock()
+	e.Background = true
+	e.mu.Unlock()
+}
+
+// putLogin counts a request the proxy put a login into.
+func (e *connEvent) putLogin(name string) {
+	e.mu.Lock()
+	e.Login = name
+	e.LoginPut++
+	e.mu.Unlock()
+}
+
+// answered counts what the host answered a request let through.
+func (e *connEvent) answered(status int) {
+	e.mu.Lock()
+	if e.Statuses == nil {
+		e.Statuses = map[int]int{}
+	}
+	e.Statuses[status]++
 	e.mu.Unlock()
 }
 

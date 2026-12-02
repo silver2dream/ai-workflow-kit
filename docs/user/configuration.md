@@ -342,6 +342,25 @@ build context 是 `.ai/agent/`，所以 `COPY` 的檔案放在它旁邊。映像
 
 需要 Docker（Windows 是 Docker Desktop），`awkit doctor` 的「Agent image」一項說它在不在、映像建了沒；容器模式還沒接上之前只是提醒。
 
+### 容器裡的代理用誰的登入
+
+**容器裡沒有任何登入。** 代理對外的每個請求都經過你電腦上的 awkit，awkit 在轉送時換上登入，而且借的就是你電腦上 Claude Code 與 Codex 現在的登入，不用另外設定：
+
+- **Claude Code**：`ANTHROPIC_API_KEY`，沒有的話用你在 Claude Code 登入的帳號。
+- **Codex**：`CODEX_API_KEY` 或 `OPENAI_API_KEY`，沒有的話用你 `codex login` 的登入（ChatGPT 或 API 金鑰）。
+
+awkit 只讀、不改這些登入。訂閱帳號的登入快過期時，awkit 叫那個 CLI 自己換新：
+- Claude Code 跑一次 `claude auth status`，不花額度。
+- Codex 跑一個極小的請求，大約 10 天一次。
+
+所以你自己用 Claude Code 或 Codex 時不會被登出。你在電腦上登出，容器裡的代理也就跟著不能用。
+
+| 指令 | 做什麼 |
+|---|---|
+| `awkit login status` | 每個 CLI 借的是什麼、從哪裡、什麼時候到期 |
+
+`awkit doctor` 的「Agent logins」一項說專案用到的 CLI 有沒有登入；容器模式還沒接上之前只是提醒。
+
 ---
 
 ## 名冊：`.ai/roster.yaml`

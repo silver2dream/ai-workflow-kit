@@ -193,6 +193,8 @@ func run() int {
 		return cmdLessons(os.Args[2:])
 	case "image":
 		return cmdImage(os.Args[2:])
+	case "login":
+		return cmdLogin(os.Args[2:])
 	case "context-snapshot":
 		return cmdContextSnapshot(os.Args[2:])
 	case "help":
@@ -292,6 +294,7 @@ Run the workflow:
   next          Suggest what to do next from local files only
   reset         Clear what earlier runs left behind
   image         The image the agents run in, in container mode: show, build
+  login         Which logins of this computer's agent CLIs container mode borrows
 
 Look into what happened:
   events          What a run did, step by step
@@ -405,6 +408,8 @@ func cmdHelp(command string) int {
 		usageLessons()
 	case "image":
 		usageImage()
+	case "login":
+		usageLogin()
 	case "generate":
 		usageGenerate()
 	case "settings":

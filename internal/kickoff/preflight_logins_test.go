@@ -1,0 +1,68 @@
+package kickoff
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/egress"
+	"github.com/silver2dream/ai-workflow-kit/internal/layout"
+)
+
+// The logins' check: the backends the project uses, said by what the proxy
+// would borrow; a warning at most, and never the login itself.
+func TestCheckAgentLogins(t *testing.T) {
+	project := func(worker string) string {
+		root := t.TempDir()
+		os.MkdirAll(filepath.Join(root, ".ai"), 0o755)
+		cfg := "version: \"1.0\"\nproject: {name: x, type: single-repo}\nrepos:\n  - {name: root, path: ./, type: root, language: go}\ngit: {integration_branch: develop}\nworker: {backend: " + worker + "}\n"
+		if err := os.WriteFile(layout.Config(root), []byte(cfg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	home := t.TempDir()
+	write := func(path string, v any) {
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		data, _ := json.Marshal(v)
+		os.WriteFile(path, data, 0o600)
+	}
+	write(filepath.Join(home, ".claude", ".credentials.json"), map[string]any{
+		"claudeAiOauth": map[string]any{"accessToken": "secret-token", "expiresAt": time.Now().Add(time.Hour).UnixMilli(), "subscriptionType": "team"},
+	})
+	was := agentLogins
+	defer func() { agentLogins = was }()
+	agentLogins = func() *egress.HostLogins {
+		return &egress.HostLogins{Home: home, Getenv: func(string) string { return "" }}
+	}
+	check := func(root string) CheckResult {
+		return NewPreflightChecker(layout.Config(root), "").In(root).CheckAgentLogins()
+	}
+
+	if r := check(project("claude-code")); !r.Passed || r.Warning || r.Message != "container mode borrows Claude Code with your team subscription" {
+		t.Errorf("claude only: %+v", r)
+	}
+	r := check(project("codex"))
+	if !r.Passed || !r.Warning || !strings.Contains(r.Message, "Codex: Codex is not signed in on this computer") || !strings.Contains(r.Message, "borrows the CLIs' logins") {
+		t.Errorf("codex not signed in: %+v", r)
+	}
+	write(filepath.Join(home, ".codex", "auth.json"), map[string]any{
+		"auth_mode": "chatgpt", "tokens": map[string]any{"access_token": "secret-access", "account_id": "secret-account"},
+	})
+	r = check(project("codex"))
+	if !r.Passed || r.Warning || r.Message != "container mode borrows Claude Code with your team subscription and Codex with your ChatGPT login" {
+		t.Errorf("both: %+v", r)
+	}
+	for _, secret := range []string{"secret-token", "secret-access", "secret-account"} {
+		if strings.Contains(r.Message, secret) {
+			t.Fatalf("the check shows a login: %s", r.Message)
+		}
+	}
+	broken := t.TempDir()
+	if r := check(broken); !r.Passed || !r.Warning {
+		t.Errorf("no configuration: %+v", r)
+	}
+}

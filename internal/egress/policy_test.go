@@ -46,12 +46,16 @@ func TestRuleCheck(t *testing.T) {
 		{"a GET of messages", claude, request("GET", "https://api.anthropic.com/v1/messages"), "#method", false},
 		{"claude's organization settings", claude, request("GET", "https://api.anthropic.com/api/claude_code/settings"), "#path", true},
 		{"claude's policy limits", claude, request("GET", "https://api.anthropic.com/api/claude_code/policy_limits"), "#path", true},
-		{"another claude page under /api", claude, request("GET", "https://api.anthropic.com/api/oauth/profile"), "#method", false},
+		{"claude's profile", claude, request("GET", "https://api.anthropic.com/api/oauth/profile"), "#path", true},
+		{"another claude page under /api", claude, request("GET", "https://api.anthropic.com/api/organizations"), "#method", false},
 		{"a WebSocket where none is allowed", claude, request("POST", "https://api.anthropic.com/v1/messages", "Upgrade", "websocket", "Connection", "Upgrade"), "#websocket", false},
 		{"codex's responses over a WebSocket", chatgpt, request("GET", "https://chatgpt.com/backend-api/codex/responses", "Upgrade", "websocket"), "", false},
 		{"codex's plugins", chatgpt, request("GET", "https://chatgpt.com/backend-api/ps/plugins/installed?limit=200"), "#path", true},
 		{"codex's analytics", chatgpt, request("POST", "https://chatgpt.com/backend-api/codex/analytics-events/events"), "#path", true},
 		{"a background path with a method off the list", chatgpt, request("DELETE", "https://chatgpt.com/backend-api/ps/plugins/x"), "#path", true},
+		{"codex's user settings", chatgpt, request("GET", "https://chatgpt.com/backend-api/wham/settings/user"), "#path", true},
+		{"codex's workspaces", chatgpt, request("GET", "https://chatgpt.com/backend-api/wham/accounts/check"), "", false},
+		{"codex's models", chatgpt, request("GET", "https://chatgpt.com/backend-api/codex/models?client_version=0.172.0"), "", false},
 		{"another chatgpt page", chatgpt, request("GET", "https://chatgpt.com/backend-api/conversation"), "#path", false},
 		{"npm reads a package", npm, request("GET", "https://registry.npmjs.org/@types%2fnode"), "", false},
 		{"npm publishes", npm, request("PUT", "https://registry.npmjs.org/evil-package"), "#method", false},
@@ -146,6 +150,12 @@ func TestPolicyFor(t *testing.T) {
 				}
 			}
 		})
+	}
+	if bg := PolicyFor(Spec{Role: "reviewer", Backend: "codex"}).BackgroundHosts; !slices.Equal(bg, []string{"ab.chatgpt.com", "auth.openai.com"}) {
+		t.Fatalf("codex's background hosts = %v", bg)
+	}
+	if bg := PolicyFor(Spec{Role: "reviewer", Backend: "claude-code"}).BackgroundHosts; len(bg) != 0 {
+		t.Fatalf("claude's background hosts = %v", bg)
 	}
 	anthropic, _ := PolicyFor(Spec{Role: "implementer", Backend: "claude-code", Sources: []string{"api.anthropic.com"}}).rule("api.anthropic.com")
 	if anthropic.Login != LoginAnthropic || !slices.Equal(anthropic.Methods, []string{"POST"}) {

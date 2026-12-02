@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
@@ -32,8 +34,8 @@ Options:
                          judge, distiller or verify (default implementer)
   --backend <backend>    claude-code or codex (default claude-code; none for
                          verify)
-  --codex-login <kind>   chatgpt or api-key: how Codex is signed in (default
-                         chatgpt)
+  --codex-login <kind>   chatgpt or api-key: how Codex is signed in (default:
+                         as it is on this computer)
   --listen <address>     Where to listen (default 127.0.0.1:0, a free port)
   --source <host>        A package source of the project's own, read only
                          (repeatable)
@@ -41,6 +43,11 @@ Options:
                          ones and those of the project's go.sum (repeatable)
   --state-root <dir>     The project (default: the repository of the current
                          folder)
+  --placeholders <dir>   Write there what a CLI holds instead of a login, for
+                         a client to be pointed at the proxy: codex/auth.json
+                         (CODEX_HOME=<dir>/codex) when Codex is signed in with
+                         ChatGPT; Claude Code takes CLAUDE_CODE_OAUTH_TOKEN=
+                         awkit-placeholder
 
 The engine runs this proxy itself for each dispatch in container mode.
 `)
@@ -59,9 +66,10 @@ func cmdGuardEgress(args []string) int {
 	fs.Usage = usageGuardEgress
 	role := fs.String("role", "implementer", "")
 	backend := fs.String("backend", "", "")
-	codexLogin := fs.String("codex-login", "chatgpt", "")
+	codexLogin := fs.String("codex-login", "", "")
 	listen := fs.String("listen", "127.0.0.1:0", "")
 	stateRoot := fs.String("state-root", "", "")
+	placeholders := fs.String("placeholders", "", "")
 	var sources, moduleHosts stringList
 	fs.Var(&sources, "source", "")
 	fs.Var(&moduleHosts, "module-host", "")
@@ -70,6 +78,13 @@ func cmdGuardEgress(args []string) int {
 			return 0
 		}
 		return 2
+	}
+	logins := loginHost()
+	if *codexLogin == "" {
+		*codexLogin = "chatgpt"
+		if logins.CodexLogin() == egress.LoginOpenAI {
+			*codexLogin = "api-key"
+		}
 	}
 	spec, err := egressSpec(*role, *backend, *codexLogin)
 	if err != nil {
@@ -109,7 +124,17 @@ func cmdGuardEgress(args []string) int {
 
 	recorder := &printRecorder{out: os.Stdout, next: &egress.TraceRecorder{}}
 	defer recorder.next.Close()
-	proxy := &egress.Proxy{CA: ca, Recorder: recorder}
+	logins.Renewer = egress.CLIRenewer{}
+	logins.OnRenew = func(backend string, err error) {
+		recorder.mu.Lock()
+		defer recorder.mu.Unlock()
+		if err != nil {
+			fmt.Fprintf(recorder.out, "asked %s to renew its login, which failed: %v\n", backendName(backend), err)
+			return
+		}
+		fmt.Fprintf(recorder.out, "asked %s to renew its login\n", backendName(backend))
+	}
+	proxy := &egress.Proxy{CA: ca, Logins: logins, Recorder: recorder}
 	session, err := proxy.Open(*listen, nil, policy, egress.Dispatch{StateRoot: root})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "awkit guard egress: "+err.Error())
@@ -124,7 +149,20 @@ func cmdGuardEgress(args []string) int {
 	fmt.Printf("Allowed: %s\n", strings.Join(policy.Hosts(), ", "))
 	fmt.Printf("Point a client at it with HTTPS_PROXY=http://%s and have it trust\n  %s\n", addr, certPath)
 	fmt.Println("  (SSL_CERT_FILE, NODE_EXTRA_CA_CERTS, CODEX_CA_CERTIFICATE, REQUESTS_CA_BUNDLE, PIP_CERT; curl --cacert).")
-	fmt.Println("awkit has no logins to put in yet: a request that needs one is refused.")
+	fmt.Println("The logins it puts in are borrowed from this computer's CLIs:")
+	ctxStatus, cancelStatus := context.WithTimeout(context.Background(), 30*time.Second)
+	for _, s := range logins.Status(ctxStatus) {
+		fmt.Println("  " + loginLine(s, time.Now()))
+	}
+	cancelStatus()
+	if *placeholders != "" {
+		if err := writePlaceholders(*placeholders, logins, time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, "awkit guard egress: "+err.Error())
+			session.Close()
+			return 1
+		}
+		fmt.Printf("A client holds placeholders, not logins: %s (Claude Code: %s)\n", *placeholders, egress.ClaudePlaceholderEnv())
+	}
 	fmt.Println("Each connection is printed when it ends. Ctrl-C stops.")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -132,6 +170,23 @@ func cmdGuardEgress(args []string) int {
 	<-ctx.Done()
 	session.Close()
 	return 0
+}
+
+// writePlaceholders writes what a CLI pointed at the proxy holds instead of a
+// login: Codex's auth.json, when Codex is signed in with ChatGPT here.
+func writePlaceholders(dir string, logins *egress.HostLogins, now time.Time) error {
+	if logins.CodexLogin() != egress.LoginChatGPT {
+		return nil
+	}
+	data, err := logins.CodexPlaceholder(now)
+	if err != nil {
+		return fmt.Errorf("Codex's placeholder: %w", err)
+	}
+	codex := filepath.Join(dir, "codex")
+	if err := os.MkdirAll(codex, 0o700); err != nil {
+		return fmt.Errorf("Codex's placeholder: %w", err)
+	}
+	return os.WriteFile(filepath.Join(codex, "auth.json"), data, 0o600)
 }
 
 // egressSpec checks the flags of a dispatch's spec.
@@ -204,6 +259,21 @@ func connectionLine(c egress.Connection) string {
 		return fmt.Sprintf("refused %s: %s", host, c.Reason)
 	}
 	line := fmt.Sprintf("ok      %s: %d request(s), %s up, %s down, %.1fs", host, c.Requests, byteWords(c.Up), byteWords(c.Down), c.Seconds)
+	if len(c.Statuses) > 0 {
+		var codes []int
+		for code := range c.Statuses {
+			codes = append(codes, code)
+		}
+		slices.Sort(codes)
+		var said []string
+		for _, code := range codes {
+			said = append(said, fmt.Sprintf("%d×%d", code, c.Statuses[code]))
+		}
+		line += "; answered " + strings.Join(said, ", ")
+	}
+	if c.LoginPut > 0 {
+		line += fmt.Sprintf("; the %s login put into %d", c.Login, c.LoginPut)
+	}
 	if c.Reason != "" {
 		line += "; " + c.Reason
 	}

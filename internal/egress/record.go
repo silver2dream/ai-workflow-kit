@@ -34,9 +34,19 @@ type Connection struct {
 	// Refused.
 	Allowed bool `json:"allowed"`
 	// Reason is why the connection was refused or ended badly.
-	Reason   string `json:"reason,omitempty"`
-	Rule     string `json:"rule,omitempty"`
-	Requests int    `json:"requests"`
+	Reason string `json:"reason,omitempty"`
+	Rule   string `json:"rule,omitempty"`
+	// Background: a refused host the CLI reaches on its own; no verdict
+	// was made.
+	Background bool `json:"background,omitempty"`
+	Requests   int  `json:"requests"`
+	// Login is the login the proxy put into requests of this connection, by
+	// name (never the login itself), and LoginPut how many it was put into.
+	Login    string `json:"login,omitempty"`
+	LoginPut int    `json:"login_put,omitempty"`
+	// Statuses counts what the host answered the requests let through, by
+	// status: a host that refuses the login says so here.
+	Statuses map[int]int `json:"statuses,omitempty"`
 	// Refused are the requests refused inside the tunnel, the first
 	// maxRefused of them; RefusedMore counts the rest.
 	Refused     []Refusal `json:"refused,omitempty"`
