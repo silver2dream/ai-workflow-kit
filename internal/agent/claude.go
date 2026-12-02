@@ -45,11 +45,11 @@ func (claudeAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	p := env.Profile
 	var missing, unenforced []string
 	for _, option := range []string{"--output-format", "--settings", "--setting-sources", "--tools"} {
-		if !claudeSupports(option) {
+		if !env.claudeSupports(option) {
 			missing = append(missing, option)
 		}
 	}
-	if !claudeMentions("dontAsk") {
+	if !env.claudeMentions("dontAsk") {
 		missing = append(missing, "the dontAsk permission mode")
 	}
 	if len(missing) > 0 {
@@ -62,10 +62,18 @@ func (claudeAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	}
 	if p.Tools != NoTools {
 		hook, err := policyHook(env)
+		if env.Container != nil {
+			// In a container the hook asks the host, through the proxy.
+			script := files.path("hook.js")
+			if err := os.WriteFile(script, []byte(guard.RemoteHookScript), 0o644); err != nil {
+				return invocation{}, err
+			}
+			hook, err = guard.Hook{Remote: files.inside(env, script)}, nil
+		}
 		if err != nil {
 			return invocation{}, err
 		}
-		block := claudeAtLeast(2, 1, 295)
+		block := env.claudeAtLeast(2, 1, 295)
 		if !block {
 			unenforced = append(unenforced, "a command-policy check that fails or times out lets the call through (Claude Code before 2.1.295)")
 		}
@@ -85,24 +93,24 @@ func (claudeAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 		args = append(args, "--model", p.Model)
 	}
 	if p.Effort != "" {
-		if claudeSupports("--effort") {
+		if env.claudeSupports("--effort") {
 			args = append(args, "--effort", p.Effort)
 		} else {
 			unenforced = append(unenforced, "effort "+p.Effort+" (no --effort)")
 		}
 	}
 	args = append(args, "--settings", settingsFile, "--setting-sources", "")
-	if claudeSupports("--strict-mcp-config") {
+	if env.claudeSupports("--strict-mcp-config") {
 		args = append(args, "--strict-mcp-config")
 	} else {
 		unenforced = append(unenforced, "MCP servers outside the run's settings (no --strict-mcp-config)")
 	}
 	args = append(args, "--permission-mode", "dontAsk", "--tools", strings.Join(tools, ","))
-	if claudeSupports("--no-session-persistence") {
+	if env.claudeSupports("--no-session-persistence") {
 		args = append(args, "--no-session-persistence")
 	}
 	if p.USD > 0 {
-		if claudeSupports("--max-budget-usd") {
+		if env.claudeSupports("--max-budget-usd") {
 			args = append(args, "--max-budget-usd", strconv.FormatFloat(p.USD, 'f', -1, 64))
 		} else {
 			unenforced = append(unenforced, "the spend limit while it runs (no --max-budget-usd): checked after the run")
@@ -110,7 +118,7 @@ func (claudeAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	}
 	prompt := env.Prompt
 	if env.Schema != nil {
-		if claudeSupports("--json-schema") {
+		if env.claudeSupports("--json-schema") {
 			args = append(args, "--json-schema", string(compact(env.Schema)))
 		} else {
 			unenforced = append(unenforced, "the answer's schema in the CLI (no --json-schema): checked by the runtime")

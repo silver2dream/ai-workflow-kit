@@ -39,6 +39,9 @@ type Envelope struct {
 	// ticket's allow_script_changes does.
 	Protected    []string
 	AllowControl bool
+	// Container runs the agent in its dispatch's container; nil runs it on
+	// this computer.
+	Container *Container
 	// Awkit is the awkit whose `guard tool` is the command-policy hook; ""
 	// is this one. It is another only where this program is not awkit: a
 	// test, run against a build of awkit.
@@ -79,8 +82,11 @@ func (u *Usage) add(o Usage) {
 // Expanded is what a role's settings became for the CLI: what was run, so
 // that what limits a run had can be looked up after it.
 type Expanded struct {
-	Program string   `json:"program"`
-	Args    []string `json:"args"`
+	Program string `json:"program"`
+	// Image is the image of the container the run ran in; "" on this
+	// computer.
+	Image string   `json:"image,omitempty"`
+	Args  []string `json:"args"`
 	// Settings are the CLI settings the run was given, as written.
 	Settings json.RawMessage `json:"settings,omitempty"`
 	// Env are the names of the environment variables it had.
@@ -141,6 +147,8 @@ type adapter interface {
 // runFiles are where one try's files go.
 type runFiles struct {
 	dir string
+	// root is the run's folder, which a container mounts.
+	root string
 }
 
 func (f runFiles) path(name string) string { return filepath.Join(f.dir, name) }
@@ -215,6 +223,23 @@ func (r *Runner) run(ctx context.Context, env Envelope) Result {
 		}
 	}
 
+	// A container's files are in a folder of their own that it mounts, kept
+	// in the run's folder when the run ends: Docker Desktop on Windows
+	// mounts no folder more than 16 deep, and a run's folder in a project's
+	// state is deeper (design.md §5.8, 3.3a).
+	filesRoot := runDir
+	if env.Container != nil {
+		staged, err := os.MkdirTemp("", "awkit-run-")
+		if err != nil {
+			return Result{Status: StatusFailed, Error: err.Error()}
+		}
+		defer func() {
+			keepFiles(staged, runDir)
+			os.RemoveAll(staged)
+		}()
+		filesRoot = staged
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.Minutes)*r.minute)
 	defer cancel()
 
@@ -222,7 +247,7 @@ func (r *Runner) run(ctx context.Context, env Envelope) Result {
 	prompt := env.Prompt
 	for try := 0; try <= p.SchemaRetries; try++ {
 		res.Tries = try + 1
-		files := runFiles{dir: filepath.Join(runDir, fmt.Sprintf("try-%d", try+1))}
+		files := runFiles{dir: filepath.Join(filesRoot, fmt.Sprintf("try-%d", try+1)), root: filesRoot}
 		if err := os.MkdirAll(files.dir, 0o755); err != nil {
 			res.Status, res.Error = StatusFailed, err.Error()
 			return res
@@ -236,9 +261,26 @@ func (r *Runner) run(ctx context.Context, env Envelope) Result {
 		}
 		inv.env = guard.AgentEnv(r.environ(), credentialsOf(p.Backend)...)
 		res.Expanded = Expanded{Program: inv.program, Args: inv.args, Settings: inv.settings, Env: names(inv.env), Unenforced: inv.unenforced}
+		var container string
+		if env.Container != nil {
+			// The agent is told what its container is told, nothing of this
+			// computer's environment.
+			container = fmt.Sprintf("%s-%d", env.Container.Name, try+1)
+			res.Expanded.Env, res.Expanded.Image = names(env.Container.Env), env.Container.Image
+			// The arguments as the CLI saw them: its folder of files here is
+			// gone when the run ends.
+			res.Expanded.Args = make([]string, len(inv.args))
+			for i, a := range inv.args {
+				res.Expanded.Args[i] = containerPath(filesRoot, a)
+			}
+			inv = containerized(env, inv, filesRoot, container)
+		}
 
 		started := r.now()
 		stdout, stderr, runErr := r.exec(ctx, env.Dir, inv)
+		if container != "" {
+			removeContainer(container)
+		}
 		ans, parseErr := ad.parse(stdout, stderr, files)
 		ans.usage.DurationMS = r.now().Sub(started).Milliseconds()
 		res.Usage.add(ans.usage)

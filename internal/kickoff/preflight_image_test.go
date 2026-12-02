@@ -96,4 +96,23 @@ func TestCheckAgentImage(t *testing.T) {
 	if d.ran {
 		t.Error("a container was started")
 	}
+
+	// With isolation: container, a missing image or docker is an error: no
+	// run starts without them.
+	cfgText, _ := os.ReadFile(layout.Config(root))
+	if err := os.WriteFile(layout.Config(root), append(cfgText, []byte("isolation: container\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.images = map[string]bool{}
+	if r := check(); r.Passed || r.Warning || !strings.Contains(r.Message, "(isolation: container)") {
+		t.Errorf("not built, in container mode: %+v", r)
+	}
+	d.down = true
+	if r := check(); r.Passed || !strings.Contains(r.Message, "docker does not answer") {
+		t.Errorf("no docker, in container mode: %+v", r)
+	}
+	d.down, d.images[plan.Image] = false, true
+	if r := check(); !r.Passed {
+		t.Errorf("built, in container mode: %+v", r)
+	}
 }

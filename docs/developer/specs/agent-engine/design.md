@@ -679,6 +679,106 @@
   - **WSL**：awkit 跑在 WSL、Docker 是 Docker Desktop 時，relay 也連得到 WSL 裡的 proxy。
   - **沒有留下東西**：每次 try 結束都沒有容器或網路留下。
 
+設計（3.3，派工在容器裡）：
+
+**定下的事：**
+- **`isolation: container` 是預設**（使用者 2026-12-02 定）。沒有 Docker 或映像的電腦不能開工，`awkit doctor` 說怎麼裝；要在主機上跑得在設定明寫 `isolation: host`，每次啟動提醒。
+  - 預設在 3.3 最後一個 PR、實跑過之後才翻過來；在那之前容器模式要明寫 `isolation: container` 才開。
+
+**分五個 PR：**
+- **3.3a 容器裡跑 agent**：agent runtime 多一種執行方式，審查者與解衝突者在容器裡跑；`isolation` 設定鍵。
+- **3.3b 驗證在容器裡**：engine 跑的建置與測試（審查前、合併佇列）改在驗證容器；每條線自己的快取。
+- **3.3c、3.3d 實作者改走 agent runtime**：engine 自己的實作步驟取代 engine 路上的 Worker（1.6a 定的）。
+  - 包括：準備 worktree、context builder 組 prompt、在容器裡跑，然後由 engine 驗證、檢查、commit、push、開 PR。
+  - 同時把 `agents.implementer` 從 `worker.*` 遷移過來。主控模式（`AWKIT_ENGINE=principal`）照舊用 Worker。
+- **3.3e 加固與預設**：
+  - 開完容器以 `docker inspect` 核對設定。
+  - 檢查 Docker 是否低於修好已知逃逸漏洞的版本。
+  - 主機讀 worktree 不跟著符號連結走出去。
+  - engine 啟動時清殘留。
+  - 加專案套件來源與 Go 模組網域的設定鍵。
+  - `isolation` 預設翻成 `container`，host 模式每次提醒。
+  - 完整實跑。
+
+**一次 agent 在容器裡怎麼跑**（agent runtime 的 `ContainerExecutor`）：
+- **容器本身**：`docker run --rm`，帶專案與 owner 的 label，接在那次派工的網路上。
+  - 以 agent 使用者（1000）執行，拿掉所有 Linux 權限，加 `no-new-privileges`。
+  - 根目錄唯讀，`/tmp` 與家目錄是 tmpfs。
+  - 限制記憶體、CPU、行程數。
+- **掛進去的東西**：
+  - worktree → `/work`（審查者唯讀）。
+  - repo 的 `.git` → `/awkit/git`，唯讀。git 用 `GIT_DIR=/awkit/git/worktrees/<名字>`、`GIT_WORK_TREE=/work`。
+    - 2026-12-02 實測：`status`、`diff`、`log` 可以，`add` 與改 hooks 不行。
+    - 所以 agent 改不了 git 的設定與 hooks，commit 由 engine 在主機上做。
+  - 那次執行的檔案資料夾 → `/awkit/run`（設定、schema、答案）。
+  - CA → `/etc/awkit/ca.pem`，唯讀。
+  - Codex 的佔位 → `/awkit/codex`。
+  - 快取 volume → `/cache`（3.3b）。
+- **參數**：參數裡主機上的路徑換成容器裡的路徑。
+- **行尾**：主機 repo 的 `core.autocrlf`、`core.eol` 以 `GIT_CONFIG_*` 帶進容器。
+  - 實測：Windows 上 `autocrlf=true` 的 worktree，容器裡的 git 沒有這個設定時，會把每一行都當成改過。
+  - 其他行尾與效能的問題在 3.5 量。
+- **能力探測**：在映像裡做，以映像的 tag 快取。容器裡的 CLI 是映像固定的版本，可能和主機上的不同。
+- **結束、逾時或被停下**：`docker rm -f`。
+
+**容器裡的指令政策 hook**：
+- Claude Code 的 PreToolUse hook 原本是主機上的 `awkit guard tool`。容器裡沒有 awkit，Windows 上的 awkit 也放不進 Linux 容器。
+- 改成容器裡一個很小的 Node 腳本（映像本來就有 Node），把 hook 的輸入送到 `egress`。由主機上的 proxy 依那次派工的角色，呼叫同一份 `guard.Policy` 判斷、記判定，再回答放行或擋下。
+- 腳本連不到 proxy 就擋（fail closed）。
+- 結果是政策只有一份，判定也記在主機的事件裡，2.7b 的異常偵測照樣算。
+- agent 自己也能呼叫這個端點，但只拿得到判斷，改變不了 Claude Code 拿到的結果。
+- Codex 原本就沒有 hook，由它自己的沙箱、容器與 proxy 負責（3.3a 實測：它的沙箱在容器裡起不來，在容器裡只由容器與 proxy 負責，見下面的「實作（3.3a）」）。
+
+**proxy 在 engine 裡**：
+- engine 啟動時建一個 Proxy（CA、借用的登入）。
+- 每次有工具的派工開一個工作階段與網路，派工結束就關掉。
+- 沒有工具的角色（triage、interpreter、judge、distiller、議會）仍在主機上跑。它們讀不到檔案、跑不了指令，CLI 本身只連模型 API。
+
+**驗證容器**（3.3b）：
+- 角色是 `verify`，只連得到套件來源，沒有任何登入，也連不到模型 API。
+- 跑設定裡的 `verify` 指令（setup、build、test）。worktree 可寫，因為測試會寫檔。
+
+**每條線的快取**（3.3b）：
+- 每條線一個 volume `awkit-cache-<專案>-<issue>`，線結束就刪。同一條線的實作者與驗證共用：都是這條線自己的程式碼，共用不會擴大權限。
+- 不做跨線的共用快取。代價是每條線第一次要重新下載相依套件，比較慢；好處是被注入的 agent 汙染不了別條線。
+
+實作（3.3a，審查者與解衝突者在容器裡）：
+
+- **`isolation` 設定鍵**（`internal/config`）：`container` 或 `host`，沒寫是 `host`（3.3e 才翻）。別的值設定檔就讀不進來。
+- **engine 啟動時**（`engine.New`）：`isolation: container` 就做一個 `sandbox.Sandbox`（`internal/sandbox`），做不出來就不開工，錯誤說怎麼補。
+  - 映像要已經建好（沒有就說 `awkit image build`），Docker 要答得出來。
+  - 在映像裡問一次 CLI 支援什麼（不連網路的容器跑 `claude --help`、`claude --version`、`codex --help`、`codex exec --help`），之後每次派工都用這份，不問主機上的 CLI。
+  - 載入 CA、借用登入（同 3.2b）、建 Proxy、清掉死掉的 awkit 留下的容器與網路（3.3e 列的「engine 啟動時清殘留」這裡已經做了）、找 proxy 要聽的位址。
+  - 審查者與解衝突者經 `sandbox.Runner` 跑；Worker 還在主機上（3.3c），啟動時印一行說明。
+- **`sandbox.Runner`**：沒有工具的角色照舊在主機上跑。有工具的每次執行：
+  - 開 proxy 的工作階段（那個角色的規則、hook 的判斷）、那次的網路與 relay，先試 relay 連得到 proxy，才跑。
+  - 做不出來就是 `failed`，說是哪個角色的容器、為什麼；已經開的都關掉。
+  - 跑完關掉工作階段、刪 relay 與網路、刪 Codex 佔位的暫存資料夾。
+- **agent runtime 的容器執行**（`Envelope.Container`，`internal/agent/container.go`）：
+  - 原本的指令包成 `docker run`，程式換成映像裡的 `claude` 或 `codex`（主機上的路徑在容器裡沒有意義）。
+  - 參數裡 run 資料夾的路徑換成 `/awkit/run/...`。
+  - 每次 try 一個容器，名字是 `<名字>-<try>`；跑完、逾時或被停下都 `docker rm --force`（被停下時殺掉的是主機上的 docker CLI，容器不會跟著停）。
+  - 執行紀錄（`Expanded`）多記映像；參數記容器裡 CLI 看到的樣子（`/awkit/run/...`）；容器拿到的變數只記名字，不記值。
+  - engine 結束時（`Engine.Close`）關掉 proxy 開的事件檔。
+  - 限制：記憶體 6g、行程 1024、CPU 是 Docker 的全部減一（只有一顆時不限），讓容器裡跑的東西吃不光 engine 與 proxy 的 CPU。
+- **hook**：
+  - Claude Code 的設定裡，hook 是 `node "/awkit/run/try-N/hook.js"`。腳本把 hook 的輸入 `POST` 到 `http://egress:3128/awkit/hook`，`allow` 是 true 才放行（exit 0），否則 exit 2、印出原因；連不到、逾時、答非所問、腳本自己出錯都擋（Claude Code 只有 exit 2 才擋，其他的結束碼會放行，所以腳本的任何例外都轉成 exit 2）。
+  - proxy 只把「直接打給它、不是代理請求」的 `POST /awkit/hook` 當成 hook（代理請求的 URL 有主機名），答案是 `guard.Policy.Answer`（輸入讀不懂就擋，規則 `tool-policy/1#unreadable`）。擋下的記判定（`guard.Record`），原因後面加一句「真的需要就在答案裡說」。
+  - hook 的連線不寫 `egress` 事件（每次工具呼叫一次，會淹掉真正的連線）；判定照記。
+- **Codex 在容器裡不用自己的沙箱**（實測發現，和設計不同）：
+  - 2026-12-02 用 0.171 實測：`--sandbox workspace-write` 在容器裡連 shell 都起不來（它要的 namespace 容器拿掉了），所以在容器裡給 `danger-full-access`，由容器當沙箱。
+  - 容器的界線不變：worktree 以外寫不到東西（根目錄唯讀、`.git` 唯讀，只讀的角色 worktree 也唯讀），網路只連得到 proxy。
+  - 在容器裡也不讀主機的 Windows 沙箱設定（容器裡是 Linux）。執行紀錄的「沒有強制」改寫成「由容器擋指令」。
+  - 所以上面「Codex 原本就沒有 hook，由它自己的沙箱、容器與 proxy 負責」在容器裡變成只由容器與 proxy 負責。
+- **git**：worktree 的 `.git` 檔指到 repo 的 `.git/worktrees/<名字>`。repo 的 `.git` 整個唯讀掛到 `/awkit/git`，`GIT_DIR` 指到裡面那個名字、`GIT_WORK_TREE=/work`、`GIT_OPTIONAL_LOCKS=0`（`status` 不寫索引）；`safe.directory=*` 與主機 repo 的 `core.autocrlf`、`core.eol` 用 `GIT_CONFIG_*` 帶進去。
+- **登入的佔位**：Claude 是 `CLAUDE_CODE_OAUTH_TOKEN=awkit-placeholder`。Codex 用 ChatGPT 登入時，佔位的 `auth.json` 寫在一個暫存資料夾，掛到 `/awkit/codex`、`CODEX_HOME` 指過去；用 API 金鑰時是 `OPENAI_API_KEY=awkit-placeholder`。
+- **`awkit doctor` 與開跑前的檢查**：`isolation: container` 時，「Agent image」沒建或 Docker 不答是錯誤（不能開工），不是警告。
+- **Docker Desktop 掛不了太深的資料夾**（2026-12-02 實跑發現，Docker Desktop 29.4.2、WSL2 後端）：
+  - 審查者第一次在容器裡跑，Claude Code 說「讀不了設定檔」。原因是掛進去的資料夾一讀就是 I/O error：Windows 上的資料夾在磁碟下超過 16 層，Docker Desktop 就掛不起來（16 層可以、17 層不行，和路徑長度無關；從淺的路徑做 junction 指過去也一樣）。
+  - 執行檔案的資料夾在專案狀態裡（`.ai/state/engine/runs/<issue>/<seq>/<角色>-<n>`），一般專案就超過 16 層。所以容器模式下，執行檔案放在系統暫存區一個自己的資料夾（`awkit-run-*`），掛那個；跑完把裡面的資料夾與一般檔案複製回原本的地方（不跟符號連結、每個檔最多 64 MiB），再刪掉。
+  - worktree 與 `.git` 不能搬：Windows 上 engine 啟動時檢查專案在磁碟下最多 14 層（worktree 在下兩層），每次派工前再檢查每個要掛的東西；太深就不開工、不派工，說要把專案移到淺一點的地方。其他系統沒有這個限制，不檢查。
+- **真的跑過的測試**（要真的登入，CI 不跑）：`AWKIT_REAL_CONTAINERS=codex`（或 `claude-code`，逗號分隔）時，`TestRealResolveInAContainer`（`internal/engine`）讓真的解衝突者在容器裡解一個本機 git 遠端上的衝突，`TestRealHookInAContainer`（`internal/sandbox`）讓容器裡真的 Claude Code 去讀 `.netrc`，確認 hook 經 proxy 回主機被擋、判定有記。都不連 GitHub；要先為 Go 1.22 的專案 `awkit image build`。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。

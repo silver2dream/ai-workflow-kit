@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -313,6 +314,89 @@ func TestPolicyFor_LoginsOnTheirHosts(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A container's hook asks the session; the answer is the session's hook's,
+// and no connection is recorded for it.
+func TestSession_AnswersTheHook(t *testing.T) {
+	h := start(t, implementerPolicy(), subscription, nil)
+	ask := func(body string) (int, map[string]any) {
+		t.Helper()
+		conn, err := net.Dial("tcp", h.session.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: egress:3128\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", HookPath, len(body), body)
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var answer map[string]any
+		json.NewDecoder(resp.Body).Decode(&answer)
+		return resp.StatusCode, answer
+	}
+	if code, a := ask(`{"tool_name":"Read"}`); code != 200 || a["allow"] != false || !strings.Contains(a["reason"].(string), "no check") {
+		t.Fatalf("no hook: %d %v", code, a)
+	}
+	var given []string
+	h.session.SetHook(func(input []byte) (bool, string) {
+		given = append(given, string(input))
+		if strings.Contains(string(input), "push") {
+			return false, "pushing is the engine's"
+		}
+		return true, ""
+	})
+	if _, a := ask(`{"tool_name":"Read"}`); a["allow"] != true {
+		t.Fatalf("an allowed call: %v", a)
+	}
+	if _, a := ask(`{"tool_name":"Bash","tool_input":{"command":"git push"}}`); a["allow"] != false || a["reason"] != "pushing is the engine's" {
+		t.Fatalf("a refused call: %v", a)
+	}
+	if len(given) != 2 || given[0] != `{"tool_name":"Read"}` {
+		t.Fatalf("the hook was given %q", given)
+	}
+	// A request to another host through the proxy is not the hook, though
+	// its path is the hook's: only one asked of the proxy itself is.
+	conn, err := net.Dial("tcp", h.session.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"tool_name":"Read"}`
+	fmt.Fprintf(conn, "POST http://example.com%s HTTP/1.1\r\nHost: example.com\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", HookPath, len(body), body)
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	conn.Close()
+	if resp.StatusCode == 200 || strings.Contains(string(answer), `"allow"`) || len(given) != 2 {
+		t.Fatalf("a proxied request to the hook's path was answered as the hook: %d %s", resp.StatusCode, answer)
+	}
+	h.recorder.wait(t, 1)
+	h.recorder.mu.Lock()
+	h.recorder.conns = nil
+	h.recorder.verdicts = nil
+	h.recorder.mu.Unlock()
+	c := h.client(t)
+	resp, err = c.Get("https://registry.npmjs.org/lodash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	done(c)
+	h.recorder.wait(t, 1)
+	time.Sleep(100 * time.Millisecond)
+	h.recorder.mu.Lock()
+	defer h.recorder.mu.Unlock()
+	if len(h.recorder.conns) != 1 || h.recorder.conns[0].Host != "registry.npmjs.org" {
+		t.Fatalf("the hook's requests were recorded as connections: %+v", h.recorder.conns)
+	}
+	if len(h.recorder.verdicts) != 0 {
+		t.Fatalf("the hook's requests made verdicts of the proxy's: %+v", h.recorder.verdicts)
 	}
 }
 

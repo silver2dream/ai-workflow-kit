@@ -340,6 +340,21 @@
   - 3.2 定下、留給 3.3 的（`design.md` §5.8）：每條線自己一份工具鏈快取（共用的只唯讀、由 engine 照 lockfile 下載）；拿掉所有 Linux 權限、`no-new-privileges`、根目錄唯讀，開完以 `docker inspect` 核對；`awkit doctor` 檢查 Docker 是否低於修好已知逃逸漏洞的版本。認證已改由 proxy 代填，不再從憑證儲存區傳進容器
   - 實作者改走 agent runtime（1.6a 時決定）：P1 的實作者是 worker（`internal/worker`），在容器裡跑時改由 `agent.Runner` 執行，prompt 由 context builder 組，驗證、commit、push、開 PR 由 engine 做
   - 需求：R10.5
+  - 細節在 `design.md` §5.8 的「設計（3.3）」。使用者 2026-12-02 定：`isolation: container` 是預設（在 3.3 最後一個 PR 實跑後才翻）。共用快取改成不做（每條線自己的 volume，線結束就刪）。分五個 PR：
+    - 3.3a 容器裡跑 agent：agent runtime 的 `ContainerExecutor`（掛 worktree、唯讀的 `.git`、執行檔案、CA、佔位；行尾設定帶進去；能力探測在映像裡）；Claude Code 的 hook 經 proxy 回主機判斷；proxy 在 engine 裡、每次派工一個工作階段與網路；審查者與解衝突者在容器裡跑；`isolation` 設定鍵（這時還要明寫才開）
+    - 3.3b 驗證在容器裡：engine 的建置與測試（審查前、合併佇列）在驗證容器；每條線的快取 volume
+    - 3.3c、3.3d 實作者改走 agent runtime：engine 自己的實作步驟（worktree、context builder、容器、engine 驗證、檢查、commit、push、開 PR）；`agents.implementer` 從 `worker.*` 遷移；主控模式照舊用 Worker
+    - 3.3e 加固與預設：`docker inspect` 核對、Docker 版本、主機讀 worktree 不跟符號連結、engine 啟動時清殘留、專案來源與模組網域的設定鍵、預設翻成 `container`、host 模式提醒、完整實跑
+  - 3.3a：細節在 `design.md` §5.8 的「實作（3.3a）」。原本沒寫清楚、這次定下的：
+    - Codex 自己的沙箱在容器裡起不來（實測 0.171：`workspace-write` 連 shell 都開不了），在容器裡給 `danger-full-access`，由容器當沙箱；容器裡也不讀主機的 Windows 沙箱設定
+    - 容器裡的 CLI 是映像裡的 `claude`、`codex`；它們支援什麼在 engine 啟動時於映像裡問一次，不問主機上的
+    - hook 的連線不寫 `egress` 事件（每次工具呼叫一次），擋下的照記判定；腳本只在答案明確說放行時放行
+    - CPU 上限是 Docker 的全部減一；「engine 啟動時清殘留」這裡已經做了（3.3e 不用再做）
+    - `isolation: container` 時映像沒建、Docker 不答，開跑前的檢查是錯誤，不開工
+    - 實跑發現：Windows 的 Docker Desktop 掛不了磁碟下超過 16 層的資料夾（容器裡讀出 I/O error）。執行檔案改放系統暫存區、跑完複製回來；專案本身最多 14 層，太深就不開工並說明
+    - hook 腳本任何出錯都 exit 2（Claude Code 只有 exit 2 才擋）；engine 結束時關掉 proxy 的事件檔
+    - 實跑（使用者同意，用他的登入）：測試專案 `awk-engine-test` 的 `awkit run`，審查者在容器裡經 proxy 跑完、核准；容器裡的 Codex 在本機 git 遠端上真的解掉一個衝突；容器裡的 Claude Code 讀 `.netrc` 被 hook 經 proxy 擋下、判定有記；沒有留下容器、網路與暫存資料夾，登入檔前後雜湊相同
+    - 實跑看到兩個範圍外的缺陷，另外修：`awkit lane resume` 一張「審查失敗、等人」的票會送回重做，Worker 說沒東西要改就關票，PR 卻沒合併；PR 在 CI 跑之前就和 base 衝突時，GitHub 不跑 CI，審查把「CI 狀態不明」當重審、重審到轉人，不會送去解衝突
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

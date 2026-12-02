@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -87,6 +88,39 @@ type Session struct {
 	conns  map[net.Conn]struct{}
 	said   map[string]bool
 	wg     sync.WaitGroup
+	hook   HookFunc
+}
+
+// HookPath is where a container's command-policy hook asks the session
+// whether a tool call of its agent may go (guard.RemoteHookScript).
+const HookPath = "/awkit/hook"
+
+// HookFunc answers a hook of the dispatch's agent: whether the tool call it
+// was given may go, and why not. It records its own verdicts.
+type HookFunc func(input []byte) (allow bool, reason string)
+
+// SetHook gives the session the answer of its agent's hooks. A session
+// without one refuses every call a hook asks of it.
+func (s *Session) SetHook(fn HookFunc) {
+	s.mu.Lock()
+	s.hook = fn
+	s.mu.Unlock()
+}
+
+// answerHook answers a hook's request: a POST to HookPath, written to the
+// relay as to a server. It is no connection out, so it makes no event.
+func (s *Session) answerHook(w io.Writer, req *http.Request) {
+	s.mu.Lock()
+	fn := s.hook
+	s.mu.Unlock()
+	allow, reason := false, "no check answers here, so the call is not allowed"
+	if body, err := io.ReadAll(io.LimitReader(req.Body, 4<<20)); err != nil {
+		reason = "the call could not be read, so it is not allowed"
+	} else if fn != nil {
+		allow, reason = fn(body)
+	}
+	data, _ := json.Marshal(map[string]any{"allow": allow, "reason": reason})
+	fmt.Fprintf(w, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(data), data)
 }
 
 // Open starts the listener of a dispatch on address ("127.0.0.1:0" takes a
@@ -235,6 +269,12 @@ func (s *Session) serve(raw net.Conn) {
 		// check that it reaches the proxy, or a client that gave up.
 		silent = conn.up.Load() == 0
 		ev.refuse("", "the connection did not start with an HTTP request")
+		return
+	}
+	if req.Method == http.MethodPost && req.URL.Path == HookPath && req.URL.Host == "" {
+		silent = true
+		raw.SetDeadline(time.Now().Add(time.Minute))
+		s.answerHook(conn, req)
 		return
 	}
 	if req.Method != http.MethodConnect {

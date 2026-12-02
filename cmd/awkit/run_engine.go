@@ -86,7 +86,7 @@ func runEngine(mode string, issue int, logger *kickoff.RotatingLogger, output *k
 		endSession("failed")
 		return 1
 	}
-	defer e.Journal.Close()
+	defer e.Close()
 
 	fmt.Println("")
 	output.Info("The engine runs the workflow. `awkit stop` stops it when its step is done, `awkit stop --now` at once.")

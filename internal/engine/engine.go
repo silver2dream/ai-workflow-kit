@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
 )
 
@@ -121,6 +123,22 @@ type Engine struct {
 		review  *ReviewStep
 		resolve *ResolveStep
 	}
+	// sandbox is the containers of the agents, with isolation: container.
+	sandbox *sandbox.Sandbox
+}
+
+// newSandbox makes the containers of a project's agents; a test makes its
+// own.
+var newSandbox = sandbox.New
+
+// Close closes the engine's journal, and the files of its agents'
+// containers' proxy.
+func (e *Engine) Close() error {
+	err := e.Journal.Close()
+	if e.sandbox != nil {
+		err = errors.Join(err, e.sandbox.Close())
+	}
+	return err
 }
 
 // Options are what `awkit run` gives the engine.
@@ -162,8 +180,26 @@ func New(opts Options) (*Engine, error) {
 	}
 	log = &lockedWriter{w: log}
 	work := &WorkerSteps{Root: opts.Root, Log: log, GitHub: gh, InProgress: cfg.GitHub.Labels.InProgress}
-	review := &ReviewStep{Root: opts.Root, Agents: agent.NewRunner(), Profile: reviewer}
-	resolve := &ResolveStep{Root: opts.Root, Agents: agent.NewRunner(), Profile: resolver}
+	var runner AgentRunner = agent.NewRunner()
+	var box *sandbox.Sandbox
+	if cfg.InContainers() {
+		// The agents with tools run in containers of their dispatch
+		// (design.md §5.8); the image must be built and docker answer, or
+		// the run does not start.
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		box, err = newSandbox(ctx, sandbox.Options{Root: opts.Root, Cfg: cfg, Log: func(format string, args ...any) {
+			fmt.Fprintf(log, "[engine] "+format+"\n", args...)
+		}})
+		cancel()
+		if err != nil {
+			journal.Close()
+			return nil, fmt.Errorf("isolation is container: %w", err)
+		}
+		runner = &sandbox.Runner{Inner: agent.NewRunner(), Sandbox: box}
+		fmt.Fprintf(log, "[engine] the reviewer and the resolver run in containers of %s; the Worker still runs on this computer (task 3.3c)\n", box.Image())
+	}
+	review := &ReviewStep{Root: opts.Root, Agents: runner, Profile: reviewer}
+	resolve := &ResolveStep{Root: opts.Root, Agents: runner, Profile: resolver}
 	merge := &MergeStep{Root: opts.Root, Log: log}
 	e := &Engine{
 		Root: opts.Root, Journal: journal,
@@ -173,6 +209,7 @@ func New(opts Options) (*Engine, error) {
 		Log:         log,
 		MaxParallel: cfg.Engine.MaxParallel, MaxPerBackend: cfg.Engine.MaxPerBackend, Budget: cfg.Engine.Budget, Anomalies: AnomaliesOf(cfg.Engine.Anomalies),
 		Backends: Backends{Implementer: worker.Backend, Reviewer: reviewer.Backend, Resolver: resolver.Backend},
+		sandbox:  box,
 	}
 	// What each run of an agent uses is told to the engine as it ends.
 	work.Spent, work.Backend, review.Spent, resolve.Spent = e.spend, worker.Backend, e.spend, e.spend

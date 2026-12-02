@@ -135,7 +135,7 @@ func (codexAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	p := env.Profile
 	var missing, unenforced []string
 	for _, option := range []string{"--ask-for-approval", "--sandbox", "--ignore-user-config"} {
-		if !codexSupports(option) {
+		if !env.codexSupports(option) {
 			missing = append(missing, option)
 		}
 	}
@@ -147,11 +147,19 @@ func (codexAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	if p.Tools == EditTools || p.Tools == ShellTools {
 		sandbox = "workspace-write"
 	}
+	// Codex's own sandbox needs the namespaces a container takes away: in
+	// one, no shell of it starts (measured with 0.171 on 2026-12-02). The
+	// container is its sandbox there: it writes the worktree (read only for
+	// a role that only reads) and nothing that outlives it, and reaches
+	// nothing but the egress proxy.
+	if env.Container != nil {
+		sandbox = "danger-full-access"
+	}
 	// On Windows codex runs a command only in its Windows sandbox, which a
 	// person sets up once and keeps in their Codex configuration. The run
 	// reads none of that configuration but this: the machine's sandbox.
 	var windowsSandbox string
-	if goos == "windows" && p.Tools != NoTools {
+	if goos == "windows" && p.Tools != NoTools && env.Container == nil {
 		mode, path, err := codexWindowsSandbox()
 		if err != nil {
 			return invocation{}, err
@@ -163,7 +171,7 @@ func (codexAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	}
 	args := []string{"-a", "never", "exec"}
 	for _, option := range []string{"--ephemeral", "--ignore-rules", "--skip-git-repo-check"} {
-		if codexSupports(option) {
+		if env.codexSupports(option) {
 			args = append(args, option)
 		}
 	}
@@ -171,7 +179,7 @@ func (codexAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	if windowsSandbox != "" {
 		args = append(args, "-c", `windows.sandbox="`+windowsSandbox+`"`)
 	}
-	if codexSupports("--json") {
+	if env.codexSupports("--json") {
 		args = append(args, "--json")
 	}
 	if p.Model != "" {
@@ -180,12 +188,12 @@ func (codexAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	if p.Effort != "" {
 		args = append(args, "-c", "model_reasoning_effort="+p.Effort)
 	}
-	if codexSupports("--output-last-message") {
+	if env.codexSupports("--output-last-message") {
 		args = append(args, "-o", files.path("last-message.txt"))
 	}
 	prompt := env.Prompt
 	if env.Schema != nil {
-		if codexSupports("--output-schema") {
+		if env.codexSupports("--output-schema") {
 			path := files.path("schema.json")
 			if err := os.WriteFile(path, compact(env.Schema), 0o644); err != nil {
 				return invocation{}, err
@@ -197,7 +205,11 @@ func (codexAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 		}
 	}
 	if p.Tools != NoTools {
-		unenforced = append(unenforced, "the command policy (codex has no hook): its "+sandbox+" sandbox holds the commands")
+		if env.Container != nil {
+			unenforced = append(unenforced, "the command policy (codex has no hook): its container holds the commands")
+		} else {
+			unenforced = append(unenforced, "the command policy (codex has no hook): its "+sandbox+" sandbox holds the commands")
+		}
 	}
 	if p.Tools == ReadTools {
 		unenforced = append(unenforced, "no commands at all: a read-only codex may still run commands that read")

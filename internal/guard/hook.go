@@ -33,6 +33,10 @@ type Hook struct {
 	// AllowControl lets the role change .claude and .ai (a Worker whose
 	// ticket allows it).
 	AllowControl bool
+	// Remote, in a container, is the hook's script there: it sends the call
+	// to the egress proxy, and the host checks it with the same policy
+	// (design.md §5.8, 3.3). Role and the rest are then the host's to know.
+	Remote string
 }
 
 // Command is the hook's command line. It names the awkit that checks by its
@@ -40,6 +44,9 @@ type Hook struct {
 // first on PATH.
 func (h Hook) Command() string {
 	quote := func(s string) string { return `"` + filepath.ToSlash(s) + `"` }
+	if h.Remote != "" {
+		return "node " + quote(h.Remote)
+	}
 	parts := []string{quote(h.Awkit), "guard", "tool", "--role", h.Role}
 	if h.StateRoot != "" {
 		parts = append(parts, "--state-root", quote(h.StateRoot))

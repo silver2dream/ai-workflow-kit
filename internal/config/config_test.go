@@ -136,6 +136,7 @@ lessons:
 engine: {max_parallel: 3, max_per_backend: {codex: 2, claude-code: 1}, budget: {run_usd: 20, run_minutes: 180, lane_usd: 2.5, lane_minutes: 45}, anomalies: {rounds: 5, spike: 2.5, repeated: 0}}
 guardrails:
   high_risk: {paths: ["billing/**", "internal/payments/*.go"], delete_threshold: 8}
+isolation: container
 `
 
 // What the file says is what the configuration holds: no default writes over
@@ -180,9 +181,17 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		Engine: Engine{MaxParallel: 3, MaxPerBackend: map[string]int{"codex": 2, "claude-code": 1}, Budget: Budget{RunUSD: 20, RunMinutes: 180, LaneUSD: 2.5, LaneMinutes: 45},
 			Anomalies: Anomalies{Rounds: &five, Spike: &twoAndAHalf, Repeated: &zero}},
 		Guardrails: Guardrails{HighRisk: HighRisk{Paths: []string{"billing/**", "internal/payments/*.go"}, DeleteThreshold: 8}},
+		Isolation:  "container",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("the configuration =\n%+v\nwant\n%+v", cfg, want)
+	}
+	// Containers only when the file says so, until 3.3e makes them the
+	// default.
+	for isolation, in := range map[string]bool{"container": true, "host": false, "": false} {
+		if got := (&Config{Isolation: isolation}).InContainers(); got != in {
+			t.Errorf("isolation %q: in containers %v, want %v", isolation, got, in)
+		}
 	}
 	// 0 turns a rule off: it is not the default.
 	if rounds, spike, repeated := cfg.Engine.Anomalies.Thresholds(); rounds != 5 || spike != 2.5 || repeated != 0 {
@@ -456,6 +465,10 @@ func TestValidate(t *testing.T) {
 			"engine.anomalies.spike: invalid value: -1.5 (expected: 0 (off) or more)"},
 		{"a spike below the usual", func(c *Config) { spike := 0.5; c.Engine.Anomalies.Spike = &spike },
 			"engine.anomalies.spike: invalid value: 0.5 (expected: 0 (off), or 1 or more)"},
+		{"an isolation awkit has none of", func(c *Config) { c.Isolation = "vm" },
+			"isolation: invalid value: vm (expected: container or host)"},
+		{"an isolation in capitals", func(c *Config) { c.Isolation = "Container" },
+			"isolation: invalid value: Container (expected: container or host)"},
 		{"a backend's limit in capitals", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"Codex": 1} },
 			"engine.max_per_backend.Codex: unknown backend: Codex (expected: claude-code or codex)"},
 		{"a backend that may run nothing", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"claude-code": 0} },

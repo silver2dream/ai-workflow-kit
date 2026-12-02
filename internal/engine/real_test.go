@@ -5,12 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/reviewer"
+	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
 )
 
 // withAwkit runs agents with the command-policy hook of a given awkit: in a
@@ -157,6 +160,74 @@ func TestRealResolve(t *testing.T) {
 				t.Fatalf("the remote has:\n%s", got)
 			}
 			// What was pushed builds.
+			check := t.TempDir()
+			gitIn(t, check, "clone", "-q", "-b", "feat/ai-issue-12", f.origin, ".")
+			build := exec.Command("go", "build", "./...")
+			build.Dir = check
+			if out, err := build.CombinedOutput(); err != nil {
+				t.Errorf("the resolution does not build: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+// TestRealResolveInAContainer is TestRealResolve with the resolver in its
+// container (task 3.3a): the project's agent image, a network that reaches
+// nothing but the egress proxy, the proxy putting in this computer's logins,
+// and git in the container on the repository's .git mounted read only. No
+// GitHub is reached. It is skipped unless AWKIT_REAL_CONTAINERS names the
+// backends to run, comma separated (codex, claude-code); the image of a Go
+// 1.22 project must be built (awkit image build), and AWKIT_EGRESS_DIR may
+// name the proxy's folder.
+func TestRealResolveInAContainer(t *testing.T) {
+	backends := os.Getenv("AWKIT_REAL_CONTAINERS")
+	if backends == "" {
+		t.Skip("set AWKIT_REAL_CONTAINERS to the backends whose resolver runs in a container (codex, claude-code)")
+	}
+	for _, backend := range strings.Split(backends, ",") {
+		backend = strings.TrimSpace(backend)
+		t.Run(backend, func(t *testing.T) {
+			f := newRepoFixture(t,
+				map[string]string{"go.mod": "module example.com/rally\n\ngo 1.22\n", "rally.go": rallyStart},
+				map[string]string{"rally.go": rallyStart + rallyScore},
+				map[string]string{"rally.go": rallyStart + rallyLet})
+			cfg, err := config.Load(f.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+			defer cancel()
+			box, err := sandbox.New(ctx, sandbox.Options{Root: f.root, Cfg: cfg, Log: t.Logf})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer box.Close()
+			p, err := agent.Resolve(agent.Resolver, agent.Profile{Backend: backend}, agent.Override{Minutes: 10, USD: 2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.step.Profile = p
+			f.step.Agents = &sandbox.Runner{Inner: agent.NewRunner(), Sandbox: box}
+
+			tr, err := f.step.Resolve(ctx, f.lane)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer, _ := os.ReadFile(filepath.Join(agent.RunDir(f.root, 12, 50), "round-1", "resolver", "try-1", "answer.json"))
+			runs := eventsWith(t, f.root, `"role":"resolver"`)
+			t.Logf("the resolver (%s %s, in %s) moved the lane to %s (%s): %s\nits answer:\n%.3000s", p.Backend, p.Model, box.Image(), tr.To, tr.Cause, tr.Note, answer)
+			t.Logf("its run:\n%s", strings.Join(runs, "\n"))
+			t.Logf("its connections:\n%s", strings.Join(eventsWith(t, f.root, `"type":"egress"`), "\n"))
+			if tr.To != Reviewing {
+				t.Fatalf("not resolved: %+v", tr)
+			}
+			if !slices.ContainsFunc(runs, func(line string) bool { return strings.Contains(line, `"image":"`+box.Image()+`"`) }) {
+				t.Fatal("the resolver's run does not say it ran in the image")
+			}
+			got := f.remote("rally.go")
+			if !strings.Contains(got, "func Score(a, b int) int") || !strings.Contains(got, "func Let() string") || hasMarker([]byte(got)) {
+				t.Fatalf("the remote has:\n%s", got)
+			}
 			check := t.TempDir()
 			gitIn(t, check, "clone", "-q", "-b", "feat/ai-issue-12", f.origin, ".")
 			build := exec.Command("go", "build", "./...")

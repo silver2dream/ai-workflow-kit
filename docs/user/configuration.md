@@ -211,6 +211,17 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 
 另外，工單的 `paths` 也是改動的範圍：執行者改到 `paths` 以外的檔案（刪掉的也算），這次的改動就不交出去，退回重做，說明哪些檔案超出了；重做的次數算在執行者失敗的次數裡。沒有寫 `paths` 的舊工單不檢查。
 
+## `isolation`
+
+代理在哪裡跑：`container` 或 `host`。
+
+- `container`：每次派工在自己的容器裡跑，掛進去的只有那張工單的工作區；網路只能經過你電腦上的 awkit，只連得到白名單（見[容器能連到哪裡](#容器能連到哪裡)）。要先裝 Docker、`awkit image build`。
+- `host`：在你的電腦上直接跑，靠角色設定與指令檢查擋，沒有檔案與網路的隔離。
+
+目前還沒寫時是 `host`。容器模式正在分幾步接上：現在審查與解衝突會在容器裡跑，寫程式的執行者之後才會。全部接上之後，預設會改成 `container`；沒有 Docker 的電腦要明寫 `host` 才能開工。
+
+寫了 `container`，而 Docker 沒開或映像還沒建，`awkit run` 不會開工；`awkit doctor` 的「Agent image」會說怎麼補。Windows 上的 Docker Desktop 掛不了磁碟下超過 16 層的資料夾，所以專案資料夾最多只能在磁碟下 14 層（例如 `D:\projects\my-app` 是 2 層）；太深時 `awkit run` 會說要移到哪裡。容器裡的代理用的是你電腦上 Claude Code 與 Codex 現在的登入，由 awkit 代填，登入本身不會放進容器（`awkit login status` 看得到借用的是哪個）。
+
 ## `review`
 
 | 鍵 | 預設 | 說明 |
