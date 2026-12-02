@@ -361,6 +361,26 @@ awkit 只讀、不改這些登入。訂閱帳號的登入快過期時，awkit �
 
 `awkit doctor` 的「Agent logins」一項說專案用到的 CLI 有沒有登入；容器模式還沒接上之前只是提醒。
 
+### 容器能連到哪裡
+
+每次派工有自己的網路，容器在裡面查不到外面的網域、也連不到任何位址，只能經過你電腦上的 awkit 對外：
+
+- **模型 API**：代理用的 CLI 的那一家。
+- **套件來源**：執行者與建置測試才有，只能讀（下載），不能上傳。
+  - Go 的模組代理與 checksum 資料庫。
+  - npm、PyPI、NuGet。
+
+其他的一律擋下，記在事件裡。
+
+套件裝不起來、想知道是不是被擋時，在專案裡用和派工一樣的容器跑一次：
+
+```
+awkit guard egress try -- bash -c "npm install"
+awkit guard egress try --work . -- bash -c "cd /work && go build ./..."
+```
+
+它印出每條連線放行或擋下、為什麼，結束時回傳指令的結束碼。要先 `awkit image build`。
+
 ---
 
 ## 名冊：`.ai/roster.yaml`

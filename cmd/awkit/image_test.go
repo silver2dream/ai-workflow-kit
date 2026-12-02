@@ -42,7 +42,7 @@ func (d *cliDocker) Output(_ context.Context, args ...string) (string, error) {
 		}
 		return "", nil
 	case "run":
-		return "claude=2.1.332 (Claude Code)\ncodex=codex-cli 0.171.0\nnode=v22.23.5\ngit=git version 2.47.3\ngo=go version go1.27.4 linux/amd64\n", nil
+		return "claude=2.1.332 (Claude Code)\ncodex=codex-cli 0.171.0\nnode=v22.23.5\ngit=git version 2.47.3\nsocat=socat version 1.8.0.3 on 2025\ngo=go version go1.27.4 linux/amd64\n", nil
 	}
 	return "", nil
 }

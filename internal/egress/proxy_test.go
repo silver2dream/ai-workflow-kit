@@ -316,6 +316,30 @@ func TestPolicyFor_LoginsOnTheirHosts(t *testing.T) {
 	}
 }
 
+// A connection that sends nothing (the relay's check) is not recorded.
+func TestProxy_AConnectionThatSaysNothing(t *testing.T) {
+	h := start(t, implementerPolicy(), subscription, nil)
+	conn, err := net.Dial("tcp", h.session.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	c := h.client(t)
+	resp, err := c.Get("https://registry.npmjs.org/lodash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	done(c)
+	h.recorder.wait(t, 1)
+	time.Sleep(100 * time.Millisecond)
+	h.recorder.mu.Lock()
+	defer h.recorder.mu.Unlock()
+	if len(h.recorder.conns) != 1 || h.recorder.conns[0].Host != "registry.npmjs.org" {
+		t.Fatalf("events = %+v", h.recorder.conns)
+	}
+}
+
 // A host the CLI reaches on its own is refused with no verdict.
 func TestProxy_BackgroundHost(t *testing.T) {
 	h := start(t, PolicyFor(Spec{Role: "implementer", Backend: "codex"}), nil, nil)

@@ -211,7 +211,9 @@ func Dockerfile(t Toolchains) string {
 	}
 	w("")
 	w("FROM %s", BaseImage)
-	packages := []string{"ca-certificates", "git", "bash", "procps"}
+	// socat is the relay of a dispatch's network: it carries the agents'
+	// connections to the egress proxy on the host (design.md §5.8).
+	packages := []string{"ca-certificates", "git", "bash", "procps", "socat"}
 	if t.Dotnet != "" {
 		// What the .NET SDK loads: ICU for globalization, OpenSSL.
 		packages = append(packages, "libicu76", "libssl3t64", "libstdc++6", "zlib1g")
