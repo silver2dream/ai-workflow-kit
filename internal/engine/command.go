@@ -219,10 +219,8 @@ func (e *Engine) resume(ctx context.Context, c Command) (string, string) {
 		}
 		t.To, t.Cause, t.Note = l.Resume, CauseResumed, "resumed by "+by(c)
 	case NeedsYou:
-		t.To, t.Cause, t.Note = Ready, CauseReleased, "let go on by "+by(c)
-		if l.PR != 0 {
-			t.To = Rework
-		}
+		t.Cause, t.Note = CauseReleased, "let go on by "+by(c)
+		t.To, t.Resolve = releasedTo(*l)
 	default:
 		return Rejected, fmt.Sprintf("#%d is %s: only a paused lane, or one that waits for you, is let go on", l.Issue, l.State)
 	}
@@ -239,6 +237,29 @@ func (e *Engine) resume(ctx context.Context, c Command) (string, string) {
 		return Applied, fmt.Sprintf("it goes on (%s)", t.To)
 	}
 	return Applied, fmt.Sprintf("it goes on from where it was (%s)", t.To)
+}
+
+// releasedTo is where a lane that waits for a person goes on when they let
+// it (design.md §5.9, resume): back to the step that stopped it, not to its
+// implementer. A review or a resolution tried as often as it may is tried
+// again; a merge GitHub refused, or checks that did not run, is reviewed
+// again on its way to the queue (a lane that waits for a person does not go
+// to the queue). Anything else goes to its implementer: Rework with a pull
+// request, Ready without.
+func releasedTo(l Lane) (to State, resolve string) {
+	if l.PR == 0 {
+		return Ready, ""
+	}
+	switch l.Why {
+	case WhyReviewMaxRetries, WhyMergeBlocked, WhyChecksStuck:
+		return Reviewing, ""
+	case WhyConflictRetries:
+		if l.Resolve == "" {
+			return Resolving, ResolveConflict
+		}
+		return Resolving, l.Resolve
+	}
+	return Rework, ""
 }
 
 // cancel ends a lane: the engine works on its ticket no more, and takes its

@@ -112,6 +112,10 @@ type Result struct {
 	// Denials counts the tool calls the CLI or the command policy refused.
 	Denials  int      `json:"denials,omitempty"`
 	Expanded Expanded `json:"expanded"`
+	// Unkept says which of a container's files could not be kept in the
+	// run's folder, and why: the record lacks them. The answer was read
+	// before.
+	Unkept string `json:"unkept,omitempty"`
 }
 
 // invocation is a run of a CLI.
@@ -183,7 +187,7 @@ func (r *Runner) Run(ctx context.Context, env Envelope) Result {
 	return res
 }
 
-func (r *Runner) run(ctx context.Context, env Envelope) Result {
+func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 	p := env.Profile
 	if lim, ok := limits[p.Role]; !ok {
 		return Result{Status: StatusRefused, Error: fmt.Sprintf("no agent role %q", p.Role)}
@@ -234,7 +238,9 @@ func (r *Runner) run(ctx context.Context, env Envelope) Result {
 			return Result{Status: StatusFailed, Error: err.Error()}
 		}
 		defer func() {
-			keepFiles(staged, runDir)
+			if err := keepFiles(staged, runDir); err != nil {
+				res.Unkept = err.Error()
+			}
 			os.RemoveAll(staged)
 		}()
 		filesRoot = staged
@@ -243,7 +249,6 @@ func (r *Runner) run(ctx context.Context, env Envelope) Result {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.Minutes)*r.minute)
 	defer cancel()
 
-	var res Result
 	prompt := env.Prompt
 	for try := 0; try <= p.SchemaRetries; try++ {
 		res.Tries = try + 1
@@ -448,6 +453,7 @@ type runEvent struct {
 	Denials  int      `json:"denials,omitempty"`
 	Usage    Usage    `json:"usage"`
 	Expanded Expanded `json:"expanded"`
+	Unkept   string   `json:"unkept,omitempty"`
 }
 
 func (r *Runner) record(env Envelope, res Result) {
@@ -473,7 +479,7 @@ func (r *Runner) record(env Envelope, res Result) {
 	}
 	opts := []trace.EventOption{trace.WithData(runEvent{
 		Role: p.Role, Backend: p.Backend, Model: p.Model, Effort: p.Effort, Tools: p.Tools, Minutes: p.Minutes, USD: p.USD,
-		Status: res.Status, Error: res.Error, Tries: res.Tries, Denials: res.Denials, Usage: res.Usage, Expanded: res.Expanded,
+		Status: res.Status, Error: res.Error, Tries: res.Tries, Denials: res.Denials, Usage: res.Usage, Expanded: res.Expanded, Unkept: res.Unkept,
 	})}
 	if env.Issue > 0 {
 		opts = append(opts, trace.WithIssue(env.Issue))

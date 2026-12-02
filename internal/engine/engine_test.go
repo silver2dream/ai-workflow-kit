@@ -671,6 +671,56 @@ func TestWorkerSteps(t *testing.T) {
 		}
 	}
 
+	// A Worker that found its pull request in conflict with its base, and
+	// could not rebase it, hands it to the resolver: it did not fail, and a
+	// Worker dispatched again meets the same conflict. Without a pull
+	// request known there is nothing to resolve.
+	describe := func(tr Transition) string {
+		s := fmt.Sprintf("%s/%s pr %d", tr.To, tr.Cause, tr.PR)
+		if tr.Resolve != "" {
+			s += " " + tr.Resolve
+		}
+		return s
+	}
+	conflict := worker.DispatchOutput{Status: "needs_conflict_resolution", PRNumber: 31}
+	for _, c := range []struct {
+		lane Lane
+		out  worker.DispatchOutput
+		want string
+	}{
+		{lane, conflict, "resolving/conflicting pr 31 conflict"},
+		{Lane{Issue: 12, State: Implementing, PR: 30}, conflict, "resolving/conflicting pr 30 conflict"},
+		{lane, worker.DispatchOutput{Status: "needs_conflict_resolution"}, "rework/implement_failed pr 0"},
+	} {
+		tr, err := steps(c.out, worker.CheckResultOutput{}, 0, "").Implement(context.Background(), c.lane)
+		if err != nil || describe(tr) != c.want {
+			t.Errorf("%+v, %+v: %s (%v), want %s", c.lane, c.out, describe(tr), err, c.want)
+		}
+		if tr.To != "" && !Allowed(c.lane.State, tr.To, tr.Cause) {
+			t.Errorf("%s is not a move the lane may make", describe(tr))
+		}
+	}
+	tr, err := steps(worker.DispatchOutput{}, worker.CheckResultOutput{Status: "needs_conflict_resolution"}, 0, "").Check(context.Background(), Lane{Issue: 12, State: Implementing, PR: 30})
+	if err != nil || describe(tr) != "resolving/conflicting pr 30 conflict" {
+		t.Errorf("check needs_conflict_resolution: %s (%v)", describe(tr), err)
+	}
+
+	// The lane counts every failure the engine saw: a Worker whose own
+	// count did not go up is not dispatched without end.
+	failing := worker.DispatchOutput{Status: "failed", Error: "Worker 沒有解決 merge conflict"}
+	for failures, want := range map[int]string{0: "rework", 1: "rework", 2: "needs_you/worker_failed", 6: "needs_you/worker_failed"} {
+		at := lane
+		at.Attempts.Failures = failures
+		tr, err := steps(failing, worker.CheckResultOutput{}, 0, "").Implement(context.Background(), at)
+		got := string(tr.To)
+		if tr.Why != "" {
+			got += "/" + tr.Why
+		}
+		if err != nil || got != want {
+			t.Errorf("after %d failures the lane saw: %s (%v), want %s", failures, got, err, want)
+		}
+	}
+
 	// No result yet: the ticket says whether a Worker is at work.
 	now := time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
@@ -929,6 +979,36 @@ func TestReconcile_APersonsHand(t *testing.T) {
 	reconcile(f)
 	if got := state(f.lane(12)) + " " + state(f.lane(13)); got != "rework reviewing" {
 		t.Errorf("released: %s", got)
+	}
+
+	// A lane goes back to the step that stopped it, as a resume takes it: a
+	// review tried as often as it may be is reviewed again, a resolution is
+	// resolved again (what it resolved), each tried as often again; a merge
+	// GitHub refused is reviewed again; an implementer that failed writes
+	// again.
+	g := newEngineFixture(t, task(30, "needs-human-review"), task(31, "needs-human-review"), task(32, "needs-human-review"), task(33, "worker-failed"), task(34, "needs-human-review"))
+	g.put(30, Transition{To: Reviewing, Cause: CauseImported, PR: 40}, Transition{To: ReviewRetry, Cause: CauseReviewFailed}, Transition{To: Reviewing, Cause: CauseReviewRetried},
+		Transition{To: ReviewRetry, Cause: CauseReviewFailed}, Transition{To: NeedsYou, Cause: CauseEscalated, Why: WhyReviewMaxRetries})
+	g.put(31, Transition{To: Queued, Cause: CauseImported, PR: 41}, Transition{To: Resolving, Cause: CauseConflicting, Resolve: ResolveConflict},
+		Transition{To: NeedsYou, Cause: CauseEscalated, Why: WhyConflictRetries})
+	g.put(32, Transition{To: Queued, Cause: CauseImported, PR: 42}, Transition{To: NeedsYou, Cause: CauseEscalated, Why: WhyMergeBlocked})
+	g.put(33, Transition{To: Rework, Cause: CauseImported, PR: 43}, Transition{To: NeedsYou, Cause: CauseEscalated, Why: WhyWorkerFailed})
+	g.put(34, Transition{To: Queued, Cause: CauseImported, PR: 44}, Transition{To: Resolving, Cause: CauseConflicting, Resolve: ResolveRebase},
+		Transition{To: NeedsYou, Cause: CauseEscalated, Why: WhyConflictRetries})
+	if a, b := g.lane(30).Attempts, g.lane(31).Attempts; a.Reviews != 1 || b.Conflicts != 1 {
+		t.Fatalf("the tries were not counted: %+v %+v", a, b)
+	}
+	reconcile(g)
+	for _, issue := range []int{30, 31, 32, 33, 34} {
+		setLabels(g, issue, false, "ai-task")
+	}
+	reconcile(g)
+	got := []string{state(g.lane(30)), state(g.lane(31)) + "/" + g.lane(31).Resolve, state(g.lane(32)), state(g.lane(33)), state(g.lane(34)) + "/" + g.lane(34).Resolve}
+	if strings.Join(got, " ") != "reviewing resolving/conflict reviewing rework resolving/rebase" {
+		t.Errorf("released to: %v", got)
+	}
+	if a, b := g.lane(30).Attempts, g.lane(31).Attempts; a.Reviews != 0 || b.Conflicts != 0 {
+		t.Errorf("tried as often again: %+v %+v", a, b)
 	}
 
 	// A person puts needs-human-review on a lane under review: that lane

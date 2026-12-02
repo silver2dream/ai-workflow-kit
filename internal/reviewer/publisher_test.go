@@ -161,6 +161,23 @@ func TestSubmitReview_TheWaysItDoesNotMerge(t *testing.T) {
 			"changes_requested", NextReviewRetry, "",
 			[]string{"approve 30 9", "comment-issue 12 ## AWK Review 通過，但 CI 未通過", "labels 12 +review-failed -pr-ready"},
 		},
+		// GitHub runs no CI on a pull request that conflicts with its base:
+		// another review would find it unknown again, so it is resolved.
+		"the checks did not run, for a conflict": {
+			func(o *SubmitReviewOptions, p *recordingPublisher) { o.CIStatus, p.mergeState = "unknown", "DIRTY" },
+			"conflicting", NextResolveConflict, "",
+			[]string{"approve 30 9", "merge-state 30", "labels 12 +merge-conflict -pr-ready", "comment-issue 12 ## AWK Review: CI 沒有跑"},
+		},
+		"the checks did not run, behind the base": {
+			func(o *SubmitReviewOptions, p *recordingPublisher) { o.CIStatus, p.mergeState = "unknown", "BEHIND" },
+			"conflicting", NextResolveRebase, "",
+			[]string{"approve 30 9", "merge-state 30", "labels 12 +needs-rebase -pr-ready", "comment-issue 12 ## AWK Review: CI 沒有跑"},
+		},
+		"the checks are not known, the pull request mergeable": {
+			func(o *SubmitReviewOptions, p *recordingPublisher) { o.CIStatus, p.mergeState = "unknown", "CLEAN" },
+			"changes_requested", NextReviewRetry, "",
+			[]string{"approve 30 9", "merge-state 30", "comment-issue 12 ## AWK Review 通過，但 CI 未通過", "labels 12 +review-failed -pr-ready"},
+		},
 		"the score is too low": {
 			func(o *SubmitReviewOptions, p *recordingPublisher) {
 				o.Score, o.Structured.Score = 4, 4

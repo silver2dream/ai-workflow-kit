@@ -230,7 +230,8 @@ func TestEngine_TheCommandsOfALane(t *testing.T) {
 	f.e.Shadow = nil
 	f.put(10, Transition{To: Ready, Cause: CauseOpened})
 	f.put(11, Transition{To: Reviewing, Cause: CauseImported, PR: 31})
-	f.put(12, Transition{To: Reviewing, Cause: CauseImported, PR: 32}, Transition{To: NeedsYou, Cause: CauseEscalated, Why: WhyReviewMaxRetries, Note: "tried 3 times"})
+	f.put(12, Transition{To: Reviewing, Cause: CauseImported, PR: 32}, Transition{To: ReviewRetry, Cause: CauseReviewFailed}, Transition{To: Reviewing, Cause: CauseReviewRetried},
+		Transition{To: ReviewRetry, Cause: CauseReviewFailed}, Transition{To: NeedsYou, Cause: CauseEscalated, Why: WhyReviewMaxRetries, Note: "tried 3 times"})
 	awaiting(t, f, 13, 33)
 	f.put(14, Transition{To: Ready, Cause: CauseOpened}, Transition{To: Cancelled, Cause: CauseCancelled})
 	f.put(15, Transition{To: Ready, Cause: CauseOpened}, Transition{To: NeedsYou, Cause: CauseEscalated, Why: WhyDependencyCycle, Note: "a circle"})
@@ -285,11 +286,16 @@ func TestEngine_TheCommandsOfALane(t *testing.T) {
 	if c := f.comments(); !strings.Contains(c, "#11 ## AWK：這張工單接著做了\n\n終端機（`awkit lane`）讓它接著做。") {
 		t.Errorf("comments: %s", c)
 	}
-	applied(Command{Kind: CommandResume, Issue: 12}, "it goes on (rework)")
-	if l := f.lane(12); l.State != Rework || l.Why != "" {
+	// One whose review was tried as often as it may be goes back to review,
+	// not to its implementer, and is tried as often again.
+	if l := f.lane(12); l.Attempts.Reviews != 1 {
+		t.Fatalf("the review was not counted: %+v", l)
+	}
+	applied(Command{Kind: CommandResume, Issue: 12}, "it goes on (reviewing)")
+	if l := f.lane(12); l.State != Reviewing || l.Why != "" || l.Attempts.Reviews != 0 {
 		t.Errorf("let go on: %+v", l)
 	}
-	if got := f.gh.labels(12); got != "ai-task" {
+	if got := f.gh.labels(12); got != "ai-task,pr-ready" {
 		t.Errorf("labels of a lane let go on: %s", got)
 	}
 	applied(Command{Kind: CommandResume, Issue: 15}, "it goes on (ready)")
@@ -841,5 +847,33 @@ func TestEngine_NoRoundForACommandThatChangesNothing(t *testing.T) {
 	p.let("review #1")
 	if r := p.wait(done); r.end != EndComplete || r.err != nil {
 		t.Fatalf("ended %q, %v\n%s", r.end, r.err, p.log.String())
+	}
+}
+
+// A lane let go on goes back to the step that stopped it: review and
+// resolution are tried again, a refused merge or checks that did not run are
+// reviewed again, anything else is written again.
+func TestReleasedTo(t *testing.T) {
+	for _, c := range []struct {
+		lane    Lane
+		to      State
+		resolve string
+	}{
+		{Lane{Why: WhyReviewMaxRetries}, Ready, ""},
+		{Lane{Why: WhyDependencyCycle}, Ready, ""},
+		{Lane{PR: 1, Why: WhyReviewMaxRetries}, Reviewing, ""},
+		{Lane{PR: 1, Why: WhyMergeBlocked}, Reviewing, ""},
+		{Lane{PR: 1, Why: WhyChecksStuck}, Reviewing, ""},
+		{Lane{PR: 1, Why: WhyConflictRetries}, Resolving, ResolveConflict},
+		{Lane{PR: 1, Why: WhyConflictRetries, Resolve: ResolveRebase}, Resolving, ResolveRebase},
+		{Lane{PR: 1, Why: WhyWorkerFailed}, Rework, ""},
+		{Lane{PR: 1, Why: WhyNeedsHumanReview}, Rework, ""},
+		{Lane{PR: 1, Why: WhyCheckRetries}, Rework, ""},
+		{Lane{PR: 1, Why: WhyMaintainer}, Rework, ""},
+		{Lane{PR: 1, Why: WhyPerson}, Rework, ""},
+	} {
+		if to, resolve := releasedTo(c.lane); to != c.to || resolve != c.resolve {
+			t.Errorf("%+v: %s %q, want %s %q", c.lane, to, resolve, c.to, c.resolve)
+		}
 	}
 }

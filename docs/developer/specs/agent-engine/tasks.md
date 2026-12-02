@@ -355,6 +355,13 @@
     - hook 腳本任何出錯都 exit 2（Claude Code 只有 exit 2 才擋）；engine 結束時關掉 proxy 的事件檔
     - 實跑（使用者同意，用他的登入）：測試專案 `awk-engine-test` 的 `awkit run`，審查者在容器裡經 proxy 跑完、核准；容器裡的 Codex 在本機 git 遠端上真的解掉一個衝突；容器裡的 Claude Code 讀 `.netrc` 被 hook 經 proxy 擋下、判定有記；沒有留下容器、網路與暫存資料夾，登入檔前後雜湊相同
     - 實跑看到兩個範圍外的缺陷，另外修：`awkit lane resume` 一張「審查失敗、等人」的票會送回重做，Worker 說沒東西要改就關票，PR 卻沒合併；PR 在 CI 跑之前就和 base 衝突時，GitHub 不跑 CI，審查把「CI 狀態不明」當重審、重審到轉人，不會送去解衝突
+  - 3.3a 之後的修正（2026-12-02，上面兩個缺陷；細節在 `design.md` 1.6c 的對帳、§5.5 的審查結果、§5.9 的 `resume`，以及 1.6a 的「沒有新改動，但分支已經有開著的 PR」）：
+    - 人放行等人的線（`resume` 或拿掉標籤）回到停下的那一步：審查試到上限回 `reviewing`、解衝突試到上限回 `resolving`（那一種），兩者次數歸零；合併被擋、CI 沒跑完回 `reviewing`；其他照舊（有 PR 回 `rework`，沒有回 `ready`）
+    - Worker 沒有新改動、但分支已經有開著且有自己 commit 的 PR：回 `success` 帶那個 PR，不再說「不用改」並關票（主控與 engine 都是）
+    - 審查時 CI 狀態不明、PR 的合併狀態是 `DIRTY`／`BEHIND`：送去解衝突（`resolve_conflict`／`resolve_rebase`），不重審
+    - 實跑又找到的：gh 2.106 起 `gh pr view` 在 standard error 加提示，awkit 呼叫 gh 的共用函式把它和答案混在一起讀（合併狀態、維護者的審查意見都讀錯）；改成成功時只讀 standard output
+    - 實跑重開 #50 時又找到的：Worker 回「需要解衝突」時 engine 當成失敗、再派 Worker（輪流失敗、一直重跑 Codex），改成交給解衝突者；失敗上限原本只看 Worker 自己的計數檔（這兩種結果不會增加它），改成線上記的次數到上限也轉人
+    - CodeQL 在 #316 指出的：容器的執行檔案複製回來時，寫入與關檔的錯誤要處理；沒能複製的記在執行紀錄的 `unkept`，半個檔刪掉
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

@@ -355,14 +355,16 @@ func (e *Engine) byPerson(ctx context.Context, l Lane, t Ticket) error {
 	switch {
 	case l.State == NeedsYou && !stops:
 		// The person took the label off: the lane goes on from where the
-		// labels say.
+		// labels say. A lane that waits for a person has only its task
+		// label: it goes back to the step that stopped it, as a resume
+		// takes it.
 		in, ok := Infer(t.Labels, false, false, e.Names)
 		if !ok {
 			return nil
 		}
 		to := in.State
-		if to == Ready && l.PR != 0 {
-			to = Rework
+		if to == Ready {
+			to, in.Resolve = releasedTo(l)
 		}
 		if !Allowed(NeedsYou, to, CauseReleased) {
 			e.logf("#%d: its person's label is off, and its labels say %s, which a lane that waits for a person does not go to; it waits on", l.Issue, to)

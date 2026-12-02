@@ -1,6 +1,7 @@
 package ghutil
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -69,7 +70,10 @@ func IsRetryable(output string, exitCode int) bool {
 }
 
 // RunWithRetry executes a command with exponential backoff retry.
-// It captures combined stdout+stderr output from the command.
+// A command that succeeds gives what it wrote to standard output: what it
+// says on standard error is not its answer (gh 2.106 adds a "hint:" there to
+// `gh pr view`, which made the answers read as something else). One that
+// fails gives both, its standard error after its output, for the error.
 // Non-retryable errors are returned immediately without further attempts.
 func RunWithRetry(ctx context.Context, cfg RetryConfig, name string, args ...string) ([]byte, error) {
 	if cfg.MaxAttempts <= 0 {
@@ -88,10 +92,13 @@ func RunWithRetry(ctx context.Context, cfg RetryConfig, name string, args ...str
 
 	for attempt := 1; attempt <= cfg.MaxAttempts; attempt++ {
 		cmd := exec.CommandContext(ctx, name, args...)
-		output, err := cmd.CombinedOutput()
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
 		if err == nil {
-			return output, nil
+			return stdout.Bytes(), nil
 		}
+		output := append(stdout.Bytes(), stderr.Bytes()...)
 
 		lastErr = err
 		lastOutput = output
