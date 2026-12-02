@@ -194,7 +194,7 @@ func newReviewFixture(t *testing.T) *reviewFixture {
 			return &rc, nil
 		},
 		diff: func(ctx context.Context, pr int, timeout time.Duration) (string, error) { return f.diff, nil },
-		test: func(ctx context.Context, dir, command, language string, timeout time.Duration) reviewer.TestRun {
+		test: func(ctx context.Context, _ int, dir, command, language string, timeout time.Duration) reviewer.TestRun {
 			f.tested++
 			return f.run
 		},

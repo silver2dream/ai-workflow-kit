@@ -123,7 +123,7 @@ func newMergeFixture(t *testing.T, moved map[string]string, pr map[string]string
 		},
 		state:  func(context.Context, int) string { return f.mergeState },
 		ticket: func(context.Context, int) (string, error) { return f.ticket, nil },
-		test: func(_ context.Context, dir, command, _ string, _ time.Duration) reviewer.TestRun {
+		test: func(_ context.Context, _ int, dir, command, _ string, _ time.Duration) reviewer.TestRun {
 			f.calls = append(f.calls, "test "+short(strings.TrimSpace(gitIn(t, dir, "rev-parse", "HEAD"))))
 			if f.onTest != nil {
 				f.onTest()

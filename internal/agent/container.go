@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
+	"github.com/silver2dream/ai-workflow-kit/internal/container"
 )
 
 // Container runs an agent in its dispatch's container instead of on this
@@ -43,11 +44,9 @@ type Container struct {
 	Facts Facts
 }
 
-// Mount is a folder or file of this computer mounted into the container.
-type Mount struct {
-	Source, Target string
-	ReadOnly       bool
-}
+// Mount is what a container mounts: a folder or file of this computer,
+// or a volume of docker's (the lane's cache).
+type Mount = container.Mount
 
 // Facts are what the CLIs of an image say of themselves.
 type Facts struct {
@@ -56,10 +55,8 @@ type Facts struct {
 
 // Where a container finds the worktree and the run's files.
 const (
-	ContainerWork = "/work"
+	ContainerWork = container.Work
 	ContainerRun  = "/awkit/run"
-	// containerHome is the agent user's home, a tmpfs of the container.
-	containerHome = "/home/agent"
 )
 
 // dockerProgram runs the containers; a variable for tests.
@@ -119,37 +116,10 @@ func containerPath(runDir, path string) string {
 // sees them.
 func containerized(env Envelope, inv invocation, runDir string, name string) invocation {
 	c := env.Container
-	args := []string{"run", "--rm", "--interactive", "--name", name}
-	for _, label := range c.Labels {
-		args = append(args, "--label", label)
-	}
-	args = append(args,
-		"--network", c.Network,
-		"--user", "1000:1000",
-		"--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges",
-		"--read-only",
-		// Tests build and run binaries in /tmp; the home holds the CLIs'
-		// state of the run, and goes with the container.
-		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=2g",
-		"--tmpfs", containerHome+":rw,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=512m",
-		"--workdir", ContainerWork,
-	)
-	args = append(args, c.Limits...)
 	mounts := append([]Mount{
 		{Source: env.Dir, Target: ContainerWork, ReadOnly: c.ReadOnly},
 		{Source: runDir, Target: ContainerRun},
 	}, c.Mounts...)
-	for _, m := range mounts {
-		spec := "type=bind,source=" + m.Source + ",target=" + m.Target
-		if m.ReadOnly {
-			spec += ",readonly"
-		}
-		args = append(args, "--mount", spec)
-	}
-	for _, kv := range append([]string{"HOME=" + containerHome}, c.Env...) {
-		args = append(args, "--env", kv)
-	}
 	// The CLI is the image's, by its name there, whatever runs it here.
 	program := inv.program
 	switch env.Profile.Backend {
@@ -158,10 +128,14 @@ func containerized(env Envelope, inv invocation, runDir string, name string) inv
 	case Codex:
 		program = "codex"
 	}
-	args = append(args, c.Image, program)
+	command := []string{program}
 	for _, a := range inv.args {
-		args = append(args, containerPath(runDir, a))
+		command = append(command, containerPath(runDir, a))
 	}
+	args := container.RunArgs(container.RunSpec{
+		Name: name, Image: c.Image, Labels: c.Labels, Network: c.Network,
+		Mounts: mounts, Env: c.Env, Limits: c.Limits,
+	}, command...)
 	return invocation{program: dockerProgram, args: args, stdin: inv.stdin, env: os.Environ(), settings: inv.settings, unenforced: inv.unenforced}
 }
 

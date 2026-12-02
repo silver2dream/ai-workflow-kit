@@ -7,20 +7,51 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
+	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
 	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
 )
 
-// boxDocker answers a sandbox as docker would, its image built.
-type boxDocker struct{}
+// boxDocker answers a sandbox as docker would, its image built, and keeps
+// what it was asked; volumes is what a list of the volumes says.
+type boxDocker struct {
+	mu      sync.Mutex
+	calls   []string
+	volumes string
+	// block holds a run until its time is up.
+	block bool
+}
 
-func (boxDocker) Run(context.Context, io.Reader, io.Writer, ...string) error { return nil }
+func (d *boxDocker) said() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return strings.Join(d.calls, "\n")
+}
 
-func (boxDocker) Output(_ context.Context, args ...string) (string, error) {
+func (d *boxDocker) Run(ctx context.Context, _ io.Reader, _ io.Writer, args ...string) error {
+	d.mu.Lock()
+	d.calls = append(d.calls, strings.Join(args, " "))
+	block := d.block
+	d.mu.Unlock()
+	if block {
+		<-ctx.Done()
+		return errors.New("signal: killed")
+	}
+	return nil
+}
+
+func (d *boxDocker) Output(_ context.Context, args ...string) (string, error) {
+	d.mu.Lock()
+	d.calls = append(d.calls, strings.Join(args, " "))
+	d.mu.Unlock()
 	switch {
+	case len(args) > 1 && args[0] == "volume" && args[1] == "ls":
+		return d.volumes, nil
 	case args[0] == "image":
 		return "sha256:abc\n", nil
 	case args[0] == "info":
@@ -49,7 +80,7 @@ func TestNew_InContainers(t *testing.T) {
 	}
 
 	newSandbox = func(ctx context.Context, o sandbox.Options) (*sandbox.Sandbox, error) {
-		o.Docker = boxDocker{}
+		o.Docker = &boxDocker{}
 		return sandbox.New(ctx, o)
 	}
 	var log strings.Builder
@@ -67,6 +98,44 @@ func TestNew_InContainers(t *testing.T) {
 		t.Errorf("the log does not say the Worker runs on this computer: %s", log.String())
 	}
 
+	// The engine's tests, the review's and the merge queue's, run in the
+	// lane's verify container, with its cache.
+	d := &boxDocker{}
+	newSandbox = func(ctx context.Context, o sandbox.Options) (*sandbox.Sandbox, error) {
+		o.Docker = d
+		return sandbox.New(ctx, o)
+	}
+	other := t.TempDir()
+	writeFile(t, other+"/.ai/config.yaml", reviewConfig+"isolation: container\n")
+	os.WriteFile(filepath.Join(other, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644)
+	e2, err := New(Options{Root: other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e2.Close()
+	for name, test := range map[string]TestRunner{"review": e2.made.review.test, "merge queue": e2.made.merge.test} {
+		before := len(d.said())
+		run := test(t.Context(), 7, t.TempDir(), "go test ./...", "go", time.Minute)
+		said := d.said()[before:]
+		if run.Err != nil || run.Command != "go test ./... -v" || !strings.Contains(said, "sh -c go test ./... -v") || !strings.Contains(said, "awkit-verify-") || !strings.Contains(said, "volume create") {
+			t.Errorf("the %s's tests: %+v\n%s", name, run, said)
+		}
+	}
+	// Tests that run out of time say so, as on this computer.
+	d.mu.Lock()
+	d.block = true
+	d.mu.Unlock()
+	run := e2.made.review.test(t.Context(), 7, t.TempDir(), "go test ./...", "go", 300*time.Millisecond)
+	if !errors.Is(run.Err, context.DeadlineExceeded) || !strings.Contains(run.Err.Error(), "the tests ran out of time after 300ms") {
+		t.Errorf("tests out of time: %v", run.Err)
+	}
+	if !strings.Contains(d.said(), "rm --force awkit-verify-") {
+		t.Error("the verify container of tests out of time was left")
+	}
+	d.mu.Lock()
+	d.block = false
+	d.mu.Unlock()
+
 	// Without it, they run on this computer.
 	host := t.TempDir()
 	writeFile(t, host+"/.ai/config.yaml", reviewConfig)
@@ -77,5 +146,68 @@ func TestNew_InContainers(t *testing.T) {
 	defer e.Journal.Close()
 	if _, ok := e.made.review.Agents.(*agent.Runner); !ok {
 		t.Errorf("the reviewer of a host project: %T", e.made.review.Agents)
+	}
+}
+
+// A lane's cache volume goes when the lane ends; the volumes of lanes that
+// ended while no engine was there go when the next one starts, and those of
+// live lanes stay.
+func TestCaches_OfLanesThatEnd(t *testing.T) {
+	t.Setenv(egress.DirEnv, filepath.Join(t.TempDir(), "egress"))
+	was := newSandbox
+	t.Cleanup(func() { newSandbox = was })
+	root := t.TempDir()
+	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"isolation: container"+string(rune(10)))
+	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x"+string(rune(10))+string(rune(10))+"go 1.27"+string(rune(10))), 0o644)
+	j, err := OpenJournal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	for _, tr := range []Transition{
+		{Issue: 5, To: Ready, Cause: CauseOpened, At: at},
+		{Issue: 5, From: Ready, To: Cancelled, Cause: CauseCancelled, At: at},
+		{Issue: 6, To: Ready, Cause: CauseOpened, At: at},
+	} {
+		if _, err := j.Record(tr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j.Close()
+	project := container.ProjectKey(root)
+	tab := string(rune(9))
+	d := &boxDocker{volumes: container.CacheVolume(project, 5) + tab + "5" + string(rune(10)) + container.CacheVolume(project, 6) + tab + "6" + string(rune(10)) + container.CacheVolume(project, 9) + tab + "9"}
+	newSandbox = func(ctx context.Context, o sandbox.Options) (*sandbox.Sandbox, error) {
+		o.Docker = d
+		return sandbox.New(ctx, o)
+	}
+	var log strings.Builder
+	e, err := New(Options{Root: root, Log: &log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	said := d.said()
+	for issue, removed := range map[int]bool{5: true, 6: false, 9: true} {
+		if got := strings.Contains(said, "volume rm --force "+container.CacheVolume(project, issue)); got != removed {
+			t.Errorf("the cache of #%d removed at the start: %v, want %v", issue, got, removed)
+		}
+	}
+	if !strings.Contains(log.String(), "removed 2 cache volume(s)") {
+		t.Errorf("the log: %s", log.String())
+	}
+
+	before := len(d.said())
+	if _, err := e.write(Transition{Issue: 6, From: Ready, To: Implementing, Cause: CauseDispatched, At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(d.said()[before:], "volume rm") {
+		t.Fatal("a live lane's cache was removed")
+	}
+	if _, err := e.write(Transition{Issue: 6, From: Implementing, To: Cancelled, Cause: CauseCancelled, At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(d.said()[before:], "volume rm --force "+container.CacheVolume(project, 6)) {
+		t.Fatalf("the cache of a lane that ended stays:%s", d.said()[before:])
 	}
 }

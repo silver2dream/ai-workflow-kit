@@ -342,7 +342,7 @@
   - 需求：R10.5
   - 細節在 `design.md` §5.8 的「設計（3.3）」。使用者 2026-12-02 定：`isolation: container` 是預設（在 3.3 最後一個 PR 實跑後才翻）。共用快取改成不做（每條線自己的 volume，線結束就刪）。分五個 PR：
     - 3.3a 容器裡跑 agent：agent runtime 的 `ContainerExecutor`（掛 worktree、唯讀的 `.git`、執行檔案、CA、佔位；行尾設定帶進去；能力探測在映像裡）；Claude Code 的 hook 經 proxy 回主機判斷；proxy 在 engine 裡、每次派工一個工作階段與網路；審查者與解衝突者在容器裡跑；`isolation` 設定鍵（這時還要明寫才開）
-    - 3.3b 驗證在容器裡：engine 的建置與測試（審查前、合併佇列）在驗證容器；每條線的快取 volume
+    - 3.3b 驗證在容器裡：engine 跑的測試（審查前、合併佇列）在驗證容器（設定沒有 `setup`，`build` 現在由 Worker 跑，3.3c 才由 engine 跑）；每條線的快取 volume，也掛給有 shell 的 agent 容器
     - 3.3c、3.3d 實作者改走 agent runtime：engine 自己的實作步驟（worktree、context builder、容器、engine 驗證、檢查、commit、push、開 PR）；`agents.implementer` 從 `worker.*` 遷移；主控模式照舊用 Worker
     - 3.3e 加固與預設：`docker inspect` 核對、Docker 版本、主機讀 worktree 不跟符號連結、engine 啟動時清殘留、專案來源與模組網域的設定鍵、預設翻成 `container`、host 模式提醒、完整實跑
   - 3.3a：細節在 `design.md` §5.8 的「實作（3.3a）」。原本沒寫清楚、這次定下的：
@@ -362,6 +362,12 @@
     - 實跑又找到的：gh 2.106 起 `gh pr view` 在 standard error 加提示，awkit 呼叫 gh 的共用函式把它和答案混在一起讀（合併狀態、維護者的審查意見都讀錯）；改成成功時只讀 standard output
     - 實跑重開 #50 時又找到的：Worker 回「需要解衝突」時 engine 當成失敗、再派 Worker（輪流失敗、一直重跑 Codex），改成交給解衝突者；失敗上限原本只看 Worker 自己的計數檔（這兩種結果不會增加它），改成線上記的次數到上限也轉人
     - CodeQL 在 #316 指出的：容器的執行檔案複製回來時，寫入與關檔的錯誤要處理；沒能複製的記在執行紀錄的 `unkept`，半個檔刪掉
+  - 3.3b：細節在 `design.md` §5.8 的「設計（3.3b）」與「實作（3.3b）」。原本沒寫清楚、這次定下的：
+    - 只把 engine 現在跑的測試（審查前、合併佇列）搬進驗證容器；設定沒有 `setup`，`build` 等 3.3c
+    - 每條線的快取 volume 也掛給有 shell 或能改檔的 agent 容器：3.3a 的解衝突者原本寫不進 `/cache`（根目錄唯讀）
+    - agent 與驗證容器共用一套 `docker run` 參數（`container.RunArgs`）
+    - 過渡期限制寫進設計與使用者文件：Worker 還在主機上，`node_modules`、`.venv` 是主機系統的，Linux 容器裡的原生模組可能載入失敗
+    - 實測：不需登入的真實驗證容器（Go 模組經 proxy、快取、失敗）；測試專案 #54 端到端（審查前的測試在驗證容器、合併、快取刪掉）
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8
