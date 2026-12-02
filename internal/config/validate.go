@@ -181,6 +181,9 @@ func (c *Config) Validate() []ValidationError {
 	if spike > 0 && spike < 1 {
 		errors = append(errors, ValidationError{Field: "engine.anomalies.spike", Message: fmt.Sprintf("invalid value: %v", spike), Expected: "0 (off), or 1 or more"})
 	}
+	if !oneOf(c.Isolation, []string{"", IsolationContainer, IsolationHost}) {
+		errors = append(errors, ValidationError{Field: "isolation", Message: fmt.Sprintf("invalid value: %s", c.Isolation), Expected: "container or host"})
+	}
 	// A high-risk path is a glob as a ticket's paths are: one written another
 	// way would match nothing, and mark nothing high risk.
 	for i, glob := range c.Guardrails.HighRisk.Paths {

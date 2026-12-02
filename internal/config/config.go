@@ -45,7 +45,21 @@ type Config struct {
 	Lessons    Lessons    `yaml:"lessons"`
 	Engine     Engine     `yaml:"engine"`
 	Guardrails Guardrails `yaml:"guardrails"`
+	// Isolation is where the agents run (design.md §5.8): "container", each
+	// dispatch in a container of its own whose network reaches nothing but
+	// the egress proxy, or "host", on this computer. Until the last step of
+	// task 3.3 it is host unless the file says container.
+	Isolation string `yaml:"isolation"`
 }
+
+// The isolations.
+const (
+	IsolationContainer = "container"
+	IsolationHost      = "host"
+)
+
+// InContainers reports whether the agents run in containers.
+func (c *Config) InContainers() bool { return c.Isolation == IsolationContainer }
 
 // Guardrails are what the project adds to the guardrails (design.md §9).
 type Guardrails struct {

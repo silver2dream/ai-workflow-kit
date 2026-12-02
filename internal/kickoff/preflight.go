@@ -467,7 +467,8 @@ var agentImageDocker container.Docker = container.CLI{}
 // CheckAgentImage says where the project's agent image is (design.md §5.8):
 // whether docker answers, and whether the image is built, with what its last
 // build found in it. It starts no container: the workbench asks it every
-// time. Until container mode runs the agents (task 3.3), it warns at most.
+// time. It warns, unless the configuration says isolation: container, when
+// no run starts without the image.
 func (p *PreflightChecker) CheckAgentImage() CheckResult {
 	const name = "Agent image"
 	warn := func(message string) CheckResult {
@@ -478,18 +479,26 @@ func (p *PreflightChecker) CheckAgentImage() CheckResult {
 	if err != nil {
 		return warn("the configuration cannot be read: " + err.Error())
 	}
+	// With isolation: container no run starts without the image: what is
+	// missing is an error.
+	fail := warn
+	if cfg.InContainers() {
+		fail = func(message string) CheckResult {
+			return CheckResult{Name: name, Passed: false, Message: message + " (isolation: container)"}
+		}
+	}
 	plan, err := container.PlanOf(root, cfg)
 	if err != nil {
-		return warn("the image cannot be made: " + err.Error())
+		return fail("the image cannot be made: " + err.Error())
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	s := container.StatusOf(ctx, agentImageDocker, root, plan)
 	switch {
 	case s.Docker != "":
-		return warn(s.Docker + ". Container mode, which runs the agents in " + plan.Image + ", needs it")
+		return fail(s.Docker + ". Container mode, which runs the agents in " + plan.Image + ", needs it")
 	case !s.Built:
-		return warn(plan.Image + " is not built: awkit image build builds it")
+		return fail(plan.Image + " is not built: awkit image build builds it")
 	case s.Last == nil:
 		return CheckResult{Name: name, Passed: true, Message: plan.Image + " is built; awkit image build tries what it runs"}
 	}

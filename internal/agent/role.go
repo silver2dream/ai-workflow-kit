@@ -227,3 +227,7 @@ func roleList() string {
 func (p Profile) guardRole() string {
 	return guard.RoleImplementer
 }
+
+// GuardRole is the role whose command policy holds the profile's tool
+// calls: what a container's hook is checked against on the host.
+func (p Profile) GuardRole() string { return p.guardRole() }

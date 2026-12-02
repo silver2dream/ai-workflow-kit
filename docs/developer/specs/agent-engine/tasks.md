@@ -345,6 +345,16 @@
     - 3.3b 驗證在容器裡：engine 的建置與測試（審查前、合併佇列）在驗證容器；每條線的快取 volume
     - 3.3c、3.3d 實作者改走 agent runtime：engine 自己的實作步驟（worktree、context builder、容器、engine 驗證、檢查、commit、push、開 PR）；`agents.implementer` 從 `worker.*` 遷移；主控模式照舊用 Worker
     - 3.3e 加固與預設：`docker inspect` 核對、Docker 版本、主機讀 worktree 不跟符號連結、engine 啟動時清殘留、專案來源與模組網域的設定鍵、預設翻成 `container`、host 模式提醒、完整實跑
+  - 3.3a：細節在 `design.md` §5.8 的「實作（3.3a）」。原本沒寫清楚、這次定下的：
+    - Codex 自己的沙箱在容器裡起不來（實測 0.171：`workspace-write` 連 shell 都開不了），在容器裡給 `danger-full-access`，由容器當沙箱；容器裡也不讀主機的 Windows 沙箱設定
+    - 容器裡的 CLI 是映像裡的 `claude`、`codex`；它們支援什麼在 engine 啟動時於映像裡問一次，不問主機上的
+    - hook 的連線不寫 `egress` 事件（每次工具呼叫一次），擋下的照記判定；腳本只在答案明確說放行時放行
+    - CPU 上限是 Docker 的全部減一；「engine 啟動時清殘留」這裡已經做了（3.3e 不用再做）
+    - `isolation: container` 時映像沒建、Docker 不答，開跑前的檢查是錯誤，不開工
+    - 實跑發現：Windows 的 Docker Desktop 掛不了磁碟下超過 16 層的資料夾（容器裡讀出 I/O error）。執行檔案改放系統暫存區、跑完複製回來；專案本身最多 14 層，太深就不開工並說明
+    - hook 腳本任何出錯都 exit 2（Claude Code 只有 exit 2 才擋）；engine 結束時關掉 proxy 的事件檔
+    - 實跑（使用者同意，用他的登入）：測試專案 `awk-engine-test` 的 `awkit run`，審查者在容器裡經 proxy 跑完、核准；容器裡的 Codex 在本機 git 遠端上真的解掉一個衝突；容器裡的 Claude Code 讀 `.netrc` 被 hook 經 proxy 擋下、判定有記；沒有留下容器、網路與暫存資料夾，登入檔前後雜湊相同
+    - 實跑看到兩個範圍外的缺陷，另外修：`awkit lane resume` 一張「審查失敗、等人」的票會送回重做，Worker 說沒東西要改就關票，PR 卻沒合併；PR 在 CI 跑之前就和 base 衝突時，GitHub 不跑 CI，審查把「CI 狀態不明」當重審、重審到轉人，不會送去解衝突
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

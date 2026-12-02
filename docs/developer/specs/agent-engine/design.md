@@ -727,7 +727,7 @@
 - 腳本連不到 proxy 就擋（fail closed）。
 - 結果是政策只有一份，判定也記在主機的事件裡，2.7b 的異常偵測照樣算。
 - agent 自己也能呼叫這個端點，但只拿得到判斷，改變不了 Claude Code 拿到的結果。
-- Codex 原本就沒有 hook，由它自己的沙箱、容器與 proxy 負責。
+- Codex 原本就沒有 hook，由它自己的沙箱、容器與 proxy 負責（3.3a 實測：它的沙箱在容器裡起不來，在容器裡只由容器與 proxy 負責，見下面的「實作（3.3a）」）。
 
 **proxy 在 engine 裡**：
 - engine 啟動時建一個 Proxy（CA、借用的登入）。
@@ -741,6 +741,43 @@
 **每條線的快取**（3.3b）：
 - 每條線一個 volume `awkit-cache-<專案>-<issue>`，線結束就刪。同一條線的實作者與驗證共用：都是這條線自己的程式碼，共用不會擴大權限。
 - 不做跨線的共用快取。代價是每條線第一次要重新下載相依套件，比較慢；好處是被注入的 agent 汙染不了別條線。
+
+實作（3.3a，審查者與解衝突者在容器裡）：
+
+- **`isolation` 設定鍵**（`internal/config`）：`container` 或 `host`，沒寫是 `host`（3.3e 才翻）。別的值設定檔就讀不進來。
+- **engine 啟動時**（`engine.New`）：`isolation: container` 就做一個 `sandbox.Sandbox`（`internal/sandbox`），做不出來就不開工，錯誤說怎麼補。
+  - 映像要已經建好（沒有就說 `awkit image build`），Docker 要答得出來。
+  - 在映像裡問一次 CLI 支援什麼（不連網路的容器跑 `claude --help`、`claude --version`、`codex --help`、`codex exec --help`），之後每次派工都用這份，不問主機上的 CLI。
+  - 載入 CA、借用登入（同 3.2b）、建 Proxy、清掉死掉的 awkit 留下的容器與網路（3.3e 列的「engine 啟動時清殘留」這裡已經做了）、找 proxy 要聽的位址。
+  - 審查者與解衝突者經 `sandbox.Runner` 跑；Worker 還在主機上（3.3c），啟動時印一行說明。
+- **`sandbox.Runner`**：沒有工具的角色照舊在主機上跑。有工具的每次執行：
+  - 開 proxy 的工作階段（那個角色的規則、hook 的判斷）、那次的網路與 relay，先試 relay 連得到 proxy，才跑。
+  - 做不出來就是 `failed`，說是哪個角色的容器、為什麼；已經開的都關掉。
+  - 跑完關掉工作階段、刪 relay 與網路、刪 Codex 佔位的暫存資料夾。
+- **agent runtime 的容器執行**（`Envelope.Container`，`internal/agent/container.go`）：
+  - 原本的指令包成 `docker run`，程式換成映像裡的 `claude` 或 `codex`（主機上的路徑在容器裡沒有意義）。
+  - 參數裡 run 資料夾的路徑換成 `/awkit/run/...`。
+  - 每次 try 一個容器，名字是 `<名字>-<try>`；跑完、逾時或被停下都 `docker rm --force`（被停下時殺掉的是主機上的 docker CLI，容器不會跟著停）。
+  - 執行紀錄（`Expanded`）多記映像；參數記容器裡 CLI 看到的樣子（`/awkit/run/...`）；容器拿到的變數只記名字，不記值。
+  - engine 結束時（`Engine.Close`）關掉 proxy 開的事件檔。
+  - 限制：記憶體 6g、行程 1024、CPU 是 Docker 的全部減一（只有一顆時不限），讓容器裡跑的東西吃不光 engine 與 proxy 的 CPU。
+- **hook**：
+  - Claude Code 的設定裡，hook 是 `node "/awkit/run/try-N/hook.js"`。腳本把 hook 的輸入 `POST` 到 `http://egress:3128/awkit/hook`，`allow` 是 true 才放行（exit 0），否則 exit 2、印出原因；連不到、逾時、答非所問、腳本自己出錯都擋（Claude Code 只有 exit 2 才擋，其他的結束碼會放行，所以腳本的任何例外都轉成 exit 2）。
+  - proxy 只把「直接打給它、不是代理請求」的 `POST /awkit/hook` 當成 hook（代理請求的 URL 有主機名），答案是 `guard.Policy.Answer`（輸入讀不懂就擋，規則 `tool-policy/1#unreadable`）。擋下的記判定（`guard.Record`），原因後面加一句「真的需要就在答案裡說」。
+  - hook 的連線不寫 `egress` 事件（每次工具呼叫一次，會淹掉真正的連線）；判定照記。
+- **Codex 在容器裡不用自己的沙箱**（實測發現，和設計不同）：
+  - 2026-12-02 用 0.171 實測：`--sandbox workspace-write` 在容器裡連 shell 都起不來（它要的 namespace 容器拿掉了），所以在容器裡給 `danger-full-access`，由容器當沙箱。
+  - 容器的界線不變：worktree 以外寫不到東西（根目錄唯讀、`.git` 唯讀，只讀的角色 worktree 也唯讀），網路只連得到 proxy。
+  - 在容器裡也不讀主機的 Windows 沙箱設定（容器裡是 Linux）。執行紀錄的「沒有強制」改寫成「由容器擋指令」。
+  - 所以上面「Codex 原本就沒有 hook，由它自己的沙箱、容器與 proxy 負責」在容器裡變成只由容器與 proxy 負責。
+- **git**：worktree 的 `.git` 檔指到 repo 的 `.git/worktrees/<名字>`。repo 的 `.git` 整個唯讀掛到 `/awkit/git`，`GIT_DIR` 指到裡面那個名字、`GIT_WORK_TREE=/work`、`GIT_OPTIONAL_LOCKS=0`（`status` 不寫索引）；`safe.directory=*` 與主機 repo 的 `core.autocrlf`、`core.eol` 用 `GIT_CONFIG_*` 帶進去。
+- **登入的佔位**：Claude 是 `CLAUDE_CODE_OAUTH_TOKEN=awkit-placeholder`。Codex 用 ChatGPT 登入時，佔位的 `auth.json` 寫在一個暫存資料夾，掛到 `/awkit/codex`、`CODEX_HOME` 指過去；用 API 金鑰時是 `OPENAI_API_KEY=awkit-placeholder`。
+- **`awkit doctor` 與開跑前的檢查**：`isolation: container` 時，「Agent image」沒建或 Docker 不答是錯誤（不能開工），不是警告。
+- **Docker Desktop 掛不了太深的資料夾**（2026-12-02 實跑發現，Docker Desktop 29.4.2、WSL2 後端）：
+  - 審查者第一次在容器裡跑，Claude Code 說「讀不了設定檔」。原因是掛進去的資料夾一讀就是 I/O error：Windows 上的資料夾在磁碟下超過 16 層，Docker Desktop 就掛不起來（16 層可以、17 層不行，和路徑長度無關；從淺的路徑做 junction 指過去也一樣）。
+  - 執行檔案的資料夾在專案狀態裡（`.ai/state/engine/runs/<issue>/<seq>/<角色>-<n>`），一般專案就超過 16 層。所以容器模式下，執行檔案放在系統暫存區一個自己的資料夾（`awkit-run-*`），掛那個；跑完把裡面的資料夾與一般檔案複製回原本的地方（不跟符號連結、每個檔最多 64 MiB），再刪掉。
+  - worktree 與 `.git` 不能搬：Windows 上 engine 啟動時檢查專案在磁碟下最多 14 層（worktree 在下兩層），每次派工前再檢查每個要掛的東西；太深就不開工、不派工，說要把專案移到淺一點的地方。其他系統沒有這個限制，不檢查。
+- **真的跑過的測試**（要真的登入，CI 不跑）：`AWKIT_REAL_CONTAINERS=codex`（或 `claude-code`，逗號分隔）時，`TestRealResolveInAContainer`（`internal/engine`）讓真的解衝突者在容器裡解一個本機 git 遠端上的衝突，`TestRealHookInAContainer`（`internal/sandbox`）讓容器裡真的 Claude Code 去讀 `.netrc`，確認 hook 經 proxy 回主機被擋、判定有記。都不連 GitHub；要先為 Go 1.22 的專案 `awkit image build`。
 
 ### 5.9 指令通道
 

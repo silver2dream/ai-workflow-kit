@@ -13,6 +13,10 @@ import (
 // Supports reports whether the claude CLI declares an option in its help.
 func Supports(option string) bool { return hasOption(helpTextFunc(), option) }
 
+// HasOption reports whether a help text of the claude CLI declares the
+// option: what Supports asks of this computer's CLI, of another's.
+func HasOption(help, option string) bool { return hasOption(help, option) }
+
 // Mentions reports whether the claude CLI's help names a word anywhere, as
 // it names the values an option takes ("dontAsk").
 func Mentions(word string) bool { return strings.Contains(helpTextFunc(), word) }
@@ -40,7 +44,13 @@ var versionNumber = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
 // AtLeast reports whether the claude CLI is this version or newer; false
 // when its version cannot be told.
 func AtLeast(major, minor, patch int) bool {
-	m := versionNumber.FindStringSubmatch(versionTextFunc())
+	return VersionAtLeast(versionTextFunc(), major, minor, patch)
+}
+
+// VersionAtLeast reports whether what `claude --version` said is this
+// version or newer; false when it says no version.
+func VersionAtLeast(version string, major, minor, patch int) bool {
+	m := versionNumber.FindStringSubmatch(version)
 	if m == nil {
 		return false
 	}
