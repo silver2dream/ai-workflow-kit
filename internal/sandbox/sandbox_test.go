@@ -225,7 +225,7 @@ func TestRunner_TheReviewer(t *testing.T) {
 		t.Fatalf("the authority is not mounted read only: %+v", c.Mounts)
 	}
 	gitMount := slices.IndexFunc(c.Mounts, func(m agent.Mount) bool { return m.Target == containerGit })
-	if gitMount < 0 || !c.Mounts[gitMount].ReadOnly || filepath.Clean(c.Mounts[gitMount].Source) != filepath.Clean(filepath.Join(repo, ".git")) {
+	if gitMount < 0 || !c.Mounts[gitMount].ReadOnly || !sameDir(t, c.Mounts[gitMount].Source, filepath.Join(repo, ".git")) {
 		t.Fatalf("the repository's .git: %+v", c.Mounts)
 	}
 	env := envOf(c)
@@ -362,6 +362,15 @@ func TestRunner_TooDeepOnWindows(t *testing.T) {
 	if _, err := New(t.Context(), Options{Root: deepRoot, Cfg: cfg, Docker: &fakeDocker{built: true}, Logins: logins(t, true)}); err == nil || !strings.Contains(err.Error(), "move the project to a folder at most 14") {
 		t.Fatalf("a project too deep: %v", err)
 	}
+}
+
+// sameDir says whether two paths name one folder: on Windows a temp folder
+// may be named in its short form (RUNNER~1) and git names it in its long.
+func sameDir(t *testing.T, a, b string) bool {
+	t.Helper()
+	x, errA := os.Stat(a)
+	y, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(x, y)
 }
 
 // relayPort is the port the relay docker was asked to start carries to.
