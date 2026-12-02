@@ -31,6 +31,9 @@ type GitHub interface {
 // Ticket is an issue as the engine reads it.
 type Ticket struct {
 	Number int
+	// Title is the issue's title, which the implementer's commit and pull
+	// request take.
+	Title  string
 	Body   string
 	Labels []string
 	Closed bool
@@ -58,8 +61,13 @@ func (g ghCLI) gh(ctx context.Context, args ...string) ([]byte, error) {
 	return ghutil.RunWithRetry(ctx, ghutil.DefaultRetryConfig(), "gh", args...)
 }
 
+// issueFields are the fields of an issue the engine asks gh for: all that
+// ghIssue reads.
+const issueFields = "number,title,body,labels,state"
+
 type ghIssue struct {
 	Number int    `json:"number"`
+	Title  string `json:"title"`
 	Body   string `json:"body"`
 	State  string `json:"state"`
 	Labels []struct {
@@ -68,7 +76,7 @@ type ghIssue struct {
 }
 
 func (i ghIssue) ticket() Ticket {
-	t := Ticket{Number: i.Number, Body: i.Body, Closed: strings.EqualFold(i.State, "closed")}
+	t := Ticket{Number: i.Number, Title: i.Title, Body: i.Body, Closed: strings.EqualFold(i.State, "closed")}
 	for _, l := range i.Labels {
 		t.Labels = append(t.Labels, l.Name)
 	}
@@ -76,7 +84,7 @@ func (i ghIssue) ticket() Ticket {
 }
 
 func (g ghCLI) Tickets(ctx context.Context) ([]Ticket, error) {
-	out, err := g.gh(ctx, "issue", "list", "--state", "open", "--label", g.task, "--limit", "500", "--json", "number,body,labels,state")
+	out, err := g.gh(ctx, "issue", "list", "--state", "open", "--label", g.task, "--limit", "500", "--json", issueFields)
 	if err != nil {
 		return nil, fmt.Errorf("the tickets could not be listed: %w", err)
 	}
@@ -92,7 +100,7 @@ func (g ghCLI) Tickets(ctx context.Context) ([]Ticket, error) {
 }
 
 func (g ghCLI) Ticket(ctx context.Context, issue int) (Ticket, error) {
-	out, err := g.gh(ctx, "issue", "view", strconv.Itoa(issue), "--json", "number,body,labels,state")
+	out, err := g.gh(ctx, "issue", "view", strconv.Itoa(issue), "--json", issueFields)
 	if err != nil {
 		return Ticket{}, fmt.Errorf("issue #%d could not be read: %w", issue, err)
 	}

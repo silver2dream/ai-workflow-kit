@@ -903,6 +903,24 @@
 - 突變測試。
 - 測試專案上實跑一張票，Codex 在容器裡寫（要先問）。
 
+實作（3.3c）：
+
+- **共用 Worker 的那一層**：`internal/worker/implementer.go`，只把 Worker 原有的函式包出來，Worker 自己的流程不動。
+  - `TargetOf`：repo、分支、PR 的 base、驗證指令。
+  - `Target.Worktree`。
+  - `GatherImplementerInputs`：審查意見、PR 逐行意見、教訓、程式碼地圖、審查統計。
+  - `StageChanges`、`HoldToScope`、`RecordDiffSignals`、`PRTitle`、`CreateOrFindPR`。
+- **步驟本身**：`internal/engine/implementer.go` 的 `ImplementStep`，與審查、解衝突同一種寫法。
+  - 指示在 `implement_instructions.md`；答案的 schema 是 `implementSchema`。
+  - engine 的 `Ticket` 多讀 issue 的標題，給 commit 與 PR 用。
+- **上一次沒過的原因**：存在 `.ai/state/engine/runs/<issue>/feedback.md`，下一次派工以 agent 等級交給實作者；交出改動或「不用改」時刪掉。
+- **失敗次數**：看線上的計數（`attempts.failures`），上限與 Worker 相同（`worker.DefaultMaxRetries`，3 次）。
+- **時間**：
+  - 實作者的時間是 `timeouts.codex_minutes`（角色上限 240 分鐘）。
+  - 驗證指令的時間是 `timeouts.verify_minutes`，與 engine 其他的測試相同。
+- **repo 的子資料夾**：directory 與 submodule 的驗證在 repo 的資料夾裡跑。容器裡是 `cd <資料夾> && <指令>`，掛的還是整個 worktree（git 要 `.git`）。
+- **與 Worker 相同、沿用下來的限制**：submodule 型 repo 的密鑰檢查只看父 repo 的 diff（Worker 也是），submodule 裡的改動不經過它；`paths` 的範圍檢查也不套用在 submodule 上（Worker 也是）。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。

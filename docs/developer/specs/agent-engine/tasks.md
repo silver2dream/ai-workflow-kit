@@ -369,6 +369,12 @@
     - agent 與驗證容器共用一套 `docker run` 參數（`container.RunArgs`）
     - 過渡期限制寫進設計與使用者文件：Worker 還在主機上，`node_modules`、`.venv` 是主機系統的，Linux 容器裡的原生模組可能載入失敗
     - 實測：不需登入的真實驗證容器（Go 模組經 proxy、快取、失敗）；測試專案 #54 端到端（審查前的測試在驗證容器、合併、快取刪掉）
+  - 3.3c：細節在 `design.md` §5.8 的「設計（3.3c、3.3d）」與「實作（3.3c）」。原本沒寫清楚、這次定下的：
+    - 先在容器模式用（明寫才開），主機模式與主控照舊用 Worker，3.3d 才換
+    - Worker 的零件以 `internal/worker/implementer.go` 共用（repo 與分支、prompt 的材料、範圍／受保護檔／密鑰檢查、commit 訊息、開 PR），兩邊寫票一樣
+    - 實作者答 `cannot`（工單本身做不到）直接轉人，不重試；檢查與驗證沒過的原因與輸出交給下一次
+    - 派工時由 engine 掛 `in-progress`（Worker 原本自己掛）
+    - 拿掉 Worker 在 issue 上的開始／完成留言；`codex.full_auto`、`claude_code.max_turns`、`dangerously_skip_permissions` 在容器模式不適用
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

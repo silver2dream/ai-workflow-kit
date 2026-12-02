@@ -89,13 +89,21 @@ func TestNew_InContainers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	for name, runner := range map[string]AgentRunner{"reviewer": e.made.review.Agents, "resolver": e.made.resolve.Agents} {
+	// The implementer is the engine's (3.3c): the Worker runs on this
+	// computer, and is not used in container mode.
+	if e.made.implement == nil || !e.ownImplementer {
+		t.Fatal("in container mode the Worker writes the tickets")
+	}
+	for name, runner := range map[string]AgentRunner{"implementer": e.made.implement.Agents, "reviewer": e.made.review.Agents, "resolver": e.made.resolve.Agents} {
 		if _, ok := runner.(*sandbox.Runner); !ok {
 			t.Errorf("the %s does not run in a container: %T", name, runner)
 		}
 	}
-	if !strings.Contains(log.String(), "the Worker still runs on this computer") {
-		t.Errorf("the log does not say the Worker runs on this computer: %s", log.String())
+	if e.made.implement.Profile.Role != agent.Implementer || e.made.implement.Verify == nil || e.made.implement.Spent == nil {
+		t.Errorf("the implementer step: %+v", e.made.implement)
+	}
+	if !strings.Contains(log.String(), "the implementer, the reviewer, the resolver and the engine's tests run in containers") {
+		t.Errorf("the log does not say what runs in containers: %s", log.String())
 	}
 
 	// The engine's tests, the review's and the merge queue's, run in the
@@ -119,6 +127,16 @@ func TestNew_InContainers(t *testing.T) {
 		said := d.said()[before:]
 		if run.Err != nil || run.Command != "go test ./... -v" || !strings.Contains(said, "sh -c go test ./... -v") || !strings.Contains(said, "awkit-verify-") || !strings.Contains(said, "volume create") {
 			t.Errorf("the %s's tests: %+v\n%s", name, run, said)
+		}
+	}
+	// The implementer's checks run there too, in the folder of the ticket's
+	// repo in the worktree.
+	for dir, want := range map[string]string{".": "sh -c go vet ./...", "services/back end": "sh -c cd 'services/back end' && go vet ./..."} {
+		before := len(d.said())
+		out, err := e2.made.implement.Verify(t.Context(), 7, t.TempDir(), dir, "go vet ./...")
+		said := d.said()[before:]
+		if err != nil || !strings.Contains(said, want) || !strings.Contains(said, "awkit-verify-") {
+			t.Errorf("the implementer's check in %q: %v %q\n%s", dir, err, out, said)
 		}
 	}
 	// Tests that run out of time say so, as on this computer.
@@ -146,6 +164,9 @@ func TestNew_InContainers(t *testing.T) {
 	defer e.Journal.Close()
 	if _, ok := e.made.review.Agents.(*agent.Runner); !ok {
 		t.Errorf("the reviewer of a host project: %T", e.made.review.Agents)
+	}
+	if e.made.implement != nil || e.ownImplementer {
+		t.Error("a host project's tickets are written by the engine's implementer before 3.3d")
 	}
 }
 

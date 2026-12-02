@@ -119,13 +119,18 @@ type Engine struct {
 	// made are the steps New made: each tells the engine what its agents
 	// used.
 	made struct {
-		work    *WorkerSteps
-		review  *ReviewStep
-		resolve *ResolveStep
-		merge   *MergeStep
+		work      *WorkerSteps
+		review    *ReviewStep
+		resolve   *ResolveStep
+		merge     *MergeStep
+		implement *ImplementStep
 	}
 	// sandbox is the containers of the agents, with isolation: container.
 	sandbox *sandbox.Sandbox
+	// ownImplementer says the engine's implementer writes the tickets
+	// (ImplementStep), not the Worker: the engine projects a dispatch
+	// itself, which the Worker does on its own.
+	ownImplementer bool
 }
 
 // newSandbox makes the containers of a project's agents; a test makes its
@@ -210,7 +215,7 @@ func New(opts Options) (*Engine, error) {
 		} else if len(swept) > 0 {
 			fmt.Fprintf(log, "[engine] removed %d cache volume(s) of lanes that ended\n", len(swept))
 		}
-		fmt.Fprintf(log, "[engine] the reviewer, the resolver and the engine's tests run in containers of %s; the Worker still runs on this computer (task 3.3c)\n", box.Image())
+		fmt.Fprintf(log, "[engine] the implementer, the reviewer, the resolver and the engine's tests run in containers of %s\n", box.Image())
 	}
 	review := &ReviewStep{Root: opts.Root, Agents: runner, Profile: reviewer}
 	resolve := &ResolveStep{Root: opts.Root, Agents: runner, Profile: resolver}
@@ -232,6 +237,15 @@ func New(opts Options) (*Engine, error) {
 	// What each run of an agent uses is told to the engine as it ends.
 	work.Spent, work.Backend, review.Spent, resolve.Spent = e.spend, worker.Backend, e.spend, e.spend
 	e.made.work, e.made.review, e.made.resolve, e.made.merge = work, review, resolve, merge
+	if box != nil {
+		// In containers the engine's implementer writes the tickets: the
+		// Worker runs on this computer (design.md §5.8, 3.3c).
+		profile := worker
+		profile.Minutes = cfg.Timeouts.CodexMinutes
+		implement := &ImplementStep{Root: opts.Root, GitHub: gh, Agents: runner, Profile: profile, Log: log, Verify: containerVerify(box), Spent: e.spend}
+		e.Implement, e.Check, e.ownImplementer = implement.Implement, implement.Check, true
+		e.made.implement = implement
+	}
 	if opts.Shadow {
 		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}
@@ -924,7 +938,11 @@ func (e *Engine) toImplement(ctx context.Context, d *analyzer.Decision) (*Lane, 
 	if l.State != Ready && l.State != Rework {
 		return nil, fmt.Errorf("lane #%d is %s: the analyzer picked it as a ticket to write", l.Issue, l.State)
 	}
-	return e.dispatched(l)
+	l, err = e.dispatched(l)
+	if err == nil && e.ownImplementer {
+		e.project(ctx, *l)
+	}
+	return l, err
 }
 
 // implemented has the Worker write a ticket it was dispatched.
