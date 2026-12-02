@@ -397,6 +397,14 @@ func SubmitReview(ctx context.Context, opts SubmitReviewOptions) (result *Submit
 			return &SubmitReviewResult{Result: "merged", Next: NextMerged}, nil
 		}
 
+		// Checks that did not run because the pull request conflicts with,
+		// or is behind, its base: it is resolved, then reviewed again.
+		if opts.CIStatus == "unknown" {
+			if state := opts.publisher().MergeState(ctx, opts.PRNumber); state == "DIRTY" || state == "BEHIND" {
+				return conflictBeforeChecks(ctx, opts, state), nil
+			}
+		}
+
 		// CI not passed - treat as changes_requested so Worker fixes CI issues
 		// Use review-failed label (not ai-task) to avoid infinite dispatch loop
 		ciReason := "CI failed"
@@ -554,6 +562,32 @@ AWK 不會核准或合併一份沒有留下紀錄的審查。請看過這個 PR 
 		fmt.Fprintf(os.Stderr, "[REVIEW] warning: failed to post issue comment: %v\n", err)
 	}
 	return &SubmitReviewResult{Result: "review_blocked", Reason: blocked.Error(), Next: NextNeedsYou, NeedsYou: NeedsYouGuardOutput}
+}
+
+// conflictBeforeChecks is the result of a review whose pull request's checks
+// did not run because it conflicts with its base (DIRTY) or is behind it
+// (BEHIND): GitHub runs no CI on a pull request it cannot merge, so another
+// review would find its CI unknown again, as often as a review is tried. It
+// is resolved first, and reviewed again after.
+func conflictBeforeChecks(ctx context.Context, opts SubmitReviewOptions, mergeState string) *SubmitReviewResult {
+	label, next, what := "merge-conflict", NextResolveConflict, "與 base 衝突，AWK 會先解衝突"
+	if mergeState == "BEHIND" {
+		label, next, what = "needs-rebase", NextResolveRebase, "落後 base，AWK 會先把它接到 base 上"
+	}
+	fmt.Fprintf(os.Stderr, "[REVIEW] CI status unknown and mergeStateStatus=%s: PR #%d is resolved before it is reviewed again\n", mergeState, opts.PRNumber)
+	message := fmt.Sprintf(`## AWK Review: CI 沒有跑
+
+PR: #%d
+mergeStateStatus: `+"`%s`"+`
+
+這個 PR %s，再重新審查。GitHub 不會在不能合併的 PR 上跑 CI，所以現在重審只會再得到「CI 狀態不明」。`, opts.PRNumber, mergeState, what)
+	if err := opts.publisher().Labels(ctx, opts.IssueNumber, []string{label}, []string{"pr-ready"}); err != nil {
+		fmt.Fprintf(os.Stderr, "[REVIEW] warning: failed to edit issue labels: %v\n", err)
+	}
+	if err := opts.publisher().CommentIssue(ctx, opts.IssueNumber, message); err != nil {
+		fmt.Fprintf(os.Stderr, "[REVIEW] warning: failed to post issue comment: %v\n", err)
+	}
+	return &SubmitReviewResult{Result: "conflicting", Reason: "its checks did not run: mergeStateStatus " + mergeState, Next: next}
 }
 
 func handleMergeFailure(ctx context.Context, opts SubmitReviewOptions, sessionID string, mergeErr error) (*SubmitReviewResult, error) {

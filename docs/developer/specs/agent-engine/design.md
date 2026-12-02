@@ -106,6 +106,9 @@
 - **analyzer 自己留著的部分**：挑下一張票（依賴、不能用的票、PR 已合併但票沒關的、關了卻沒落地的要重開、限定一張工單的執行）與「全部完成」的判斷都在 GitHub 上，不在線上；engine 直接用，不另寫一份。為此把 `Decide` 拆成 `Precheck`、讀標籤的那段、`NextTicket`，行為不變。
 - **實作者**：P1 沿用 worker（`worker.DispatchWorker`／`CheckResult`，派工前先 `reviewer.LearnBeforeDispatch`，與 `awkit dispatch-worker` 相同）。worker 照舊自己改標籤與留言，那些標籤就是線的投影，所以之後的投影不再改動。worker 的結果對到線：成功 → 審查；沒有改動 → 完成；失敗 → 重做，失敗次數到上限 → 轉人（`worker_failed`）；被防護擋下 → 轉人（`guard_blocked` 或 `guard_output`，看 worker 結果的階段）。實作者改走 agent runtime 放到 P3（任務 3.3）。
   - **派工那一步不投影**：`ready`／`rework` → `implementing` 只寫事件，不改標籤。`in-progress` 由 worker 自己加；派工時工單已經有 `in-progress`，worker 會當成別的 worker 正在做，什麼都不做就回 `in_progress`（結束時還會拿掉標籤）。1.6 第一次實跑就卡在這裡：engine 先投影了 `in-progress`，worker 什麼都沒做，engine 等它的結果等了 8 小時。
+  - **沒有新改動，但分支已經有開著的 PR**（2026-12-02 修正，3.3a 實跑發現）：Worker 回 `success`、帶那個 PR，不是 `success_no_changes`，也不關票。PR 就是它的改動，線回到審查。原本 Worker 會說「不用改」並關掉 issue，PR 留著沒合併；主控與 engine 都會這樣。分支上沒有比 base 多的 commit 時，才是真的不用改。
+  - **Worker 回「需要解衝突」**（`needs_conflict_resolution`，2026-12-02 修正，3.3a 之後的實跑發現）：Worker 派工時發現 PR 與 base 衝突、rebase 不過去，就回這個（主控收到會叫 conflict-resolver）。engine 原本當成 Worker 失敗、再派 Worker；Worker 這次自己解，解不掉又失敗，兩種結果輪流，一直重跑 Codex。改成 → `resolving`（`conflicting`，解的是 `conflict`），由解衝突者處理；PR 不知道是哪一個時才照失敗處理。
+  - **失敗的上限也看線自己的計數**（同上）：engine 原本只看 Worker 自己的失敗計數檔，而上面兩種結果都不會讓它增加，實跑時失敗 7 次（上限 3）還在重派。現在 Worker 的計數或線上記的失敗次數（`attempts.failures`，這次算進去）任一個到上限就轉人（`worker_failed`）。
   - **沒有結果時看工單**：`check_result` 回 `not_found`（或結果讀不了）時，engine 讀工單的標籤：沒有 `in-progress` 表示沒有 worker 在做（worker 沒留結果就結束時會拿掉標籤）→ `rework`（`implement_failed`），再派一次，與 analyzer 看到只有工作標籤時一樣；有 `in-progress`，但線進入 `implementing` 已經超過 worker 的時限再加 15 分鐘 → `needs_you`（新的 why `worker_lost`），engine 留言說明，投影拿掉 `in-progress`。主控在後一種情況會一直等（analyzer 看到 `in-progress` 就回 `check_result`），1.7 比對時列為已知差異。
 - **匯入**：開始時把每張還沒有線的開著的工單，依標籤（`Infer`）建成線（新原因 `imported`，可以從標籤所在的任何狀態開始），PR 編號照 analyzer 找。主控跑到一半的專案可以接著跑。
 - **投影與告知**：每個轉換都寫事件，再把工單的標籤改成線的投影（§6）。線轉 `needs_you` 而產生它的那一步沒有留言（engine 自己的上限、審查步驟的 `guard_blocked`／`agent_refused`、解衝突步驟的一切）時，engine 在 issue 留言說為什麼、要移除哪個標籤；worker 與 `SubmitReview` 已經留言的不重複。
@@ -124,6 +127,7 @@
   - 沒有線的工單依標籤匯入（主控跑過的專案、執行中新開的票）；
   - 已經結束的線，工單又以工作標籤開著 → `ready`（`reopened`）；
   - 等人的線，人拿掉了 `needs-human-review`／`worker-failed` → 依標籤回到 `ready`（有 PR 的回 `rework`）、`reviewing` 或 `resolving`（`released`）；
+    - 2026-12-02 修正（3.3a 實跑發現）：只剩工作標籤時（等人的線投影出來的就是這樣），改成依它等人的原因回到停下的那一步，與 `resume` 相同（§5.9 的 `resume`）。原本一律回 `rework`：審查沒做成而等人的線，被送回執行者重寫。
   - 人在線上加了 `needs-human-review` → `needs_you`（`person`），不另外留言。P1 為了與主控等同，整輪停下；P2（2.4）改成只停那條線（§6）；
   - 人關了工單：工作已知落地（`analyzer.KnownLanded`）→ `merged`（新原因 `landed`，可以從任何進行中的狀態來）；否則 → `cancelled`；工單拿掉了工作標籤 → `cancelled`。
 - `Import` 併進 `Reconcile`。
@@ -387,7 +391,9 @@
   - 給 reviewer 的：指示（`review_instructions.md`，含專案的核准分數與該語言測試名稱的寫法）、工單（owner）、專案裡適用於這次改動的檔案的規則（repo；從專案讀，不從 worktree 讀，改動自己改的規則不算數）、commit 標題與 diff（agent）、engine 跑測試的結論（system）、測試印出來的內容（引用了受審的程式碼印出的東西，所以降到 agent）、維護者在 PR 上的意見（owner）、審查的教訓（agent）。
   - 答案的 schema 每個欄位都必填、不允許其他欄位（Codex 的嚴格模式也收）；schema 說不出的（實作描述至少 20 字、非 meta 的條目要有測試與斷言）由 `ParseStructuredReview` 檢查，不過就帶著原因重問，次數依角色設定的 `SchemaRetries`。
   - 每次審查的檔案在 `runs/<issue>/<seq>/`，`seq` 是讓線進入 `reviewing` 的那個轉換在事件日誌裡的序號；每問一次 reviewer 是底下的 `reviewer-<n>/`。
-  - 結果：`Next` 依序對到 `merged`、`rework`、`review_retry`、`resolving`（`conflict`／`rebase`）、`needs_you`（`merge_blocked`、`needs_human_review`、`guard_output`）；不認得的一律 `needs_you`。reviewer 沒跑完（逾時、失敗、預算、schema）→ `review_retry`；後端達不到角色設定而沒執行 → `needs_you`（`agent_refused`）；輸入檢查擋下 → `needs_you`（`guard_blocked`），reviewer 不會拿到那些內容；reviewer 回報可疑的資料區塊 → 記 flag 判定，審查照常。
+  - 結果：`Next` 依序對到 `merged`、`rework`、`review_retry`、`resolving`（`conflict`／`rebase`）、`needs_you`（`merge_blocked`、`needs_human_review`、`guard_output`）；不認得的一律 `needs_you`。
+  - CI 狀態不明、而 PR 與 base 衝突（GitHub 的合併狀態 `DIRTY`）或落後（`BEHIND`）：送去解衝突（`resolve_conflict`／`resolve_rebase`），不重審（2026-12-02 修正，3.3a 實跑發現）。PR 衝突時 GitHub 不跑 CI，重審只會再得到「CI 狀態不明」，試到上限就轉人。engine 審查前雖然先問 PR 衝不衝突，但 PR 剛開時 GitHub 常常還沒算好（`UNKNOWN`），重審前也不再問，所以在審查的判斷這裡補。主控與 engine 共用這段判斷。
+    - 實跑時這段起初沒生效：gh 2.106（2026-11-25）起，`gh pr view` 會在 standard error 加一段 `hint:`，而 awkit 呼叫 gh 的共用函式（`ghutil.RunWithRetry`）把 standard output 與 standard error 混在一起讀，讀到的合併狀態是 `DIRTY` 加上那段提示。改成成功時只讀 standard output，失敗時兩者都給（錯誤訊息要用）。其他直接呼叫 gh 的地方本來就只讀 standard output。reviewer 沒跑完（逾時、失敗、預算、schema）→ `review_retry`；後端達不到角色設定而沒執行 → `needs_you`（`agent_refused`）；輸入檢查擋下 → `needs_you`（`guard_blocked`），reviewer 不會拿到那些內容；reviewer 回報可疑的資料區塊 → 記 flag 判定，審查照常。
   - 審查的留言被對外檢查擋下時（兩條路都一樣）：不核准、不合併，票轉人並說明原因，判定記在那張工單下。
   - engine 的 `Publisher`（`EnginePublisher`）就是主控的，只是不改標籤。P1 的合併仍由它在 `SubmitReview` 裡做（engine 直接合併）；2.3 起 engine 的審查以 `Queue` 交給合併佇列（§5.4）。
 - 解衝突：engine 在 rebase 停住的 worktree 啟動 resolver → 拿到 `{result: RESOLVED|TOO_COMPLEX|FAILED, files, reason}` → engine 檢查沒有衝突標記、改動只在衝突檔案、驗證通過 → 繼續 rebase、push。現在由主控用 `gh issue edit` 改標籤的步驟（`references/conflict-resolution.md`）改由 engine 做。
@@ -776,6 +782,7 @@
 - **Docker Desktop 掛不了太深的資料夾**（2026-12-02 實跑發現，Docker Desktop 29.4.2、WSL2 後端）：
   - 審查者第一次在容器裡跑，Claude Code 說「讀不了設定檔」。原因是掛進去的資料夾一讀就是 I/O error：Windows 上的資料夾在磁碟下超過 16 層，Docker Desktop 就掛不起來（16 層可以、17 層不行，和路徑長度無關；從淺的路徑做 junction 指過去也一樣）。
   - 執行檔案的資料夾在專案狀態裡（`.ai/state/engine/runs/<issue>/<seq>/<角色>-<n>`），一般專案就超過 16 層。所以容器模式下，執行檔案放在系統暫存區一個自己的資料夾（`awkit-run-*`），掛那個；跑完把裡面的資料夾與一般檔案複製回原本的地方（不跟符號連結、每個檔最多 64 MiB），再刪掉。
+    - 沒能複製的檔案記在執行紀錄的 `unkept`（2026-12-02 補，CodeQL 在 #316 指出寫入的檔案關閉時的錯誤沒處理）：寫入或關檔失敗時，留下的半個檔會刪掉，不讓殘缺的檔冒充紀錄。這只影響留存的紀錄，agent 的答案在複製之前就讀好了。
   - worktree 與 `.git` 不能搬：Windows 上 engine 啟動時檢查專案在磁碟下最多 14 層（worktree 在下兩層），每次派工前再檢查每個要掛的東西；太深就不開工、不派工，說要把專案移到淺一點的地方。其他系統沒有這個限制，不檢查。
 - **真的跑過的測試**（要真的登入，CI 不跑）：`AWKIT_REAL_CONTAINERS=codex`（或 `claude-code`，逗號分隔）時，`TestRealResolveInAContainer`（`internal/engine`）讓真的解衝突者在容器裡解一個本機 git 遠端上的衝突，`TestRealHookInAContainer`（`internal/sandbox`）讓容器裡真的 Claude Code 去讀 `.netrc`，確認 hook 經 proxy 回主機被擋、判定有記。都不連 GitHub；要先為 Go 1.22 的專案 `awkit image build`。
 
@@ -809,7 +816,13 @@
     - 投影照 §6：標籤是暫停前那個狀態的，另在 issue 留言說誰暫停的、怎麼接著做。
   - `resume`：
     - 暫停的線回到暫停前的狀態（`resumed`），issue 上留一行說接著做了。
-    - 也接 `needs_you` 的線：與人在 GitHub 上拿掉標籤相同（1.6c 的 `released`），有 PR 的回 `rework`，沒有的回 `ready`，次數不歸零。這樣工作台與 CLI 不必叫人去 GitHub 拿掉標籤。
+    - 也接 `needs_you` 的線：與人在 GitHub 上拿掉標籤相同（1.6c 的 `released`）。這樣工作台與 CLI 不必叫人去 GitHub 拿掉標籤。
+    - 回到哪一步，依它等人的原因（2026-12-02 修正，3.3a 實跑發現；原本有 PR 的一律回 `rework`，沒有的回 `ready`，次數不歸零）：
+      - 審查試到上限（`review_max_retries`）→ `reviewing`，審查次數歸零。
+      - 解衝突試到上限（`conflict_max_retries`）→ `resolving`（原本要解的那一種），解衝突次數歸零。
+      - GitHub 不讓合併（`merge_blocked`）、CI 沒開始或沒結束（`checks_stuck`）→ `reviewing`：重審後再進合併佇列（等人的線不能直接回佇列）。
+      - 其他原因：有 PR 的回 `rework`，沒有的回 `ready`，次數不歸零。
+      - 為什麼：實跑時一張「審查沒做成」的票被送回執行者，執行者沒東西要改，就把票關了，PR 卻沒合併。人放行的是「停下的那一步」，不是「從頭寫」；次數歸零是因為人看過了、要它再試（與暫停的 `too_many_rounds` 相同）。
     - 步驟還沒停下、暫停還沒生效時收到接著做：取消暫停。步驟停下後，線照樣回到這一步開始前的狀態，接著再做。
   - `cancel`：取消一條線，正在跑的步驟馬上停（與暫停相同）。線轉 `cancelled`，投影照 §6 拿掉工作標籤與狀態標籤（不再是工單）。issue 上留言說誰取消的、要再做就把工作標籤加回去；PR 不關，留給人決定。
   - `note`：補一段說明（`lanenote`，種類 `note`，最多 4000 字），不動線。下一次派工時交給執行者（2.5a 起，執行者每次派工都拿到這張工單主人的說明），審查時交給審查者。

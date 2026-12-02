@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -169,39 +171,55 @@ const keptFileBytes = 64 << 20
 // keepFiles copies a container's run files into the run's folder, after its
 // containers are gone: folders and regular files only, nothing a link names
 // (a link the container made would name this computer's files here), and
-// at most keptFileBytes of each.
-func keepFiles(from, to string) {
+// at most keptFileBytes of each. It goes on past a file it cannot keep, and
+// says which it could not.
+func keepFiles(from, to string) error {
+	var failed []error
 	filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		rel, err := filepath.Rel(from, path)
-		if err != nil {
+		rel, relErr := filepath.Rel(from, path)
+		if err != nil || relErr != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", rel, errors.Join(err, relErr)))
 			return nil
 		}
 		target := filepath.Join(to, rel)
 		switch {
 		case d.IsDir():
-			os.MkdirAll(target, 0o755)
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				failed = append(failed, fmt.Errorf("%s: %w", rel, err))
+				return filepath.SkipDir
+			}
 		case d.Type().IsRegular():
-			copyFile(path, target)
+			if err := copyFile(path, target); err != nil {
+				failed = append(failed, fmt.Errorf("%s: %w", rel, err))
+			}
 		}
 		return nil
 	})
+	return errors.Join(failed...)
 }
 
-func copyFile(from, to string) {
+// copyFile copies a file, at most keptFileBytes of it. A copy that was not
+// all written, its close included, is removed: a part of a file is not kept
+// as the file.
+func copyFile(from, to string) error {
 	in, err := os.Open(from)
 	if err != nil {
-		return
+		return err
 	}
 	defer in.Close()
 	out, err := os.OpenFile(to, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
-		return
+		return err
 	}
-	defer out.Close()
-	io.Copy(out, io.LimitReader(in, keptFileBytes))
+	_, err = io.Copy(out, io.LimitReader(in, keptFileBytes))
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(to)
+		return err
+	}
+	return nil
 }
 
 // removeContainer removes a run's container, which docker run's --rm does

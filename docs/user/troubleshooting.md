@@ -88,6 +88,12 @@ gh issue edit 42 --remove-label needs-human-review
 awkit run
 ```
 
+票會從停下的那一步接著做，不會從頭重寫：
+- **審查重來到上限**：再審一次，重來的次數從頭算。
+- **衝突解不掉**：再解一次，次數也從頭算。
+- **GitHub 不讓合併、或 CI 沒開始也沒結束**：重新審查，通過後再進合併佇列。
+- **其他情況**：交回執行者。執行者看了沒有要改的、而 pull request 已經有它的改動時，那個 pull request 就送回審查，票不會被關掉。
+
 ### 等你核可（高風險的改動）
 
 審查通過的 pull request，如果工單寫了 `risk: high` 或 `release: true`，或改到 migration、CI 與建置、相依套件、認證與密碼學相關的路徑、刪掉很多檔案，或符合你在 `guardrails.high_risk.paths` 加的路徑，就不會直接合併，而是等你核可（完整的規則見[設定](configuration.md#guardrails)）。issue 上的留言寫出是哪條規則、哪些檔案；`awkit status` 的 `Lanes` 也寫著。

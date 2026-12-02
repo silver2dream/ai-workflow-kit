@@ -267,6 +267,9 @@ var edges = []edge{
 	{Implementing, Completed, CauseNoChanges},
 	{Implementing, Rework, CauseImplementFail},
 	{Implementing, Resolving, CauseResolveFailed},
+	// The Worker found the pull request in conflict with its base, and could
+	// not rebase it: the resolver resolves it.
+	{Implementing, Resolving, CauseConflicting},
 	// A person stopped the Worker, or the resolver: the ticket is written,
 	// or the pull request resolved, again.
 	{Implementing, Rework, CauseInterrupted},
@@ -451,6 +454,15 @@ func Apply(lane *Lane, t Transition) (*Lane, error) {
 		// round as often again.
 		if lane.Why == WhyRounds {
 			next.Attempts.Rounds = 0
+		}
+	case CauseReleased:
+		// A person looked at a review or a resolution that was tried as
+		// often as it may be, and let it go on: it is tried as often again.
+		switch lane.Why {
+		case WhyReviewMaxRetries:
+			next.Attempts.Reviews = 0
+		case WhyConflictRetries:
+			next.Attempts.Conflicts = 0
 		}
 	case CauseConflicting:
 		if t.Resolve != ResolveRebase {

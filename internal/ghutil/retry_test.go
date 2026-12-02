@@ -1,7 +1,13 @@
 package ghutil
 
 import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestIsRetryable_NonRetryableErrors(t *testing.T) {
@@ -183,5 +189,27 @@ func TestDefaultRetryConfig(t *testing.T) {
 	}
 	if cfg.MaxDelay != 30*1e9 { // 30 seconds in nanoseconds
 		t.Errorf("MaxDelay = %v, want 30s", cfg.MaxDelay)
+	}
+}
+
+// What a command says on standard error is not its answer: gh 2.106 adds a
+// hint there to `gh pr view`. A command that fails gives it, for the error,
+// and a refusal there is not tried again.
+func TestRunWithRetry_TheAnswerIsStandardOutput(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh on the PATH")
+	}
+	cfg := RetryConfig{MaxAttempts: 3, BaseDelay: time.Millisecond, MaxDelay: 5 * time.Millisecond}
+	out, err := RunWithRetry(context.Background(), cfg, "sh", "-c", `echo DIRTY; echo "hint: if you need to wait for this pull request, use gh event listen" >&2`)
+	if err != nil || string(out) != "DIRTY\n" {
+		t.Fatalf("the answer: %q, %v", out, err)
+	}
+	counter := filepath.Join(t.TempDir(), "attempts")
+	out, err = RunWithRetry(context.Background(), cfg, "sh", "-c", `echo x >> "`+filepath.ToSlash(counter)+`"; echo partial; echo "HTTP 404: Not Found" >&2; exit 1`)
+	if err == nil || !strings.Contains(string(out), "partial") || !strings.Contains(string(out), "HTTP 404: Not Found") {
+		t.Fatalf("a command that failed: %q, %v", out, err)
+	}
+	if data, _ := os.ReadFile(counter); strings.Count(string(data), "x") != 1 {
+		t.Fatalf("a refusal on standard error was tried again: %q", data)
 	}
 }

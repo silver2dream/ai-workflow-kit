@@ -801,6 +801,9 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 
 	consistencyStatus := "consistent"
 	submoduleState := &SubmoduleState{ConsistencyStatus: consistencyStatus}
+	// nothingNew: the Worker changed nothing, and the branch's open pull
+	// request is the ticket's change; it is pushed and reported as it is.
+	nothingNew := false
 
 	if repoType == "submodule" {
 		outside, err := CheckSubmoduleBoundary(ctx, wtDir, repoPath, meta.AllowParentChanges)
@@ -859,7 +862,8 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 		}
 		consistencyStatus = submoduleState.ConsistencyStatus
 	} else {
-		if err := runGit(ctx, wtDir, opts.GitTimeout, "diff", "--cached", "--quiet"); err == nil {
+		noneStaged := runGit(ctx, wtDir, opts.GitTimeout, "diff", "--cached", "--quiet") == nil
+		if noneStaged {
 			// No staged changes. This is a legitimate "nothing to do" ONLY if the
 			// worker actually ran to completion. If its output shows it was blocked
 			// from writing (read-only sandbox / denied approval), a zero diff is a
@@ -898,6 +902,17 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 				return result, fmt.Errorf("%s", result.Error)
 			}
 
+			// Nothing new, on a branch whose pull request is open and has
+			// what the base has not: that pull request is the ticket's change
+			// (a rework that needed none, a stopped ticket a person let go
+			// on). It goes back to review. Closing the ticket as needing no
+			// change would leave its work unmerged.
+			if prURL := openPRCarryingWork(ctx, wtDir, branch, prBase, opts.GitTimeout, opts.GHTimeout); prURL != "" {
+				logger.Log("nothing new to commit: the branch's open pull request %s is the change", prURL)
+				nothingNew = true
+			}
+		}
+		if noneStaged && !nothingNew {
 			// No staged changes - but if codex succeeded and tests passed, this is success_no_changes
 			// (task was completed without requiring code changes)
 			if trace != nil {
@@ -930,13 +945,15 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 			return result, nil
 		}
 
-		if err := runGit(ctx, wtDir, opts.GitTimeout, "commit", "-m", commitMsg); err != nil {
-			runErr = err
-			result.Error = err.Error()
-			if trace != nil {
-				_ = trace.StepEnd("failed", "git commit failed", nil)
+		if !nothingNew {
+			if err := runGit(ctx, wtDir, opts.GitTimeout, "commit", "-m", commitMsg); err != nil {
+				runErr = err
+				result.Error = err.Error()
+				if trace != nil {
+					_ = trace.StepEnd("failed", "git commit failed", nil)
+				}
+				return result, err
 			}
-			return result, err
 		}
 	}
 
@@ -1053,8 +1070,9 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 		_ = trace.StepEnd("success", "", nil)
 	}
 
-	// On retry attempts, reply to previous review comments to signal fixes
-	if attemptInfo.AttemptNumber > 1 {
+	// On retry attempts, reply to previous review comments to signal fixes;
+	// a Worker that changed nothing fixed nothing.
+	if attemptInfo.AttemptNumber > 1 && !nothingNew {
 		replyToReviewComments(ctx, prURL, opts.GHTimeout)
 	}
 

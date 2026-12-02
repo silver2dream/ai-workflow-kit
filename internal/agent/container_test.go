@@ -183,7 +183,9 @@ func TestKeepFiles(t *testing.T) {
 	secret := filepath.Join(t.TempDir(), "secret.txt")
 	os.WriteFile(secret, []byte("this computer's"), 0o644)
 	linked := os.Symlink(secret, filepath.Join(from, "try-1", "link.txt")) == nil
-	keepFiles(from, to)
+	if err := keepFiles(from, to); err != nil {
+		t.Fatal(err)
+	}
 	if data, err := os.ReadFile(filepath.Join(to, "try-1", "last-message.txt")); err != nil || string(data) != "done" {
 		t.Fatalf("the answer was not kept: %q, %v", data, err)
 	}
@@ -196,9 +198,54 @@ func TestKeepFiles(t *testing.T) {
 	f, _ := os.Create(big)
 	f.Truncate(keptFileBytes + 10)
 	f.Close()
-	keepFiles(from, to)
+	if err := keepFiles(from, to); err != nil {
+		t.Fatal(err)
+	}
 	if info, err := os.Stat(filepath.Join(to, "big.bin")); err != nil || info.Size() != keptFileBytes {
 		t.Fatalf("a big file: %v, %v", info, err)
+	}
+
+	// A file that cannot be kept is said, and the others are kept all the
+	// same.
+	again := t.TempDir()
+	os.MkdirAll(filepath.Join(again, "try-1", "last-message.txt"), 0o755)
+	err := keepFiles(from, again)
+	if err == nil || !strings.Contains(err.Error(), "last-message.txt") {
+		t.Fatalf("a file that could not be kept: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(again, "big.bin")); err != nil {
+		t.Fatalf("the others were not kept: %v", err)
+	}
+}
+
+// What a run's container left that could not be kept is on its record; the
+// run itself is not failed for it, its answer was read before.
+func TestRunner_InAContainer_WhatCouldNotBeKept(t *testing.T) {
+	r, dir := fake(t, fakeReply{Stdout: claudeJSON(map[string]any{"structured_output": map[string]any{"count": 4}})})
+	self, _ := os.Executable()
+	was := dockerProgram
+	dockerProgram = self
+	t.Cleanup(func() { dockerProgram = was })
+	t.Setenv("GO_AGENT_FAKE", "1")
+	t.Setenv("GO_AGENT_DIR", dir)
+	help := "--output-format --settings --setting-sources --tools --json-schema --strict-mcp-config --no-session-persistence dontAsk"
+	run := t.TempDir()
+	os.MkdirAll(filepath.Join(run, "try-1", "hook.js"), 0o755)
+	state := t.TempDir()
+	res := r.Run(t.Context(), Envelope{
+		Profile: Defaults(Reviewer, Profile{}), Dir: t.TempDir(), Prompt: "count", Schema: json.RawMessage(countSchema),
+		StateRoot: state, Issue: 12, RunDir: run,
+		Container: &Container{Image: "awkit-agent:t", Network: "net", Name: "awkit-agent-x", ReadOnly: true,
+			Facts: Facts{ClaudeHelp: strings.ReplaceAll(help, " ", "\n"), ClaudeVersion: "2.1.332"}},
+	})
+	if res.Status != StatusOK || !strings.Contains(res.Unkept, "hook.js") {
+		t.Fatalf("result %+v", res)
+	}
+	if record := readEvents(t, state); !strings.Contains(record, `"unkept":"`) || !strings.Contains(record, "hook.js") {
+		t.Fatalf("the record does not say what was not kept:\n%s", record)
+	}
+	if _, err := os.Stat(filepath.Join(run, "try-1", "claude-settings.json")); err != nil {
+		t.Fatalf("the files that could be kept were not: %v", err)
 	}
 }
 

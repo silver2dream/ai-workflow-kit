@@ -177,9 +177,29 @@ func (w *WorkerSteps) Implement(ctx context.Context, lane Lane) (Transition, err
 		return w.blocked(lane, out.Error), nil
 	case "in_progress":
 		return Transition{}, nil
+	case "needs_conflict_resolution":
+		return w.conflicting(lane, out.PRNumber), nil
 	default:
 		return w.failed(lane, fmt.Sprintf("the Worker ended %s: %s", out.Status, out.Error)), nil
 	}
+}
+
+// conflicting is a lane whose Worker found its pull request in conflict with
+// its base and could not rebase it: the resolver resolves it, as the
+// Principal's workflow hands it to its conflict-resolver. It is no failure
+// of the Worker's, and dispatching the Worker again meets the same conflict.
+// A lane whose pull request is not known fails as before: there is nothing
+// to resolve.
+func (w *WorkerSteps) conflicting(lane Lane, pr int) Transition {
+	if lane.PR != 0 {
+		pr = lane.PR
+	}
+	if pr == 0 {
+		return w.failed(lane, "the Worker found a conflict, and the pull request it is in is not known")
+	}
+	t := w.move(lane, Resolving, CauseConflicting, fmt.Sprintf("the Worker found PR #%d in conflict with its base", pr))
+	t.Resolve, t.PR = ResolveConflict, pr
+	return t
 }
 
 // Check reads the result of a lane's Worker that the engine did not see
@@ -212,6 +232,8 @@ func (w *WorkerSteps) Check(ctx context.Context, lane Lane) (Transition, error) 
 		return w.blocked(lane, out.Error), nil
 	case "failed_max_retries":
 		return w.workerFailed(lane, out.Error), nil
+	case "needs_conflict_resolution":
+		return w.conflicting(lane, 0), nil
 	case "not_found", "error":
 		return w.noResult(ctx, lane), nil
 	default: // failed, failed_will_retry, crashed, timeout
@@ -251,8 +273,14 @@ func (w *WorkerSteps) move(lane Lane, to State, cause Cause, note string) Transi
 
 // failed is a Worker that failed: done again, or, when it failed as often
 // as it may, handed to a person. The Worker counts its failures.
+// failed is a lane whose Worker failed: dispatched again, or handed to a
+// person once it failed as often as it may. The Worker counts its own
+// failures, but not every way it ends (a conflict it could not resolve, a
+// dispatch that did not start); the lane counts every failure the engine
+// saw. Either at the limit is the limit: a Worker that ends without counting
+// is not dispatched without end.
 func (w *WorkerSteps) failed(lane Lane, note string) Transition {
-	if w.failCount(w.Root, lane.Issue) >= w.MaxRetries {
+	if w.failCount(w.Root, lane.Issue) >= w.MaxRetries || lane.Attempts.Failures+1 >= w.MaxRetries {
 		return w.workerFailed(lane, note)
 	}
 	return w.move(lane, Rework, CauseImplementFail, note)
