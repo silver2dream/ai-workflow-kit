@@ -31,6 +31,18 @@ type Logins interface {
 	Login(ctx context.Context, name string) (Secret, error)
 }
 
+// loginHosts are the only hosts each login is ever put into. The rules name
+// the login of their host; the proxy checks it again where it puts the login
+// in, so a rule that named another host (a mistake, or a setting that went
+// too far) gets no login. CVE-2026-136998 in Docker Sandboxes was a proxy
+// that recorded the approved destinations of a login and never read them
+// where it put the login in.
+var loginHosts = map[string]string{
+	LoginAnthropic: "api.anthropic.com",
+	LoginOpenAI:    "api.openai.com",
+	LoginChatGPT:   "chatgpt.com",
+}
+
 // ErrNoLogin is what Logins answers for a backend nobody signed in to.
 var ErrNoLogin = errors.New("not signed in")
 

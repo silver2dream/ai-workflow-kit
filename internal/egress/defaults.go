@@ -21,23 +21,25 @@ var readOnly = []string{"GET", "HEAD"}
 
 // ClaudeRule is Claude Code's model API. Besides messages, Claude Code
 // signed in with a subscription asks on its own for its organization's
-// settings and policy limits (measured with 2.1.332): those are refused,
-// since settings from elsewhere would change what the role allows.
+// settings and policy limits, and for its account's profile (measured with
+// 2.1.332): those are refused, since settings from elsewhere would change
+// what the role allows, and the profile is not the dispatch's business.
 func ClaudeRule() Rule {
 	return Rule{
 		Host:       "api.anthropic.com",
 		Methods:    []string{"POST"},
 		Paths:      []string{"/v1/messages"},
-		Background: []string{"/api/claude_code"},
+		Background: []string{"/api/claude_code", "/api/oauth"},
 		Login:      LoginAnthropic,
 	}
 }
 
-// CodexChatGPTRule is Codex signed in with ChatGPT. Codex asks chatgpt.com
-// for its models and its account before it answers over a WebSocket, and
-// on its own for plugins and analytics (measured with 0.171). The paths it
-// cannot do without are settled with a real login (task 3.2b); the rest are
-// background.
+// CodexChatGPTRule is Codex signed in with ChatGPT. Measured with 0.172 and
+// a real login on 2026-12-02: Codex answers over a WebSocket on responses;
+// it cannot do without the check of its account's workspaces; it asks for
+// its models and retries when refused, so they are allowed (they are only
+// read); it works without its user settings, plugins, MCP and analytics,
+// which it asks for on its own and are background.
 func CodexChatGPTRule() Rule {
 	return Rule{
 		Host:    "chatgpt.com",
@@ -46,17 +48,22 @@ func CodexChatGPTRule() Rule {
 			"/backend-api/codex/responses",
 			"/backend-api/codex/models",
 			"/backend-api/wham/accounts/check",
-			"/backend-api/wham/settings/user",
 		},
 		Background: []string{
 			"/backend-api/ps",
 			"/backend-api/plugins",
 			"/backend-api/codex/analytics-events",
+			"/backend-api/wham/settings",
 		},
 		Login:     LoginChatGPT,
 		WebSocket: true,
 	}
 }
+
+// codexBackgroundHosts are hosts Codex reaches on its own: its experiments
+// (measured with 0.172), and the renewal of its login, which the CLI on the
+// host does instead.
+var codexBackgroundHosts = []string{"ab.chatgpt.com", "auth.openai.com"}
 
 // CodexAPIKeyRule is Codex with an OpenAI API key.
 func CodexAPIKeyRule() Rule {
@@ -113,6 +120,7 @@ func PolicyFor(s Spec) Policy {
 		} else {
 			p.Rules = append(p.Rules, CodexChatGPTRule())
 		}
+		p.BackgroundHosts = append(p.BackgroundHosts, codexBackgroundHosts...)
 	}
 	if s.Role == "implementer" || s.Role == RoleVerify {
 		for _, toolchain := range s.Toolchains {

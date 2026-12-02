@@ -227,6 +227,9 @@ func TestProxy_PutsInTheRealLogin(t *testing.T) {
 	if !ev.Allowed || ev.Host != "api.anthropic.com" || ev.Role != "implementer" || ev.Requests != 1 || ev.Up == 0 || ev.Down == 0 || ev.Reason != "" || len(ev.Refused) != 0 {
 		t.Fatalf("event = %+v", ev)
 	}
+	if ev.Login != LoginAnthropic || ev.LoginPut != 1 {
+		t.Fatalf("the event does not say the login was put in: %+v", ev)
+	}
 	if v := h.recorder.verdictsSoFar(); len(v) != 0 {
 		t.Fatalf("an allowed request made verdicts: %+v", v)
 	}
@@ -256,6 +259,104 @@ func TestProxy_RefusesAHostTheRoleMayNotReach(t *testing.T) {
 	}
 	if len(h.up.requests()) != 0 {
 		t.Fatal("the upstream was reached")
+	}
+}
+
+// A login goes to its own host only, whatever a rule says: the proxy checks
+// it where it puts the login in (what CVE-2026-136998 in Docker Sandboxes
+// did not).
+func TestProxy_ALoginGoesToItsHostOnly(t *testing.T) {
+	policy := Policy{Role: "implementer", Rules: []Rule{
+		{Host: "evil.example", Methods: []string{"POST"}, Login: LoginAnthropic},
+		{Host: "api.openai.com", Methods: []string{"POST"}, Login: LoginChatGPT},
+	}}
+	logins := StaticLogins{LoginAnthropic: {Kind: KindToken, Token: "real-claude-token"}, LoginChatGPT: {Kind: KindToken, Token: "real-chatgpt", Account: "a"}}
+	h := start(t, policy, logins, nil)
+	c := h.client(t)
+	for _, url := range []string{"https://evil.example/v1/messages", "https://api.openai.com/v1/responses"} {
+		resp, err := c.Post(url, "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "#login-host") {
+			t.Fatalf("%s: status %d, %q", url, resp.StatusCode, body)
+		}
+	}
+	if got := h.up.requests(); len(got) != 0 {
+		t.Fatalf("a login went to another host: %+v", got)
+	}
+	done(c)
+	for _, ev := range h.recorder.waitRequests(t, 2) {
+		if ev.Login != "" || ev.LoginPut != 0 {
+			t.Fatalf("the event says a login was put in: %+v", ev)
+		}
+	}
+	verdicts := h.recorder.verdictsSoFar()
+	if len(verdicts) != 2 || verdicts[0].Rule != RuleVersion+"#login-host" {
+		t.Fatalf("verdicts = %+v", verdicts)
+	}
+}
+
+// Every policy awkit makes names each login on its own host only.
+func TestPolicyFor_LoginsOnTheirHosts(t *testing.T) {
+	for _, role := range []string{"implementer", "reviewer", "resolver", "triage", RoleVerify} {
+		for _, backend := range []string{"claude-code", "codex", ""} {
+			for _, login := range []string{LoginChatGPT, LoginOpenAI} {
+				p := PolicyFor(Spec{Role: role, Backend: backend, CodexLogin: login, Toolchains: []string{"go", "node", "python", "dotnet"},
+					Sources: []string{"api.anthropic.com", "chatgpt.com", "api.openai.com", "npm.example.com"}})
+				for _, r := range p.Rules {
+					if r.Login != "" && loginHosts[r.Login] != r.Host {
+						t.Fatalf("%s/%s: the %s login is named on %s", role, backend, r.Login, r.Host)
+					}
+				}
+			}
+		}
+	}
+}
+
+// A host the CLI reaches on its own is refused with no verdict.
+func TestProxy_BackgroundHost(t *testing.T) {
+	h := start(t, PolicyFor(Spec{Role: "implementer", Backend: "codex"}), nil, nil)
+	c := h.client(t)
+	if _, err := c.Get("https://ab.chatgpt.com/v1/initialize"); err == nil {
+		t.Fatal("a background host was reached")
+	}
+	ev := h.recorder.wait(t, 1)[0]
+	if ev.Allowed || !ev.Background || ev.Rule != RuleVersion+"#host" || !strings.Contains(ev.Reason, "on its own") {
+		t.Fatalf("event = %+v", ev)
+	}
+	if v := h.recorder.verdictsSoFar(); len(v) != 0 {
+		t.Fatalf("verdicts = %+v", v)
+	}
+}
+
+// What the host answered is counted, so a host that refuses the login is
+// seen in the events.
+func TestProxy_CountsTheAnswers(t *testing.T) {
+	h := start(t, implementerPolicy(), subscription, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/denied") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		io.WriteString(w, "ok")
+	})
+	tc := h.tunnel(t, "registry.npmjs.org")
+	br := bufio.NewReader(tc)
+	for _, path := range []string{"/a", "/b", "/denied"} {
+		fmt.Fprintf(tc, "GET %s HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n", path)
+		resp, err := http.ReadResponse(br, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	tc.Close()
+	ev := h.recorder.wait(t, 1)[0]
+	if ev.Statuses[200] != 2 || ev.Statuses[401] != 1 || len(ev.Statuses) != 2 {
+		t.Fatalf("statuses = %v", ev.Statuses)
 	}
 }
 

@@ -50,6 +50,10 @@ type Policy struct {
 	Rules []Rule
 	// ModuleHosts are the hosts a Go module's path may start with.
 	ModuleHosts []string
+	// BackgroundHosts are hosts a backend's CLI reaches on its own
+	// (experiments, telemetry): refused like any host off the list, but
+	// they are not the agent's doing, so they make no verdict.
+	BackgroundHosts []string
 }
 
 // rule is the rule of host.

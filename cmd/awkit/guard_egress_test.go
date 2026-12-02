@@ -2,8 +2,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
 )
@@ -74,5 +78,39 @@ func TestPrintRecorder(t *testing.T) {
 	}
 	if byteWords(12) != "12 B" {
 		t.Errorf("byteWords(12) = %q", byteWords(12))
+	}
+	line := connectionLine(egress.Connection{Host: "chatgpt.com", Allowed: true, Requests: 3, Statuses: map[int]int{401: 1, 200: 2}, Login: "chatgpt", LoginPut: 3})
+	if !strings.HasSuffix(line, "; answered 200×2, 401×1; the chatgpt login put into 3") {
+		t.Errorf("the answers are not said in order: %q", line)
+	}
+}
+
+func TestWritePlaceholders(t *testing.T) {
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, ".codex"), 0o755)
+	auth, _ := json.Marshal(map[string]any{"auth_mode": "chatgpt", "tokens": map[string]any{"access_token": "real-secret", "account_id": "acct-1"}})
+	os.WriteFile(filepath.Join(home, ".codex", "auth.json"), auth, 0o600)
+	logins := &egress.HostLogins{Home: home, Getenv: func(string) string { return "" }}
+	dir := filepath.Join(t.TempDir(), "placeholders")
+	if err := writePlaceholders(dir, logins, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "codex", "auth.json"))
+	if err != nil || strings.Contains(string(data), "real-secret") || !strings.Contains(string(data), "acct-1") {
+		t.Fatalf("the placeholder: %s, %v", data, err)
+	}
+
+	keyed := &egress.HostLogins{Home: t.TempDir(), Getenv: func(name string) string {
+		if name == "OPENAI_API_KEY" {
+			return "sk"
+		}
+		return ""
+	}}
+	none := filepath.Join(t.TempDir(), "none")
+	if err := writePlaceholders(none, keyed, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(none); !os.IsNotExist(err) {
+		t.Fatal("a placeholder was written for Codex with an API key, which needs none")
 	}
 }

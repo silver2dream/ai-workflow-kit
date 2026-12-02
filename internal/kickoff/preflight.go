@@ -14,6 +14,7 @@ import (
 
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
+	"github.com/silver2dream/ai-workflow-kit/internal/egress"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/stopmark"
 	"github.com/silver2dream/ai-workflow-kit/internal/upgrade"
@@ -500,6 +501,56 @@ func (p *PreflightChecker) CheckAgentImage() CheckResult {
 	}
 	slices.Sort(held)
 	return CheckResult{Name: name, Passed: true, Message: plan.Image + " is built (" + strings.Join(held, ", ") + ")"}
+}
+
+// agentLogins is where the logins' check reads them; a test gives its own.
+var agentLogins = func() *egress.HostLogins { return &egress.HostLogins{} }
+
+// CheckAgentLogins says which logins of this computer's agent CLIs the
+// egress proxy would borrow for the backends the project uses (design.md
+// §5.8): Claude Code always (the reviewer and the helpers), Codex when a
+// role is given it. It reads them and renews none. Until container mode
+// runs the agents (task 3.3), it warns at most.
+func (p *PreflightChecker) CheckAgentLogins() CheckResult {
+	const name = "Agent logins"
+	cfg, err := config.Load(layout.ProjectOf(p.configPath))
+	if err != nil {
+		return CheckResult{Name: name, Passed: true, Warning: true, Message: "the configuration cannot be read: " + err.Error()}
+	}
+	used := map[string]bool{egress.BackendClaude: true}
+	for _, backend := range []string{cfg.Worker.Backend, cfg.Agents.Reviewer.Backend, cfg.Agents.Resolver.Backend} {
+		if backend == egress.BackendCodex {
+			used[egress.BackendCodex] = true
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	var said, missing []string
+	for _, s := range agentLogins().Status(ctx) {
+		if !used[s.Backend] {
+			continue
+		}
+		who := "Claude Code"
+		if s.Backend == egress.BackendCodex {
+			who = "Codex"
+		}
+		switch {
+		case s.Kind == "":
+			missing = append(missing, who+": "+s.Problem)
+		case s.Kind == egress.KindAPIKey:
+			said = append(said, who+" with an API key ("+s.From+")")
+		case s.Kind == "subscription" && s.Plan != "":
+			said = append(said, who+" with your "+s.Plan+" subscription")
+		case s.Kind == "subscription":
+			said = append(said, who+" with your subscription")
+		default:
+			said = append(said, who+" with your ChatGPT login")
+		}
+	}
+	if len(missing) > 0 {
+		return CheckResult{Name: name, Passed: true, Warning: true, Message: strings.Join(missing, "; ") + ". Container mode borrows the CLIs' logins of this computer for its agents"}
+	}
+	return CheckResult{Name: name, Passed: true, Message: "container mode borrows " + strings.Join(said, " and ")}
 }
 
 // baseDir returns the root of the project the configuration belongs to.

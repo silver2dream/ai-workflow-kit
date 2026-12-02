@@ -192,6 +192,7 @@ A CI workflow follows the configuration until you delete the comment at its top;
 | `awkit upgrade` | bring a project's kit files up to the installed version |
 | `awkit reset` | clear what earlier runs left behind |
 | `awkit image` | the image the agents will run in, in container mode: show it, `build` it |
+| `awkit login status` | which logins of this computer's Claude Code and Codex container mode borrows for its agents |
 | `awkit uninstall` | take AWK out of a project |
 
 `awkit help <command>` says more; `awkit help --all` lists the commands the workflow itself runs.

@@ -28,6 +28,7 @@ type SetupProbe interface {
 	CheckPermissions() kickoff.CheckResult
 	CheckAgents() kickoff.CheckResult
 	CheckAgentImage() kickoff.CheckResult
+	CheckAgentLogins() kickoff.CheckResult
 	CheckGitClean() kickoff.CheckResult
 	CheckGitRemote() kickoff.CheckResult
 }
@@ -75,6 +76,7 @@ func Setup(p SetupProbe) []CheckResult {
 		add(p.CheckPermissions())
 		add(p.CheckAgents())
 		add(p.CheckAgentImage())
+		add(p.CheckAgentLogins())
 	}
 
 	// The remote, and what is asked of it: the branch pull requests go to,

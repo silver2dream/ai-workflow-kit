@@ -42,6 +42,7 @@ func (f *fakeProbe) CheckRepoWritePermission() kickoff.CheckResult {
 func (f *fakeProbe) CheckPermissions() kickoff.CheckResult { return f.answer("Permissions") }
 func (f *fakeProbe) CheckAgents() kickoff.CheckResult      { return f.answer("Agents") }
 func (f *fakeProbe) CheckAgentImage() kickoff.CheckResult  { return f.answer("Agent image") }
+func (f *fakeProbe) CheckAgentLogins() kickoff.CheckResult { return f.answer("Agent logins") }
 func (f *fakeProbe) CheckGitRemote() kickoff.CheckResult   { return f.answer("Git Remote") }
 
 func (f *fakeProbe) CheckCodexCLI() kickoff.CheckResult {
@@ -88,7 +89,7 @@ func TestSetupChecks_AsksEverything(t *testing.T) {
 	probe := &fakeProbe{}
 	results := Setup(probe)
 
-	want := []string{"gh CLI", "gh Auth", "claude CLI", "Config", "worker backend", "Repo Paths", "Permissions", "Agents", "Agent image", "Git Remote", "Integration Branch", "GitHub Repo", "Repo Write Access", "Git Status"}
+	want := []string{"gh CLI", "gh Auth", "claude CLI", "Config", "worker backend", "Repo Paths", "Permissions", "Agents", "Agent image", "Agent logins", "Git Remote", "Integration Branch", "GitHub Repo", "Repo Write Access", "Git Status"}
 	if !reflect.DeepEqual(probe.asked, want) {
 		t.Errorf("asked %v\nwant  %v", probe.asked, want)
 	}
