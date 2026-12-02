@@ -216,7 +216,11 @@ func (s *Session) serve(raw net.Conn) {
 	conn := &counted{Conn: raw}
 	started := s.proxy.now()
 	ev := &connEvent{Connection: Connection{Role: s.policy.Role}}
+	silent := false
 	defer func() {
+		if silent {
+			return
+		}
 		c := ev.done()
 		c.Up, c.Down = conn.up.Load(), conn.down.Load()
 		c.Seconds = s.proxy.now().Sub(started).Seconds()
@@ -227,6 +231,9 @@ func (s *Session) serve(raw net.Conn) {
 	br := bufio.NewReader(conn)
 	req, err := http.ReadRequest(br)
 	if err != nil {
+		// A connection that sent nothing asked for nothing: the relay's
+		// check that it reaches the proxy, or a client that gave up.
+		silent = conn.up.Load() == 0
 		ev.refuse("", "the connection did not start with an HTTP request")
 		return
 	}

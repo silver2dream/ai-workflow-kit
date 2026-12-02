@@ -94,7 +94,7 @@ func TestDockerfile(t *testing.T) {
 		"FROM mcr.microsoft.com/dotnet/sdk:9.0 AS dotnet\n",
 		"FROM ghcr.io/astral-sh/uv:0.11 AS uv\n",
 		"FROM debian:trixie-slim\n",
-		"apt-get install -y --no-install-recommends ca-certificates git bash procps libicu76 libssl3t64 libstdc++6 zlib1g python3 python3-venv python3-pip",
+		"apt-get install -y --no-install-recommends ca-certificates git bash procps socat libicu76 libssl3t64 libstdc++6 zlib1g python3 python3-venv python3-pip",
 		"COPY --from=go /usr/local/go /usr/local/go\n",
 		"COPY --from=dotnet /usr/share/dotnet /usr/share/dotnet\n",
 		"COPY --from=uv /uv /uvx /usr/local/bin/\n",
@@ -251,7 +251,7 @@ func (f *fakeDocker) said(verb string) [][]string {
 	return out
 }
 
-const runs = "claude=2.1.332 (Claude Code)\ncodex=codex-cli 0.171.0\nnode=v22.23.5\ngit=git version 2.47.3\ngo=go version go1.27.2 linux/amd64\n"
+const runs = "claude=2.1.332 (Claude Code)\ncodex=codex-cli 0.171.0\nnode=v22.23.5\ngit=git version 2.47.3\nsocat=socat version 1.8.0.3 on 2025\ngo=go version go1.27.2 linux/amd64\n"
 
 // A build builds what is not there, tries it without a network as the agent
 // user, and keeps what it found; what is there and was tried is left.
@@ -307,7 +307,7 @@ func TestBuild_TheExtension(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, ".ai", "agent", "Dockerfile"), "ARG AWKIT_AGENT_BASE\nFROM ${AWKIT_AGENT_BASE}\n")
 	p, _ := PlanOf(root, repos())
-	d := &fakeDocker{images: map[string]bool{}, run: "claude=1\ncodex=1\nnode=v22\ngit=2\n"}
+	d := &fakeDocker{images: map[string]bool{}, run: "claude=1\ncodex=1\nnode=v22\ngit=2\nsocat=1\n"}
 	if _, _, err := Build(context.Background(), d, root, p, BuildOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestBuild_TheExtension(t *testing.T) {
 func TestBuild_Fails(t *testing.T) {
 	root := t.TempDir()
 	p, _ := PlanOf(root, repos(config.Repo{Name: "root", Language: "go"}))
-	d := &fakeDocker{images: map[string]bool{}, run: "claude=2.1.332\ncodex=0.171.0\nnode=v22\ngit=2\n"}
+	d := &fakeDocker{images: map[string]bool{}, run: "claude=2.1.332\ncodex=0.171.0\nnode=v22\ngit=2\nsocat=1.8\n"}
 	if _, _, err := Build(context.Background(), d, root, p, BuildOptions{}); err == nil || !strings.Contains(err.Error(), "go does not run in it") {
 		t.Errorf("no go: %v", err)
 	}

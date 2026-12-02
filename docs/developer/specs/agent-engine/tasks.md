@@ -307,7 +307,7 @@
     - 建好就在不連網路的容器裡試跑各版本；`awkit doctor` 不啟動容器，3.1 缺 Docker 或映像只是警告
     - 實建（Docker 29.4.2）：本 repo（Go，1.41 GB）、混合專案（.NET 8、Python 3.13、Node 24 加擴充）、generic（Node 22）都建得起來、跑得動；實建發現擴充的 `ARG` 沒預設值會讓 docker 警告（改成 stdin 加略過該檢查的指示），`/cache` 裡建置時留下的 npm 快取屬於 root（改成整個 chown）
   - 3.1 完成：#312
-- [ ] 3.2 Egress proxy
+- [x] 3.2 Egress proxy
   - 相依：0.1、3.1
   - 細節在 `design.md` §5.8 的「設計（3.2）」。和原本的設計不同的三點（2026-12-01 定）：proxy 是主機上的 awkit，中間只有一個 relay 容器；每次派工一個 internal 網路；每個放行的網域都解開 TLS，依方法與路徑放行並把認證換成你的。訂閱帳號的登入也由 proxy 代填（使用者選了 Codex 的 ChatGPT 登入「proxy 解密並代填」），用的是你電腦上 CLI 現在的登入（使用者選了「用我現在的登入」，不另外設定），容器裡沒有任何登入
   - 需求：R10.5
@@ -315,6 +315,12 @@
     - 3.2a proxy 本體（`internal/egress`）：每台電腦一把 CA（私鑰只在使用者設定資料夾），每個網域的憑證在記憶體裡簽；每次派工一個監聽埠，只接受 `CONNECT`，解開 TLS 後依規則（網域、方法、路徑、Go 模組路徑的網域）放行或回 403；認證的標頭換成真的（來源是介面，3.2b 接上憑證儲存區）；轉送含 WebSocket；每條連線一筆 `egress` 事件，不在背景清單上的擋下記工具層判定。測試用本機的假上游，不連外
     - 3.2b 登入：借用你電腦上 Claude Code 與 Codex 現在的登入（使用者 2026-12-01 定，不另外設定），proxy 每次讀最新的一份、只讀不寫；快過期時叫 CLI 自己跑一個極小的請求換新，awkit 不自己換（換新用的票用一次就作廢，搶了會把你自己的 CLI 登出）；API 金鑰也借用 CLI 找金鑰的地方（環境變數、Codex 的登入檔）；`awkit login status`，`awkit doctor` 與工作台健康頁顯示登入狀態（提醒）。用真的登入實測（先問使用者）：主機上的 Claude Code 與 Codex 經 proxy 真的跑得動，定出 Codex 一定要放行的路徑，確認「叫 CLI 自己換新」可行（不行就回報，改用另外給 awkit 的登入）
     - 3.2c 網路與 relay、`awkit guard egress try`：每次派工的 internal 網路與 relay（映像加 `socat`），依 label 清掉殘留；容器裡的 proxy 與 CA 變數；Linux 的監聽位址。實測：容器查不到外部 DNS、連不到 IP；各工具鏈經 proxy 下載（`go mod download`、`npm install`、`pip`、`uv`、`dotnet restore`）、上傳被擋；容器裡的 Claude Code 與 Codex 經 proxy 跑得動
+  - 3.2c：細節在 `design.md` §5.8 的「實作（3.2c）」。原本沒寫清楚、這次定下的：
+    - 派工前先試 relay 到得了 proxy，到不了就停下並說明；什麼都沒送的連線不記事件
+    - 殘留依 `awkit.project`、`awkit.owner` 兩個 label 找，只刪 owner 已經不在的
+    - 容器裡加 `NUGET_CERT_REVOCATION_MODE=offline`：NuGet 會用明文 HTTP 查簽章憑證的撤銷，被擋會記成 agent 的違規
+    - 實測：容器查不到外部 DNS、連不到 IP；Go、npm、pip、uv、.NET 經 proxy 下載成功；npm publish、別的網域的 Go 模組、github.com 被擋；容器裡的 Claude Code 與 Codex（使用者同意用真的登入）經 proxy 答得出來；awkit 在 WSL、Docker 是 Docker Desktop 也通；不是 Docker Desktop 的 Docker 只有單元測試
+  - 3.2 完成：#313、#314、#315
   - 3.2b：細節在 `design.md` §5.8 的「實作（3.2b）」。原本沒寫清楚、這次定下的：
     - 使用者 2026-12-01 選了「用我現在的登入」：不跑 `setup-token`、不另外登入；API 金鑰也照同一個原則讀 CLI 自己找的地方，所以不做 `awkit login --api-key` 與憑證儲存區
     - 換新交給 CLI（假的登入實測）：Claude `claude auth status`（不花額度）；Codex 一個極小的 `codex exec`（`codex login status` 不會換新）

@@ -643,6 +643,42 @@
   - CLI 自己的請求都被當成背景擋下，沒有記判定。佔位檔裡沒有任何真的 token 或 email。
   - 你的兩個登入檔前後的雜湊相同：awkit 沒有寫它們。
 
+實作（3.2c，`internal/container/egress.go`、`awkit guard egress try`）：
+
+- **每次派工的網路**（`OpenEgress`）：
+  - 一個 `--internal` 網路 `awkit-net-<派工>`。
+  - 一個 relay 容器 `awkit-relay-<派工>`：用代理映像（加了 `socat`），以 agent 使用者執行，拿掉所有 Linux 權限，加 `no-new-privileges`，根目錄唯讀，記憶體 64 MB、行程 256。
+  - relay 先接在 Docker 的預設網路，再以別名 `egress` 接進派工的網路。
+  - 任何一步失敗，已經做出來的都刪掉。
+- **relay 連不連得到 proxy 先試**（`Check`）：在 relay 裡開一條到 proxy 的連線、什麼都不送。連不到就不派工，說明是 relay 到不了，而不是讓 agent 的每個請求莫名失敗。
+  - 什麼都沒送的連線，proxy 不記事件。
+- **proxy 聽在哪裡**（`ProxyHost`）：
+  - Docker Desktop 把 `host.docker.internal` 帶到主機的 `127.0.0.1`，所以聽在那裡。
+  - 其他的 Docker：聽在預設網路的閘道位址，relay 加上 `--add-host host.docker.internal:host-gateway`，proxy 只接受 relay 那個位址來的連線。
+  - 這條路只有單元測試：這台的 Docker（Windows 與 WSL）都是 Docker Desktop。
+- **殘留清理**（`SweepEgress`）：relay、容器、網路都帶 `awkit.project`（專案資料夾的雜湊）與 `awkit.owner`（開它的 awkit 的 pid）兩個 label。
+  - 開工前，刪掉同一個專案裡 owner 已經不在的。先刪容器，再刪網路（網路上還有容器時刪不掉）。
+  - 3.3 的 engine 開工時也要做。
+- **容器裡的設定**（`AgentEnv`，2026-12-02 在代理映像裡逐一實測）：
+  - `HTTPS_PROXY`、`HTTP_PROXY` 大小寫都設。CA 的變數都指到 `/etc/awkit/ca.pem`（唯讀掛進去）。
+  - `UV_NATIVE_TLS=1`。
+  - `NUGET_CERT_REVOCATION_MODE=offline`：NuGet 會用明文 HTTP 去 DigiCert 查套件簽章憑證的撤銷（CRL、OCSP），proxy 擋下會記成 agent 的違規；離線時 NuGet 仍檢查簽章。
+  - `NO_PROXY` 清空。
+- **`awkit guard egress try [--work <dir>] -- <指令>`**：設計裡的 `try`。
+  - 開網路與 relay、試 relay 到得了 proxy，再在代理映像裡以 agent 使用者跑指令：拿掉所有權限、帶佔位的假登入、`--work` 掛在 `/work`。
+  - 每條連線以 `egress:` 開頭印出，結束時回傳指令的結束碼，並刪掉自己做出來的東西。
+  - 映像沒建就說要先 `awkit image build`。
+- **實測**（2026-12-02，Docker Desktop 29.4.2，代理映像有 Go 1.27、.NET 8、Python 3.13、uv、Node 22）：
+  - **與外界隔開**：容器查不到外面的網域、連不到任何 IP，只找得到 `egress`。
+  - **經 proxy 下載都成功**：`go get`、`npm install`、`pip download`、`uv pip install`、`dotnet restore`。
+  - **該擋的都擋下**：
+    - `npm publish` 被擋（`PUT is not allowed`），容器裡帶的 npm token 沒有出去。
+    - 別的網域的 Go 模組被擋，`go` 會把原因轉述給 agent。
+    - `git ls-remote https://github.com/...` 被擋。
+  - **兩個 CLI 都跑得動**：容器裡的 Claude Code 與 Codex（使用者同意用他真的登入）經 proxy 都答得出來，事件記著放了哪個登入；你的登入檔雜湊前後相同。
+  - **WSL**：awkit 跑在 WSL、Docker 是 Docker Desktop 時，relay 也連得到 WSL 裡的 proxy。
+  - **沒有留下東西**：每次 try 結束都沒有容器或網路留下。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。
@@ -1234,7 +1270,8 @@ guardrails:
 | 分類模型的授權、語言覆蓋（中文） | Prompt Guard 2 未以中文評估、授權需申請；Qwen3Guard 含中文、Apache-2.0。P4 以語料評估後決定預設，評估前為 `judge` |
 | 借用 CLI 的登入，要靠 CLI 的檔案格式與換新的時機 | 2026-12-01 以假 token 實測可由 proxy 代填（§5.8 設計（3.2））；「叫 CLI 自己跑一個小請求來換新」3.2b 用真的登入實測，不行就改用另外給 awkit 的登入（`claude setup-token`、awkit 專用的 Codex 登入）；CLI 改版改了檔案或做法時，`awkit login status` 與 doctor 會報 |
 | proxy 解開 TLS：CLI 若改成釘選憑證就連不上 | fail closed（連不上就是那次派工失敗，不會繞過 proxy）；`guard egress try` 與 doctor 測得到；那個 backend 只能改用 API 金鑰或 `isolation: host` |
-| engine 在 WSL 裡、Docker 是 Docker Desktop | `host.docker.internal` 指向 Windows 而不是 WSL；relay 連不到 proxy 時 doctor 報錯並說明，3.2c 實測 |
+| engine 在 WSL 裡、Docker 是 Docker Desktop | 3.2c 實測（Docker Desktop 29.4.2 的 WSL 整合）relay 連得到 WSL 裡的 proxy；別的組合連不到時，派工前的 relay 檢查會停下並說明 |
+| 不是 Docker Desktop 的 Docker（Linux 原生） | proxy 聽在預設網路的閘道、只收 relay 的位址；這台沒有原生 Docker，只有單元測試，第一次在 Linux 上實跑時要確認 |
 | `sbx` 在 Windows 11 Home 的可用性 | P3 評估；不可用時維持 `docker` 實作 |
 | Docker Sandboxes 2026 年的漏洞 | 3.4 評估時要求 0.55.0 以上。CVE-2026-136998（代填登入時不核對網域，0.55.0 修好）已讀過研究者的報告與 CVE 紀錄；其他的版本是搜尋結果的第三方整理，3.4 以 Docker 的公告查證：CVE-2026-103916（`sbx cp` 跟著符號連結）、CVE-2026-77179 與 CVE-2026-79994（macOS 跳出共用目錄、連到工作區的 Unix socket）、CVE-2026-12039（DNS 夾帶資料繞過白名單）。awkit 自己的 `docker` 實作對應的做法：登入綁死網域且代填時再核對（3.2b）；internal 網路查不到外部 DNS（2026-12-01 實測）；主機讀 worktree 不跟著符號連結（3.3） |
 | agent CLI 的旗標變動（例如 `--max-turns` 已不在 `--help`） | 能力探測＋必要限制無法展開時 fail closed |
