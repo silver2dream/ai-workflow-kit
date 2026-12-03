@@ -834,6 +834,93 @@
     - 線結束時快取 volume 刪掉；沒有留下容器、網路、volume 與暫存資料夾，登入檔雜湊不變。
     - 這次 base 沒有在核准後移動，所以佇列沒有再測：那一處與審查前呼叫同一個函式，由單元測試確認它走驗證容器。
 
+設計（3.3c、3.3d，實作者改走 agent runtime；2026-12-02 寫，動工前）：
+
+**分兩個 PR：**
+- **3.3c**：engine 自己的實作步驟（下面），`isolation: container` 時用它；主機模式與主控模式照舊用 Worker。
+  - 容器模式本來就要明寫才開（3.3e 才翻預設），所以新的實作者先在那裡實跑、穩定。
+  - Worker 跑在主機上，進不了容器：容器模式不換，實作者就是整條線唯一不在容器裡的。
+- **3.3d**：
+  - 主機模式也改用它（agent runtime 在主機上，和審查者、解衝突者一樣）。
+  - `agents.implementer` 設定鍵，從 `worker.*` 遷移（`awkit upgrade` 改寫，遷移期間舊鍵照讀並記 deprecation）；設定頁。
+  - engine 路上不再有 Worker；主控模式（`AWKIT_ENGINE=principal`）照舊用 Worker。
+
+**一次實作**（`engine.ImplementStep`，與審查、解衝突同一種寫法）：
+1. **開工前**：
+   - 讀工單（`awk-ticket` 區塊）：repo（root、directory、submodule）、`paths`、`allow_*`；區塊不能用 → `needs_you`（`invalid_ticket`）。
+   - 跑 `pre_dispatch` 掛鉤（擋下 → 失敗，同 Worker）。
+   - 先讀維護者的新意見（`LearnBeforeDispatch`，同現在）。
+2. **worktree**：
+   - 沿用 Worker 的 `SetupWorktree`：分支 `feat/ai-issue-N`、重用、清乾淨。
+   - 分支在 GitHub 上已經有了，就先 fast-forward 到遠端那一版（人可能推過）；兩邊分岔 → `needs_you`，與解衝突相同。
+3. **給實作者的 context**（`agent.Build(Implementer, …)`，角色清單在 1.3 就定了）：
+   - **指示**（system）：
+     - 在哪個資料夾改，只改工單的 `paths`。
+     - 不要 commit、push、開 PR，那是 engine 的事；容器裡的 `.git` 也是唯讀的。
+     - 可以自己跑建置與測試，答案照 schema。
+   - **工單與主人的說明**（owner）。
+   - **規則**（repo）：`AGENTS.md` 與適用的規則，與審查者用的同一份。
+   - **上一輪審查**：
+     - issue 上的審查意見、PR 上的逐行意見（agent）。
+     - 維護者在 PR 上的意見（依作者 owner／external）。
+   - **上一次 engine 檢查沒過的原因與輸出**（agent：輸出是 agent 的程式跑出來的）。
+   - **其他**：教訓（agent）；程式碼地圖（repo，`worker.knowledge_graph` 開時）；審查統計（system）。
+   - **輸入檢查擋下** → `needs_you`（`guard_blocked`）。
+4. **執行**：
+   - 角色 `implementer`（讀、寫、shell，經指令政策）；backend、模型、時間照 `worker.*` 與 `timeouts.codex_minutes`（3.3d 起 `agents.implementer`）。
+   - 容器模式在這條線的容器裡跑：hook、proxy 的 implementer 規則（模型 API 加上專案的套件來源，只能讀）、這條線的快取 volume；`.git` 唯讀，所以 agent commit 不了。
+   - 答案的 schema：`result` 是 `done`、`nothing_to_change` 或 `cannot`，加上 `summary`，以及 `cannot` 時的 `reason`。
+   - **agent 沒跑完**（逾時、失敗、答案不合 schema）→ 失敗（`rework`，次數照線上的計數，#317）。
+   - **後端達不到角色設定** → `needs_you`（`agent_refused`）。
+   - **`cannot`** → `needs_you`（`needs_human_review`），留言附它的原因。再派一次也是同一張票，多半要人補資訊。
+5. **檢查改動**（engine，主機上）：
+   - `git add -A`；受保護的檔（`allow_script_changes`）、密鑰（`allow_secrets`）、範圍（`paths`）、diff 訊號，用 Worker 同一套函式；submodule 另有邊界檢查（同 Worker）。
+   - 沒過 → 失敗，原因交給下一次。
+   - **沒有改動**：以 diff 為準，不以答案為準。分支有自己的 commit 且 PR 開著 → 送審（同 #317）；否則 → `completed`（不用改，投影關掉工單），與 Worker 相同。
+6. **engine 驗證**：
+   - 指令是工單的 Verification 段；沒有就是設定的 `verify.build` 與 `verify.test`（同 Worker）。
+   - 容器模式在這條線的驗證容器跑（3.3b），否則在主機上 `sh -c`。
+   - 沒過 → 失敗，輸出的尾端交給下一次。
+7. **commit、push、PR**（engine，主機上的 git 與 gh）：
+   - commit 訊息與 PR 標題同 Worker（取自工單，`[type] subject`）。
+   - submodule 先 commit 與 push submodule，再父 repo（同 Worker）。
+   - push 分支；已有遠端分支的用 lease，人推過的不會被蓋掉。
+   - PR 開著就沿用，沒有就開（內文有 `Closes #N`）；要寫到 GitHub 的文字照舊先經 guard。
+   - 被擋 → `needs_you`（`guard_output`）。
+8. **結果與收尾**：
+   - 成功 → `reviewing`（帶 PR）。
+   - 跑 `post_dispatch` 掛鉤。
+   - 用量由 agent 的執行紀錄進 engine 的帳（同審查與解衝突）。
+9. **投影**：Worker 會自己掛 `in-progress`，所以派工那一步原本不投影（1.6a）。新的實作者不會掛，改成派工時由 engine 投影。
+10. **engine 中途停下**：線停在 `implementing`。新的實作者沒有留在外面的結果可讀，下一個 engine 直接重派（`interrupted`，不算失敗）。
+11. **不再有的**：
+    - Worker 在 issue 上的「開始／完成」留言：PR、標籤與 engine 的事件就是紀錄。
+    - Worker 自己的嘗試與 session 檔：次數以線上的為準。
+    - `worker.codex.full_auto`、`worker.claude_code.max_turns`、`dangerously_skip_permissions`：由角色設定（工具、指令政策、時間）取代，容器模式下不再適用，3.3d 的遷移處理。
+
+**驗證**：
+- 單元測試用假的 agent、git 與 gh：每一種結果、每一種檢查、三種 repo 類型、掛鉤、投影、重派。
+- 突變測試。
+- 測試專案上實跑一張票，Codex 在容器裡寫（要先問）。
+
+實作（3.3c）：
+
+- **共用 Worker 的那一層**：`internal/worker/implementer.go`，只把 Worker 原有的函式包出來，Worker 自己的流程不動。
+  - `TargetOf`：repo、分支、PR 的 base、驗證指令。
+  - `Target.Worktree`。
+  - `GatherImplementerInputs`：審查意見、PR 逐行意見、教訓、程式碼地圖、審查統計。
+  - `StageChanges`、`HoldToScope`、`RecordDiffSignals`、`PRTitle`、`CreateOrFindPR`。
+- **步驟本身**：`internal/engine/implementer.go` 的 `ImplementStep`，與審查、解衝突同一種寫法。
+  - 指示在 `implement_instructions.md`；答案的 schema 是 `implementSchema`。
+  - engine 的 `Ticket` 多讀 issue 的標題，給 commit 與 PR 用。
+- **上一次沒過的原因**：存在 `.ai/state/engine/runs/<issue>/feedback.md`，下一次派工以 agent 等級交給實作者；交出改動或「不用改」時刪掉。
+- **失敗次數**：看線上的計數（`attempts.failures`），上限與 Worker 相同（`worker.DefaultMaxRetries`，3 次）。
+- **時間**：
+  - 實作者的時間是 `timeouts.codex_minutes`（角色上限 240 分鐘）。
+  - 驗證指令的時間是 `timeouts.verify_minutes`，與 engine 其他的測試相同。
+- **repo 的子資料夾**：directory 與 submodule 的驗證在 repo 的資料夾裡跑。容器裡是 `cd <資料夾> && <指令>`，掛的還是整個 worktree（git 要 `.git`）。
+- **與 Worker 相同、沿用下來的限制**：submodule 型 repo 的密鑰檢查只看父 repo 的 diff（Worker 也是），submodule 裡的改動不經過它；`paths` 的範圍檢查也不套用在 submodule 上（Worker 也是）。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。

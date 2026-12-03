@@ -343,7 +343,8 @@
   - 細節在 `design.md` §5.8 的「設計（3.3）」。使用者 2026-12-02 定：`isolation: container` 是預設（在 3.3 最後一個 PR 實跑後才翻）。共用快取改成不做（每條線自己的 volume，線結束就刪）。分五個 PR：
     - 3.3a 容器裡跑 agent：agent runtime 的 `ContainerExecutor`（掛 worktree、唯讀的 `.git`、執行檔案、CA、佔位；行尾設定帶進去；能力探測在映像裡）；Claude Code 的 hook 經 proxy 回主機判斷；proxy 在 engine 裡、每次派工一個工作階段與網路；審查者與解衝突者在容器裡跑；`isolation` 設定鍵（這時還要明寫才開）
     - 3.3b 驗證在容器裡：engine 跑的測試（審查前、合併佇列）在驗證容器（設定沒有 `setup`，`build` 現在由 Worker 跑，3.3c 才由 engine 跑）；每條線的快取 volume，也掛給有 shell 的 agent 容器
-    - 3.3c、3.3d 實作者改走 agent runtime：engine 自己的實作步驟（worktree、context builder、容器、engine 驗證、檢查、commit、push、開 PR）；`agents.implementer` 從 `worker.*` 遷移；主控模式照舊用 Worker
+    - 3.3c 實作者改走 agent runtime（容器模式）：engine 自己的實作步驟（worktree、context builder、容器、engine 驗證、檢查、commit、push、開 PR），`isolation: container` 時用；主機模式與主控照舊用 Worker
+    - 3.3d 主機模式也改用它；`agents.implementer` 從 `worker.*` 遷移（`awkit upgrade`、舊鍵照讀並記 deprecation）、設定頁；engine 路上不再有 Worker，主控模式照舊用 Worker
     - 3.3e 加固與預設：`docker inspect` 核對、Docker 版本、主機讀 worktree 不跟符號連結、engine 啟動時清殘留、專案來源與模組網域的設定鍵、預設翻成 `container`、host 模式提醒、完整實跑
   - 3.3a：細節在 `design.md` §5.8 的「實作（3.3a）」。原本沒寫清楚、這次定下的：
     - Codex 自己的沙箱在容器裡起不來（實測 0.171：`workspace-write` 連 shell 都開不了），在容器裡給 `danger-full-access`，由容器當沙箱；容器裡也不讀主機的 Windows 沙箱設定
@@ -368,6 +369,12 @@
     - agent 與驗證容器共用一套 `docker run` 參數（`container.RunArgs`）
     - 過渡期限制寫進設計與使用者文件：Worker 還在主機上，`node_modules`、`.venv` 是主機系統的，Linux 容器裡的原生模組可能載入失敗
     - 實測：不需登入的真實驗證容器（Go 模組經 proxy、快取、失敗）；測試專案 #54 端到端（審查前的測試在驗證容器、合併、快取刪掉）
+  - 3.3c：細節在 `design.md` §5.8 的「設計（3.3c、3.3d）」與「實作（3.3c）」。原本沒寫清楚、這次定下的：
+    - 先在容器模式用（明寫才開），主機模式與主控照舊用 Worker，3.3d 才換
+    - Worker 的零件以 `internal/worker/implementer.go` 共用（repo 與分支、prompt 的材料、範圍／受保護檔／密鑰檢查、commit 訊息、開 PR），兩邊寫票一樣
+    - 實作者答 `cannot`（工單本身做不到）直接轉人，不重試；檢查與驗證沒過的原因與輸出交給下一次
+    - 派工時由 engine 掛 `in-progress`（Worker 原本自己掛）
+    - 拿掉 Worker 在 issue 上的開始／完成留言；`codex.full_auto`、`claude_code.max_turns`、`dangerously_skip_permissions` 在容器模式不適用
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

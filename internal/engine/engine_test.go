@@ -218,7 +218,7 @@ func newEngineFixture(t *testing.T, tickets ...Ticket) *engineFixture {
 			f.steps = append(f.steps, fmt.Sprintf("%s #%d", name, l.Issue))
 			// The Worker takes a ticket it is given labeled in-progress for
 			// one another Worker is at work on, and does nothing.
-			if t := f.gh.tickets[l.Issue]; name == "implement" && t != nil && slices.Contains(t.Labels, "in-progress") {
+			if t := f.gh.tickets[l.Issue]; name == "implement" && t != nil && slices.Contains(t.Labels, "in-progress") && !f.e.ownImplementer {
 				f.t.Errorf("#%d is given to the Worker labeled %v", l.Issue, t.Labels)
 			}
 			if len(*answers) == 0 {
@@ -548,6 +548,36 @@ func TestEngine_WorkerFailures(t *testing.T) {
 	}
 	if len(f.gh.comments) != 0 {
 		t.Errorf("the engine commented over the Worker: %v", f.gh.comments)
+	}
+}
+
+// The engine's own implementer does not label its ticket as the Worker does:
+// the engine shows the dispatch itself, before the implementer is at work.
+func TestEngine_TheEnginesImplementerIsShown(t *testing.T) {
+	f := newEngineFixture(t, task(12))
+	f.e.ownImplementer = true
+	f.an.next = []*analyzer.Decision{dispatch(12)}
+	var labeled string
+	f.implement = []func(Lane) Transition{func(l Lane) Transition {
+		labeled = f.gh.labels(12)
+		return goTo(Reviewing, CauseImplemented, withPR(31))(l)
+	}}
+	f.review = []func(Lane) Transition{goTo(Merged, CauseMerged)}
+	f.run()
+	if labeled != "ai-task,in-progress" {
+		t.Fatalf("the ticket when the implementer started: %q", labeled)
+	}
+
+	// The Worker labels its ticket itself: the engine does not.
+	g := newEngineFixture(t, task(13))
+	g.an.next = []*analyzer.Decision{dispatch(13)}
+	g.implement = []func(Lane) Transition{func(l Lane) Transition {
+		labeled = g.gh.labels(13)
+		return goTo(Rework, CauseImplementFail)(l)
+	}, goTo(NeedsYou, CauseEscalated, withWhy(WhyWorkerFailed))}
+	g.run()
+	if labeled != "ai-task" {
+		t.Fatalf("the Worker's ticket when it started: %q", labeled)
 	}
 }
 

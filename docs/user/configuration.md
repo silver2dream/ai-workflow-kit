@@ -218,9 +218,23 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 - `container`：每次派工在自己的容器裡跑，掛進去的只有那張工單的工作區；網路只能經過你電腦上的 awkit，只連得到白名單（見[容器能連到哪裡](#容器能連到哪裡)）。要先裝 Docker、`awkit image build`。
 - `host`：在你的電腦上直接跑，靠角色設定與指令檢查擋，沒有檔案與網路的隔離。
 
-目前還沒寫時是 `host`。容器模式正在分幾步接上：現在審查、解衝突，以及 awkit 自己跑的測試（審查前一次、合併前接上最新的 integration branch 再一次）會在容器裡跑，寫程式的執行者之後才會。
+目前還沒寫時是 `host`。全部接上之後，預設會改成 `container`；沒有 Docker 的電腦要明寫 `host` 才能開工。
 
-測試在「驗證容器」裡跑：只連得到你專案語言的套件來源，沒有任何登入。每張工單有自己的快取（Docker volume `awkit-cache-…`），下載過的模組與建置結果留著給下一次用，工單結束就刪。過渡期要注意：寫程式的執行者還在你的電腦上，它在工作目錄裝的相依（例如 `node_modules`、`.venv`）是你電腦系統的，容器裡（Linux）的測試用到原生模組時可能載入失敗；Go 專案沒有這個問題。執行者也進容器之後就沒有這個落差。全部接上之後，預設會改成 `container`；沒有 Docker 的電腦要明寫 `host` 才能開工。
+**容器模式下，每一步都在容器裡：**
+
+- **寫程式的執行者**：在容器裡寫。寫完由 awkit 在你的電腦上檢查改動，檢查的是工單的 `paths`、受保護的檔案、密鑰。
+- **驗證**：awkit 跑工單或設定的建置與測試。
+- **收尾**：awkit 在你的電腦上 commit、push、開 pull request。
+- **審查、解衝突**：都在容器裡。
+- **awkit 自己跑的測試**：審查前一次，合併前接上最新的 integration branch 再一次。
+
+主機模式的執行者目前照舊是 Worker。
+
+**驗證容器。** 測試在「驗證容器」裡跑：只連得到你專案語言的套件來源，沒有任何登入。每張工單有自己的快取（Docker volume `awkit-cache-…`），寫程式的容器與驗證容器共用，下載過的模組與建置結果留著給下一次用，工單結束就刪。寫與測都在同一種 Linux 環境裡，工作目錄裡裝的相依（`node_modules`、`.venv`）也是。
+
+**容器模式下的 [`worker`](#worker) 設定。**
+- **照用**：`worker.backend`、`claude_code.model`、`claude_code.effort`、`timeouts.codex_minutes`（一次寫程式的時間上限）。
+- **不適用**：`codex.full_auto`、`claude_code.max_turns`、`claude_code.dangerously_skip_permissions`。執行者能做什麼由它的角色與指令檢查決定，關在容器裡。
 
 寫了 `container`，而 Docker 沒開或映像還沒建，`awkit run` 不會開工；`awkit doctor` 的「Agent image」會說怎麼補。Windows 上的 Docker Desktop 掛不了磁碟下超過 16 層的資料夾，所以專案資料夾最多只能在磁碟下 14 層（例如 `D:\projects\my-app` 是 2 層）；太深時 `awkit run` 會說要移到哪裡。容器裡的代理用的是你電腦上 Claude Code 與 Codex 現在的登入，由 awkit 代填，登入本身不會放進容器（`awkit login status` 看得到借用的是哪個）。
 

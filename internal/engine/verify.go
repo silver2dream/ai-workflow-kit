@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
@@ -54,4 +55,20 @@ func (e *Engine) dropCache(issue int) {
 	if err := e.sandbox.DropCache(ctx, issue); err != nil {
 		e.logf("#%d: its cache volume was not removed (the next run's sweep removes it): %v", issue, err)
 	}
+}
+
+// containerVerify runs a command of the implementer's verification in the
+// lane's verify container, in the repo's folder of the worktree.
+func containerVerify(box *sandbox.Sandbox) func(ctx context.Context, issue int, worktree, dir, command string) (string, error) {
+	return func(ctx context.Context, issue int, worktree, dir, command string) (string, error) {
+		if dir != "" && dir != "." {
+			command = "cd " + shellQuote(dir) + " && " + command
+		}
+		return box.Verify(ctx, issue, worktree, command)
+	}
+}
+
+// shellQuote quotes a word for sh.
+func shellQuote(word string) string {
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
 }
