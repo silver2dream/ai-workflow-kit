@@ -132,6 +132,19 @@ func TestCheck(t *testing.T) {
 	if err := s.Check([]byte("not json")); err == nil || !strings.Contains(err.Error(), "cannot be read") {
 		t.Errorf("no JSON: %v", err)
 	}
+	// Docker Desktop naming the worktree as its virtual machine has it is no
+	// difference; its naming another folder that way is one.
+	if err := s.Check(changed(t, s, func(c map[string]any) {
+		mounts(c)[0].(map[string]any)["Source"] = "/run/desktop/mnt/host/c/work/tree"
+	})); err != nil {
+		t.Errorf("the worktree, as Docker Desktop's virtual machine has it: %v", err)
+	}
+	err = s.Check(changed(t, s, func(c map[string]any) {
+		mounts(c)[0].(map[string]any)["Source"] = "/run/desktop/mnt/host/c/Users/someone"
+	}))
+	if err == nil || !strings.Contains(err.Error(), `at /work it mounts /run/desktop/mnt/host/c/Users/someone (bind), not C:\work\tree`) {
+		t.Errorf("another folder, as Docker Desktop's virtual machine has it: %v", err)
+	}
 	// A limit that was not asked for is not checked.
 	loose := s
 	loose.Limits = nil
@@ -153,6 +166,23 @@ func TestSamePath(t *testing.T) {
 		{"/home/me/tree", "/home/me/tree/", true},
 		{"/home/me/Tree", "/home/me/tree", false},
 		{"awkit-cache-p1-7", "awkit-cache-p1-8", false},
+		// Docker Desktop names a folder of this computer as its virtual
+		// machine has it: the same folder, and no other.
+		{"/run/desktop/mnt/host/c/Users/me/repo/.git", `C:\Users\me\repo\.git`, true},
+		{"/run/desktop/mnt/host/C/users/me/repo/.git/", `c:\Users\me\repo\.git`, true},
+		{"/host_mnt/c/Users/me/tree", `C:\Users\me\tree`, true},
+		{"/run/desktop/mnt/host/d", `D:\`, true},
+		{"/run/desktop/mnt/host/d/Users/me/tree", `C:\Users\me\tree`, false},
+		{"/run/desktop/mnt/host/c/Users/me/other", `C:\Users\me\tree`, false},
+		{"/run/desktop/mnt/host/c/Users/me", `C:\Users\me\tree`, false},
+		{"/run/desktop/mnt/host/cc/Users/me/tree", `C:\Users\me\tree`, false},
+		{"/run/desktop/mnt/c/Users/me/tree", `C:\Users\me\tree`, false},
+		{"/var/lib/docker/volumes/c/Users/me/tree", `C:\Users\me\tree`, false},
+		{"/host_mnt/Users/me/tree", "/Users/me/tree", true},
+		{"/run/desktop/mnt/host/home/me/tree/", "/home/me/tree", true},
+		{"/host_mnt/Users/me/Tree", "/Users/me/tree", false},
+		{"/host_mnt/Users/other/tree", "/Users/me/tree", false},
+		{"/host_mnt/c/Users/me/tree", "/Users/me/tree", false},
 	} {
 		if got := samePath(tc.got, tc.want); got != tc.same {
 			t.Errorf("samePath(%q, %q) = %v", tc.got, tc.want, got)

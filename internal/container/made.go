@@ -225,19 +225,51 @@ func firstOf(a, b string) string {
 	return b
 }
 
-var drive = regexp.MustCompile(`^[A-Za-z]:/`)
+var drive = regexp.MustCompile(`^[A-Za-z]:(/|$)`)
+
+// desktopHost is where the virtual machine of Docker Desktop has this
+// computer's files: /run/desktop/mnt/host/c/Users/me is C:\Users\me, and
+// /host_mnt/Users/me is /Users/me. Docker Desktop names a bind's source
+// there in some of its answers and as it was asked in the others (on
+// Windows, the binds listed after a volume: seen with Docker Desktop
+// 29.4.2, 2026-12-04).
+var desktopHost = []string{"/run/desktop/mnt/host/", "/host_mnt/"}
 
 // samePath says whether docker's name of a mount's source is the one asked
-// for: a path of Windows is written with either slash and in either case.
+// for: a path of Windows is written with either slash and in either case,
+// and Docker Desktop may name a folder of this computer as its virtual
+// machine has it.
 func samePath(got, want string) bool {
-	norm := func(p string) string {
-		p = strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/")
-		if drive.MatchString(p) {
-			p = strings.ToLower(p)
+	slashed := func(p string) string { return strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/") }
+	got, want = slashed(got), slashed(want)
+	windows := drive.MatchString(want)
+	same := func(a string) bool {
+		if windows {
+			return strings.EqualFold(a, want)
 		}
-		return p
+		return a == want
 	}
-	return norm(got) == norm(want)
+	if same(got) {
+		return true
+	}
+	for _, host := range desktopHost {
+		rest, ok := strings.CutPrefix(got, host)
+		if !ok {
+			continue
+		}
+		if !windows {
+			if same("/" + rest) {
+				return true
+			}
+			continue
+		}
+		// The drive is the first name: c/Users/me is C:\Users\me.
+		letter, path, _ := strings.Cut(rest, "/")
+		if len(letter) == 1 && same(strings.TrimRight(letter+":/"+path, "/")) {
+			return true
+		}
+	}
+	return false
 }
 
 // runLimits are what docker's flags of a run's limits ask, as docker says
