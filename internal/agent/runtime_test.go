@@ -304,6 +304,43 @@ func TestRun_CodexOnWindows(t *testing.T) {
 	}
 }
 
+// The run reads none of the person's Codex configuration but where they
+// keep its login: one kept in the system keyring is found, by every role.
+func TestRun_CodexFindsItsLogin(t *testing.T) {
+	r, dir := fake(t, fakeReply{Stdout: `{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}` + "\n", LastMessage: "done"})
+	home := codexHome()
+	last := func() string {
+		c := calls(t, dir)
+		return strings.Join(c[len(c)-1].Args, " ")
+	}
+	write := func(config string) {
+		if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if res := r.Run(context.Background(), envelope(t, Reviewer, Codex, "")); res.Status != StatusOK || strings.Contains(last(), "cli_auth_credentials_store") {
+		t.Errorf("no configuration: %+v %s", res, last())
+	}
+	write("model = \"gpt-5.5\"\ncli_auth_credentials_store = \"keyring\" # Windows Credential Manager\n[windows]\nsandbox = \"elevated\"\n")
+	for _, role := range []Role{Reviewer, Implementer} {
+		if res := r.Run(context.Background(), envelope(t, role, Codex, "")); res.Status != StatusOK {
+			t.Fatalf("the %s: %+v", role, res)
+		}
+		if args := last(); !strings.Contains(args, `--ignore-user-config --sandbox `) || !strings.Contains(args, `-c cli_auth_credentials_store="keyring"`) || strings.Contains(args, "gpt-5.5") {
+			t.Errorf("the %s's args: %s", role, args)
+		}
+	}
+	// A key of another table is not where the login is.
+	write("[mcp_servers.x]\ncli_auth_credentials_store = \"keyring\"\n")
+	if res := r.Run(context.Background(), envelope(t, Reviewer, Codex, "")); res.Status != StatusOK || strings.Contains(last(), "cli_auth_credentials_store") {
+		t.Errorf("another table's key: %+v %s", res, last())
+	}
+	write("cli_auth_credentials_store = \"keyring\\\" -c x=y\"\n")
+	if res := r.Run(context.Background(), envelope(t, Reviewer, Codex, "")); res.Status != StatusRefused || !strings.Contains(res.Error, "not one codex names") {
+		t.Errorf("a place codex does not name: %+v", res)
+	}
+}
+
 func TestTomlValue(t *testing.T) {
 	for text, want := range map[string]string{
 		"[windows]\nsandbox = \"elevated\"":                 "elevated",

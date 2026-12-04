@@ -344,8 +344,10 @@
     - 3.3a 容器裡跑 agent：agent runtime 的 `ContainerExecutor`（掛 worktree、唯讀的 `.git`、執行檔案、CA、佔位；行尾設定帶進去；能力探測在映像裡）；Claude Code 的 hook 經 proxy 回主機判斷；proxy 在 engine 裡、每次派工一個工作階段與網路；審查者與解衝突者在容器裡跑；`isolation` 設定鍵（這時還要明寫才開）
     - 3.3b 驗證在容器裡：engine 跑的測試（審查前、合併佇列）在驗證容器（設定沒有 `setup`，`build` 現在由 Worker 跑，3.3c 才由 engine 跑）；每條線的快取 volume，也掛給有 shell 的 agent 容器
     - 3.3c 實作者改走 agent runtime（容器模式）：engine 自己的實作步驟（worktree、context builder、容器、engine 驗證、檢查、commit、push、開 PR），`isolation: container` 時用；主機模式與主控照舊用 Worker
-    - 3.3d 主機模式也改用它；`agents.implementer` 從 `worker.*` 遷移（`awkit upgrade`、舊鍵照讀並記 deprecation）、設定頁；engine 路上不再有 Worker，主控模式照舊用 Worker
-    - 3.3e 加固與預設：`docker inspect` 核對、Docker 版本、主機讀 worktree 不跟符號連結、engine 啟動時清殘留、專案來源與模組網域的設定鍵、預設翻成 `container`、host 模式提醒、完整實跑
+    - 3.3d 分兩個 PR（2026-12-03 動工時拆，細節在 `design.md` §5.8 的「設計（3.3d）」）：
+      - 3.3d-a 主機模式也改用它，engine 路上不再有 Worker（主控模式照舊用 Worker）；補 3.3c 漏的 `verify.setup`、答案與 diff 不一致的處理、Codex 登入存放方式的帶入
+      - 3.3d-b `agents.implementer` 從 `worker.*` 遷移（`awkit upgrade`、舊鍵照讀並記 deprecation）、設定頁、`awkit init` 的範本
+    - 3.3e 加固與預設：`docker inspect` 核對、Docker 版本、主機讀 worktree 不跟符號連結、engine 啟動時清殘留、專案來源與模組網域的設定鍵、容器裡 Python 的使用者安裝導到這條線的 `/cache`（PEP 668）、預設翻成 `container`、host 模式提醒、完整實跑
   - 3.3a：細節在 `design.md` §5.8 的「實作（3.3a）」。原本沒寫清楚、這次定下的：
     - Codex 自己的沙箱在容器裡起不來（實測 0.171：`workspace-write` 連 shell 都開不了），在容器裡給 `danger-full-access`，由容器當沙箱；容器裡也不讀主機的 Windows 沙箱設定
     - 容器裡的 CLI 是映像裡的 `claude`、`codex`；它們支援什麼在 engine 啟動時於映像裡問一次，不問主機上的
@@ -375,6 +377,15 @@
     - 實作者答 `cannot`（工單本身做不到）直接轉人，不重試；檢查與驗證沒過的原因與輸出交給下一次
     - 派工時由 engine 掛 `in-progress`（Worker 原本自己掛）
     - 拿掉 Worker 在 issue 上的開始／完成留言；`codex.full_auto`、`claude_code.max_turns`、`dangerously_skip_permissions` 在容器模式不適用
+  - 3.3d-a：細節在 `design.md` §5.8 的「設計（3.3d）」與「實作（3.3d-a）」。原本沒寫清楚、這次定下的：
+    - 動工前把 Worker 的流程逐段對過，補 3.3c 漏的三件：`verify.setup`、答 `done` 卻沒有改動算失敗（Worker 的「寫檔被擋的假成功」）、Codex 登入存放方式（`cli_auth_credentials_store`）帶進 `--ignore-user-config` 的 Codex
+    - 動工後又找到的 3.3c 缺陷：多條線同時寫時預設值的 data race、git 與 gh 的時間沒照設定、`post_dispatch` 掛鉤的 `AWK_STATUS` 與 Worker 不同且沒有 `AWK_PR_URL`
+    - submodule 型 repo 答「不用改」時不再像 Worker 那樣失敗到上限（刻意不同）
+    - 舊 engine 留在 `implementing` 的線直接重派；Worker 推過的分支與 PR 由「沒有新改動」那條路接起來
+    - 全面改用字（README 等）跟 3.3d-b 一起；`awkit status` 說 engine 的線與 `awkit lane` 的說明這次就改，不然同一行混用兩個詞
+    - 實跑（2026-12-04，主機模式、Codex 0.172、Windows）看到、沒有排的：
+      - Codex 的沙箱寫不到工作區外的 `GOTMPDIR`（使用者環境變數設的），實作者自己跑 `go test` 第一次失敗、自己把暫存改到 `TEMP` 才過。engine 的驗證在沙箱外，不受影響；Worker 用同一個沙箱，原本就這樣
+      - 一張兩個檔的小票 Codex 寫了約 10 分鐘（一輪、6 個指令），時間花在哪裡沒有量
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

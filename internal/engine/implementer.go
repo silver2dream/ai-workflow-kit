@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
@@ -85,6 +86,9 @@ type ImplementStep struct {
 
 	GHTimeout, GitTimeout, VerifyTimeout time.Duration
 
+	// once sets the defaults: lanes are written side by side by one step.
+	once sync.Once
+
 	// Replaced in tests.
 	now      func() time.Time
 	learn    func(ctx context.Context, root string, timeout time.Duration, log io.Writer)
@@ -95,7 +99,9 @@ type ImplementStep struct {
 	hooks    func(ctx context.Context, event string, env map[string]string) error
 }
 
-func (s *ImplementStep) defaults() {
+func (s *ImplementStep) defaults() { s.once.Do(s.setDefaults) }
+
+func (s *ImplementStep) setDefaults() {
 	if s.GHTimeout == 0 {
 		s.GHTimeout = time.Minute
 	}
@@ -167,6 +173,8 @@ type writing struct {
 	tree   laneTree
 	// rel is the repo's folder in the worktree ("." for the root).
 	rel string
+	// prURL is the pull request the change was handed in with.
+	prURL string
 }
 
 // Implement writes the ticket of a lane dispatched to implement it
@@ -184,9 +192,30 @@ func (s *ImplementStep) Implement(ctx context.Context, lane Lane) (Transition, e
 	if err != nil {
 		return Transition{}, err
 	}
-	issue := strconv.Itoa(lane.Issue)
-	_ = s.hooks(ctx, "post_dispatch", map[string]string{"AWK_ISSUE": issue, "AWK_STATUS": string(t.To)})
+	env := map[string]string{"AWK_ISSUE": strconv.Itoa(lane.Issue), "AWK_STATUS": hookStatus(t)}
+	if w.prURL != "" {
+		env["AWK_PR_URL"] = w.prURL
+	}
+	_ = s.hooks(ctx, "post_dispatch", env)
 	return t, nil
+}
+
+// hookStatus is how the post_dispatch hook is told how a dispatch ended, in
+// the Worker's words where it had them (success, failed, blocked): a
+// project's hook reads them.
+func hookStatus(t Transition) string {
+	switch {
+	case t.To == Reviewing:
+		return "success"
+	case t.To == Completed:
+		return "success_no_changes"
+	case t.To == NeedsYou && (t.Why == WhyGuardBlocked || t.Why == WhyGuardOutput):
+		return "blocked"
+	case t.To == NeedsYou && t.Why != WhyWorkerFailed:
+		return "needs_you"
+	default:
+		return "failed"
+	}
 }
 
 // Check is where a lane goes that an engine before this one dispatched to
@@ -272,6 +301,14 @@ func (w *writing) run(ctx context.Context) (Transition, error) {
 		}
 	}
 
+	// The repo's dependencies, before it is written: the implementer and
+	// the checks use them (as the Worker).
+	if w.target.Setup != "" {
+		if t, ok := w.setup(ctx); !ok {
+			return t, nil
+		}
+	}
+
 	answer, t, ok := w.implement(ctx)
 	if !ok {
 		return t, nil
@@ -279,7 +316,24 @@ func (w *writing) run(ctx context.Context) (Transition, error) {
 	if answer.Result == ImplementCannot {
 		return w.needsYou(WhyNeedsHumanReview, "the implementer says the ticket cannot be done as it is written: "+answer.Reason), nil
 	}
-	return w.handIn(ctx)
+	return w.handIn(ctx, answer)
+}
+
+// setup runs the repo's setup where its verification runs. ok is false when
+// the lane goes elsewhere: t (zero when the engine stops).
+func (w *writing) setup(ctx context.Context) (t Transition, ok bool) {
+	s := w.step
+	vctx, cancel := context.WithTimeout(ctx, s.VerifyTimeout)
+	out, err := s.Verify(vctx, w.lane.Issue, w.tree.wt, w.rel, w.target.Setup)
+	cancel()
+	if ctx.Err() != nil {
+		return Transition{}, false
+	}
+	if err != nil {
+		return w.failed(fmt.Sprintf("the setup `%s` failed: %v", w.target.Setup, err),
+			fmt.Sprintf("The repo's setup `%s` failed before you started (%v). What it printed, its end:\n\n%s", w.target.Setup, err, tail(out, maxFeedback))), false
+	}
+	return Transition{}, true
 }
 
 // implement builds the implementer's context and runs it. ok is false when
@@ -397,8 +451,10 @@ func (w *writing) inputs() []agent.Input {
 }
 
 // handIn checks the change, verifies it, and hands it in: committed, pushed,
-// and a pull request.
-func (w *writing) handIn(ctx context.Context) (Transition, error) {
+// and a pull request. Whether there is one is the worktree's to say, not
+// the answer's; an answer of done with nothing in the worktree is a write
+// that was not kept, not a ticket that needed none.
+func (w *writing) handIn(ctx context.Context, answer implementAnswer) (Transition, error) {
 	s := w.step
 	wt, t := w.tree.wt, w.target
 	if err := worker.StageChanges(ctx, wt, t.Repo, s.GitTimeout); err != nil {
@@ -426,7 +482,20 @@ func (w *writing) handIn(ctx context.Context) (Transition, error) {
 	if err != nil {
 		return w.failed("git diff: "+err.Error(), ""), nil
 	}
-	if strings.TrimSpace(staged) == "" && t.RepoType != "submodule" {
+	changed := strings.TrimSpace(staged) != ""
+	if !changed && t.RepoType == "submodule" {
+		// A submodule's change is in its own worktree until it is committed.
+		inside, err := w.git(ctx, "-C", t.RepoPath, "status", "--porcelain")
+		if err != nil {
+			return w.failed("git status in the submodule "+t.RepoPath+": "+err.Error(), ""), nil
+		}
+		changed = strings.TrimSpace(inside) != ""
+	}
+	if !changed {
+		if answer.Result == ImplementDone {
+			return w.failed("the implementer answered done, and the worktree has no change of it",
+				"You answered `done`, and the worktree has no change of yours: what you wrote was not kept (a write that was refused, or a change made outside your working folder). If the ticket needs no change, answer `nothing_to_change`; otherwise make the change in your working folder."), nil
+		}
 		return w.nothingNew(ctx)
 	}
 
@@ -495,7 +564,7 @@ func (w *writing) pullRequest(ctx context.Context, title, note string) (Transiti
 	}
 	clearFeedback(s.Root, w.lane.Issue)
 	t := w.move(Reviewing, CauseImplemented, note)
-	t.PR = prFromURL(url)
+	t.PR, w.prURL = prFromURL(url), url
 	return t, nil
 }
 
@@ -522,4 +591,15 @@ func readFeedback(root string, issue int) string {
 
 func clearFeedback(root string, issue int) {
 	_ = os.Remove(feedbackPath(root, issue))
+}
+
+// prFromURL is the number of a pull request from its URL; 0 when it has
+// none.
+func prFromURL(url string) int {
+	i := strings.LastIndex(url, "/pull/")
+	if i < 0 {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimRight(url[i+len("/pull/"):], "/"))
+	return n
 }

@@ -106,7 +106,7 @@ func newImplementFixture(t *testing.T) *implementFixture {
 			return "https://github.com/o/r/pull/31", nil
 		},
 		hooks: func(_ context.Context, event string, env map[string]string) error {
-			f.hooked = append(f.hooked, event+" "+env["AWK_ISSUE"]+" "+env["AWK_STATUS"])
+			f.hooked = append(f.hooked, strings.TrimSpace(event+" "+env["AWK_ISSUE"]+" "+env["AWK_STATUS"]+" "+env["AWK_PR_URL"]))
 			if event == "pre_dispatch" {
 				return f.hookFails
 			}
@@ -179,7 +179,7 @@ func TestImplement_AChangeHandedIn(t *testing.T) {
 	if !slices.Equal(f.opened, []string{"feat/ai-issue-12 → develop: [feat] add score (#12)"}) {
 		t.Fatalf("opened %v", f.opened)
 	}
-	if !slices.Equal(f.hooked, []string{"pre_dispatch 12 ", "post_dispatch 12 reviewing"}) {
+	if !slices.Equal(f.hooked, []string{"pre_dispatch 12", "post_dispatch 12 success https://github.com/o/r/pull/31"}) {
 		t.Fatalf("hooks %v", f.hooked)
 	}
 	if readFeedback(f.root, 12) != "" {
@@ -329,7 +329,9 @@ func TestImplement_ASubmodule(t *testing.T) {
 		t.Fatalf("the parent does not point to the submodule's commit: %s vs %s", pointer, head)
 	}
 
-	// A submodule the implementer did not change is no change handed in.
+	// A submodule the implementer did not change: nothing to change is
+	// that (the Worker failed it as often as it may), done is a write that
+	// was not kept.
 	g := newImplementFixture(t)
 	gitIn(t, g.root, "submodule", "add", "-q", libOrigin, "lib")
 	writeFile(t, filepath.Join(g.root, ".ai", "config.yaml"), config)
@@ -338,8 +340,12 @@ func TestImplement_ASubmodule(t *testing.T) {
 	gitIn(t, g.root, "push", "-q", "origin", "develop")
 	g.gh.tickets[12].Body = f.gh.tickets[12].Body
 	g.writes(ImplementDone, nil)
-	if tr := g.implement(); tr.To != Rework || !strings.Contains(tr.Note, "changed nothing in the submodule") {
-		t.Fatalf("an unchanged submodule: %+v", tr)
+	if tr := g.implement(); tr.To != Rework || !strings.Contains(tr.Note, "answered done, and the worktree has no change") {
+		t.Fatalf("an unchanged submodule, done: %+v", tr)
+	}
+	g.writes(ImplementNothingToChange, nil)
+	if tr := g.implement(); tr.To != Completed || tr.Cause != CauseNoChanges || len(g.opened) != 0 {
+		t.Fatalf("an unchanged submodule, nothing to change: %+v", tr)
 	}
 }
 
@@ -359,10 +365,32 @@ func TestImplement_OtherEnds(t *testing.T) {
 		if tr := f.implement(); tr.To != Reviewing {
 			t.Fatalf("the first: %+v", tr)
 		}
-		f.writes(ImplementDone, nil)
+		f.writes(ImplementNothingToChange, nil)
 		f.lane.PR = 31
 		if tr := f.implement(); tr.To != Reviewing || tr.PR != 31 || !strings.Contains(tr.Note, "changed nothing more") {
 			t.Fatalf("nothing new: %+v", tr)
+		}
+	})
+	// The Worker's false success: a write refused leaves nothing in the
+	// worktree, and the ticket is not closed as needing no change.
+	t.Run("done, and nothing in the worktree", func(t *testing.T) {
+		f := newImplementFixture(t)
+		f.writes(ImplementDone, nil)
+		tr := f.implement()
+		if tr.To != Rework || tr.Cause != CauseImplementFail || len(f.opened) != 0 || len(f.verified) != 0 {
+			t.Fatalf("transition %+v, opened %v, verified %v", tr, f.opened, f.verified)
+		}
+		if feedback := readFeedback(f.root, 12); !strings.Contains(feedback, "answer `nothing_to_change`") {
+			t.Errorf("the next attempt is told %q", feedback)
+		}
+	})
+	// The worktree says whether there is a change: one left by an answer of
+	// nothing to change is checked and handed in like any other.
+	t.Run("nothing to change, and a change in the worktree", func(t *testing.T) {
+		f := newImplementFixture(t)
+		f.writes(ImplementNothingToChange, map[string]string{"score.go": scoreFile})
+		if tr := f.implement(); tr.To != Reviewing || len(f.opened) != 1 || len(f.verified) != 2 {
+			t.Fatalf("transition %+v, opened %v, verified %v", tr, f.opened, f.verified)
 		}
 	})
 	t.Run("cannot", func(t *testing.T) {
@@ -455,5 +483,62 @@ func TestImplement_OtherEnds(t *testing.T) {
 	})
 	if _, err := newImplementFixture(t).step.Implement(ctx, Lane{Issue: 12, State: Resolving}); err == nil {
 		t.Fatal("a lane that is not dispatched to write was written")
+	}
+}
+
+// The repo's setup runs where its verification runs, before the
+// implementer starts (as the Worker): the implementer and the checks use
+// the dependencies it installs. A setup that fails sends no implementer,
+// and the next attempt is told why.
+func TestImplement_TheSetup(t *testing.T) {
+	setupConfig := strings.Replace(implementConfig, "    verify:\n", "    verify:\n      setup: \"go mod download\"\n", 1)
+	f := newImplementFixture(t)
+	writeFile(t, filepath.Join(f.root, ".ai", "config.yaml"), setupConfig)
+	var before []string
+	f.writes(ImplementDone, map[string]string{"score.go": scoreFile})
+	write := f.agents.answer
+	f.agents.answer = func(env agent.Envelope) agent.Result {
+		before = slices.Clone(f.verified)
+		return write(env)
+	}
+	if tr := f.implement(); tr.To != Reviewing {
+		t.Fatalf("transition %+v", tr)
+	}
+	if !slices.Equal(before, []string{".: go mod download"}) || !slices.Equal(f.verified, []string{".: go mod download", ".: go build ./...", ".: go test ./..."}) {
+		t.Fatalf("before the implementer %v, in all %v", before, f.verified)
+	}
+
+	g := newImplementFixture(t)
+	writeFile(t, filepath.Join(g.root, ".ai", "config.yaml"), setupConfig)
+	g.writes(ImplementDone, map[string]string{"score.go": scoreFile})
+	g.verifyFails = "go mod download"
+	tr := g.implement()
+	if tr.To != Rework || tr.Cause != CauseImplementFail || !strings.Contains(tr.Note, "the setup `go mod download` failed") || len(g.agents.asked) != 0 {
+		t.Fatalf("transition %+v, asked %d", tr, len(g.agents.asked))
+	}
+	if feedback := readFeedback(g.root, 12); !strings.Contains(feedback, "failed before you started") || !strings.Contains(feedback, "--- FAIL: TestScore") {
+		t.Errorf("the next attempt is told %q", feedback)
+	}
+}
+
+// The post_dispatch hook is told how a dispatch ended in the Worker's words
+// where it had them: a project's hook reads them.
+func TestHookStatus(t *testing.T) {
+	for _, c := range []struct {
+		t    Transition
+		want string
+	}{
+		{Transition{To: Reviewing}, "success"},
+		{Transition{To: Completed}, "success_no_changes"},
+		{Transition{To: Rework}, "failed"},
+		{Transition{To: NeedsYou, Why: WhyWorkerFailed}, "failed"},
+		{Transition{To: NeedsYou, Why: WhyGuardBlocked}, "blocked"},
+		{Transition{To: NeedsYou, Why: WhyGuardOutput}, "blocked"},
+		{Transition{To: NeedsYou, Why: WhyNeedsHumanReview}, "needs_you"},
+		{Transition{To: NeedsYou, Why: WhyInvalidTicket}, "needs_you"},
+	} {
+		if got := hookStatus(c.t); got != c.want {
+			t.Errorf("%s/%s: %q, want %q", c.t.To, c.t.Why, got, c.want)
+		}
 	}
 }

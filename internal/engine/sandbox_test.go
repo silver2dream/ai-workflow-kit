@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -89,10 +90,9 @@ func TestNew_InContainers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	// The implementer is the engine's (3.3c): the Worker runs on this
-	// computer, and is not used in container mode.
-	if e.made.implement == nil || !e.ownImplementer {
-		t.Fatal("in container mode the Worker writes the tickets")
+	// The implementer is the engine's (3.3c), in its container.
+	if e.made.implement == nil {
+		t.Fatal("no implementer")
 	}
 	for name, runner := range map[string]AgentRunner{"implementer": e.made.implement.Agents, "reviewer": e.made.review.Agents, "resolver": e.made.resolve.Agents} {
 		if _, ok := runner.(*sandbox.Runner); !ok {
@@ -165,8 +165,10 @@ func TestNew_InContainers(t *testing.T) {
 	if _, ok := e.made.review.Agents.(*agent.Runner); !ok {
 		t.Errorf("the reviewer of a host project: %T", e.made.review.Agents)
 	}
-	if e.made.implement != nil || e.ownImplementer {
-		t.Error("a host project's tickets are written by the engine's implementer before 3.3d")
+	// Its tickets are written by the engine's implementer too, on this
+	// computer, and checked here (3.3d).
+	if _, ok := e.made.implement.Agents.(*agent.Runner); !ok || reflect.ValueOf(e.made.implement.Verify).Pointer() != reflect.ValueOf(hostVerify).Pointer() {
+		t.Errorf("the implementer of a host project: %T", e.made.implement.Agents)
 	}
 }
 

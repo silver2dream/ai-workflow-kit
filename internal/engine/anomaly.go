@@ -232,7 +232,7 @@ func (e *Engine) laneAnomalies(ctx context.Context, issue int, s step) error {
 		return nil
 	}
 	if e.Anomalies.Rounds > 0 && l.Attempts.Rounds > e.Anomalies.Rounds {
-		note := fmt.Sprintf("it was sent back to its Worker %d times, more than the %d the rule allows", l.Attempts.Rounds, e.Anomalies.Rounds)
+		note := fmt.Sprintf("it was sent back to its implementer %d times, more than the %d the rule allows", l.Attempts.Rounds, e.Anomalies.Rounds)
 		said := fmt.Sprintf("## AWK：這張工單來回太多次，先暫停\n\n它已經被送回執行者 %d 次（審查要求修改，或合併前的檢查沒過），超過 `engine.anomalies.rounds` 的 %d 次。看一下審查意見與檢查結果：工單的要求是不是做不到或互相矛盾，執行者是不是一直沒照意見改。", l.Attempts.Rounds, e.Anomalies.Rounds)
 		return e.anomaly(ctx, l, WhyRounds, RuleRounds, guard.Quality, note, said)
 	}

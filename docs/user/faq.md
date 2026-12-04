@@ -96,7 +96,8 @@ Worker 在 `.worktrees/` 下自己的 worktree 裡工作，只能透過 pull req
 |---|---|
 | 一張票的完整經過 | `awkit events --issue 42` |
 | 一張票留下的檔案 | `awkit status --issue 42` |
-| Worker 的 log | `.ai/state/logs/issue-42.worker.log` |
+| 執行者拿到的內容與它的答案 | `.ai/state/engine/runs/42/` |
+| Worker 的 log（`AWKIT_ENGINE=principal` 時） | `.ai/state/logs/issue-42.worker.log` |
 | 派工的 log | `.ai/state/logs/principal.log` |
 | 流程在 GitHub 上說了什麼 | `gh issue view 42 --comments` |
 

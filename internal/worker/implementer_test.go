@@ -18,6 +18,7 @@ repos:
     type: directory
     language: go
     verify:
+      setup: "go mod download"
       build: "go build ./..."
       test: "go test ./..."
   - name: frontend
@@ -73,15 +74,20 @@ func TestTargetOf(t *testing.T) {
 		got := target(t, targetTicket("Backend", false, ""))
 		want := Target{Repo: "backend", RepoType: "directory", RepoPath: "services/backend",
 			Branch: "feat/ai-issue-41", Base: "develop", Integration: "develop",
-			Verify: []string{"go build ./...", "go test ./..."}}
+			Verify: []string{"go build ./...", "go test ./..."}, Setup: "go mod download"}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("got %+v\nwant %+v", got, want)
 		}
 	})
+	// Its setup is the Worker's: what the language takes, when the
+	// configuration names none.
 	t.Run("the ticket's own checks", func(t *testing.T) {
 		got := target(t, targetTicket("frontend", false, "- frontend: `npm run lint` and `npm test -- --run`"))
 		if want := []string{"npm run lint", "npm test -- --run"}; !reflect.DeepEqual(got.Verify, want) {
 			t.Errorf("verify %q, want %q", got.Verify, want)
+		}
+		if got.Setup != "npm ci 2>/dev/null || npm install" {
+			t.Errorf("setup %q", got.Setup)
 		}
 	})
 	// The configuration has no entry of the root: it is the whole

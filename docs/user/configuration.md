@@ -78,10 +78,10 @@ review:
 |---|---|---|
 | `name` | 必填 | 票券用來指名這個 repo 的名字，大小寫不拘 |
 | `path` | 必填 | 相對於 repository 根目錄的路徑；`root` 是 `./` |
-| `type` | `directory` | `root`：repository 本身。`directory`：同一個 repository 裡的資料夾。`submodule`：git submodule，Worker 先在 submodule 裡 commit、push，再更新外層的參照 |
+| `type` | `directory` | `root`：repository 本身。`directory`：同一個 repository 裡的資料夾。`submodule`：git submodule，awkit 先在 submodule 裡 commit、push，再更新外層的參照 |
 | `language` | 空 | 任何名稱都可以。`go`、`csharp`／`godot`／`dotnet` 會讓 CI workflow 先裝好工具鏈；`go`、`csharp`、`typescript`／`javascript`、`python` 會讓審查逐一核對測試名稱。其他語言只執行你給的指令 |
-| `verify.build`、`verify.test` | 空 | 建置與測試指令。Worker 開 pull request 前執行，審查時測試會再跑一次，CI workflow 也用同一組。兩個都沒設的 repo 不會有 CI workflow，也沒有任何東西能證明變更是對的：**開工前要填** |
-| `verify.setup` | 空 | 建置前先跑的指令（安裝相依套件）。沒填時 Worker 依語言推斷：Node 用 `package_manager` 指定的工具安裝，Python 執行 `pip install -r requirements.txt`，.NET 執行 `dotnet restore`；其他語言不做事。CI workflow 只在有填的時候才有這一步 |
+| `verify.build`、`verify.test` | 空 | 建置與測試指令。執行者交出改動、開 pull request 前執行，審查時測試會再跑一次，CI workflow 也用同一組。兩個都沒設的 repo 不會有 CI workflow，也沒有任何東西能證明變更是對的：**開工前要填** |
+| `verify.setup` | 空 | 執行者開始寫之前先跑的指令（安裝相依套件）。沒填時依語言推斷：Node 用 `package_manager` 指定的工具安裝，Python 執行 `pip install -r requirements.txt`，.NET 執行 `dotnet restore`；其他語言不做事。CI workflow 只在有填的時候才有這一步 |
 | `package_manager` | `npm` | `npm`、`yarn` 或 `pnpm`；只在 Node 的 repo 沒填 `verify.setup` 時有用 |
 
 指令在 repo 的目錄裡執行；在 Windows 上透過 Git Bash。
@@ -90,7 +90,7 @@ review:
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
-| `integration_branch` | 必填 | pull request 合併進去的分支。Worker 的分支從它切出來，所以它必須已經在 `origin` 上 |
+| `integration_branch` | 必填 | pull request 合併進去的分支。工單的分支從它切出來，所以它必須已經在 `origin` 上 |
 | `release_branch` | `main` | 發版用的分支。只有一條主幹的專案，兩個鍵填同一個分支 |
 
 `awkit init` 會填 repository 裡已有的分支：有 `develop` 就是 `develop` 合併、預設分支發版；沒有就是單一主幹。
@@ -110,7 +110,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 | 鍵 | 預設 | 說明 |
 |---|---|---|
 | `kit` | `[git-workflow]` | kit 的規則，`awkit generate` 寫到 `.claude/rules/_kit/`，升級時會更新 |
-| `custom` | `[]` | 專案自己的規則。名稱 `backend` 對應 `.claude/rules/backend.md`；列在這裡，`AGENTS.md` 才會列出它與它適用的檔案，Worker 才知道哪些票要讀它。新專案這裡列的是 `awkit init` 寫下的起始規則。檔案不存在時 `awkit generate` 會警告 |
+| `custom` | `[]` | 專案自己的規則。名稱 `backend` 對應 `.claude/rules/backend.md`；列在這裡，`AGENTS.md` 才會列出它與它適用的檔案，執行者才知道哪些票要讀它。新專案這裡列的是 `awkit init` 寫下的起始規則。檔案不存在時 `awkit generate` 會警告 |
 
 寫規則的方式見 [Skills 與規則](skills.md)。
 
@@ -140,17 +140,29 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
-| `backend` | `codex` | 誰來寫程式：`codex` 或 `claude-code`。對應的 CLI 必須裝好並登入，`awkit doctor` 會檢查。`claude-code` 需要支援 `--settings`、`--setting-sources` 與 `dontAsk` 權限模式的 Claude Code：Worker 只帶 awkit 為它寫的設定執行（見下方說明），太舊的 CLI 不會被執行 |
-| `codex.full_auto` | `true` | 用 `--full-auto` 執行 codex |
-| `claude_code.model` | `sonnet` | Claude Code 當 Worker 時用的模型 |
-| `claude_code.effort` | 不設 | Worker 想得多深：`low`、`medium`、`high`、`xhigh` 或 `max`，越高越仔細，也越慢、越花錢。不設就用 claude CLI 自己的預設。其他值是錯誤：CLI 遇到不認得的值只會警告、照預設跑，打錯了不會有人發現。CLI 太舊、沒有 `--effort` 時照常執行，並提醒一次 |
-| `claude_code.max_turns` | `50` | 一次嘗試最多幾輪 |
-| `claude_code.dangerously_skip_permissions` | `false` | 以 `--dangerously-skip-permissions` 執行：Claude Code 不再問、也不再擋權限設定裡沒允許的工具。awkit 的工具檢查（下方說明）照樣執行。只在隔離的機器上打開 |
-| `knowledge_graph` | `auto` | `auto`：專案有 `.understand-anything/knowledge-graph.json` 時，把和這張票有關的一小段放進 Worker 的 prompt。`off`：不放 |
+| `backend` | `codex` | 誰來寫程式：`codex` 或 `claude-code`。對應的 CLI 必須裝好並登入，`awkit doctor` 會檢查。`claude-code` 需要支援 `--settings`、`--setting-sources` 與 `dontAsk` 權限模式的 Claude Code：執行者只帶 awkit 為它寫的設定執行（見下方說明），太舊的 CLI 不會被執行 |
+| `codex.full_auto` | `true` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：以 `--full-auto` 執行 codex |
+| `claude_code.model` | `sonnet` | Claude Code 寫程式時用的模型 |
+| `claude_code.effort` | 不設 | 寫程式時想得多深：`low`、`medium`、`high`、`xhigh` 或 `max`，越高越仔細，也越慢、越花錢。不設就用 claude CLI 自己的預設。其他值是錯誤：CLI 遇到不認得的值只會警告、照預設跑，打錯了不會有人發現。CLI 太舊、沒有 `--effort` 時照常執行，並提醒一次 |
+| `claude_code.max_turns` | `50` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：一次嘗試最多幾輪 |
+| `claude_code.dangerously_skip_permissions` | `false` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：以 `--dangerously-skip-permissions` 執行，Claude Code 不再問、也不再擋權限設定裡沒允許的工具。awkit 的工具檢查（下方說明）照樣執行。只在隔離的機器上打開 |
+| `knowledge_graph` | `auto` | `auto`：專案有 `.understand-anything/knowledge-graph.json` 時，把和這張票有關的一小段放進執行者的 prompt。`off`：不放 |
 
 **同時做幾張工單**是 [`engine`](#engine) 的設定。
 
-**Worker 能做什麼。** Claude Code 當 Worker 時，只帶 awkit 為那一次寫的設定執行：不讀你的、也不讀專案的 Claude Code 設定；寫程式要用的工具直接允許，其他的不問就拒絕；每一個工具呼叫都先經過 `awkit guard tool` 檢查。它不能用 `gh`、不能 push 或 commit（那是 runner 的事）、不能連外（`curl`、`wget`、網頁工具）、不能讀放憑證的地方（`~/.ssh`、gh 與 Claude Code 的登入資料）、不能印出環境變數，也不能改 `.git/`；`.claude/` 與 `.ai/` 只有工單設了 `allow_script_changes: true` 才能改。兩種 backend 都只拿到建置與工具鏈需要的環境變數，以及它自己的登入變數：`GH_TOKEN` 這類 token 不會給它。被擋下的呼叫寫進事件（`awkit events --all --type guardrail_verdict`）。
+**`awkit run` 怎麼寫一張工單。** 寫程式的是 engine 的執行者（主機模式與容器模式都是；`AWKIT_ENGINE=principal` 時才是 Worker）：
+1. 準備這張工單的 worktree 與分支；分支在 GitHub 上已經有了，先接上那一版（有人推過也不會蓋掉）。
+2. 先跑 repo 的 `verify.setup`（沒寫就依語言推，例如 `npm ci`）裝好相依。沒過就算這次失敗。
+3. 執行者寫程式，答「寫好了」、「不用改」或「做不到」。做不到就交給你，不重試。
+4. awkit 檢查改動：工單的 `paths`、受保護的檔案、密鑰。答「寫好了」卻沒有任何改動，算失敗（多半是寫檔被擋下了），不會當成不用改把工單關掉。
+5. 跑工單的驗證指令，沒寫就跑設定的 `verify.build` 與 `verify.test`。
+6. commit、push、開 PR，交給審查。
+
+檢查或驗證沒過，原因與輸出的尾端會交給下一次；失敗 3 次就交給你（`worker-failed`）。一次寫程式的時間上限是 `timeouts.codex_minutes`。
+
+Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項進去：Windows 的沙箱（`[windows] sandbox`），以及登入存在哪裡（`cli_auth_credentials_store`，例如登入存在系統 keyring）。
+
+**執行者能做什麼。** Claude Code 寫程式時，只帶 awkit 為那一次寫的設定執行：不讀你的、也不讀專案的 Claude Code 設定；寫程式要用的工具直接允許，其他的不問就拒絕；每一個工具呼叫都先經過 `awkit guard tool` 檢查。它不能用 `gh`、不能 push 或 commit（那是 awkit 的事）、不能連外（`curl`、`wget`、網頁工具）、不能讀放憑證的地方（`~/.ssh`、gh 與 Claude Code 的登入資料）、不能印出環境變數，也不能改 `.git/`；`.claude/` 與 `.ai/` 只有工單設了 `allow_script_changes: true` 才能改。兩種 backend 都只拿到建置與工具鏈需要的環境變數，以及它自己的登入變數：`GH_TOKEN` 這類 token 不會給它。被擋下的呼叫寫進事件（`awkit events --all --type guardrail_verdict`）。
 
 ## `engine`
 
@@ -177,8 +189,8 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 **合併佇列。** 審查通過的 PR 不會馬上合併，而是排進合併佇列，依審查通過的先後一次合併一個（`awkit lane priority` 給了優先的排在前面，`awkit lane hold` 的先跳過）。輪到的那個：
 
 1. 接上整合分支最新的版本（rebase）。有衝突就交給解衝突者，解完回到佇列。
-2. 跟審查通過時不是同一個 commit 的話，再檢查一次：改動照 Worker 交出改動時的規則檢查（AWK 自己的檔案、密鑰），再跑一次 repo 的 `verify.test`。
-3. push，等這個 commit 的 CI 跑完。沒過就退回給 Worker，issue 上會寫哪裡沒過。
+2. 跟審查通過時不是同一個 commit 的話，再檢查一次：改動照執行者交出改動時的規則檢查（AWK 自己的檔案、密鑰），再跑一次 repo 的 `verify.test`。
+3. push，等這個 commit 的 CI 跑完。沒過就退回給執行者，issue 上會寫哪裡沒過。
 4. 合併前再看一次 PR 上有沒有你還沒解決的審查意見，有就不合併。
 5. 用 `review.merge_strategy` 合併剛才驗過的那個 commit，不繞過分支保護。
 
@@ -223,18 +235,16 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 **容器模式下，每一步都在容器裡：**
 
 - **寫程式的執行者**：在容器裡寫。寫完由 awkit 在你的電腦上檢查改動，檢查的是工單的 `paths`、受保護的檔案、密鑰。
-- **驗證**：awkit 跑工單或設定的建置與測試。
+- **裝相依與驗證**：repo 的 `verify.setup`，以及工單或設定的建置與測試。
 - **收尾**：awkit 在你的電腦上 commit、push、開 pull request。
 - **審查、解衝突**：都在容器裡。
 - **awkit 自己跑的測試**：審查前一次，合併前接上最新的 integration branch 再一次。
 
-主機模式的執行者目前照舊是 Worker。
+主機模式是同樣的步驟，只是都在你的電腦上跑（見 [`worker`](#worker) 的「`awkit run` 怎麼寫一張工單」）。
 
-**驗證容器。** 測試在「驗證容器」裡跑：只連得到你專案語言的套件來源，沒有任何登入。每張工單有自己的快取（Docker volume `awkit-cache-…`），寫程式的容器與驗證容器共用，下載過的模組與建置結果留著給下一次用，工單結束就刪。寫與測都在同一種 Linux 環境裡，工作目錄裡裝的相依（`node_modules`、`.venv`）也是。
+**驗證容器。** 相依的安裝與測試在「驗證容器」裡跑：只連得到你專案語言的套件來源，沒有任何登入。每張工單有自己的快取（Docker volume `awkit-cache-…`），寫程式的容器與驗證容器共用，下載過的模組與建置結果留著給下一次用，工單結束就刪。寫與測都在同一種 Linux 環境裡，工作目錄裡裝的相依（`node_modules`、`.venv`）也是。目前已知的限制：Python 專案用系統的 `pip install`（沒有 `.venv`）裝的相依，容器裡裝不上；請在 `verify.setup` 建 `.venv`（例如 `uv sync`）。
 
-**容器模式下的 [`worker`](#worker) 設定。**
-- **照用**：`worker.backend`、`claude_code.model`、`claude_code.effort`、`timeouts.codex_minutes`（一次寫程式的時間上限）。
-- **不適用**：`codex.full_auto`、`claude_code.max_turns`、`claude_code.dangerously_skip_permissions`。執行者能做什麼由它的角色與指令檢查決定，關在容器裡。
+`codex.full_auto`、`claude_code.max_turns`、`claude_code.dangerously_skip_permissions` 在 `awkit run` 不適用（兩種模式都是）：執行者能做什麼由它的角色與指令檢查決定。
 
 寫了 `container`，而 Docker 沒開或映像還沒建，`awkit run` 不會開工；`awkit doctor` 的「Agent image」會說怎麼補。Windows 上的 Docker Desktop 掛不了磁碟下超過 16 層的資料夾，所以專案資料夾最多只能在磁碟下 14 層（例如 `D:\projects\my-app` 是 2 層）；太深時 `awkit run` 會說要移到哪裡。容器裡的代理用的是你電腦上 Claude Code 與 Codex 現在的登入，由 awkit 代填，登入本身不會放進容器（`awkit login status` 看得到借用的是哪個）。
 
@@ -245,7 +255,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 | `score_threshold` | `7` | 審查分數（1–10）達到這個數字才算通過 |
 | `merge_strategy` | `squash` | `squash`、`merge` 或 `rebase` |
 | `severity_consistency` | `true` | 分數與發現的問題要對得上：低於門檻的審查至少要列一項 Critical 或 Important，通過的審查不能有 Critical |
-| `human_feedback` | `true` | 有寫入權限的人在 pull request 上留下、還沒解決的審查意見，會擋住合併並把票退回給 Worker；合併之後才留下的意見會在下一次派工前被讀進來，變成教訓。合併本身不等人 |
+| `human_feedback` | `true` | 有寫入權限的人在 pull request 上留下、還沒解決的審查意見，會擋住合併並把票退回給執行者；合併之後才留下的意見會在下一次派工前被讀進來，變成教訓。合併本身不等人 |
 | `multi_model` | `false` | 除了主要的審查者，再請其他模型各看一次，分數合併：主要審查者占 0.7，其餘平分 0.3；任何一位回報 `[ERROR]` 等級的問題時，最後分數不超過 6 |
 | `secondary_reviewers` | 一位著重架構的 `opus` | `multi_model` 打開時的其他審查者。每一項有 `model`、`focus_area`（例如 `architecture`、`security`），以及只用來顯示的 `backend` |
 | `jittest.enabled` | `false` | 審查時依 diff 產生測試、跑一次、然後丟掉 |
@@ -261,7 +271,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 | 鍵 | 預設 | 說明 |
 |---|---|---|
 | `max_review_attempts` | `3` | 審查沒能做完要重來、PR 和整合分支衝突要送去解，各最多幾次；到了，票會被標上 `needs-human-review` 等你。審查要求修改（送回執行者）的次數不歸它管，見 [`engine.anomalies.rounds`](#engine) |
-| `retry_count` | `2` | Worker 的一次派工裡，失敗後再試幾次。`0` 會被當成沒寫（也就是 2）；不要重試請寫 `-1` |
+| `retry_count` | `2` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：一次派工裡，失敗後再試幾次（`awkit run` 的執行者每次失敗都回到 engine，交給下一次，見 [`worker`](#worker)）。`0` 會被當成沒寫（也就是 2）；不要重試請寫 `-1` |
 | `retry_delay_seconds` | `5` | 兩次嘗試之間等幾秒 |
 
 另外有兩個不在設定檔裡的上限：同一張票的派工失敗 3 次之後會被標上 `worker-failed`；連續 5 次失敗時整個 run 停下來。
@@ -272,26 +282,26 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
-| `git_seconds` | `120` | Worker 的每個 git 指令 |
-| `gh_seconds` | `60` | Worker 的每個 `gh` 指令 |
-| `codex_minutes` | `30` | Worker 的一次嘗試，不論 backend 是 `codex` 或 `claude-code` |
-| `verify_minutes` | `10` | 一個建置、測試或 setup 指令：Worker 交付前跑的每一個，以及審查重跑的測試。超過就連同它啟動的行程一起停掉，算驗證失敗 |
+| `git_seconds` | `120` | 執行者那一步（與 Worker）的每個 git 指令 |
+| `gh_seconds` | `60` | 執行者那一步（與 Worker）的每個 `gh` 指令 |
+| `codex_minutes` | `30` | 寫程式的一次嘗試，不論 backend 是 `codex` 或 `claude-code` |
+| `verify_minutes` | `10` | 一個建置、測試或 setup 指令：執行者寫之前與交付前跑的每一個，以及審查重跑的測試。超過就連同它啟動的行程一起停掉，算驗證失敗 |
 | `gh_retry_count` | `3` | `gh` 指令失敗時重試幾次 |
 | `gh_retry_base_delay` | `2` | 重試之間的基本等待秒數，每次加倍 |
 
-一次派工最多等 Worker 60 分鐘。`codex_minutes` 乘上嘗試次數、再加上驗證指令的時間若超過這個數字，派工會先放棄。測試跑得久的專案，調高 `verify_minutes`。
+`AWKIT_ENGINE=principal` 時，一次派工最多等 Worker 60 分鐘。`codex_minutes` 乘上嘗試次數、再加上驗證指令的時間若超過這個數字，派工會先放棄。測試跑得久的專案，調高 `verify_minutes`。
 
 ## `feedback`
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
-| `enabled` | `true` | Worker 的 prompt 帶上「審查最常退回的三類問題」。關掉只是不帶，紀錄仍會留下（`.ai/state/review_feedback.jsonl`） |
+| `enabled` | `true` | 執行者的 prompt 帶上「審查最常退回的三類問題」。關掉只是不帶，紀錄仍會留下（`.ai/state/review_feedback.jsonl`） |
 
 ## `lessons`
 
-被審查退回、後來終於通過的變更，會被濃縮成教訓，放進之後動到同樣檔案的 Worker 與審查者的 prompt。教訓存在 `.ai/state/lessons.json`：只在這份 checkout 裡，不進版控。
+被審查退回、後來終於通過的變更，會被濃縮成教訓，放進之後動到同樣檔案的執行者與審查者的 prompt。教訓存在 `.ai/state/lessons.json`：只在這份 checkout 裡，不進版控。
 
-新的教訓先以「未驗證」的身分試用，prompt 裡會這樣標明。濃縮出來的教訓在交給任何 Worker 之前都會先過篩檢，沒過的會被隔離，等你在工作台的「教訓」頁或用 `awkit lessons approve`、`reject` 決定（見[疑難排解](troubleshooting.md#被-guardrail-擋下blocked)）。
+新的教訓先以「未驗證」的身分試用，prompt 裡會這樣標明。濃縮出來的教訓在交給任何執行者之前都會先過篩檢，沒過的會被隔離，等你在工作台的「教訓」頁或用 `awkit lessons approve`、`reject` 決定（見[疑難排解](troubleshooting.md#被-guardrail-擋下blocked)）。
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
@@ -320,8 +330,8 @@ hooks:
 
 | 事件 | 何時 | 指令拿到的環境變數 |
 |---|---|---|
-| `pre_dispatch` | Worker 開始之前 | `AWK_ISSUE`、`AWK_REPO` |
-| `post_dispatch` | Worker 結束之後 | `AWK_ISSUE`、`AWK_STATUS`，成功時還有 `AWK_PR_URL` |
+| `pre_dispatch` | 執行者開始之前（擋下就算這次失敗） | `AWK_ISSUE`、`AWK_REPO` |
+| `post_dispatch` | 執行者那一步結束之後 | `AWK_ISSUE`、`AWK_STATUS`，交出 PR 時還有 `AWK_PR_URL`。`AWK_STATUS` 是 `success`（交出 PR）、`success_no_changes`（不用改）、`failed`（這次沒過，會再派；或失敗到上限交給你）、`blocked`（防護擋下）或 `needs_you`（其他交給你的情況）。`AWKIT_ENGINE=principal` 的 Worker 只給 `success` 與失敗的值，不用改時不觸發 |
 | `on_failure` | 一張票的派工失敗次數用完之後 | `AWK_ISSUE`、`AWK_FAILURE_REASON`、`AWK_ATTEMPTS` |
 | `pre_review` | 審查結果送出、還沒處理之前 | `AWK_PR`、`AWK_ISSUE` |
 | `post_review` | 審查結果處理完之後 | `AWK_PR`、`AWK_ISSUE`、`AWK_SCORE`、`AWK_DECISION` |
@@ -365,7 +375,7 @@ COPY tools/ /opt/tools/
 
 build context 是 `.ai/agent/`，所以 `COPY` 的檔案放在它旁邊。映像的名字（`awkit-agent:<tag>`）由 awkit 的 Dockerfile 與 `.ai/agent/` 裡的每個檔案決定：改了任何一個，下一次 `awkit image build` 就是新的映像。
 
-`.ai/agent/` 與 `.claude/` 一樣是受保護的：之後每個代理都在這個映像裡跑，建置時的 `RUN` 也連得到網路，所以 Worker 改到它，runner 會擋下，除非工單的 `awk-ticket` 區塊寫了 `allow_script_changes: true`。
+`.ai/agent/` 與 `.claude/` 一樣是受保護的：之後每個代理都在這個映像裡跑，建置時的 `RUN` 也連得到網路，所以執行者改到它，awkit 會擋下，除非工單的 `awk-ticket` 區塊寫了 `allow_script_changes: true`。
 
 需要 Docker（Windows 是 Docker Desktop），`awkit doctor` 的「Agent image」一項說它在不在、映像建了沒；容器模式還沒接上之前只是提醒。
 

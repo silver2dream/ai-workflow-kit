@@ -61,9 +61,10 @@ type Engine struct {
 	MaxReviews int
 	// Only limits the run to one ticket; 0 is every ticket.
 	Only int
-	// The steps: the Worker writes and checks (WorkerSteps), the reviewer
-	// reviews (ReviewStep), the resolver resolves (ResolveStep), the merge
-	// queue merges (MergeStep).
+	// The steps: the implementer writes (ImplementStep, whose Check is
+	// where a lane goes that an engine before this one left at it), the
+	// reviewer reviews (ReviewStep), the resolver resolves (ResolveStep),
+	// the merge queue merges (MergeStep).
 	Implement, Check, Review, Resolve, Merge Step
 	// Log is where the engine says what it does; nil is stderr.
 	Log io.Writer
@@ -119,18 +120,13 @@ type Engine struct {
 	// made are the steps New made: each tells the engine what its agents
 	// used.
 	made struct {
-		work      *WorkerSteps
+		implement *ImplementStep
 		review    *ReviewStep
 		resolve   *ResolveStep
 		merge     *MergeStep
-		implement *ImplementStep
 	}
 	// sandbox is the containers of the agents, with isolation: container.
 	sandbox *sandbox.Sandbox
-	// ownImplementer says the engine's implementer writes the tickets
-	// (ImplementStep), not the Worker: the engine projects a dispatch
-	// itself, which the Worker does on its own.
-	ownImplementer bool
 }
 
 // newSandbox makes the containers of a project's agents; a test makes its
@@ -168,7 +164,7 @@ func New(opts Options) (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", config.Path(""), err)
 	}
-	worker, reviewer, resolver := agents.Implementer, agents.Reviewer, agents.Resolver
+	implementer, reviewer, resolver := agents.Implementer, agents.Reviewer, agents.Resolver
 	journal, err := OpenJournal(opts.Root)
 	if err != nil {
 		return nil, err
@@ -185,7 +181,6 @@ func New(opts Options) (*Engine, error) {
 		log = opts.Log
 	}
 	log = &lockedWriter{w: log}
-	work := &WorkerSteps{Root: opts.Root, Log: log, GitHub: gh, InProgress: cfg.GitHub.Labels.InProgress}
 	var runner AgentRunner = agent.NewRunner()
 	var box *sandbox.Sandbox
 	if cfg.InContainers() {
@@ -217,41 +212,41 @@ func New(opts Options) (*Engine, error) {
 		}
 		fmt.Fprintf(log, "[engine] the implementer, the reviewer, the resolver and the engine's tests run in containers of %s\n", box.Image())
 	}
+	// The engine's implementer writes the tickets (design.md §5.8, 3.3c and
+	// 3.3d), within the Worker's times (timeouts); the Worker is the
+	// Principal's.
+	profile := implementer
+	profile.Minutes = cfg.Timeouts.CodexMinutes
+	implement := &ImplementStep{Root: opts.Root, GitHub: gh, Agents: runner, Profile: profile, Log: log, Verify: hostVerify,
+		GitTimeout: time.Duration(cfg.Timeouts.GitSeconds) * time.Second, GHTimeout: time.Duration(cfg.Timeouts.GHSeconds) * time.Second}
 	review := &ReviewStep{Root: opts.Root, Agents: runner, Profile: reviewer}
 	resolve := &ResolveStep{Root: opts.Root, Agents: runner, Profile: resolver}
 	merge := &MergeStep{Root: opts.Root, Log: log}
 	if box != nil {
-		// The engine's tests run in the lane's verify container.
+		// The engine's tests, and the implementer's setup and checks, run
+		// in the lane's verify container.
 		review.test, merge.test = containerTests(box), containerTests(box)
+		implement.Verify = containerVerify(box)
 	}
 	e := &Engine{
 		Root: opts.Root, Journal: journal,
 		GitHub: gh, Analyzer: a,
 		Names: cfg.GitHub.Labels, MaxReviews: limits.Reviews, Only: opts.Only,
-		Implement: work.Implement, Check: work.Check, Review: review.Review, Resolve: resolve.Resolve, Merge: merge.Merge,
+		Implement: implement.Implement, Check: implement.Check, Review: review.Review, Resolve: resolve.Resolve, Merge: merge.Merge,
 		Log:         log,
 		MaxParallel: cfg.Engine.MaxParallel, MaxPerBackend: cfg.Engine.MaxPerBackend, Budget: cfg.Engine.Budget, Anomalies: AnomaliesOf(cfg.Engine.Anomalies),
-		Backends: Backends{Implementer: worker.Backend, Reviewer: reviewer.Backend, Resolver: resolver.Backend},
+		Backends: Backends{Implementer: implementer.Backend, Reviewer: reviewer.Backend, Resolver: resolver.Backend},
 		sandbox:  box,
 	}
 	// What each run of an agent uses is told to the engine as it ends.
-	work.Spent, work.Backend, review.Spent, resolve.Spent = e.spend, worker.Backend, e.spend, e.spend
-	e.made.work, e.made.review, e.made.resolve, e.made.merge = work, review, resolve, merge
-	if box != nil {
-		// In containers the engine's implementer writes the tickets: the
-		// Worker runs on this computer (design.md §5.8, 3.3c).
-		profile := worker
-		profile.Minutes = cfg.Timeouts.CodexMinutes
-		implement := &ImplementStep{Root: opts.Root, GitHub: gh, Agents: runner, Profile: profile, Log: log, Verify: containerVerify(box), Spent: e.spend}
-		e.Implement, e.Check, e.ownImplementer = implement.Implement, implement.Check, true
-		e.made.implement = implement
-	}
+	implement.Spent, review.Spent, resolve.Spent = e.spend, e.spend, e.spend
+	e.made.implement, e.made.review, e.made.resolve, e.made.merge = implement, review, resolve, merge
 	if opts.Shadow {
 		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}
 	// A review is independent when another model makes it (design.md §9.4).
-	if reviewer.Backend == worker.Backend && reviewer.Model != "" && reviewer.Model == worker.Model {
-		e.logf("the reviewer is the same model as the Worker (%s %s): its review is less independent; agents.reviewer sets another", reviewer.Backend, reviewer.Model)
+	if reviewer.Backend == implementer.Backend && reviewer.Model != "" && reviewer.Model == implementer.Model {
+		e.logf("the reviewer is the same model as the implementer (%s %s): its review is less independent; agents.reviewer sets another", reviewer.Backend, reviewer.Model)
 	}
 	return e, nil
 }
@@ -760,10 +755,8 @@ func (e *Engine) record(ctx context.Context, t Transition, told bool) (*Lane, er
 	return lane, nil
 }
 
-// dispatched records the Worker taking a lane, and leaves its ticket as it
-// is: the Worker labels the ticket in-progress itself, and a ticket that is
-// labeled so when it is dispatched it takes for one another Worker is at
-// work on, and does nothing.
+// dispatched records the implementer taking a lane. Its ticket is labeled
+// in-progress by the caller (the Worker labeled it itself, 3.3c).
 func (e *Engine) dispatched(l *Lane) (*Lane, error) {
 	return e.write(Transition{Issue: l.Issue, From: l.State, To: Implementing, Cause: CauseDispatched, At: e.clock()})
 }
@@ -807,7 +800,7 @@ func (e *Engine) project(ctx context.Context, lane Lane) {
 
 // whyText says, for a person, why a lane needs them.
 var whyText = map[string]string{
-	WhyWorkerFailed:     "the Worker failed as often as it may",
+	WhyWorkerFailed:     "the implementer failed as often as it may",
 	WhyNeedsHumanReview: "the workflow handed it to a person",
 	WhyReviewMaxRetries: "the review could not be completed as often as it may be tried",
 	WhyConflictRetries:  "the conflict of its pull request could not be resolved as often as it may be tried",
@@ -825,7 +818,7 @@ var whyText = map[string]string{
 	WhyCheckRetries:     "the merge queue's checks failed on its change as often as they may",
 	WhyMaintainer:       "a maintainer's review is open on its pull request, and nothing was pushed for it since",
 	WhyBudget:           "its ticket's agents spent what its budget allows",
-	WhyRounds:           "it was sent back to its Worker more often than the anomaly rule allows",
+	WhyRounds:           "it was sent back to its implementer more often than the anomaly rule allows",
 	WhyUsageSpike:       "a run of one of its agents used far more than such runs usually do",
 	WhyGuardRepeated:    "one guard rule stopped or flagged what its agents did in step after step",
 }
@@ -939,13 +932,13 @@ func (e *Engine) toImplement(ctx context.Context, d *analyzer.Decision) (*Lane, 
 		return nil, fmt.Errorf("lane #%d is %s: the analyzer picked it as a ticket to write", l.Issue, l.State)
 	}
 	l, err = e.dispatched(l)
-	if err == nil && e.ownImplementer {
+	if err == nil {
 		e.project(ctx, *l)
 	}
 	return l, err
 }
 
-// implemented has the Worker write a ticket it was dispatched.
+// implemented has the implementer write a ticket it was dispatched.
 func (e *Engine) implemented(ctx context.Context, lane Lane) error {
 	t, err := e.Implement(ctx, lane)
 	if err != nil {

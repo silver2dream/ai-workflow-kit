@@ -23,7 +23,7 @@ describe("the commands of a lane", () => {
     expect(laneSentWords("pause", [5], view({}))).toEqual({ title: "#5 暫停了", description: "現在沒有在工作：下一次開始工作時，engine 一開始就會收下。" });
     expect(laneSentWords("pause", [5], view({ going: true })).description).toBe("已經交給 engine，它還沒回覆；收下之後這裡會更新。");
     const taken = (reason: string) => view({ going: true, answered: true, reply: { id: "x", kind: "pause", result: "applied", reason, at: "" } });
-    expect(laneSentWords("pause", [5], taken("the step it was at (the Worker writing it) is stopped; it pauses as soon as the step has ended")).description).toContain("馬上停下");
+    expect(laneSentWords("pause", [5], taken("the step it was at (the implementer writing it) is stopped; it pauses as soon as the step has ended")).description).toContain("馬上停下");
     expect(laneSentWords("pause", [5], taken("it is paused")).description).toBe("接著做之前，engine 不碰它。");
     expect(laneSentWords("resume", [5], taken("the pause is taken back; the step it was at stops all the same, and is done again")).description).toContain("暫停取消了");
     expect(laneSentWords("cancel", [5], taken("it is cancelled: it is no longer a ticket")).description).toBe("它的工作標籤拿掉了，PR 留著。");

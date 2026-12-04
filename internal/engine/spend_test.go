@@ -13,7 +13,6 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
-	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 	"github.com/silver2dream/ai-workflow-kit/internal/workflow"
 )
 
@@ -299,64 +298,21 @@ func TestEngine_PastTheRunsBudgetNothingForAnAgent(t *testing.T) {
 	}
 }
 
-// The Worker's spend is its result's metrics, of the result it wrote for this
-// dispatch; one older is not counted again.
-func TestWorkerSteps_TheSpend(t *testing.T) {
-	root := t.TempDir()
-	now := time.Date(2026, 11, 30, 9, 0, 30, 0, time.UTC)
-	var told []Spend
-	result := &worker.IssueResult{TimestampUTC: now.Format(time.RFC3339), Metrics: worker.ResultMetrics{DurationSeconds: 156, TokensIn: 613166, TokensOut: 2447}}
-	w := &WorkerSteps{Root: root, Backend: "codex", Spent: func(s Spend) { told = append(told, s) },
-		result: func(string, int) (*worker.IssueResult, error) { return result, nil }}
-	w.spent(38, now.Add(-time.Minute))
-	if len(told) != 1 || told[0] != (Spend{Issue: 38, Role: SpendImplementer, Backend: "codex", DurationMS: 156000, InputTokens: 613166, OutputTokens: 2447}) {
-		t.Fatalf("told %+v", told)
-	}
-	// Within the second it started: the result's time has no fraction.
-	w.spent(38, now.Add(400*time.Millisecond))
-	if len(told) != 2 {
-		t.Errorf("a result of the same second is not counted")
-	}
-	w.spent(38, now.Add(2*time.Second))
-	if len(told) != 2 {
-		t.Errorf("an older result is counted again")
-	}
-	w.Backend = "claude-code"
-	result.Metrics.CostUSD = 0.8
-	w.spent(38, now.Add(-time.Minute))
-	if s := told[2]; !s.CostKnown || s.CostUSD != 0.8 {
-		t.Errorf("a Claude Code Worker's cost: %+v", s)
-	}
-	w.result = func(string, int) (*worker.IssueResult, error) { return nil, os.ErrNotExist }
-	w.spent(38, now.Add(-time.Minute))
-	w.Spent = nil
-	w.result = func(string, int) (*worker.IssueResult, error) { t.Fatal("read with no one to tell"); return nil, nil }
-	w.spent(38, now)
-	if len(told) != 3 {
-		t.Errorf("told %d", len(told))
-	}
-}
-
-// A Worker stopped as it works used what it used: it counts.
-func TestWorkerSteps_TheSpendOfAStoppedWorker(t *testing.T) {
-	f := newEngineFixture(t, task(12))
-	tw := withTheWorker(f, 0, 0)
-	w := tw.steps()
+// An implementer stopped as it works used what it used: it counts.
+func TestImplement_TheSpendOfAStoppedImplementer(t *testing.T) {
+	f := newImplementFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	w.dispatch = func(context.Context, worker.DispatchOptions) (*worker.DispatchOutput, error) {
+	f.agents.answer = func(agent.Envelope) agent.Result {
 		cancel()
-		return nil, context.Canceled
+		return agent.Result{Status: agent.StatusFailed, Error: "stopped", Usage: agent.Usage{DurationMS: 90000, InputTokens: 7}}
 	}
 	var told []Spend
-	w.Spent, w.Backend = func(s Spend) { told = append(told, s) }, "codex"
-	w.result = func(string, int) (*worker.IssueResult, error) {
-		return &worker.IssueResult{TimestampUTC: tw.clock.Format(time.RFC3339), Metrics: worker.ResultMetrics{DurationSeconds: 90}}, nil
+	f.step.Spent = func(s Spend) { told = append(told, s) }
+	if _, err := f.step.Implement(ctx, f.lane); err == nil {
+		t.Fatal("a stopped implementer's step ended well")
 	}
-	if _, err := w.Implement(ctx, Lane{Issue: 12, State: Implementing}); err == nil {
-		t.Fatal("a stopped Worker's step ended well")
-	}
-	if len(told) != 1 || told[0].DurationMS != 90000 {
+	if len(told) != 1 || told[0].Role != SpendImplementer || told[0].DurationMS != 90000 || told[0].InputTokens != 7 {
 		t.Errorf("told %+v", told)
 	}
 }

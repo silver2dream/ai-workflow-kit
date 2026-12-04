@@ -35,17 +35,17 @@ Commands:
   approve   Approve the high-risk change of a ticket that waits for you: it
             goes to the merge queue.
   reject    Return it to its implementer. The note, when given, goes to the
-            next Worker as your word.
+            next implementer as your word.
   pause     Pause a ticket. What is being done on it stops at once (the
-            Worker writing it, its review, its merge), and is done again
+            implementer writing it, its review, its merge), and is done again
             from the start when you resume it. The note says what you paused
-            it to correct: the next Worker and review are given it.
+            it to correct: the next implementer and review are given it.
   resume    Let a paused ticket go on from where it was; or one that waits
             for you go on, as taking its label off on GitHub would.
   cancel    Stop working on a ticket: what is being done on it stops at
             once, and it is no longer a ticket (its task label is taken
             off). Its pull request is left to you.
-  note      Add a note to a ticket: its next Worker and review are given it,
+  note      Add a note to a ticket: its next implementer and review are given it,
             as your word beside the ticket.
   priority  Set a ticket's priority: 1 goes first, and a ticket without one
             after every ticket with one. It goes to what the ticket waits

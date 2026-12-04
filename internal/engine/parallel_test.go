@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
-	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 )
 
 // parallelFixture runs an engine whose steps wait to be let go, and counts
@@ -641,52 +641,22 @@ type failWriter struct{}
 
 func (failWriter) Write([]byte) (int, error) { return 0, errors.New("no") }
 
-// Workers run side by side from one WorkerSteps: its defaults are set once,
-// and what each Worker prints reaches the log a whole line at a time, with
-// its ticket's number.
-func TestWorkerSteps_SideBySide(t *testing.T) {
-	var log bytes.Buffer
-	w := &WorkerSteps{
-		Root: t.TempDir(), Log: &lockedWriter{w: &log},
-		dispatch: func(ctx context.Context, o worker.DispatchOptions) (*worker.DispatchOutput, error) {
-			for i := range 20 {
-				fmt.Fprintf(o.Output, "line %d of #%d", i, o.IssueNumber)
-				fmt.Fprintln(o.Output)
-			}
-			fmt.Fprintf(o.Output, "no end of line")
-			return &worker.DispatchOutput{Status: "success", PRURL: fmt.Sprintf("https://github.com/o/r/pull/%d", 100+o.IssueNumber)}, nil
-		},
-		learn: func(context.Context, string, time.Duration, io.Writer) {},
-	}
+// Lanes are written side by side by one ImplementStep: its defaults are
+// set once (the race detector sees it otherwise).
+func TestImplement_SideBySide(t *testing.T) {
+	s := &ImplementStep{Root: t.TempDir(), Log: io.Discard}
 	var wg sync.WaitGroup
-	for _, issue := range []int{1, 2, 3, 4} {
+	for issue := 1; issue <= 8; issue++ {
 		wg.Go(func() {
-			tr, err := w.Implement(t.Context(), Lane{Issue: issue, State: Implementing})
-			if err != nil || tr.To != Reviewing || tr.PR != 100+issue {
+			tr, err := s.Check(t.Context(), Lane{Issue: issue, State: Implementing})
+			if err != nil || tr.To != Rework || tr.Cause != CauseInterrupted {
 				t.Errorf("#%d: %+v, %v", issue, tr, err)
 			}
 		})
 	}
 	wg.Wait()
-	lines := strings.Split(strings.TrimSuffix(log.String(), "\n"), "\n")
-	if len(lines) != 4*21 {
-		t.Fatalf("%d lines:\n%s", len(lines), log.String())
-	}
-	for _, line := range lines {
-		var a, b int
-		if _, err := fmt.Sscanf(line, "[#%d] ", &a); err != nil {
-			t.Fatalf("a line without its ticket: %q", line)
-		}
-		if line == fmt.Sprintf("[#%d] no end of line", a) {
-			continue
-		}
-		var i int
-		if _, err := fmt.Sscanf(line, "[#%d] line %d of #%d", &a, &i, &b); err != nil || a != b {
-			t.Fatalf("a line run into another: %q", line)
-		}
-	}
-	if w.MaxRetries != worker.DefaultMaxRetries || w.WorkerTimeout != worker.DefaultWorkerTimeout {
-		t.Errorf("defaults: %+v", w)
+	if s.Profile.Role != agent.Implementer || s.VerifyTimeout == 0 || s.GitTimeout == 0 {
+		t.Errorf("defaults: %+v", s)
 	}
 }
 

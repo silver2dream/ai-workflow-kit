@@ -921,6 +921,67 @@
 - **repo 的子資料夾**：directory 與 submodule 的驗證在 repo 的資料夾裡跑。容器裡是 `cd <資料夾> && <指令>`，掛的還是整個 worktree（git 要 `.git`）。
 - **與 Worker 相同、沿用下來的限制**：submodule 型 repo 的密鑰檢查只看父 repo 的 diff（Worker 也是），submodule 裡的改動不經過它；`paths` 的範圍檢查也不套用在 submodule 上（Worker 也是）。
 
+設計（3.3d；2026-12-03 寫，動工前）：
+
+**分兩個 PR：**
+- **3.3d-a**：主機模式也用 engine 自己的實作者，engine 路上不再有 Worker。動工前把 Worker 的流程逐段對過，找到 3.3c 漏掉、主機模式一換就會出事的三件事，一起補（下面）。
+- **3.3d-b**：`agents.implementer` 設定鍵與遷移、設定頁、`awkit init` 的範本（細節動工前再寫）。
+
+**3.3d-a：**
+- **主機模式**：
+  - 實作者由主機上的 agent runtime 跑，和審查者、解衝突者一樣（角色的工具、guard hook）。
+  - 驗證指令在主機上以 `bash -c` 跑，在 repo 的資料夾裡，時間是 `timeouts.verify_minutes`，同 Worker。
+- **engine 不再有 Worker**：
+  - `WorkerSteps` 拿掉；主控模式（`AWKIT_ENGINE=principal`）照舊用 Worker。
+  - 舊版 engine 派給 Worker、停在 `implementing` 的線：下一個 engine 照 3.3c 的「中途停下」重派（`interrupted`）。Worker 如果已經推了分支、開了 PR，實作者沒有新改動時會走 #317 的路送審，不會丟。最多多跑一次 agent。
+  - 使用者看得到的字（指令的回覆、異常規則的說明、log）從 Worker 改成實作者。標籤名（`worker-failed`）與 analyzer 的動作名不變，主控模式共用。
+- **3.3c 漏掉的，這次補：**
+  1. **`verify.setup`**：
+     - Worker 在 agent 開始前先跑 repo 的 setup，沒寫就依語言推（例如 `npm ci`），讓 agent 與驗證有相依可用。3.3c 沒有跑。
+     - 改成：worktree 準備好之後、agent 之前跑。容器模式在這條線的驗證容器（連得到套件來源），主機上 `bash -c`。
+     - 沒過 → 失敗（同 Worker），輸出的尾端交給下一次。
+  2. **答案與 diff 不一致**：
+     - 3.3c 只看 diff：diff 是空的就當「不用改」，關票。
+     - Worker 知道一種假成功：agent 寫檔被擋（唯讀的沙箱、權限被拒），diff 是空的，其實不是不用改。
+     - 改成：
+       - 答 `done`、沒有改動 → 失敗，告訴下一次「你說改好了，但工作目錄裡沒有你的改動」。
+       - 答 `nothing_to_change`、沒有改動 → 照 3.3c：分支有自己的 commit 且 PR 開著就送審，否則 `completed`。
+       - 有改動，不論答案 → 檢查、驗證、交出。
+     - submodule 型 repo 的「有沒有改動」，看 submodule 裡的工作目錄與父 repo 的 staged。答「不用改」時，不再像 Worker 那樣以「submodule 沒有改動」失敗到上限（刻意與 Worker 不同）。
+  3. **Codex 的登入存放方式**：
+     - agent runtime 以 `--ignore-user-config` 啟動 Codex，使用者 `config.toml` 的 `cli_auth_credentials_store`（例如 `keyring`）因此不生效，Codex 找不到存在系統 keyring 的登入。實測 0.172：`file` 找不到，`auto`、`keyring` 找得到。
+     - Worker 不忽略使用者的設定，所以主機模式一換成 agent runtime，這樣設定的人就不能開工。
+     - 改成：主機上只多讀這一項，以 `-c` 帶進去（同 1.2 的 `windows.sandbox`）；值只收 `file`、`keyring`、`auto`。
+     - 容器裡不帶：容器的 Codex 用 awkit 給的佔位登入檔。
+     - 主機上的審查者、解衝突者一起修好。
+- **push**：一般的 `git push`，不 force。遠端被人推過就被拒、算失敗，不會蓋掉人的 commit（3.3c 的設計寫成 lease，照實改正）。
+- **知道、這次不做的**：容器裡 Python 專案的 `pip install` 被 Debian 的 PEP 668 擋下（非 root、系統的 Python），推出來的 setup 又把錯誤吞掉，相依其實沒裝。留給 3.3e：把使用者安裝導到這條線的 `/cache`。
+- **驗證**：
+  - 單元測試：主機的驗證執行器、setup、答案與 diff 的每種組合（含 submodule）、Codex 設定的帶入。
+  - 突變測試。
+  - 測試專案上以主機模式實跑一張票，Codex 在主機上用 keyring 裡的登入寫（要先問）。
+
+**3.3d-b**（大方向）：
+- `agents.implementer`：`backend`、`model`、`effort`、`minutes`、`usd`，與審查者、解衝突者同形。
+- 讀法：有 `agents.implementer` 就用它；沒有就讀 `worker.backend`、`worker.claude_code.model`／`effort`、`timeouts.codex_minutes`，並記 deprecation。
+- `awkit upgrade` 改寫成新鍵；主控模式的 Worker 也讀新鍵。
+- `codex.full_auto`、`claude_code.max_turns`、`dangerously_skip_permissions` 只剩主控模式用。
+- 設定頁、`awkit init` 的範本、使用者文件。
+
+實作（3.3d-a）：
+
+- **主機的驗證執行器**：`engine.hostVerify`，`bash -c`，在 repo 的資料夾裡；標準輸出與錯誤合在一起；時間到連同它啟動的行程一起停（`util.RunWithChildren`），錯誤訊息與 Worker 同一種寫法（`timeout after …, the limit of one build, test or setup command (timeouts.verify_minutes …)`）。
+- **setup**：`worker.Target.Setup`，與 Worker 同一個函式取得（`verify.setup`，沒寫就依語言推）。
+- **動工後又找到、3.3c 的缺陷，一起修**：
+  - 預設值：`ImplementStep.defaults` 每次派工都改寫欄位；`max_parallel` 大於 1 時多條線同時寫是 data race（審查與解衝突一次一個，沒有這個問題）。改成 `sync.Once`，同 Worker 的步驟。
+  - git 與 gh 的時間：3.3c 寫死 5 分鐘與 1 分鐘；改成 `timeouts.git_seconds`、`gh_seconds`，同 Worker。
+  - `post_dispatch` 掛鉤：3.3c 給的 `AWK_STATUS` 是線的狀態（`reviewing`、`rework`），專案照 Worker 寫的掛鉤會讀錯；也沒有 `AWK_PR_URL`。改成 Worker 的詞：`success`（加 `AWK_PR_URL`）、`failed`、`blocked`；再加 Worker 沒有的 `success_no_changes`（Worker 不用改時不觸發掛鉤）與 `needs_you`。
+- **engine 的字**：指令的回覆、異常規則、轉人原因、log 從 Worker 改成實作者；`awkit status` 說 engine 的線（退回、正在寫、退回次數）與 `awkit lane` 的說明也一起改，不然同一行裡兩個詞混著出現。`WhyWorkerLost` 留著（舊的線可能有），engine 不再寫它。依標籤看的票券階段（`internal/status` 的「back to a Worker」）兩種主控都用，跟 3.3d-b 的用字一起改。
+- **使用者文件**：
+  - `configuration.md`：`awkit run` 怎麼寫一張工單；只剩主控模式用的鍵；掛鉤的值；Python 的已知限制。
+  - `troubleshooting.md`、`faq.md`：紀錄在哪裡的指引改成 engine 的位置。
+  - README、`getting-started.md`、`faq.md` 其他地方「Worker」的用字，跟 3.3d-b 改設定鍵時一起改。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。
