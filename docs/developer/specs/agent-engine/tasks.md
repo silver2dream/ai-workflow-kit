@@ -348,7 +348,7 @@
       - 3.3d-a 主機模式也改用它，engine 路上不再有 Worker（主控模式照舊用 Worker）；補 3.3c 漏的 `verify.setup`、答案與 diff 不一致的處理、Codex 登入存放方式的帶入
       - 3.3d 其餘（原本叫 3.3d-b，一個 PR 做完）：`agents.implementer` 從 `worker.*` 遷移（設定檔 1.2 → 1.3、`awkit upgrade`、舊鍵照讀並在 `awkit validate` 與開工前檢查說是舊名）、主控模式的 Worker 也讀新鍵、設定頁、`awkit init` 的範本、使用者文件與 CLI 的用字
     - 3.3e 加固與預設（一個 PR；細節在 `design.md` §5.8 的「設計（3.3e）」）：容器改成 create → `docker inspect` 核對 → start、`awkit doctor` 看 runc 版本（帶查核日期的表）、主機讀 worktree 不跟符號連結（`os.Root`）與交出時拒絕指到外面的連結、`guardrails.egress.sources`／`module_hosts` 設定鍵、容器裡 Python 的使用者安裝導到這條線的 `/cache`（PEP 668）、預設翻成 `container`、host 模式每次提醒、容器模式用得到存在 keyring 的 Codex 登入（使用者 2026-12-04 定：一起做）、完整實跑。「engine 啟動時清殘留」3.3a 已經做了
-    - 3.3f 獨立的 JiT agent（使用者 2026-12-04 定：3.3e 之後做，先寫設計給他看）：審查時「依 diff 另寫一批測試」改成一個獨立的角色，生成由這個角色做、測試在驗證容器裡跑；容器模式下現在不跑（3.3e 擋住的那個在主機上執行的版本）
+    - 3.3f 獨立的測試者（一個 PR；設計在 `design.md` §5.8 的「設計（3.3f）」，2026-12-04 寫，等使用者看過才動工）：`review.jittest` 的「依改動另寫一批測試」改成第四個有工具的角色 `tester`，容器模式在它自己的容器裡寫與試跑；engine 只收新的 `jittest` 測試檔、在驗證容器重跑並逐個判定、跑完刪掉；結果交給審查者並寫進留言；`agents.tester` 設定鍵；拿掉 3.3e 的「容器模式下不跑」
   - 3.3a：細節在 `design.md` §5.8 的「實作（3.3a）」。原本沒寫清楚、這次定下的：
     - Codex 自己的沙箱在容器裡起不來（實測 0.171：`workspace-write` 連 shell 都開不了），在容器裡給 `danger-full-access`，由容器當沙箱；容器裡也不讀主機的 Windows 沙箱設定
     - 容器裡的 CLI 是映像裡的 `claude`、`codex`；它們支援什麼在 engine 啟動時於映像裡問一次，不問主機上的
