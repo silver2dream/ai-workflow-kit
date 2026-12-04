@@ -29,7 +29,7 @@ export const STRATEGIES: Record<string, string> = {
 
 export const BACKENDS: Record<string, { label: string; sub: string }> = {
   codex: { label: "Codex", sub: "OpenAI 的 Codex CLI，要先裝好並登入。" },
-  "claude-code": { label: "Claude Code", sub: "Anthropic 的 Claude Code，可以選模型和想多深。" },
+  "claude-code": { label: "Claude Code", sub: "Anthropic 的 Claude Code，要先裝好並登入。" },
 };
 
 /** What is wrong with a roster, for the page: of the whole, and of each role by its place. */
