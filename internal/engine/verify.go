@@ -1,15 +1,19 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/reviewer"
 	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
+	"github.com/silver2dream/ai-workflow-kit/internal/util"
 )
 
 // TestRunner runs a lane's tests, the review's and the merge queue's:
@@ -66,6 +70,26 @@ func containerVerify(box *sandbox.Sandbox) func(ctx context.Context, issue int, 
 		}
 		return box.Verify(ctx, issue, worktree, command)
 	}
+}
+
+// hostVerify runs a command of the implementer's verification, or the
+// repo's setup, on this computer as the Worker runs them: bash -c in the
+// repo's folder of the worktree, stopped with what it started when ctx
+// ends. What it printed, out and err together, is said with its end.
+func hostVerify(ctx context.Context, _ int, worktree, dir, command string) (string, error) {
+	cmd := exec.CommandContext(ctx, "bash", "-c", command)
+	cmd.Dir = filepath.Join(worktree, filepath.FromSlash(dir))
+	// A process that escapes being stopped with the command and holds the
+	// output open is not waited for longer than this.
+	cmd.WaitDelay = 5 * time.Second
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	started := time.Now()
+	err := util.RunWithChildren(cmd)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("timeout after %v, the limit of one build, test or setup command (timeouts.verify_minutes in %s)", time.Since(started).Round(time.Second), layout.ConfigFile)
+	}
+	return out.String(), err
 }
 
 // shellQuote quotes a word for sh.

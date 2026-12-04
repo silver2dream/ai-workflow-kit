@@ -265,12 +265,17 @@ func TestCodex_InAContainerOnWindows(t *testing.T) {
 		Container: &Container{Image: "i", Network: "n", Name: "c", Facts: Facts{CodexHelp: "--ask-for-approval --sandbox --ignore-user-config --json --output-last-message"}},
 	}
 	env.Profile.Backend = Codex
+	// Nor where this computer keeps Codex's login: in the container it
+	// reads the one awkit gives it, in a file.
+	if err := os.WriteFile(filepath.Join(codexHome(), "config.toml"), []byte("cli_auth_credentials_store = \"keyring\"\n[windows]\nsandbox = \"elevated\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	res := r.Run(t.Context(), env)
 	if res.Status != StatusOK {
 		t.Fatalf("result %+v", res)
 	}
 	args := strings.Join(calls(t, dir)[0].Args, " ")
-	if strings.Contains(args, "windows.sandbox") || !strings.Contains(args, "i codex -a never exec") {
+	if strings.Contains(args, "windows.sandbox") || strings.Contains(args, "cli_auth_credentials_store") || !strings.Contains(args, "i codex -a never exec") {
 		t.Fatalf("codex in a container: %s", args)
 	}
 	// Its own sandbox does not start in a container: the container is it.

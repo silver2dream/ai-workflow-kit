@@ -28,6 +28,9 @@ type Target struct {
 	// Verify are the commands the change is verified with: the ticket's
 	// own, or the configuration's build and test of the repo.
 	Verify []string
+	// Setup installs the repo's dependencies before the ticket is written:
+	// verify.setup, or what the repo's language takes; "" for none.
+	Setup string
 }
 
 // TargetOf is where a ticket is written, as RunIssue finds it: a repo the
@@ -73,6 +76,7 @@ func TargetOf(stateRoot string, issue int, ticketText string, meta *TicketMetada
 	if len(t.Verify) == 0 {
 		t.Verify = getConfigVerifyCommands(cfg, repoName)
 	}
+	t.Setup = getSetupCommand(cfg, repoName)
 	return t, nil
 }
 

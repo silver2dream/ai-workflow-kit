@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"fmt"
-	"io"
 	"slices"
 	"sort"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
-	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 )
 
 // fakeGitHub keeps tickets in memory, and what was done to them. Steps that
@@ -216,11 +214,6 @@ func newEngineFixture(t *testing.T, tickets ...Ticket) *engineFixture {
 	answer := func(name string, answers *[]func(Lane) Transition) Step {
 		return func(ctx context.Context, l Lane) (Transition, error) {
 			f.steps = append(f.steps, fmt.Sprintf("%s #%d", name, l.Issue))
-			// The Worker takes a ticket it is given labeled in-progress for
-			// one another Worker is at work on, and does nothing.
-			if t := f.gh.tickets[l.Issue]; name == "implement" && t != nil && slices.Contains(t.Labels, "in-progress") && !f.e.ownImplementer {
-				f.t.Errorf("#%d is given to the Worker labeled %v", l.Issue, t.Labels)
-			}
 			if len(*answers) == 0 {
 				return Transition{}, fmt.Errorf("no answer for %s", name)
 			}
@@ -551,11 +544,10 @@ func TestEngine_WorkerFailures(t *testing.T) {
 	}
 }
 
-// The engine's own implementer does not label its ticket as the Worker does:
-// the engine shows the dispatch itself, before the implementer is at work.
+// The implementer does not label its ticket, as the Worker did: the engine
+// shows the dispatch itself, before the implementer is at work.
 func TestEngine_TheEnginesImplementerIsShown(t *testing.T) {
 	f := newEngineFixture(t, task(12))
-	f.e.ownImplementer = true
 	f.an.next = []*analyzer.Decision{dispatch(12)}
 	var labeled string
 	f.implement = []func(Lane) Transition{func(l Lane) Transition {
@@ -566,18 +558,6 @@ func TestEngine_TheEnginesImplementerIsShown(t *testing.T) {
 	f.run()
 	if labeled != "ai-task,in-progress" {
 		t.Fatalf("the ticket when the implementer started: %q", labeled)
-	}
-
-	// The Worker labels its ticket itself: the engine does not.
-	g := newEngineFixture(t, task(13))
-	g.an.next = []*analyzer.Decision{dispatch(13)}
-	g.implement = []func(Lane) Transition{func(l Lane) Transition {
-		labeled = g.gh.labels(13)
-		return goTo(Rework, CauseImplementFail)(l)
-	}, goTo(NeedsYou, CauseEscalated, withWhy(WhyWorkerFailed))}
-	g.run()
-	if labeled != "ai-task" {
-		t.Fatalf("the Worker's ticket when it started: %q", labeled)
 	}
 }
 
@@ -649,259 +629,6 @@ func TestEngine_AMoveRefused(t *testing.T) {
 	}
 }
 
-func TestWorkerSteps(t *testing.T) {
-	lane := Lane{Issue: 12, State: Implementing}
-	steps := func(dispatched worker.DispatchOutput, checked worker.CheckResultOutput, fails int, stage string) *WorkerSteps {
-		return &WorkerSteps{
-			Root: t.TempDir(), MaxRetries: 3, Log: &bytes.Buffer{},
-			now: func() time.Time { return time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC) },
-			dispatch: func(context.Context, worker.DispatchOptions) (*worker.DispatchOutput, error) {
-				return &dispatched, nil
-			},
-			check: func(context.Context, worker.CheckResultOptions) (*worker.CheckResultOutput, error) {
-				return &checked, nil
-			},
-			learn:     func(context.Context, string, time.Duration, io.Writer) {},
-			failCount: func(string, int) int { return fails },
-			stage:     func(string, int) string { return stage },
-		}
-	}
-	for _, c := range []struct {
-		out   worker.DispatchOutput
-		fails int
-		stage string
-		want  string
-	}{
-		{worker.DispatchOutput{Status: "success", PRURL: "https://github.com/o/r/pull/30"}, 0, "", "reviewing pr 30"},
-		{worker.DispatchOutput{Status: "success_no_changes"}, 0, "", "completed pr 0"},
-		{worker.DispatchOutput{Status: "failed", Error: "tests failed"}, 1, "", "rework pr 0"},
-		{worker.DispatchOutput{Status: "failed", Error: "tests failed"}, 3, "", "needs_you/worker_failed pr 0"},
-		{worker.DispatchOutput{Status: "blocked"}, 0, "guard", "needs_you/guard_blocked pr 0"},
-		{worker.DispatchOutput{Status: "blocked"}, 0, worker.FailureStageGuardOutput, "needs_you/guard_output pr 0"},
-		{worker.DispatchOutput{Status: "in_progress"}, 0, "", " pr 0"},
-	} {
-		w := steps(c.out, worker.CheckResultOutput{}, c.fails, c.stage)
-		tr, err := w.Implement(context.Background(), lane)
-		got := fmt.Sprintf("%s pr %d", tr.To, tr.PR)
-		if tr.Why != "" {
-			got = fmt.Sprintf("%s/%s pr %d", tr.To, tr.Why, tr.PR)
-		}
-		if err != nil || got != c.want {
-			t.Errorf("%+v: %s (%v), want %s", c.out, got, err, c.want)
-		}
-	}
-	for status, want := range map[string]State{
-		"success": Reviewing, "success_no_changes": Completed, "failed_will_retry": Rework,
-		"crashed": Rework, "timeout": Rework, "failed_max_retries": NeedsYou, "not_found": "",
-	} {
-		w := steps(worker.DispatchOutput{}, worker.CheckResultOutput{Status: status, PRNumber: "30"}, 0, "")
-		tr, err := w.Check(context.Background(), lane)
-		if err != nil || tr.To != want {
-			t.Errorf("check %s: %s (%v), want %s", status, tr.To, err, want)
-		}
-	}
-
-	// A Worker that found its pull request in conflict with its base, and
-	// could not rebase it, hands it to the resolver: it did not fail, and a
-	// Worker dispatched again meets the same conflict. Without a pull
-	// request known there is nothing to resolve.
-	describe := func(tr Transition) string {
-		s := fmt.Sprintf("%s/%s pr %d", tr.To, tr.Cause, tr.PR)
-		if tr.Resolve != "" {
-			s += " " + tr.Resolve
-		}
-		return s
-	}
-	conflict := worker.DispatchOutput{Status: "needs_conflict_resolution", PRNumber: 31}
-	for _, c := range []struct {
-		lane Lane
-		out  worker.DispatchOutput
-		want string
-	}{
-		{lane, conflict, "resolving/conflicting pr 31 conflict"},
-		{Lane{Issue: 12, State: Implementing, PR: 30}, conflict, "resolving/conflicting pr 30 conflict"},
-		{lane, worker.DispatchOutput{Status: "needs_conflict_resolution"}, "rework/implement_failed pr 0"},
-	} {
-		tr, err := steps(c.out, worker.CheckResultOutput{}, 0, "").Implement(context.Background(), c.lane)
-		if err != nil || describe(tr) != c.want {
-			t.Errorf("%+v, %+v: %s (%v), want %s", c.lane, c.out, describe(tr), err, c.want)
-		}
-		if tr.To != "" && !Allowed(c.lane.State, tr.To, tr.Cause) {
-			t.Errorf("%s is not a move the lane may make", describe(tr))
-		}
-	}
-	tr, err := steps(worker.DispatchOutput{}, worker.CheckResultOutput{Status: "needs_conflict_resolution"}, 0, "").Check(context.Background(), Lane{Issue: 12, State: Implementing, PR: 30})
-	if err != nil || describe(tr) != "resolving/conflicting pr 30 conflict" {
-		t.Errorf("check needs_conflict_resolution: %s (%v)", describe(tr), err)
-	}
-
-	// The lane counts every failure the engine saw: a Worker whose own
-	// count did not go up is not dispatched without end.
-	failing := worker.DispatchOutput{Status: "failed", Error: "Worker 沒有解決 merge conflict"}
-	for failures, want := range map[int]string{0: "rework", 1: "rework", 2: "needs_you/worker_failed", 6: "needs_you/worker_failed"} {
-		at := lane
-		at.Attempts.Failures = failures
-		tr, err := steps(failing, worker.CheckResultOutput{}, 0, "").Implement(context.Background(), at)
-		got := string(tr.To)
-		if tr.Why != "" {
-			got += "/" + tr.Why
-		}
-		if err != nil || got != want {
-			t.Errorf("after %d failures the lane saw: %s (%v), want %s", failures, got, err, want)
-		}
-	}
-
-	// No result yet: the ticket says whether a Worker is at work.
-	now := time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
-	for _, c := range []struct {
-		name   string
-		labels []string
-		since  time.Duration // before now
-		status string
-		want   string
-	}{
-		{"at work", []string{"ai-task", "in-progress"}, 10 * time.Minute, "not_found", ""},
-		{"at work a long while", []string{"ai-task", "in-progress"}, 70 * time.Minute, "not_found", ""},
-		{"none at work", []string{"ai-task"}, time.Minute, "not_found", "rework/implement_failed"},
-		{"a result it cannot read", []string{"ai-task"}, time.Minute, "error", "rework/implement_failed"},
-		{"said at work, none for too long", []string{"ai-task", "in-progress"}, 80 * time.Minute, "not_found", "needs_you/escalated/worker_lost"},
-	} {
-		w := steps(worker.DispatchOutput{}, worker.CheckResultOutput{Status: c.status}, 0, "")
-		w.GitHub = newFakeGitHub(Ticket{Number: 12, Labels: c.labels})
-		at := lane
-		at.Since = now.Add(-c.since)
-		tr, err := w.Check(context.Background(), at)
-		got := ""
-		if tr.To != "" {
-			got = string(tr.To) + "/" + string(tr.Cause)
-			if tr.Why != "" {
-				got += "/" + tr.Why
-			}
-		}
-		if err != nil || got != c.want || (got != "" && !Allowed(tr.From, tr.To, tr.Cause)) {
-			t.Errorf("%s: %q (%v), want %q", c.name, got, err, c.want)
-		}
-	}
-	// A ticket that cannot be read is looked at again.
-	w := steps(worker.DispatchOutput{}, worker.CheckResultOutput{Status: "not_found"}, 0, "")
-	w.GitHub = newFakeGitHub()
-	if tr, err := w.Check(context.Background(), lane); err != nil || tr.To != "" {
-		t.Errorf("an unreadable ticket: %+v (%v)", tr, err)
-	}
-	if _, err := steps(worker.DispatchOutput{}, worker.CheckResultOutput{}, 0, "").Implement(context.Background(), Lane{Issue: 12, State: Ready}); err == nil {
-		t.Error("implemented a lane that was not dispatched")
-	}
-
-}
-
-// theWorker stands in for the Worker as the engine meets it: it labels its
-// ticket in-progress while it works, takes a ticket labeled so for one
-// another Worker is at work on and does nothing, and takes the label off
-// when it ends without a result. idle is how many dispatches find nothing
-// to do though the ticket is not labeled (the first of the run that found
-// the engine's bug, as the engine saw it).
-type theWorker struct {
-	f                *engineFixture
-	idle             int
-	dispatched, seen int // dispatches, and those that found the ticket labeled
-	checked          int
-	advance          time.Duration // the clock moves by it on each check
-	clock            time.Time
-}
-
-func (tw *theWorker) steps() *WorkerSteps {
-	gh := tw.f.gh
-	return &WorkerSteps{
-		Root: tw.f.e.Root, GitHub: gh, MaxRetries: 3, Log: &tw.f.log, WorkerTimeout: time.Hour,
-		now: func() time.Time { return tw.clock },
-		dispatch: func(ctx context.Context, o worker.DispatchOptions) (*worker.DispatchOutput, error) {
-			tw.dispatched++
-			if slices.Contains(gh.tickets[o.IssueNumber].Labels, "in-progress") {
-				tw.seen++
-				_ = gh.Edit(ctx, o.IssueNumber, Ops{Remove: []string{"in-progress"}})
-				return &worker.DispatchOutput{Status: "in_progress"}, nil
-			}
-			if tw.idle > 0 {
-				tw.idle--
-				return &worker.DispatchOutput{Status: "in_progress"}, nil
-			}
-			_ = gh.Edit(ctx, o.IssueNumber, Ops{Add: []string{"pr-ready"}})
-			return &worker.DispatchOutput{Status: "success", PRURL: "https://github.com/o/r/pull/30"}, nil
-		},
-		check: func(ctx context.Context, o worker.CheckResultOptions) (*worker.CheckResultOutput, error) {
-			tw.checked++
-			tw.clock = tw.clock.Add(tw.advance)
-			return &worker.CheckResultOutput{Status: "not_found"}, nil
-		},
-		learn:     func(context.Context, string, time.Duration, io.Writer) {},
-		failCount: func(string, int) int { return 0 },
-		stage:     func(string, int) string { return "" },
-	}
-}
-
-func withTheWorker(f *engineFixture, idle int, advance time.Duration) *theWorker {
-	tw := &theWorker{f: f, idle: idle, advance: advance, clock: time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)}
-	f.e.now = func() time.Time { return tw.clock }
-	w := tw.steps()
-	f.e.Implement, f.e.Check = w.Implement, w.Check
-	return tw
-}
-
-// The run that found it: the engine gives the Worker its ticket as it is
-// (not labeled in-progress), and a lane its Worker left without a result
-// and is not at work on is dispatched again, not waited on.
-func TestEngine_AWorkerThatDidNothing(t *testing.T) {
-	f := newEngineFixture(t, task(12))
-	f.an.next = []*analyzer.Decision{dispatch(12), dispatch(12), {NextAction: analyzer.ActionAllComplete}}
-	f.review = []func(Lane) Transition{goTo(Merged, CauseMerged)}
-	tw := withTheWorker(f, 1, time.Minute)
-
-	if end := f.run(); end != EndComplete {
-		t.Fatalf("ended %q\n%s", end, f.log.String())
-	}
-	if tw.dispatched != 2 || tw.seen != 0 || tw.checked != 1 {
-		t.Errorf("dispatched %d (%d found it labeled), checked %d\n%s", tw.dispatched, tw.seen, tw.checked, f.log.String())
-	}
-	if l := f.lane(12); l.State != Merged || l.PR != 30 {
-		t.Errorf("lane: %+v", l)
-	}
-	if !strings.Contains(f.log.String(), "implementing → rework (implement_failed): no Worker is at work on it") {
-		t.Errorf("log:\n%s", f.log.String())
-	}
-}
-
-// A ticket labeled in-progress that no Worker of this engine is at work on
-// is waited on as long as a Worker may take, then handed to a person, who
-// is told; once they take the label off, it is dispatched.
-func TestEngine_AWorkerNoneIsAtWork(t *testing.T) {
-	f := newEngineFixture(t, task(12, "in-progress"))
-	f.an.next = []*analyzer.Decision{dispatch(12), {NextAction: analyzer.ActionAllComplete}}
-	f.review = []func(Lane) Transition{goTo(Merged, CauseMerged)}
-	tw := withTheWorker(f, 0, 40*time.Minute)
-
-	if end := f.run(); end != analyzer.ReasonNeedsHumanReview {
-		t.Fatalf("ended %q\n%s", end, f.log.String())
-	}
-	if l := f.lane(12); l.State != NeedsYou || l.Why != WhyWorkerLost || tw.checked != 2 || tw.dispatched != 0 {
-		t.Errorf("lane: %+v, checked %d, dispatched %d", l, tw.checked, tw.dispatched)
-	}
-	if got := f.gh.labels(12); got != "ai-task,needs-human-review" {
-		t.Errorf("labels: %s", got)
-	}
-	if len(f.gh.comments) != 1 || !strings.Contains(f.gh.comments[0], "none has left a result") {
-		t.Errorf("comments: %v", f.gh.comments)
-	}
-
-	f.gh.tickets[12].Labels = []string{"ai-task"}
-	f.an.next = []*analyzer.Decision{dispatch(12), {NextAction: analyzer.ActionAllComplete}}
-	if end := f.run(); end != EndComplete {
-		t.Fatalf("the next run ended %q\n%s", end, f.log.String())
-	}
-	if l := f.lane(12); l.State != Merged || tw.dispatched != 1 || tw.seen != 0 {
-		t.Errorf("lane: %+v, dispatched %d (%d found it labeled)", l, tw.dispatched, tw.seen)
-	}
-}
-
 func TestImportedLanes(t *testing.T) {
 	for _, c := range []struct {
 		from, to State
@@ -962,13 +689,17 @@ func TestNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Journal.Close()
-	if e.Budget != (config.Budget{LaneUSD: 2, RunMinutes: 90}) || e.made.work.Backend != "codex" {
-		t.Errorf("budget %+v, the Worker's backend %q", e.Budget, e.made.work.Backend)
+	if e.Budget != (config.Budget{LaneUSD: 2, RunMinutes: 90}) || e.made.implement.Profile.Backend != "codex" {
+		t.Errorf("budget %+v, the implementer's backend %q", e.Budget, e.made.implement.Profile.Backend)
+	}
+	// The implementer's git and gh have the Worker's times.
+	if s := e.made.implement; s.GitTimeout != 120*time.Second || s.GHTimeout != 60*time.Second || s.Profile.Minutes != 30 {
+		t.Errorf("the implementer's times: git %s, gh %s, %d minutes", s.GitTimeout, s.GHTimeout, s.Profile.Minutes)
 	}
 	if e.Anomalies != (Anomalies{Rounds: 5, Spike: 3, Repeated: 0}) {
 		t.Errorf("anomalies %+v", e.Anomalies)
 	}
-	for _, tell := range []func(Spend){e.made.work.Spent, e.made.review.Spent, e.made.resolve.Spent} {
+	for _, tell := range []func(Spend){e.made.implement.Spent, e.made.review.Spent, e.made.resolve.Spent} {
 		if tell == nil {
 			t.Fatal("a step tells no one what its agents used")
 		}
@@ -1109,7 +840,7 @@ func TestNew_TheAgentsSettings(t *testing.T) {
 	if _, _, err := start("agents:\n  resolver: {backend: nobody}\n"); err == nil || !strings.Contains(err.Error(), "agents.resolver") {
 		t.Errorf("a resolver on no backend: %v", err)
 	}
-	if _, log, err := start("agents:\n  reviewer: {model: opus}\n"); err != nil || !strings.Contains(log, "same model as the Worker") {
-		t.Errorf("the reviewer is the Worker's model: %v, %q", err, log)
+	if _, log, err := start("agents:\n  reviewer: {model: opus}\n"); err != nil || !strings.Contains(log, "same model as the implementer") {
+		t.Errorf("the reviewer is the implementer's model: %v, %q", err, log)
 	}
 }

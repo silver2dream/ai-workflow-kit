@@ -83,7 +83,7 @@ func TestEngine_TooManyRounds(t *testing.T) {
 		t.Fatalf("ended %q, %v\n%s", r.end, r.err, p.log.String())
 	}
 	l := p.lane(1)
-	if l.State != Paused || l.Resume != Rework || l.Why != WhyRounds || l.Attempts.Rounds != 2 || !strings.Contains(l.Note, "sent back to its Worker 2 times, more than the 1") {
+	if l.State != Paused || l.Resume != Rework || l.Why != WhyRounds || l.Attempts.Rounds != 2 || !strings.Contains(l.Note, "sent back to its implementer 2 times, more than the 1") {
 		t.Fatalf("lane %+v", l)
 	}
 	if c := p.comments(); !strings.Contains(c, "## AWK：這張工單來回太多次，先暫停\n\n它已經被送回執行者 2 次") || !strings.Contains(c, "awkit lane resume 1") {

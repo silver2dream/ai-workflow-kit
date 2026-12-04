@@ -377,6 +377,12 @@
     - 實作者答 `cannot`（工單本身做不到）直接轉人，不重試；檢查與驗證沒過的原因與輸出交給下一次
     - 派工時由 engine 掛 `in-progress`（Worker 原本自己掛）
     - 拿掉 Worker 在 issue 上的開始／完成留言；`codex.full_auto`、`claude_code.max_turns`、`dangerously_skip_permissions` 在容器模式不適用
+  - 3.3d-a：細節在 `design.md` §5.8 的「設計（3.3d）」與「實作（3.3d-a）」。原本沒寫清楚、這次定下的：
+    - 動工前把 Worker 的流程逐段對過，補 3.3c 漏的三件：`verify.setup`、答 `done` 卻沒有改動算失敗（Worker 的「寫檔被擋的假成功」）、Codex 登入存放方式（`cli_auth_credentials_store`）帶進 `--ignore-user-config` 的 Codex
+    - 動工後又找到的 3.3c 缺陷：多條線同時寫時預設值的 data race、git 與 gh 的時間沒照設定、`post_dispatch` 掛鉤的 `AWK_STATUS` 與 Worker 不同且沒有 `AWK_PR_URL`
+    - submodule 型 repo 答「不用改」時不再像 Worker 那樣失敗到上限（刻意不同）
+    - 舊 engine 留在 `implementing` 的線直接重派；Worker 推過的分支與 PR 由「沒有新改動」那條路接起來
+    - 全面改用字（README 等）跟 3.3d-b 一起
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

@@ -309,7 +309,7 @@ func (e *Engine) note(c Command) (string, string) {
 	if err := e.keepNote(c, lanenote.Said); err != nil {
 		return Rejected, "the note could not be kept: " + err.Error()
 	}
-	return Applied, fmt.Sprintf("kept: the next Worker of #%d is given it, and so is its review", l.Issue)
+	return Applied, fmt.Sprintf("kept: the next implementer of #%d is given it, and so is its review", l.Issue)
 }
 
 // prioritize sets the priority of a lane.
@@ -493,7 +493,7 @@ func (e *Engine) afterStop(ctx context.Context, s step, issue int) error {
 	if d.NextAction == analyzer.ActionDispatchWorker && l.State == Implementing {
 		t := Transition{Issue: issue, From: Implementing, Cause: CauseInterrupted, At: e.clock()}
 		if d.MergeIssue == "" && l.Resolve == "" {
-			t.To, t.Note = Rework, "the Worker was stopped: it writes the ticket again"
+			t.To, t.Note = Rework, "the implementer was stopped: it writes the ticket again"
 		} else if d.MergeIssue != "" && l.Resolve != "" {
 			t.To, t.Note = Resolving, "the resolver was stopped: it resolves the pull request again"
 		}
@@ -527,9 +527,9 @@ func stepWords(d analyzer.Decision) string {
 	case d.NextAction == analyzer.ActionDispatchWorker && d.MergeIssue != "":
 		return fmt.Sprintf("the resolver at PR #%d", d.PRNumber)
 	case d.NextAction == analyzer.ActionDispatchWorker:
-		return "the Worker writing it"
+		return "the implementer writing it"
 	case d.NextAction == analyzer.ActionCheckResult:
-		return "reading its Worker's result"
+		return "seeing where an earlier engine left its implementer"
 	case d.NextAction == analyzer.ActionReviewPR:
 		return fmt.Sprintf("the review of PR #%d", d.PRNumber)
 	case d.NextAction == ActionMerge:

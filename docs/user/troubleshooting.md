@@ -47,12 +47,12 @@ run 開始前會做一串檢查，第一個不過就停下來並說是哪一個�
 |---|---|---|---|
 | needs you | `needs-human-review`、`worker-failed`，或 `awk-ticket` 區塊讀不懂 | 流程放棄了這張，等人處理；其他票照做 | 見下面兩節 |
 | in review | `pr-ready`、`review-failed` | pull request 等審查，或審查要重來一次 | 不用做事；run 會審它 |
-| in progress | `in-progress` | Worker 正在做 | 不用做事。run 被中斷而留下這個標籤也沒關係：下一次 run 會先確認那個 Worker 的結果 |
-| back to a Worker | `merge-conflict`、`needs-rebase` | pull request 與 integration branch 衝突，或落後於它 | 不用做事；run 會解衝突或把票交回給 Worker |
-| ready | 只有 `ai-task` | 可以開工。被審查退回、等 Worker 重做的票也在這裡 | `awkit run` |
+| in progress | `in-progress` | 執行者正在做 | 不用做事。run 被中斷而留下這個標籤也沒關係：下一次 run 會重新派工（`AWKIT_ENGINE=principal` 時會先確認那個 Worker 的結果） |
+| back to a Worker | `merge-conflict`、`needs-rebase` | pull request 與 integration branch 衝突，或落後於它 | 不用做事；run 會解衝突或把票交回給執行者 |
+| ready | 只有 `ai-task` | 可以開工。被審查退回、等執行者重做的票也在這裡 | `awkit run` |
 | waiting | 只有 `ai-task` | 在等 `depends_on` 的 issue | 完成那些 issue |
 
-### Worker 每次都失敗（`worker-failed`）
+### 執行者每次都失敗（`worker-failed`）
 
 同一張票的派工失敗三次之後，流程會標上 `worker-failed` 並在 issue 上留言。
 
@@ -62,12 +62,12 @@ awkit status --issue 42                  # 結果檔與 log 在哪裡
 awkit events --issue 42 --level error    # 這張票出過的錯
 ```
 
-Worker 的 log 在 `.ai/state/logs/issue-42.worker.log`，它拿到的 prompt 與留下的摘要在 `.ai/state/runs/issue-42/`。常見的原因：
+執行者每一次拿到的內容在 `.ai/state/engine/runs/42/<編號>/envelope.json`，它的答案在同一個資料夾的 `implementer/`；上一次檢查或驗證沒過的原因與輸出在 `.ai/state/engine/runs/42/feedback.md`（交出改動之後就刪掉）。`AWKIT_ENGINE=principal` 時，Worker 的 log 在 `.ai/state/logs/issue-42.worker.log`，它拿到的 prompt 與留下的摘要在 `.ai/state/runs/issue-42/`。常見的原因：
 
-- **建置或測試指令在乾淨的 checkout 裡跑不起來。** Worker 在 `.worktrees/` 下的新 worktree 裡工作；需要先安裝相依套件的 repo 要設 `verify.setup`。
-- **建置或測試超過時間上限。** 錯誤訊息是 `timeout after 10m0s, the limit of one build or test command (timeouts.verify_minutes in .ai/config.yaml)`。測試本來就要跑這麼久的話，調高 `timeouts.verify_minutes`；否則找出是哪個測試卡住。
+- **建置或測試指令在乾淨的 checkout 裡跑不起來。** 執行者在 `.worktrees/` 下的新 worktree 裡工作；需要先安裝相依套件、而依語言推斷的又不對的 repo，要設 `verify.setup`。
+- **建置或測試超過時間上限。** 錯誤訊息是 `timeout after 10m0s, the limit of one build, test or setup command (timeouts.verify_minutes in .ai/config.yaml)`。測試本來就要跑這麼久的話，調高 `timeouts.verify_minutes`；否則找出是哪個測試卡住。
 - **票太大或太模糊。** 把它拆開，或把驗收條件寫成可以測的句子。
-- **Worker 改了受保護的檔案**（`.claude/`、`.ai/agent/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json`）。票真的需要改它們時，在 `awk-ticket` 區塊加 `allow_script_changes: true`。
+- **執行者改了受保護的檔案**（`.claude/`、`.ai/agent/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json`）。票真的需要改它們時，在 `awk-ticket` 區塊加 `allow_script_changes: true`。
 - **diff 裡有看起來像密碼或金鑰的字串。** 確實需要時（例如測試用的假金鑰），在區塊加 `allow_secrets: true`。
 
 修正之後把票放回佇列：

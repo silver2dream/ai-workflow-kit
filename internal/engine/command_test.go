@@ -315,7 +315,7 @@ func TestEngine_TheCommandsOfALane(t *testing.T) {
 	refused(Command{Kind: CommandResume, Issue: 13}, "#13 is awaiting_approval")
 
 	// A note: kept for the next Worker and review, the lane as it is.
-	applied(Command{Kind: CommandNote, Issue: 10, By: "the workbench", Args: map[string]string{"note": "Use the shared clock."}}, "kept: the next Worker of #10 is given it, and so is its review")
+	applied(Command{Kind: CommandNote, Issue: 10, By: "the workbench", Args: map[string]string{"note": "Use the shared clock."}}, "kept: the next implementer of #10 is given it, and so is its review")
 	if notes, _ := lanenote.Read(f.e.Root, 10); len(notes) != 1 || notes[0].Kind != lanenote.Said || notes[0].Text != "Use the shared clock." {
 		t.Errorf("notes: %+v", notes)
 	}
@@ -500,7 +500,7 @@ func TestEngine_ACommandWhileItsStepRuns(t *testing.T) {
 	f.put(7, Transition{To: Ready, Cause: CauseOpened}, Transition{To: Implementing, Cause: CauseDispatched})
 	stops := 0
 	f.e.running = map[int]step{7: {decision: *dispatch(7), stop: func() { stops++ }}}
-	if r := f.give(Command{Kind: CommandPause, Issue: 7, Args: map[string]string{"note": "Not that file."}}); r.Result != Applied || r.Reason != "the step it was at (the Worker writing it) is stopped; it pauses as soon as the step has ended" {
+	if r := f.give(Command{Kind: CommandPause, Issue: 7, Args: map[string]string{"note": "Not that file."}}); r.Result != Applied || r.Reason != "the step it was at (the implementer writing it) is stopped; it pauses as soon as the step has ended" {
 		t.Errorf("pause: %+v", r)
 	}
 	if s := f.e.running[7]; !s.stopped || s.then == nil || s.then.Kind != CommandPause || stops != 1 {

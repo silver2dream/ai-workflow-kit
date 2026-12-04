@@ -288,7 +288,7 @@ func TestCmdStatus_ShowsTheTickets(t *testing.T) {
 			t.Errorf("cmdStatus = %d, want 0", code)
 		}
 	})
-	for _, want := range []string{"demo: pull requests go to main\n", "Lanes     1 in the engine's hands\n\n    #9    needs you, failed 3 of 3\n          [feat] add login\n          the Worker failed as often as it may\n",
+	for _, want := range []string{"demo: pull requests go to main\n", "Lanes     1 in the engine's hands\n\n    #9    needs you, failed 3 of 3\n          [feat] add login\n          the implementer failed as often as it may\n",
 		"Tickets   2 open, 1 done\n", "  needs you\n    #9    [feat] add login\n", "  ready\n    #16   [feat] shop checkout\n", "Next      Look at #9"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("awkit status does not show %q:\n%s", want, out)
@@ -411,7 +411,7 @@ func TestPrintStatus_Lanes(t *testing.T) {
 	}
 	out := statusText(view)
 	for _, want := range []string{
-		"          the engine: the reviewer reviews PR #12 of #5 since " + clock + "\n          the engine: a Worker writes #11 since " + clock + "\n",
+		"          the engine: the reviewer reviews PR #12 of #5 since " + clock + "\n          the engine: the implementer writes #11 since " + clock + "\n",
 		"Lanes     5 in the engine's hands, 1 finished in its last run\n\n",
 		"    #14   waits for your approval, PR #17, since " + clock + "\n          high risk: it changes what the project depends on (go.mod)\n          awkit lane approve 14 sends it to the merge queue; awkit lane reject 14 --note \"…\" returns it\n",
 		"    #13   waits its turn to be merged, 2nd in the merge queue, PR #16, checks failed in the merge queue 1 of 3, since " + clock + "\n",
@@ -483,8 +483,8 @@ func TestLaneWords(t *testing.T) {
 		step engine.StepInfo
 		want string
 	}{
-		{engine.StepInfo{Action: analyzer.ActionDispatchWorker, Issue: 5}, "a Worker writes #5"},
-		{engine.StepInfo{Action: analyzer.ActionCheckResult, Issue: 5}, "a Worker writes #5"},
+		{engine.StepInfo{Action: analyzer.ActionDispatchWorker, Issue: 5}, "the implementer writes #5"},
+		{engine.StepInfo{Action: analyzer.ActionCheckResult, Issue: 5}, "the implementer writes #5"},
 		{engine.StepInfo{Action: analyzer.ActionDispatchWorker, Issue: 5, PR: 9, Merge: analyzer.MergeIssueConflict}, "the resolver resolves the conflict of PR #9 of #5"},
 		{engine.StepInfo{Action: analyzer.ActionDispatchWorker, Issue: 5, PR: 9, Merge: analyzer.MergeIssueRebase}, "PR #9 of #5 is brought up to its base"},
 		{engine.StepInfo{Action: analyzer.ActionReviewPR, Issue: 5, PR: 9}, "the reviewer reviews PR #9 of #5"},
@@ -545,7 +545,7 @@ func TestPrintStatus_WhatAPersonSet(t *testing.T) {
 		"    #7    ready, done together with #6, since " + clock + "\n",
 		"    #8    ready, pinned to go early, since " + clock + "\n",
 		"    #9    waits its turn to be merged, held: not to be merged yet, PR #14, since " + clock + "\n          awkit lane release 9 lets it be merged\n",
-		"    #10   needs you, since " + clock + "\n          the Worker failed as often as it may\n          awkit lane resume 10 lets it go on once it is dealt with\n",
+		"    #10   needs you, since " + clock + "\n          the implementer failed as often as it may\n          awkit lane resume 10 lets it go on once it is dealt with\n",
 		"    #11   paused (it was behind its base), since " + clock + "\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -633,8 +633,8 @@ func TestPrintStatus_TheSpend(t *testing.T) {
 }
 
 // A lane the engine paused for an anomaly rule says why; how often a lane
-// was sent back to its Worker is said of its limit, or alone when the rule
-// is off.
+// was sent back to its implementer is said of its limit, or alone when the
+// rule is off.
 func TestPrintStatus_TheAnomalies(t *testing.T) {
 	at := time.Now().Truncate(time.Minute)
 	view := statusView{
@@ -642,8 +642,8 @@ func TestPrintStatus_TheAnomalies(t *testing.T) {
 		Engine: engine.View{
 			Limits: engine.Limits{Failures: 3, Reviews: 3, Conflicts: 3, Checks: 3, Rounds: 3},
 			Lanes: []engine.LaneView{
-				{Lane: engine.Lane{Issue: 5, State: engine.Paused, Resume: engine.Rework, PR: 12, Why: engine.WhyRounds, Note: "it was sent back to its Worker 4 times, more than the 3 the rule allows", Attempts: engine.Attempts{Rounds: 4}, Since: at},
-					Verdict: &engine.LaneVerdict{Verdict: guard.Verdict{Result: guard.Block, Stage: guard.StageMonitor, Rule: engine.RuleRounds, Source: "issue #5", Reason: "it was sent back to its Worker 4 times"}, At: at}},
+				{Lane: engine.Lane{Issue: 5, State: engine.Paused, Resume: engine.Rework, PR: 12, Why: engine.WhyRounds, Note: "it was sent back to its implementer 4 times, more than the 3 the rule allows", Attempts: engine.Attempts{Rounds: 4}, Since: at},
+					Verdict: &engine.LaneVerdict{Verdict: guard.Verdict{Result: guard.Block, Stage: guard.StageMonitor, Rule: engine.RuleRounds, Source: "issue #5", Reason: "it was sent back to its implementer 4 times"}, At: at}},
 				{Lane: engine.Lane{Issue: 6, State: engine.Rework, PR: 13, Attempts: engine.Attempts{Rounds: 1, Checks: 1}, Since: at},
 					Verdict: &engine.LaneVerdict{Verdict: guard.Verdict{Result: guard.Flag, Stage: guard.StageMonitor, Rule: engine.RuleSpike, Source: "issue #6", Reason: "a run of its reviewer used 50000 tokens"}, At: at}},
 			},
@@ -652,9 +652,9 @@ func TestPrintStatus_TheAnomalies(t *testing.T) {
 	clock := at.Local().Format("15:04")
 	out := statusText(view)
 	for _, want := range []string{
-		"    #5    paused (it was back to a Worker), PR #12, sent back to its Worker 4 of 3, since " + clock + "\n",
-		"          paused by the engine: it was sent back to its Worker more often than the anomaly rule allows (it was sent back to its Worker 4 times, more than the 3 the rule allows)\n",
-		"    #6    back to a Worker, PR #13, checks failed in the merge queue 1 of 3, sent back to its Worker 1 of 3, since " + clock + "\n",
+		"    #5    paused (it was back to its implementer), PR #12, sent back to its implementer 4 of 3, since " + clock + "\n",
+		"          paused by the engine: it was sent back to its implementer more often than the anomaly rule allows (it was sent back to its implementer 4 times, more than the 3 the rule allows)\n",
+		"    #6    back to its implementer, PR #13, checks failed in the merge queue 1 of 3, sent back to its implementer 1 of 3, since " + clock + "\n",
 		"          the engine's monitor flagged it at " + clock + ": a run of its reviewer used 50000 tokens\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -666,11 +666,11 @@ func TestPrintStatus_TheAnomalies(t *testing.T) {
 		t.Errorf("the monitor's verdict is said twice:\n%s", out)
 	}
 	view.Engine.Lanes[0].State, view.Engine.Lanes[0].Why = engine.Rework, ""
-	if out := statusText(view); !strings.Contains(out, "          the engine's monitor stopped it at "+clock+": it was sent back to its Worker 4 times\n") {
+	if out := statusText(view); !strings.Contains(out, "          the engine's monitor stopped it at "+clock+": it was sent back to its implementer 4 times\n") {
 		t.Errorf("let go on:\n%s", out)
 	}
 	view.Engine.Limits.Rounds = 0
-	if out := statusText(view); !strings.Contains(out, "sent back to its Worker 1, since") {
+	if out := statusText(view); !strings.Contains(out, "sent back to its implementer 1, since") {
 		t.Errorf("the rule off:\n%s", out)
 	}
 }

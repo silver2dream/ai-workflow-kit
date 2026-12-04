@@ -14,6 +14,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
+	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 )
 
 // writeView lays out what an engine leaves in a project: its run file, and
@@ -267,11 +268,9 @@ func TestLook_Limits(t *testing.T) {
 	if got := LimitsOf(cfg); got.Reviews != analyzer.DefaultMaxReviewAttempts {
 		t.Errorf("limits = %+v", got)
 	}
-	// The Worker's limit shown is the one its step holds it to.
-	w := &WorkerSteps{}
-	w.defaults()
-	if got := LimitsOf(cfg).Failures; w.MaxRetries != got {
-		t.Errorf("the Worker may fail %d times; the view says %d", w.MaxRetries, got)
+	// The implementer's limit shown is the one its step holds it to.
+	if got := LimitsOf(cfg).Failures; got != worker.DefaultMaxRetries {
+		t.Errorf("the implementer may fail %d times; the view says %d", worker.DefaultMaxRetries, got)
 	}
 }
 

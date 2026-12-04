@@ -968,6 +968,20 @@
 - `codex.full_auto`、`claude_code.max_turns`、`dangerously_skip_permissions` 只剩主控模式用。
 - 設定頁、`awkit init` 的範本、使用者文件。
 
+實作（3.3d-a）：
+
+- **主機的驗證執行器**：`engine.hostVerify`，`bash -c`，在 repo 的資料夾裡；標準輸出與錯誤合在一起；時間到連同它啟動的行程一起停（`util.RunWithChildren`），錯誤訊息與 Worker 同一種寫法（`timeout after …, the limit of one build, test or setup command (timeouts.verify_minutes …)`）。
+- **setup**：`worker.Target.Setup`，與 Worker 同一個函式取得（`verify.setup`，沒寫就依語言推）。
+- **動工後又找到、3.3c 的缺陷，一起修**：
+  - 預設值：`ImplementStep.defaults` 每次派工都改寫欄位；`max_parallel` 大於 1 時多條線同時寫是 data race（審查與解衝突一次一個，沒有這個問題）。改成 `sync.Once`，同 Worker 的步驟。
+  - git 與 gh 的時間：3.3c 寫死 5 分鐘與 1 分鐘；改成 `timeouts.git_seconds`、`gh_seconds`，同 Worker。
+  - `post_dispatch` 掛鉤：3.3c 給的 `AWK_STATUS` 是線的狀態（`reviewing`、`rework`），專案照 Worker 寫的掛鉤會讀錯；也沒有 `AWK_PR_URL`。改成 Worker 的詞：`success`（加 `AWK_PR_URL`）、`failed`、`blocked`；再加 Worker 沒有的 `success_no_changes`（Worker 不用改時不觸發掛鉤）與 `needs_you`。
+- **engine 的字**：指令的回覆、異常規則、轉人原因、log 從 Worker 改成實作者；`awkit status` 說 engine 的線（退回、正在寫、退回次數）與 `awkit lane` 的說明也一起改，不然同一行裡兩個詞混著出現。`WhyWorkerLost` 留著（舊的線可能有），engine 不再寫它。依標籤看的票券階段（`internal/status` 的「back to a Worker」）兩種主控都用，跟 3.3d-b 的用字一起改。
+- **使用者文件**：
+  - `configuration.md`：`awkit run` 怎麼寫一張工單；只剩主控模式用的鍵；掛鉤的值；Python 的已知限制。
+  - `troubleshooting.md`、`faq.md`：紀錄在哪裡的指引改成 engine 的位置。
+  - README、`getting-started.md`、`faq.md` 其他地方「Worker」的用字，跟 3.3d-b 改設定鍵時一起改。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。

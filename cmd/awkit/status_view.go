@@ -224,7 +224,7 @@ var laneStates = map[engine.State]string{
 	engine.Checking:         "being checked",
 	engine.Reviewing:        "in review",
 	engine.ReviewRetry:      "to be reviewed again",
-	engine.Rework:           "back to a Worker",
+	engine.Rework:           "back to its implementer",
 	engine.AwaitingApproval: "waits for your approval",
 	engine.Queued:           "waits its turn to be merged",
 	engine.Resolving:        "to be resolved",
@@ -285,7 +285,7 @@ func stepWords(s engine.StepInfo) string {
 	case s.Action == analyzer.ActionDispatchWorker && s.Merge == analyzer.MergeIssueRebase:
 		return fmt.Sprintf("PR #%d of #%d is brought up to its base", s.PR, s.Issue)
 	case s.Action == analyzer.ActionDispatchWorker, s.Action == analyzer.ActionCheckResult:
-		return fmt.Sprintf("a Worker writes #%d", s.Issue)
+		return fmt.Sprintf("the implementer writes #%d", s.Issue)
 	}
 	return ""
 }
@@ -343,7 +343,7 @@ func printLanes(w io.Writer, v statusView) {
 			{"reviewed again", l.Attempts.Reviews, e.Limits.Reviews},
 			{"conflicts sent to be resolved", l.Attempts.Conflicts, e.Limits.Conflicts},
 			{"checks failed in the merge queue", l.Attempts.Checks, e.Limits.Checks},
-			{"sent back to its Worker", l.Attempts.Rounds, e.Limits.Rounds},
+			{"sent back to its implementer", l.Attempts.Rounds, e.Limits.Rounds},
 		} {
 			switch {
 			case count.used > 0 && count.max > 0:

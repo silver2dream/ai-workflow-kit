@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,10 +43,9 @@ var (
 
 var sandboxMode = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// codexWindowsSandbox reads the Windows sandbox mode from the person's Codex
-// configuration ([windows] sandbox, or windows.sandbox): "" when it names
-// none. A mode that is not a plain word is refused rather than passed on.
-func codexWindowsSandbox() (mode, path string, err error) {
+// codexConfig is the text of the person's Codex configuration, and where it
+// is: "" when there is none.
+func codexConfig() (text, path string, err error) {
 	path = filepath.Join(codexHome(), "config.toml")
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -54,11 +54,43 @@ func codexWindowsSandbox() (mode, path string, err error) {
 	if err != nil {
 		return "", path, err
 	}
-	mode = tomlValue(string(data), "windows", "sandbox")
+	return string(data), path, nil
+}
+
+// codexWindowsSandbox reads the Windows sandbox mode from the person's Codex
+// configuration ([windows] sandbox, or windows.sandbox): "" when it names
+// none. A mode that is not a plain word is refused rather than passed on.
+func codexWindowsSandbox() (mode, path string, err error) {
+	text, path, err := codexConfig()
+	if err != nil {
+		return "", path, err
+	}
+	mode = tomlValue(text, "windows", "sandbox")
 	if mode != "" && !sandboxMode.MatchString(mode) {
 		return "", path, fmt.Errorf("the Windows sandbox mode in %s is %q, which is not one codex names", path, mode)
 	}
 	return mode, path, nil
+}
+
+// codexCredentialStores are the places Codex keeps its login in, as its
+// cli_auth_credentials_store setting names them.
+var codexCredentialStores = []string{"file", "keyring", "auto"}
+
+// codexCredentialStore reads where the person's Codex keeps its login
+// (cli_auth_credentials_store): "" when the configuration names none. The
+// run reads none of that configuration, and without this a login kept in
+// the system keyring is not found (measured with 0.172 on 2026-12-03). A
+// place Codex does not name is refused rather than passed on.
+func codexCredentialStore() (store, path string, err error) {
+	text, path, err := codexConfig()
+	if err != nil {
+		return "", path, err
+	}
+	store = tomlValue(text, "", "cli_auth_credentials_store")
+	if store != "" && !slices.Contains(codexCredentialStores, store) {
+		return "", path, fmt.Errorf("the place of Codex's login in %s is %q, which is not one codex names (%s)", path, store, strings.Join(codexCredentialStores, ", "))
+	}
+	return store, path, nil
 }
 
 // tomlValue finds a string key of a table in a TOML text: under [table], or
@@ -169,6 +201,17 @@ func (codexAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 		}
 		windowsSandbox = mode
 	}
+	// Where the person keeps Codex's login: on this computer, the one other
+	// thing of their configuration the run reads. In a container Codex
+	// reads the login awkit gives it, in a file.
+	var credentialStore string
+	if env.Container == nil {
+		store, _, err := codexCredentialStore()
+		if err != nil {
+			return invocation{}, err
+		}
+		credentialStore = store
+	}
 	args := []string{"-a", "never", "exec"}
 	for _, option := range []string{"--ephemeral", "--ignore-rules", "--skip-git-repo-check"} {
 		if env.codexSupports(option) {
@@ -178,6 +221,9 @@ func (codexAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	args = append(args, "--ignore-user-config", "--sandbox", sandbox)
 	if windowsSandbox != "" {
 		args = append(args, "-c", `windows.sandbox="`+windowsSandbox+`"`)
+	}
+	if credentialStore != "" {
+		args = append(args, "-c", `cli_auth_credentials_store="`+credentialStore+`"`)
 	}
 	if env.codexSupports("--json") {
 		args = append(args, "--json")
