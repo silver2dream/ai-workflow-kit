@@ -80,32 +80,46 @@ export interface AgentProfile {
   usd: number;
 }
 
-export const AGENT_ROLES: AgentRoleName[] = ["reviewer", "resolver"];
+/** FOLLOWING_ROLES are the roles whose defaults follow the implementer: the page sets them together. */
+export const FOLLOWING_ROLES: AgentRoleName[] = ["reviewer", "resolver"];
 
-/** implementerOf is the Worker as the form has it, as the roles that follow it read it: its backend, and Claude Code's model and effort. */
-export function implementerOf(worker: Config["worker"], d: Defaults["config"]): { backend: string; model: string; effort: string } {
-  const backend = worker.backend || d.backend;
-  return backend === "claude-code" ? { backend, model: worker.model || d.model, effort: worker.effort } : { backend, model: "", effort: "" };
+/** AGENT_ROLES are the roles the page sets. */
+export const AGENT_ROLES: AgentRoleName[] = ["implementer", ...FOLLOWING_ROLES];
+
+/**
+ * implementerOf is the implementer as the form has it, as the roles that follow it read it (config.Implementer): its
+ * backend, its model (Claude Code's default when it names none; Codex's own is left to Codex) and its effort.
+ */
+export function implementerOf(set: AgentRole, d: Defaults["config"]): { backend: string; model: string; effort: string } {
+  const backend = set.backend || d.backend;
+  return { backend, model: set.model || (backend === "claude-code" ? d.model : ""), effort: set.effort };
 }
 
 /**
  * agentDefaults are a role's settings before the project's, by the rules of
- * agent.Defaults: the reviewer is Claude Code's opus, or sonnet when the
- * Worker is opus; the resolver works as the Worker does.
+ * agent.Defaults: the implementer is the default backend; the reviewer is
+ * Claude Code's opus, or sonnet when the implementer is opus; the resolver
+ * works as the implementer does.
  * internal/agent/testdata/defaults.json holds the cases both read.
  */
-export function agentDefaults(role: AgentRoleName, worker: Config["worker"], d: Defaults["config"]): AgentProfile {
-  const w = implementerOf(worker, d);
+export function agentDefaults(role: AgentRoleName, implementer: AgentRole, d: Defaults["config"]): AgentProfile {
   const minutes = d.agents.minutes[role];
+  if (role === "implementer") {
+    return { ...implementerOf({ backend: "", model: "", effort: "", minutes: null, usd: null }, d), minutes, usd: 0 };
+  }
+  const w = implementerOf(implementer, d);
   if (role === "reviewer") {
     return { backend: "claude-code", model: w.backend === "claude-code" && w.model === "opus" ? "sonnet" : "opus", effort: "", minutes, usd: 0 };
   }
   return { backend: w.backend, model: w.model, effort: w.effort, minutes, usd: 0 };
 }
 
-/** agentProfile is what a role runs with: its defaults with what the form sets, as agent.Resolve gives them. Another backend starts from its own model and effort. */
-export function agentProfile(role: AgentRoleName, set: AgentRole, worker: Config["worker"], d: Defaults["config"]): AgentProfile {
-  const p = agentDefaults(role, worker, d);
+/**
+ * agentProfile is what a role runs with: its defaults with what the form sets, as agent.Resolve gives them. Another
+ * backend starts from its own model and effort; the implementer on Claude Code with no model named is the default one.
+ */
+export function agentProfile(role: AgentRoleName, set: AgentRole, implementer: AgentRole, d: Defaults["config"]): AgentProfile {
+  const p = agentDefaults(role, implementer, d);
   if (set.backend && set.backend !== p.backend) {
     p.backend = set.backend;
     p.model = "";
@@ -113,6 +127,7 @@ export function agentProfile(role: AgentRoleName, set: AgentRole, worker: Config
   }
   if (set.model) p.model = set.model;
   if (set.effort) p.effort = set.effort;
+  if (role === "implementer" && p.backend === "claude-code" && !p.model) p.model = d.model;
   if (set.minutes) p.minutes = set.minutes;
   if (set.usd) p.usd = set.usd;
   return p;

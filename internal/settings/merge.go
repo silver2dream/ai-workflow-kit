@@ -153,14 +153,10 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 	merged := *theirs
 	merged.Name = pick(was.Name, mine.Name, theirs.Name)
 	merged.Description = pick(was.Description, mine.Description, theirs.Description)
-	merged.Worker = Worker{
-		Backend: pick(was.Worker.Backend, mine.Worker.Backend, theirs.Worker.Backend),
-		Model:   pick(was.Worker.Model, mine.Worker.Model, theirs.Worker.Model),
-		Effort:  pick(was.Worker.Effort, mine.Worker.Effort, theirs.Worker.Effort),
-	}
 	merged.Agents = Agents{
-		Reviewer: pickRole(was.Agents.Reviewer, mine.Agents.Reviewer, theirs.Agents.Reviewer),
-		Resolver: pickRole(was.Agents.Resolver, mine.Agents.Resolver, theirs.Agents.Resolver),
+		Implementer: pickRole(was.Agents.Implementer, mine.Agents.Implementer, theirs.Agents.Implementer),
+		Reviewer:    pickRole(was.Agents.Reviewer, mine.Agents.Reviewer, theirs.Agents.Reviewer),
+		Resolver:    pickRole(was.Agents.Resolver, mine.Agents.Resolver, theirs.Agents.Resolver),
 	}
 	merged.Review = Review{
 		ScoreThreshold: pickInt(was.Review.ScoreThreshold, mine.Review.ScoreThreshold, theirs.Review.ScoreThreshold),

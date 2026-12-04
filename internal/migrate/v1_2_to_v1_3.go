@@ -40,8 +40,17 @@ var implementerKeys = []string{"backend", "model", "effort", "minutes", "usd"}
 func applyV1_2ToV1_3(doc *yaml.Node) error {
 	root := doc.Content[0]
 	setScalarValue(root, "version", "1.3")
-	if root.Kind != yaml.MappingNode {
-		return nil
+	MoveImplementer(root)
+	return nil
+}
+
+// MoveImplementer moves the settings of who writes the tickets to
+// agents.implementer in the mapping a configuration file holds, as the
+// migration to version 1.3 does. The settings page moves them the same way
+// when it saves, whatever the file's version.
+func MoveImplementer(root *yaml.Node) {
+	if root == nil || root.Kind != yaml.MappingNode {
+		return
 	}
 
 	worker := mappingAt(root, "worker")
@@ -85,7 +94,7 @@ func applyV1_2ToV1_3(doc *yaml.Node) error {
 	comment := dropIfEmpty(root, "worker")
 	dropIfEmpty(root, "timeouts")
 	if len(moved) == 0 {
-		return nil
+		return
 	}
 
 	if implementer == nil {
@@ -99,7 +108,6 @@ func applyV1_2ToV1_3(doc *yaml.Node) error {
 	}
 	implementer.Content = append(implementer.Content, moved...)
 	arrange(implementer, implementerKeys)
-	return nil
 }
 
 // mappingAt is the mapping under a key of a mapping: nil when there is none.

@@ -198,7 +198,7 @@ func printInitSummary(w io.Writer, s initSummary) {
 		fmt.Fprintf(w, "  %d. %s\n     %s\n", step, cyan(command), why)
 	}
 	if len(s.NoCommands) > 0 {
-		next("Edit "+layout.ConfigFile, fmt.Sprintf("set the build and test commands (verify:) of %s: the Worker and the review run them, and they are empty", strings.Join(s.NoCommands, ", ")))
+		next("Edit "+layout.ConfigFile, fmt.Sprintf("set the build and test commands (verify:) of %s: the implementer and the review run them, and they are empty", strings.Join(s.NoCommands, ", ")))
 	} else {
 		next("Look over "+layout.ConfigFile, "the build and test commands of each repo, and where pull requests go")
 	}

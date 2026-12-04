@@ -95,7 +95,7 @@ const configHeader = `# The configuration of this project for AWK. A key that is
 #
 # After a change, awkit generate writes CLAUDE.md, AGENTS.md and the CI
 # workflows again, and awkit validate checks this file.
-version: "1.2"
+version: "1.3"
 `
 
 // sharedSections are the sections every preset shares. The rules a project's
@@ -128,13 +128,15 @@ git:
 const rulesComment = `
 rules:
   # The project's own rules: a name here is the file .claude/rules/<name>.md.
-  # A Worker is told which of the listed rules apply to the files it changes.
+  # The implementer is told which of the listed rules apply to the files it
+  # changes.
 `
 
 const configAfterRules = `
-worker:
-  # Who writes the code: codex or claude-code.
-  backend: %s
+agents:
+  implementer:
+    # Who writes the code: codex or claude-code.
+    backend: %s
 
 review:
   # The score out of 10 a review has to give before a pull request is merged,
@@ -155,9 +157,9 @@ repos:
     type: root
     language: generic
     verify:
-      # The commands that build and test this project. The Worker runs them
-      # before it opens a pull request and the review runs the tests again,
-      # so both must be set before the first run.
+      # The commands that build and test this project. They are run on a
+      # ticket's change before its pull request is opened, and the review
+      # runs the tests again, so both must be set before the first run.
       build: ""
       test: ""
 `, projectName)

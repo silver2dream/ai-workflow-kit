@@ -15,16 +15,15 @@ import (
 // page reads the same cases, so that the defaults it shows are the ones the
 // engine gives.
 type defaultsCase struct {
-	Name   string `json:"name"`
-	Worker struct {
-		Backend string `json:"backend"`
-		Model   string `json:"model"`
-		Effort  string `json:"effort"`
-	} `json:"worker"`
-	ReviewerSet *shown `json:"reviewer_set"`
-	ResolverSet *shown `json:"resolver_set"`
-	Reviewer    shown  `json:"reviewer"`
-	Resolver    shown  `json:"resolver"`
+	Name string `json:"name"`
+	// What the file sets of each role (agents.implementer, agents.reviewer,
+	// agents.resolver), and what the role then runs with.
+	ImplementerSet *shown `json:"implementer_set"`
+	ReviewerSet    *shown `json:"reviewer_set"`
+	ResolverSet    *shown `json:"resolver_set"`
+	Implementer    shown  `json:"implementer"`
+	Reviewer       shown  `json:"reviewer"`
+	Resolver       shown  `json:"resolver"`
 }
 
 // shown is a role's settings: as a case sets them, or as it gets them.
@@ -45,15 +44,9 @@ func (s shown) role() config.AgentRole {
 func configOf(t *testing.T, c defaultsCase) *config.Config {
 	t.Helper()
 	var b strings.Builder
-	b.WriteString("version: \"1.0\"\nproject: {name: p, type: single-repo}\nrepos: [{name: root, path: ./, type: root}]\ngit: {integration_branch: develop, release_branch: main}\n")
-	if c.Worker.Backend != "" || c.Worker.Model != "" || c.Worker.Effort != "" {
-		b.WriteString("worker:\n")
-		if c.Worker.Backend != "" {
-			fmt.Fprintf(&b, "  backend: %s\n", c.Worker.Backend)
-		}
-		if c.Worker.Model != "" || c.Worker.Effort != "" {
-			fmt.Fprintf(&b, "  claude_code: {model: %q, effort: %q}\n", c.Worker.Model, c.Worker.Effort)
-		}
+	b.WriteString("version: \"1.3\"\nproject: {name: p, type: single-repo}\nrepos: [{name: root, path: ./, type: root}]\ngit: {integration_branch: develop, release_branch: main}\n")
+	if s := c.ImplementerSet; s != nil {
+		fmt.Fprintf(&b, "agents:\n  implementer: {backend: %q, model: %q, effort: %q, minutes: %d, usd: %v}\n", s.Backend, s.Model, s.Effort, s.Minutes, s.USD)
 	}
 	cfg, err := config.Parse("config.yaml", []byte(b.String()))
 	if err != nil {
@@ -92,7 +85,7 @@ func TestFromConfig_TheDefaultsCases(t *testing.T) {
 			role string
 			p    Profile
 			want shown
-		}{{"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}} {
+		}{{"implementer", a.Implementer, c.Implementer}, {"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}} {
 			if have := (shown{got.p.Backend, got.p.Model, got.p.Effort, got.p.Minutes, got.p.USD}); have != got.want {
 				t.Errorf("%s, the %s: %+v, want %+v", c.Name, got.role, have, got.want)
 			}

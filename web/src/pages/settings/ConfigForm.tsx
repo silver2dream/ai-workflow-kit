@@ -2,7 +2,7 @@ import { GitBranch, TriangleAlert } from "lucide-react";
 import { Panel, PanelHead, Tag } from "@/components/bits";
 import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults } from "@/lib/settings";
 import { DecimalField, EffortSelect, Field, ModelSelect, MoneyField, NumberField, SelectField, TextField } from "./fields";
-import { AGENT_ROLES, agentDefaults, agentProfile, BACKENDS, effortLabel, implementerOf, modelLabel, STRATEGIES, withLimit } from "./model";
+import { agentDefaults, agentProfile, BACKENDS, effortLabel, FOLLOWING_ROLES, implementerOf, modelLabel, STRATEGIES, withLimit } from "./model";
 
 /** EXAMPLES are the commands a repo of a language is usually built and tested with, shown as examples in its empty fields. */
 const EXAMPLES: Record<string, { setup: string; build: string; test: string }> = {
@@ -19,35 +19,82 @@ const GENERIC = { setup: "make deps", build: "make build", test: "make test" };
 const exampleOf = (language: string, key: "setup" | "build" | "test") => `例如 ${EXAMPLES[language.toLowerCase()]?.[key] || GENERIC[key]}`;
 
 const AGENT_WORDS: Record<AgentRoleName, { title: string; sub: string }> = {
+  implementer: { title: "執行者", sub: "照工單寫程式、跑檢查；寫好之後 engine 檢查改動、開 PR。" },
   reviewer: { title: "審查者", sub: "讀 PR 的改動和測試結果，打分數、寫意見。它只能讀，不能改檔或跑指令。" },
   resolver: { title: "解衝突者", sub: "PR 和整合分支衝突時，只改衝突的檔案；engine 檢查過才推上去。" },
 };
 
-/** AgentFields edit one of the engine's agents: empty is the default, which the box says. */
-function AgentFields({
-  role,
-  config,
-  onChange,
-  defaults,
-  problems,
-}: {
+interface AgentProps {
   role: AgentRoleName;
   config: Config;
   onChange: (config: Config) => void;
   defaults: Defaults["config"];
   problems: Record<string, string>;
-}) {
+}
+
+/** AgentTuning edit a role's model, effort and limits, on the tool it runs on: empty is the default, which each box says. */
+function AgentTuning({ role, config, onChange, defaults, problems }: AgentProps) {
   const set = config.agents[role];
   const update = (change: Partial<AgentRole>) => onChange({ ...config, agents: { ...config.agents, [role]: { ...set, ...change } } });
-  const fallback = agentDefaults(role, config.worker, defaults);
+  const fallback = agentDefaults(role, config.agents.implementer, defaults);
   // What an empty model and effort get, on the backend picked.
-  const base = agentProfile(role, { ...set, model: "", effort: "" }, config.worker, defaults);
+  const base = agentProfile(role, { ...set, model: "", effort: "" }, config.agents.implementer, defaults);
   const backend = base.backend;
   const tool = BACKENDS[backend]?.label ?? backend;
-  const runs = agentProfile(role, set, config.worker, defaults);
-  const worker = implementerOf(config.worker, defaults);
-  const sameModel = role === "reviewer" && runs.backend === worker.backend && runs.model !== "" && runs.model === worker.model;
   const max = defaults.agents.max_minutes[role];
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {backend === "claude-code" ? (
+        <ModelSelect label="模型" value={set.model} inherit={`預設（${base.model ? modelLabel(base.model) : "Claude CLI 自己決定"}）`} onChange={(model) => update({ model })} />
+      ) : (
+        <TextField
+          label="模型"
+          mono
+          value={set.model}
+          placeholder={`預設（${base.model || `${tool} 自己決定`}）`}
+          onChange={(model) => update({ model })}
+          hint={`${tool} 的模型名稱。`}
+        />
+      )}
+      <EffortSelect
+        label="想多深"
+        value={set.effort}
+        inherit={`預設（${base.effort ? effortLabel(base.effort) : `${tool} 自己決定`}）`}
+        efforts={backend === "claude-code" ? defaults.efforts : defaults.agents.codex_efforts}
+        onChange={(effort) => update({ effort })}
+        hint={role === "implementer" ? "越高越仔細，也越慢、越花錢。" : undefined}
+      />
+      <NumberField
+        label="一次最多跑多久"
+        hint={role === "implementer" ? `最多 ${max} 分鐘；超過就停下，算這一次沒寫成，交給下一次。` : `最多 ${max} 分鐘；超過就停下，算這一步沒做成。`}
+        unit="分鐘"
+        min={1}
+        max={max}
+        value={set.minutes}
+        fallback={fallback.minutes}
+        error={problems[`${role}.minutes`]}
+        onChange={(minutes) => update({ minutes })}
+      />
+      <MoneyField
+        label="一次最多花多少"
+        hint={backend === "claude-code" ? "空著就是不限。Claude Code 會在這裡自己停下。" : "空著就是不限。Codex 不回報金額，這個上限對它沒有作用；它只受時間限制。"}
+        value={set.usd}
+        error={problems[`${role}.usd`]}
+        onChange={(usd) => update({ usd })}
+      />
+    </div>
+  );
+}
+
+/** AgentFields edit one of the roles that follow the implementer: empty is the default, which the box says. */
+function AgentFields({ role, config, onChange, defaults, problems }: AgentProps) {
+  const set = config.agents[role];
+  const update = (change: Partial<AgentRole>) => onChange({ ...config, agents: { ...config.agents, [role]: { ...set, ...change } } });
+  const fallback = agentDefaults(role, config.agents.implementer, defaults);
+  const runs = agentProfile(role, set, config.agents.implementer, defaults);
+  const tool = BACKENDS[runs.backend]?.label ?? runs.backend;
+  const implementer = implementerOf(config.agents.implementer, defaults);
+  const sameModel = role === "reviewer" && runs.backend === implementer.backend && runs.model !== "" && runs.model === implementer.model;
   const words = AGENT_WORDS[role];
   return (
     <div className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-background p-4" data-agent={role}>
@@ -65,45 +112,7 @@ function AgentFields({
         // Another tool's model and effort have other names: they start from its own.
         onChange={(value) => update({ backend: value, model: "", effort: "" })}
       />
-      <div className="grid gap-3 sm:grid-cols-2">
-        {backend === "claude-code" ? (
-          <ModelSelect label="模型" value={set.model} inherit={`預設（${base.model ? modelLabel(base.model) : "Claude CLI 自己決定"}）`} onChange={(model) => update({ model })} />
-        ) : (
-          <TextField
-            label="模型"
-            mono
-            value={set.model}
-            placeholder={`預設（${base.model || `${tool} 自己決定`}）`}
-            onChange={(model) => update({ model })}
-            hint={`${tool} 的模型名稱。`}
-          />
-        )}
-        <EffortSelect
-          label="想多深"
-          value={set.effort}
-          inherit={`預設（${base.effort ? effortLabel(base.effort) : `${tool} 自己決定`}）`}
-          efforts={backend === "claude-code" ? defaults.efforts : defaults.agents.codex_efforts}
-          onChange={(effort) => update({ effort })}
-        />
-        <NumberField
-          label="一次最多跑多久"
-          hint={`最多 ${max} 分鐘；超過就停下，算這一步沒做成。`}
-          unit="分鐘"
-          min={1}
-          max={max}
-          value={set.minutes}
-          fallback={fallback.minutes}
-          error={problems[`${role}.minutes`]}
-          onChange={(minutes) => update({ minutes })}
-        />
-        <MoneyField
-          label="一次最多花多少"
-          hint={backend === "claude-code" ? "空著就是不限。Claude Code 會在這裡自己停下。" : "空著就是不限。跑完才看得到花了多少，超過就算這一步沒做成。"}
-          value={set.usd}
-          error={problems[`${role}.usd`]}
-          onChange={(usd) => update({ usd })}
-        />
-      </div>
+      <AgentTuning role={role} config={config} onChange={onChange} defaults={defaults} problems={problems} />
       {sameModel && (
         <p className="flex gap-1.5 text-[13px] leading-snug text-caution-ink">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -130,9 +139,9 @@ function EngineFields({
   const set = (change: Partial<Config["engine"]>) => onChange({ ...config, engine: { ...engine, ...change } });
   // Which role runs on which backend, as the settings above have it now.
   const runsOn: [string, string][] = [
-    ["執行者", implementerOf(config.worker, defaults).backend],
-    ["審查者", agentProfile("reviewer", config.agents.reviewer, config.worker, defaults).backend],
-    ["解衝突者", agentProfile("resolver", config.agents.resolver, config.worker, defaults).backend],
+    ["執行者", implementerOf(config.agents.implementer, defaults).backend],
+    ["審查者", agentProfile("reviewer", config.agents.reviewer, config.agents.implementer, defaults).backend],
+    ["解衝突者", agentProfile("resolver", config.agents.resolver, config.agents.implementer, defaults).backend],
   ];
   return (
     <div className="grid gap-4 px-5 pb-5">
@@ -356,7 +365,7 @@ export function ConfigForm({
   problems: Record<string, string>;
 }) {
   const d = defaults.config;
-  const backend = config.worker.backend || d.backend;
+  const backend = config.agents.implementer.backend || d.backend;
   const setRepo = (i: number, key: "setup" | "build" | "test", value: string) =>
     onChange({ ...config, repos: config.repos.map((r, j) => (j === i ? { ...r, [key]: value } : r)) });
 
@@ -420,9 +429,9 @@ export function ConfigForm({
         </div>
       </Panel>
 
-      <Panel>
-        <PanelHead title="誰來寫程式" sub="執行者用哪一個 AI 工具。要先在這台電腦裝好並登入，健康檢查會檢查。" />
-        <div className="grid gap-4 px-5 pb-5">
+      <Panel data-settings="implementer">
+        <PanelHead title="誰來寫程式" sub="執行者照工單寫程式、跑檢查。它用的 AI 工具要先在這台電腦裝好並登入，健康檢查會檢查。" />
+        <div className="grid gap-4 px-5 pb-5" data-agent="implementer">
           <fieldset className="grid gap-2 sm:grid-cols-2">
             <legend className="sr-only">執行者用的工具</legend>
             {d.backends.map((id) => (
@@ -430,8 +439,10 @@ export function ConfigForm({
                 <input
                   type="radio"
                   name="backend"
+                  value={id}
                   checked={backend === id}
-                  onChange={() => onChange({ ...config, worker: { ...config.worker, backend: id } })}
+                  // Another tool's model and effort have other names: they start from its own.
+                  onChange={() => onChange({ ...config, agents: { ...config.agents, implementer: { ...config.agents.implementer, backend: id, model: "", effort: "" } } })}
                   className="mt-1 accent-[var(--foreground)]"
                 />
                 <span className="min-w-0">
@@ -444,26 +455,14 @@ export function ConfigForm({
               </label>
             ))}
           </fieldset>
-          {backend === "claude-code" && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <ModelSelect label="Claude Code 用的模型" value={config.worker.model} inherit={`預設（${modelLabel(d.model)}）`} onChange={(model) => onChange({ ...config, worker: { ...config.worker, model } })} />
-              <EffortSelect
-                label="想多深"
-                value={config.worker.effort}
-                inherit="預設（Claude CLI 自己決定）"
-                efforts={d.efforts}
-                onChange={(effort) => onChange({ ...config, worker: { ...config.worker, effort } })}
-                hint="越高越仔細，也越慢、越花錢。"
-              />
-            </div>
-          )}
+          <AgentTuning role="implementer" config={config} onChange={onChange} defaults={d} problems={problems} />
         </div>
       </Panel>
 
       <Panel data-settings="agents">
         <PanelHead title="審查與解衝突" sub="engine 用它們審 PR，以及解 PR 和整合分支的衝突。空著就用預設，預設跟著上面的執行者。" />
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-5 pb-5 xl:grid-cols-2">
-          {AGENT_ROLES.map((role) => (
+          {FOLLOWING_ROLES.map((role) => (
             <AgentFields key={role} role={role} config={config} onChange={onChange} defaults={d} problems={problems} />
           ))}
         </div>

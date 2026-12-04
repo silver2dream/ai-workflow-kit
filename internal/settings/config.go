@@ -9,6 +9,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
+	"github.com/silver2dream/ai-workflow-kit/internal/migrate"
 	"gopkg.in/yaml.v3"
 )
 
@@ -24,7 +25,6 @@ type Config struct {
 	Integration string         `json:"integration_branch"`
 	Release     string         `json:"release_branch"`
 	Repos       []RepoCommands `json:"repos"`
-	Worker      Worker         `json:"worker"`
 	// Agents are the engine's reviewer and resolver.
 	Agents  Agents  `json:"agents"`
 	Review  Review  `json:"review"`
@@ -87,19 +87,18 @@ type RepoCommands struct {
 	Test     string `json:"test"`
 }
 
-// Worker is who writes the code. Model and Effort are Claude Code's.
-type Worker struct {
-	Backend string `json:"backend"`
-	Model   string `json:"model"`
-	Effort  string `json:"effort"`
-}
-
-// Agents are the settings of the engine's reviewer and resolver
-// (agents.reviewer, agents.resolver): what is left empty keeps the role's
-// default, which follows the Worker.
+// Agents are the settings of the agents that write a ticket, review its
+// pull request and resolve its conflict (agents.implementer, agents.reviewer,
+// agents.resolver): what is left empty keeps the role's default, and the
+// reviewer's and the resolver's defaults follow the implementer.
+//
+// The implementer's are read from the keys they had before too
+// (config.Config.ImplementerAsWritten), and written under agents.implementer
+// alone: saving moves them.
 type Agents struct {
-	Reviewer AgentRole `json:"reviewer"`
-	Resolver AgentRole `json:"resolver"`
+	Implementer AgentRole `json:"implementer"`
+	Reviewer    AgentRole `json:"reviewer"`
+	Resolver    AgentRole `json:"resolver"`
 }
 
 // AgentRole is one of them: the backend, its model and effort, and how long
@@ -194,9 +193,9 @@ func DefaultsOfConfig() ConfigDefaults {
 
 func agentLimits(defaults *config.Config) AgentLimits {
 	limits := AgentLimits{Minutes: map[string]int{}, MaxMinutes: map[string]int{}, CodexEfforts: agent.CodexEfforts()}
-	worker := agent.ImplementerOf(defaults)
-	for _, role := range []agent.Role{agent.Reviewer, agent.Resolver} {
-		limits.Minutes[string(role)] = agent.Defaults(role, worker).Minutes
+	implementer := agent.ImplementerOf(defaults)
+	for _, role := range []agent.Role{agent.Implementer, agent.Reviewer, agent.Resolver} {
+		limits.Minutes[string(role)] = agent.Defaults(role, implementer).Minutes
 		limits.MaxMinutes[string(role)] = agent.MaxMinutes(role)
 	}
 	return limits
@@ -222,11 +221,8 @@ func ReadConfig(data []byte) (*Config, error) {
 	cfg := &Config{
 		Name: file.Project.Name, Description: file.Project.Description,
 		Integration: file.Git.IntegrationBranch, Release: release,
-		Repos: []RepoCommands{},
-		Worker: Worker{
-			Backend: file.Worker.Backend, Model: file.Worker.ClaudeCode.Model, Effort: file.Worker.ClaudeCode.Effort,
-		},
-		Agents:        Agents{Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver)},
+		Repos:         []RepoCommands{},
+		Agents:        Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver)},
 		Review:        Review{ScoreThreshold: positive(file.Review.ScoreThreshold), MergeStrategy: file.Review.MergeStrategy},
 		Retries:       Retries{ReviewAttempts: positive(file.Escalation.MaxReviewAttempts)},
 		VerifyMinutes: positive(file.Timeouts.VerifyMinutes),
@@ -327,6 +323,11 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 	if top.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("%s is not a mapping of keys", layout.ConfigFile)
 	}
+	// The implementer's settings are written under agents.implementer. A
+	// file that has them under the keys of before has them moved first, as
+	// `awkit upgrade` moves them: with their comments, to where they were.
+	// The page read them from there, so what it writes says all they said.
+	migrate.MoveImplementer(top)
 	had := keysOf(top)
 
 	name := strings.TrimSpace(cfg.Name)
@@ -361,18 +362,12 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		})
 	}
 
-	section(top, "worker", func(worker *yaml.Node) {
-		setOptional(worker, "backend", strings.TrimSpace(cfg.Worker.Backend))
-		section(worker, "claude_code", func(claude *yaml.Node) {
-			setOptional(claude, "model", strings.TrimSpace(cfg.Worker.Model))
-			setOptional(claude, "effort", strings.TrimSpace(cfg.Worker.Effort))
-		})
-	})
 	section(top, "agents", func(agents *yaml.Node) {
+		hadRoles := keysOf(agents)
 		for _, r := range []struct {
 			key  string
 			role AgentRole
-		}{{"reviewer", cfg.Agents.Reviewer}, {"resolver", cfg.Agents.Resolver}} {
+		}{{"implementer", cfg.Agents.Implementer}, {"reviewer", cfg.Agents.Reviewer}, {"resolver", cfg.Agents.Resolver}} {
 			section(agents, r.key, func(role *yaml.Node) {
 				had := keysOf(role)
 				setOptional(role, "backend", strings.TrimSpace(r.role.Backend))
@@ -393,6 +388,7 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 				arrange(role, []string{"backend", "model", "effort", "minutes", "usd"}, had)
 			})
 		}
+		arrange(agents, []string{"implementer", "reviewer", "resolver"}, hadRoles)
 	})
 	section(top, "review", func(review *yaml.Node) {
 		setOptionalInt(review, "score_threshold", positiveOrNil(cfg.Review.ScoreThreshold))

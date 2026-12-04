@@ -264,29 +264,38 @@ const (
 // timeouts.codex_minutes. With neither, Codex writes for 30 minutes, and
 // Claude Code is sonnet.
 func (c *Config) Implementer() AgentRole {
+	r := c.ImplementerAsWritten()
+	if r.Backend == "" {
+		r.Backend = BackendCodex
+	}
+	if r.Backend == BackendClaudeCode && r.Model == "" {
+		r.Model = "sonnet"
+	}
+	if r.Minutes == 0 {
+		r.Minutes = 30
+	}
+	return r
+}
+
+// ImplementerAsWritten is the implementer's settings before their defaults:
+// agents.implementer, each setting it leaves out taken from the key that
+// held it before. Of a file read without its defaults (as the settings page
+// reads it), what the file says nowhere is empty.
+func (c *Config) ImplementerAsWritten() AgentRole {
 	r := c.Agents.Implementer
 	if r.Backend == "" {
 		r.Backend = c.Worker.Backend
-	}
-	if r.Backend == "" {
-		r.Backend = BackendCodex
 	}
 	if r.Backend == BackendClaudeCode {
 		if r.Model == "" {
 			r.Model = c.Worker.ClaudeCode.Model
 		}
-		if r.Model == "" {
-			r.Model = "sonnet"
-		}
 		if r.Effort == "" {
 			r.Effort = c.Worker.ClaudeCode.Effort
 		}
 	}
-	if r.Minutes == 0 {
+	if r.Minutes == 0 && c.Timeouts.CodexMinutes > 0 {
 		r.Minutes = c.Timeouts.CodexMinutes
-	}
-	if r.Minutes == 0 {
-		r.Minutes = 30
 	}
 	return r
 }
