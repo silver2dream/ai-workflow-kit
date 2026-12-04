@@ -536,7 +536,7 @@ var (
 // issue goes back to the task queue with the feedback quoted in a comment the
 // Worker prompt picks up.
 func sendBackForHumanFeedback(ctx context.Context, opts SubmitReviewOptions, h humanReview) *SubmitReviewResult {
-	fmt.Printf("[REVIEW] Maintainer review feedback is open on the current commit — not merging, sending the Worker back\n")
+	fmt.Printf("[REVIEW] Maintainer review feedback is open on the current commit — not merging, sending it back to its implementer\n")
 
 	if err := opts.publisher().Labels(ctx, opts.IssueNumber, []string{"ai-task"}, []string{"pr-ready"}); err != nil {
 		fmt.Fprintf(os.Stderr, "[REVIEW] warning: failed to edit issue labels: %v\n", err)

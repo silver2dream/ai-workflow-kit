@@ -6,12 +6,12 @@
 
 [English](README.md) | [繁體中文](README-zh-TW.md)
 
-AWK 把一句需求變成合併進去的 pull request。先由一桌模型扮演的角色（議會）把需求辯成文件與一份票券清單；你核可清單之後，awkit 的 **engine**（程式，不是模型）把每張票交給 **Worker**（Codex 或 Claude Code）、送審 pull request、合併通過的。票券就是 GitHub issue；「通過」由程式檢查，不是模型說了算。
+AWK 把一句需求變成合併進去的 pull request。先由一桌模型扮演的角色（議會）把需求辯成文件與一份票券清單；你核可清單之後，awkit 的 **engine**（程式，不是模型）把每張票交給**執行者**（Codex 或 Claude Code）、送審 pull request、合併通過的。票券就是 GitHub issue；「通過」由程式檢查，不是模型說了算。
 
 ```
 awkit plan "…"  ──►  文件 + 決策 + 票券提案  ──►  你核可
                                                     │
-awkit run  ──►  下一張票 ──► Worker 寫變更 ──► 審查 ──► 合併
+awkit run  ──►  下一張票 ──► 執行者寫變更 ──► 審查 ──► 合併
                     ▲                            │
                     └────── 帶著審查意見退回 ──────┘
 ```
@@ -23,7 +23,7 @@ awkit run  ──►  下一張票 ──► Worker 寫變更 ──► 審查 �
 | `git`，而且專案的 `origin` 是一個 GitHub repository | |
 | [`gh`](https://cli.github.com/)，已登入且對該 repository 有寫入權限 | 工作流程就活在它的 issue 與 pull request 裡 |
 | [`claude`](https://claude.com/claude-code)（Claude Code） | 扮演審查者與議會 |
-| `codex`，或再一次 `claude` | 扮演 Worker（`worker.backend`，預設 `codex`） |
+| `codex`，或再一次 `claude` | 扮演執行者（`agents.implementer.backend`，預設 `codex`） |
 | Windows：Git for Windows | Claude Code 需要它的 Git Bash，建置與測試指令也透過它執行 |
 
 `awkit doctor` 會在專案裡把這些全部檢查一遍，並說缺了什麼。
@@ -71,7 +71,7 @@ awkit status     # run 的狀態、每張票在哪個階段、下一步
 awkit stop       # 請 run 做完手上這一步之後停下
 ```
 
-run 會在沒有票可做、或有事需要你的時候結束：Worker 每次嘗試都失敗、審查一再退回、某張票在等一個不會完成的 issue。它會說是哪一種，`awkit status` 會指出是哪張票。
+run 會在沒有票可做、或有事需要你的時候結束：執行者每次嘗試都失敗、審查一再退回、某張票在等一個不會完成的 issue。它會說是哪一種，`awkit status` 會指出是哪張票。
 
 也可以在瀏覽器裡看：`awkit ui` 打開工作台，一個只在你電腦上的網頁，看得到每張票在哪一站、哪裡要你出手、每一輪做了什麼、`awkit doctor` 查到什麼。規劃也能在裡面做：開新的規劃、看議會開會、插話或暫停、改議程、回答問題、改工單、核可。第一次打開會有簡短的導覽，可以跳過。詳見[工作台](docs/user/workbench.md)。
 
@@ -146,10 +146,10 @@ awkit run --issue 42   # 只做這一張票
 - **審查交的是表單，不是文章。** 審查者交一份結構化的 `review.json`；格式錯了在同一個 session 裡改，證據錯了才要重新審查。
 - **證據會被檢查。** awkit 會把測試再跑一次，並確認每一條驗收條件都對得到一個真的跑過而且通過的測試。
 - **CI 要是綠的**，而且分數與發現的問題要互相對得上。
-- **你的話比審查大。** run 進行中到 GitHub 上審 pull request（要有該 repository 的寫入權限）：有你未解決的審查意見就不會合併，Worker 會帶著這些意見被退回，這些意見也會留成教訓。合併不等你；合併之後你才寫下的意見，會在下一張票開工前被讀進來。
+- **你的話比審查大。** run 進行中到 GitHub 上審 pull request（要有該 repository 的寫入權限）：有你未解決的審查意見就不會合併，執行者會帶著這些意見被退回，這些意見也會留成教訓。合併不等你；合併之後你才寫下的意見，會在下一張票開工前被讀進來。
 - 選用：多個模型一起審並合併分數（`review.multi_model`）；審查時依 diff 產生測試（`review.jittest`）。
 
-被審查退回的事，等變更終於通過之後，會被濃縮成一條短的教訓；之後的 Worker 與審查者動到同樣的檔案時會看到它。教訓存在 `.ai/state/lessons.json`，只在這份 checkout 裡、不進版控；`awkit lessons list` 可以列出來，`awkit lessons promote` 會把一條已證實的教訓變成一張要求訂規則的 issue。濃縮出來的教訓在交給 Worker 之前會先過篩檢，沒過的會被隔離，等你讀過之後在工作台的「教訓」頁，或用 `awkit lessons approve`、`reject` 決定。
+被審查退回的事，等變更終於通過之後，會被濃縮成一條短的教訓；之後的執行者與審查者動到同樣的檔案時會看到它。教訓存在 `.ai/state/lessons.json`，只在這份 checkout 裡、不進版控；`awkit lessons list` 可以列出來，`awkit lessons promote` 會把一條已證實的教訓變成一張要求訂規則的 issue。濃縮出來的教訓在交給執行者之前會先過篩檢，沒過的會被隔離，等你讀過之後在工作台的「教訓」頁，或用 `awkit lessons approve`、`reject` 決定。
 
 ## 它在你的專案裡放了什麼
 
@@ -198,7 +198,7 @@ CI workflow 會跟著設定檔走，直到你刪掉它開頭那行註解；之�
 `.ai/config.yaml`。新專案的設定檔就這麼短，沒寫的鍵用預設值：
 
 ```yaml
-version: "1.2"
+version: "1.3"
 
 project:
   name: "demo"
@@ -209,7 +209,7 @@ repos:
     path: backend/
     type: directory             # root | directory | submodule
     language: go
-    verify:                     # Worker 與審查都會跑
+    verify:                     # 執行者與審查都會跑
       build: "go build ./..."
       test: "go test ./..."
 
@@ -220,8 +220,9 @@ git:
 rules:
   custom: [backend]             # .claude/rules/backend.md
 
-worker:
-  backend: codex                # 或 claude-code
+agents:
+  implementer:
+    backend: codex              # 誰來寫程式；或 claude-code
 
 review:
   score_threshold: 7

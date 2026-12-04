@@ -88,7 +88,7 @@ func TestPrintInitSummary_Variations(t *testing.T) {
 	}
 
 	noCommands := summaryText(initSummary{Target: "demo", Preset: "generic", NoCommands: []string{"root"}, InRepo: true})
-	if !strings.Contains(noCommands, "  1. Edit .ai/config.yaml\n     set the build and test commands (verify:) of root: the Worker and the review run them, and they are empty\n") {
+	if !strings.Contains(noCommands, "  1. Edit .ai/config.yaml\n     set the build and test commands (verify:) of root: the implementer and the review run them, and they are empty\n") {
 		t.Errorf("a project without build and test commands is not told to set them first:\n%s", noCommands)
 	}
 

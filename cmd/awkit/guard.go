@@ -25,12 +25,13 @@ to the project's events. A call that cannot be read is refused.
 Roles:
   principal     the Principal of AWKIT_ENGINE=principal, with its reviewer and
                 conflict resolver
-  implementer   a Worker
+  implementer   who writes a ticket: the engine's implementer, and the Worker
+                of AWKIT_ENGINE=principal
 
 Options:
   --protect <branch>   A branch nothing is pushed to (repeatable); main,
                        master, develop and trunk always are
-  --allow-control      The Worker's ticket allows changes to .claude and .ai
+  --allow-control      The ticket allows changes to .claude and .ai
   --state-root <dir>   The project, where verdicts are recorded (default: the
                        repository of the call's directory)
 

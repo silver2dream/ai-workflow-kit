@@ -8,10 +8,10 @@
 
 | 需要 | 用途 |
 |---|---|
-| `git`，專案的 `origin` 是一個 GitHub repository | 票券是 issue，Worker 把分支推到 `origin` 再開 pull request |
+| `git`，專案的 `origin` 是一個 GitHub repository | 票券是 issue，執行者把分支推到 `origin` 再開 pull request |
 | [`gh`](https://cli.github.com/)，`gh auth login` 完成，對該 repository 有寫入權限 | 建 issue、改標籤、審查與合併 |
 | [`claude`](https://claude.com/claude-code)（Claude Code CLI） | 扮演審查者與議會 |
-| `codex` 或 `claude` | 扮演 Worker；用哪個由 `worker.backend` 決定，預設 `codex` |
+| `codex` 或 `claude` | 扮演執行者（寫程式的角色）；用哪個由 `agents.implementer.backend` 決定，預設 `codex` |
 | Windows：Git for Windows | Claude Code 需要它的 Git Bash，建置與測試指令也透過它執行 |
 
 安裝 `awkit`：
@@ -39,8 +39,8 @@ awkit init --dry-run                      # 只看會寫哪些檔
 `awkit init` 結尾會列出它寫了什麼。要看的是設定檔 `.ai/config.yaml`：
 
 - **分支**（`git.integration_branch`、`git.release_branch`）：填的是 repository 裡已有的分支。有 `develop` 就是 `develop` 合併、預設分支發版；沒有就是單一主幹。pull request 都開向 integration branch。
-- **建置與測試指令**（每個 repo 的 `verify.build`、`verify.test`）：Worker 交付前會跑，審查時測試會再跑一次。`generic` preset 留空，**開工前一定要填**；`godot-go` 已填好 `go build ./...`、`go test ./...`、`dotnet build`、`dotnet test`。
-- **誰來寫程式**（`worker.backend`）：`codex` 或 `claude-code`。
+- **建置與測試指令**（每個 repo 的 `verify.build`、`verify.test`）：執行者交付前會跑，審查時測試會再跑一次。`generic` preset 留空，**開工前一定要填**；`godot-go` 已填好 `go build ./...`、`go test ./...`、`dotnet build`、`dotnet test`。
+- **誰來寫程式**（`agents.implementer.backend`）：`codex` 或 `claude-code`。
 
 改過設定檔之後執行 `awkit generate`，`CLAUDE.md`、`AGENTS.md` 與 CI workflow 會跟著更新；`awkit validate` 檢查設定檔。每個鍵的說明在[設定檔](configuration.md)。
 
@@ -74,14 +74,14 @@ awkit plan "每日登入獎勵：連續七天、獎勵遞增、漏一天重來"
 
 想在規劃途中被問問題，用 `awkit plan --ask "…"`。
 
-Worker 是從 integration branch 讀專案的，所以議會寫的文件要先進 integration branch。最簡單是讓核可一起做：
+執行者是從 integration branch 讀專案的，所以議會寫的文件要先進 integration branch。最簡單是讓核可一起做：
 
 ```bash
 awkit plan approve <plan> --merge-docs --dry-run   # 先看會建哪些 issue、哪些文件會合併
 awkit plan approve <plan> --merge-docs             # 建 issue，文件開 PR、CI 過了就合併，再幫工單掛上標籤
 ```
 
-`--merge-docs` 先把 issue 建好但不掛工作標籤，等文件的 PR 合併進 integration branch 之後才掛上，所以 Worker 不會在文件到之前動手；最後把工作目錄更新到 integration branch，讓 `awkit run` 能開工。CI 沒過或 GitHub 規定要人審核時，它停下來說明，修好再執行一次會接著做。工作台的「核可」就是這樣做的。
+`--merge-docs` 先把 issue 建好但不掛工作標籤，等文件的 PR 合併進 integration branch 之後才掛上，所以執行者不會在文件到之前動手；最後把工作目錄更新到 integration branch，讓 `awkit run` 能開工。CI 沒過或 GitHub 規定要人審核時，它停下來說明，修好再執行一次會接著做。工作台的「核可」就是這樣做的。
 
 想自己 commit 也可以（漏了的話，核可時會列出還沒 commit 的檔案）；注意核可會把 issue 編號寫回 `tickets.yaml`，這個變更也要 commit，`awkit run` 才會開工：
 
@@ -104,20 +104,20 @@ awkit run --issue 42   # 只做一張
 awkit run --dry-run    # 只跑啟動前的檢查
 ```
 
-`awkit run` 在這個終端機裡由 awkit 的 engine（程式，不是模型）派工。每張票的流程：Worker 在自己的 worktree 裡寫變更並開 pull request → 審查（重跑測試、逐條核對驗收條件；CI 要通過）→ 通過就排進合併佇列，不通過就帶著意見退回給 Worker → 合併佇列一次合併一個：接上整合分支最新的版本、需要時再測一次、等 CI，然後合併並關閉 issue。票券依編號由小到大處理，依賴沒完成的會先跳過。設了環境變數 `AWKIT_ENGINE=principal` 時改用舊的做法：啟動 Claude Code 當 Principal 來派工。這個做法下一版移除。
+`awkit run` 在這個終端機裡由 awkit 的 engine（程式，不是模型）派工。每張票的流程：執行者在自己的 worktree 裡寫變更，engine 檢查後開 pull request → 審查（重跑測試、逐條核對驗收條件；CI 要通過）→ 通過就排進合併佇列，不通過就帶著意見退回給執行者 → 合併佇列一次合併一個：接上整合分支最新的版本、需要時再測一次、等 CI，然後合併並關閉 issue。票券依編號由小到大處理，依賴沒完成的會先跳過。設了環境變數 `AWKIT_ENGINE=principal` 時改用舊的做法：啟動 Claude Code 當 Principal 來派工。這個做法下一版移除。
 
 另一個終端機可以看進度或請它停下：
 
 ```bash
 awkit status   # run 的狀態、每張票在哪個階段、下一步
-awkit stop     # 做完手上這一步就停；Worker 正在跑的話會等它做完
+awkit stop     # 做完手上這一步就停；執行者正在跑的話會等它做完
 awkit lane approve 42   # 核可一張等你核可的高風險改動
 awkit lane pause 42     # 暫停一張：正在做的那一步馬上停；awkit lane resume 42 接著做
 ```
 
 `awkit lane --help` 列出其他指令：取消、補說明、調優先、幾張一起做、先別合併。
 
-你也可以在 run 進行中直接到 GitHub 上審 pull request：有你未解決的審查意見時不會合併，Worker 會帶著你的意見重做。合併不會等你；合併之後才寫的意見，會在下一張票開工前被讀進來，變成教訓。
+你也可以在 run 進行中直接到 GitHub 上審 pull request：有你未解決的審查意見時不會合併，執行者會帶著你的意見重做。合併不會等你；合併之後才寫的意見，會在下一張票開工前被讀進來，變成教訓。
 
 ## 6. run 結束時
 
@@ -127,9 +127,9 @@ awkit lane pause 42     # 暫停一張：正在做的那一步馬上停；awkit 
 |---|---|---|
 | Every ticket is done. | 沒有票了 | 規劃下一批（`awkit plan`），或補一張票 |
 | The run was stopped, as asked. | 你用 `awkit stop` 停的 | `awkit run` 接著做 |
-| A ticket needs you. | 有 issue 被標上 `needs-human-review`（審查退回太多次、衝突解不掉，或 Worker 要讀的內容被 guardrail 擋下）。只有那張停下來，其他的照做，做到沒有別的可做才結束 | `awkit status` 看是哪張、為什麼；處理後拿掉標籤，再 `awkit run` |
+| A ticket needs you. | 有 issue 被標上 `needs-human-review`（審查退回太多次、衝突解不掉，或執行者要讀的內容被 guardrail 擋下）。只有那張停下來，其他的照做，做到沒有別的可做才結束 | `awkit status` 看是哪張、為什麼；處理後拿掉標籤，再 `awkit run` |
 | A pull request was turned back by the review as often as a review is tried. | 同一個 pull request 被審查退回太多次 | 看 pull request 上的審查留言；處理後 `awkit run` |
-| A ticket's Worker failed on every attempt. | Worker 的嘗試用完了 | issue 上有最後一次的錯誤；修正原因或改寫票，`awkit reset --labels`，再 `awkit run` |
+| A ticket's implementer failed on every attempt. | 執行者的嘗試用完了 | issue 上有最後一次的錯誤；修正原因或改寫票，`awkit reset --labels`，再 `awkit run` |
 | A ticket cannot be read. | 票的 `awk-ticket` 區塊有誤 | issue 上有留言說明；改正區塊、拿掉 `needs-human-review`，再 `awkit run` |
 | Every open ticket waits for an issue that is not done. | 剩下的票都卡在依賴上 | 完成或重開被依賴的 issue，或修正 `depends_on` |
 | Too many attempts failed in a row. / The run reached the limit of its loop. | 連續失敗，或某張票在繞圈 | `awkit events --level error` 看發生了什麼；修正共同原因，`awkit reset`，再 `awkit run` |

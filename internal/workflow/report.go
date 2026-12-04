@@ -102,7 +102,7 @@ func formatExitReasonDetails(reason string) string {
 	case "interrupted":
 		return "⏸ **Workflow was interrupted.**\n\nRun `awkit run` to resume.\n"
 	case "worker_failed":
-		return "⚠ **Workflow stopped: a Worker failed and exhausted its retries.**\n\nReview the failed issue, fix the cause, then run `awkit run`.\n"
+		return "⚠ **Workflow stopped: the implementer of a ticket failed as often as it may.**\n\nReview the failed issue, fix the cause, then run `awkit run`.\n"
 	case "needs_human_review", "review_max_retries":
 		return "⚠ **Workflow stopped: an issue needs human review.**\n\nResolve the flagged issue, then run `awkit run`.\n"
 	case "no_actionable_tasks":

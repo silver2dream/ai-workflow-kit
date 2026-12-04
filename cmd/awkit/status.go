@@ -25,7 +25,7 @@ func usageStatus() {
             tried again of how often it may be, why it needs you, and the
             latest verdict of a guardrail on it
   Tickets   every open ticket by the stage it is in: needs you, in review,
-            in progress, back to a Worker, ready, waiting
+            in progress, back to its implementer, ready, waiting
   Next      the one thing to do next
 
 Usage:

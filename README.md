@@ -6,12 +6,12 @@
 
 [English](README.md) | [繁體中文](README-zh-TW.md)
 
-AWK turns a brief into merged pull requests. A council of model-played roles argues the brief into documents and a list of tickets; you approve the list; then awkit's **engine**, a program and not a model, hands each ticket to a **Worker** (Codex or Claude Code), has the pull request reviewed, and merges what passes. The tickets are GitHub issues, and what counts as "passes" is checked by code, not taken from a model's word.
+AWK turns a brief into merged pull requests. A council of model-played roles argues the brief into documents and a list of tickets; you approve the list; then awkit's **engine**, a program and not a model, hands each ticket to an **implementer** (Codex or Claude Code), has the pull request reviewed, and merges what passes. The tickets are GitHub issues, and what counts as "passes" is checked by code, not taken from a model's word.
 
 ```
 awkit plan "…"  ──►  documents + decisions + proposed tickets  ──►  you approve
                                                                         │
-awkit run  ──►  next ticket ──► Worker writes the change ──► review ──► merge
+awkit run  ──►  next ticket ──► implementer writes the change ──► review ──► merge
                      ▲                                          │
                      └──────── sent back with what was found ───┘
 ```
@@ -23,7 +23,7 @@ awkit run  ──►  next ticket ──► Worker writes the change ──► r
 | `git`, and a GitHub repository as the project's `origin` | |
 | [`gh`](https://cli.github.com/), logged in with write access to that repository | the workflow lives in its issues and pull requests |
 | [`claude`](https://claude.com/claude-code) (Claude Code) | plays the reviewer and the council |
-| `codex`, or `claude` again | plays the Worker (`worker.backend`, `codex` unless you change it) |
+| `codex`, or `claude` again | plays the implementer (`agents.implementer.backend`, `codex` unless you change it) |
 | On Windows: Git for Windows | Claude Code needs its Git Bash, and the build and test commands run through it |
 | Docker (Docker Desktop on Windows and macOS), for container mode | container mode, coming, runs the agents and the build and test commands in containers (`awkit image build`); not needed yet |
 
@@ -72,7 +72,7 @@ awkit status     # the run, every ticket by its stage, what to do next
 awkit stop       # ask the run to stop once the step it is on is done
 ```
 
-A run ends when no ticket is left, or when something needs you: a Worker that failed on every attempt, a review that keeps turning a change back, a ticket that waits for an issue that will not be done. It says which, and `awkit status` shows the ticket.
+A run ends when no ticket is left, or when something needs you: an implementer that failed on every attempt, a review that keeps turning a change back, a ticket that waits for an issue that will not be done. It says which, and `awkit status` shows the ticket.
 
 Or follow it in a browser: `awkit ui` opens the workbench, a page on this computer that shows where every ticket is, what needs you, what each run did and what `awkit doctor` finds. Plans are made there too: start one, watch the council meet, speak up or pause it, change the agenda, answer its questions, edit the tickets and approve them. The first time, it offers a short tour, which you can skip. [The workbench](docs/user/workbench.md) says more.
 
@@ -147,10 +147,10 @@ Tickets are taken in the order of their numbers, each once the issues it depends
 - **The review is a form, not prose.** The reviewer hands in a structured `review.json`; a mistake in its form is corrected in the same session, and only a mistake in its evidence costs a new review.
 - **The evidence is checked.** awkit runs the tests again and checks that every acceptance criterion is tied to a test that ran and passed.
 - **CI has to be green**, and the score and the findings have to agree with each other.
-- **Your word outranks the review.** Review a pull request on GitHub while a run is going (with write access to the repository): it is not merged over your open review comments, the Worker is sent back with them, and they are kept as lessons. A merge never waits for you; what you write after it is picked up before the next ticket.
+- **Your word outranks the review.** Review a pull request on GitHub while a run is going (with write access to the repository): it is not merged over your open review comments, the implementer is sent back with them, and they are kept as lessons. A merge never waits for you; what you write after it is picked up before the next ticket.
 - Optional: several models review and their scores are combined (`review.multi_model`); tests are generated from the diff at review time (`review.jittest`).
 
-What a review turned back is distilled, once the change is finally approved, into a short lesson that later Workers and reviewers are shown when they touch the same files. Lessons are kept in `.ai/state/lessons.json`, which is local to a checkout and not committed; `awkit lessons list` shows them, and `awkit lessons promote` turns a proven one into an issue that asks for a rule. A distilled lesson is screened before any Worker sees it; one that fails is quarantined until you read it and decide, on the workbench's lessons page or with `awkit lessons approve` or `reject`.
+What a review turned back is distilled, once the change is finally approved, into a short lesson that the implementer and the reviewer are shown later, when they touch the same files. Lessons are kept in `.ai/state/lessons.json`, which is local to a checkout and not committed; `awkit lessons list` shows them, and `awkit lessons promote` turns a proven one into an issue that asks for a rule. A distilled lesson is screened before the implementer sees it; one that fails is quarantined until you read it and decide, on the workbench's lessons page or with `awkit lessons approve` or `reject`.
 
 ## What it keeps in your project
 
@@ -202,7 +202,7 @@ A CI workflow follows the configuration until you delete the comment at its top;
 `.ai/config.yaml`. A new project's file is this short, and a key that is left out has its default:
 
 ```yaml
-version: "1.2"
+version: "1.3"
 
 project:
   name: "demo"
@@ -213,7 +213,7 @@ repos:
     path: backend/
     type: directory             # root | directory | submodule
     language: go
-    verify:                     # what the Worker and the review run
+    verify:                     # what the implementer and the review run
       build: "go build ./..."
       test: "go test ./..."
 
@@ -224,8 +224,9 @@ git:
 rules:
   custom: [backend]             # .claude/rules/backend.md
 
-worker:
-  backend: codex                # or claude-code
+agents:
+  implementer:
+    backend: codex              # who writes the code; or claude-code
 
 review:
   score_threshold: 7

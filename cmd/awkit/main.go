@@ -217,7 +217,7 @@ func run() int {
 func usage() {
 	fmt.Fprint(os.Stderr, `awkit - AI Workflow Kit
 
-A ticket is a GitHub issue. awkit hands each one to a Worker, has the pull
+A ticket is a GitHub issue. awkit hands each one to an implementer, has the pull
 request reviewed, and merges what passes.
 
 Usage:
@@ -241,7 +241,7 @@ Work:
 
 Look into what happened:
   events       What a run did, step by step
-  lessons      What the reviews taught the Workers
+  lessons      What the reviews taught the implementer
 
 Keep up:
   upgrade      Bring a project's kit files up to this version of awkit
@@ -299,7 +299,7 @@ Run the workflow:
 Look into what happened:
   events          What a run did, step by step
   feedback-stats  How often reviews turned work back, and for what
-  lessons         What the reviews taught the Workers (list/stats/add/distill/promote)
+  lessons         What the reviews taught the implementer (list/stats/add/distill/promote)
   evaluate        Run the evaluation gates (--offline, --strict)
   hooks           The commands the workflow runs at its lifecycle points
 

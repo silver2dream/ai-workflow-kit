@@ -198,7 +198,7 @@ func cmdReset(args []string) int {
 func usageDoctor() {
 	fmt.Fprint(os.Stderr, `Check everything a run needs, and what earlier runs left behind
 
-What a run needs: the tools (gh and its login, claude, the Worker's backend),
+What a run needs: the tools (gh and its login, claude, the implementer's backend),
 a configuration that is valid, the branch pull requests go to, the remote and
 write access to it. "awkit run" checks the same and stops at the first that
 fails; the doctor says all of them at once, each with what to do about it.

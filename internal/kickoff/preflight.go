@@ -236,7 +236,7 @@ func (p *PreflightChecker) CheckGitRemote() CheckResult {
 	if err != nil || strings.TrimSpace(string(out)) == "" {
 		return CheckResult{
 			Name:    name,
-			Message: "the repository has no remote named origin. Tickets are GitHub issues and a Worker pushes its branch there: git remote add origin <url of the GitHub repository>",
+			Message: "the repository has no remote named origin. Tickets are GitHub issues and a ticket's branch is pushed there: git remote add origin <url of the GitHub repository>",
 		}
 	}
 	return CheckResult{Name: name, Passed: true, Message: "origin is " + strings.TrimSpace(string(out))}

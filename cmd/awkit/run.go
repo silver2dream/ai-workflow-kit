@@ -30,7 +30,7 @@ func usageRun() {
 	fmt.Fprint(os.Stderr, `Start the workflow: work through the open tickets
 
 A ticket is an open issue with the task label. The run takes them in the order
-of their numbers, each one once the issues it depends on are done: a Worker
+of their numbers, each one once the issues it depends on are done: an implementer
 writes the change, the review checks it, and what passes is merged. It stops
 when no ticket is left, or when something needs a person.
 
@@ -632,9 +632,9 @@ func ensureWorkflowLabels(configPath string, output *kickoff.OutputFormatter) {
 func workflowLabelSpecs(l analyzer.LabelsConfig) []worker.LabelSpec {
 	return []worker.LabelSpec{
 		{Name: l.Task, Color: "1d76db", Description: "AWK automated task"},
-		{Name: l.InProgress, Color: "fbca04", Description: "Worker is implementing this issue"},
+		{Name: l.InProgress, Color: "fbca04", Description: "The implementer is writing this issue"},
 		{Name: l.PRReady, Color: "0e8a16", Description: "PR is ready for review"},
-		{Name: l.WorkerFailed, Color: "d93f0b", Description: "Worker failed after retries"},
+		{Name: l.WorkerFailed, Color: "d93f0b", Description: "The implementer failed as often as it may"},
 		{Name: l.NeedsHumanReview, Color: "d876e3", Description: "Needs human review"},
 		{Name: l.ReviewFailed, Color: "b60205", Description: "Automated review failed"},
 		{Name: l.MergeConflict, Color: "e99695", Description: "PR has merge conflicts"},

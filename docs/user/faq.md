@@ -4,7 +4,7 @@
 
 ### AWK 在我的專案裡做什麼？
 
-它把 GitHub issue 當票券：awkit 的 engine（程式，不是模型）依序把每張票交給 Worker（Codex 或 Claude Code）在獨立的 worktree 裡寫變更、開 pull request，再由審查決定合併或退回。票券可以由議會（`awkit plan`）從一句需求辯出來，也可以自己開。
+它把 GitHub issue 當票券：awkit 的 engine（程式，不是模型）依序把每張票交給執行者（Codex 或 Claude Code）在獨立的 worktree 裡寫變更、開 pull request，再由審查決定合併或退回。票券可以由議會（`awkit plan`）從一句需求辯出來，也可以自己開。
 
 ### 可以不用 GitHub 嗎？
 
@@ -16,19 +16,19 @@ Windows、Linux、macOS。Windows 上要有 Git for Windows（Claude Code 需要
 
 ### 支援哪些語言？
 
-任何語言：Worker 與審查只執行你在 `verify.build`、`verify.test` 給的指令。`go` 與 `csharp`／`godot` 另外有 CI 工具鏈的安裝步驟；`godot-go` preset 附一份 Go 後端加 Godot C# 前端的骨架，以及這兩邊的規則。
+任何語言：執行者與審查只執行你在 `verify.build`、`verify.test` 給的指令。`go` 與 `csharp`／`godot` 另外有 CI 工具鏈的安裝步驟；`godot-go` preset 附一份 Go 後端加 Godot C# 前端的骨架，以及這兩邊的規則。
 
 ### 它會自己合併嗎？會等我嗎？
 
-審查通過、CI 通過就合併，不等人。你隨時可以到 GitHub 上審 pull request：有你未解決的審查意見時不會合併，Worker 會帶著意見重做；合併之後才寫的意見，會在下一張票開工前被讀進來，成為之後的教訓。
+審查通過、CI 通過就合併，不等人。你隨時可以到 GitHub 上審 pull request：有你未解決的審查意見時不會合併，執行者會帶著意見重做；合併之後才寫的意見，會在下一張票開工前被讀進來，成為之後的教訓。
 
 ---
 
 ## 安全
 
-### Worker 能改什麼？
+### 執行者能改什麼？
 
-Worker 在 `.worktrees/` 下自己的 worktree 裡工作，只能透過 pull request 把變更送進 integration branch。交付之前，runner 會擋下三種變更，除非票的 `awk-ticket` 區塊明說允許：
+執行者在 `.worktrees/` 下自己的 worktree 裡工作，只能透過 pull request 把變更送進 integration branch。交付之前，runner 會擋下三種變更，除非票的 `awk-ticket` 區塊明說允許：
 
 | 被擋下的變更 | 票要寫什麼才放行 |
 |---|---|
@@ -48,7 +48,7 @@ Worker 在 `.worktrees/` 下自己的 worktree 裡工作，只能透過 pull req
 
 ### `claude_code.dangerously_skip_permissions` 是什麼？
 
-讓 Claude Code 當 Worker 時不再問、也不再擋權限設定裡沒允許的工具。預設關閉。awkit 對每個工具呼叫的檢查（不能用 `gh`、不能 push、不能連外、不能讀憑證）照樣執行，但其他沒列出的事都會被允許，所以只在隔離的機器（容器、CI runner）上打開。
+只有 `AWKIT_ENGINE=principal` 的 Worker 用：讓 Claude Code 寫程式時不再問、也不再擋權限設定裡沒允許的工具。預設關閉。awkit 對每個工具呼叫的檢查（不能用 `gh`、不能 push、不能連外、不能讀憑證）照樣執行，但其他沒列出的事都會被允許，所以只在隔離的機器（容器、CI runner）上打開。
 
 ---
 
@@ -70,9 +70,9 @@ Worker 在 `.worktrees/` 下自己的 worktree 裡工作，只能透過 pull req
 
 依 issue 編號由小到大，而且要等 `depends_on` 列的 issue 都完成。
 
-### 怎麼換 Worker？
+### 怎麼換執行者？
 
-`.ai/config.yaml` 的 `worker.backend`：`codex` 或 `claude-code`。
+`.ai/config.yaml` 的 `agents.implementer.backend`：`codex` 或 `claude-code`；同一段還能設它的模型、effort、一次最多跑幾分鐘。也可以在工作台的「設定 → 專案設定 → 誰來寫程式」改。
 
 ### 怎麼告訴 agent 我的專案的規矩？
 

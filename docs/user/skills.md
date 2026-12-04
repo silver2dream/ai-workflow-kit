@@ -27,7 +27,7 @@ AWK 告訴 agent 的事分成三種檔案，各管一件事：
 流程出錯之後的失敗分析，只讀不改：收集證據 → 判定根因 → 評估影響範圍 → 提出復原步驟與預防措施。
 
 ```
-/post-mortem issue 42 的 Worker 連續失敗三次
+/post-mortem issue 42 的執行者連續失敗三次
 ```
 
 分析出的教訓可以用 `awkit lessons add` 記進[學習迴圈](configuration.md#lessons)。
@@ -76,7 +76,7 @@ AWK 告訴 agent 的事分成三種檔案，各管一件事：
 
 1. 建立 `.claude/rules/<名稱>.md`。
 2. 把 `<名稱>` 加進 `.ai/config.yaml` 的 `rules.custom`。
-3. 執行 `awkit generate`，`AGENTS.md` 就會列出它與它適用的檔案。Worker 讀的是適用於它那張票的規則，不是每一份。
+3. 執行 `awkit generate`，`AGENTS.md` 就會列出它與它適用的檔案。執行者讀的是適用於它那張票的規則，不是每一份。
 
 寫法：
 
@@ -97,7 +97,7 @@ paths:
 
 - 規則與程式碼衝突時以程式碼為準，並回修規則檔。
 
-Worker 預設不能改 `.claude/` 下的任何檔案。要讓一張票修改規則或 skill，在它的 `awk-ticket` 區塊加上 `allow_script_changes: true`。
+執行者預設不能改 `.claude/` 下的任何檔案。要讓一張票修改規則或 skill，在它的 `awk-ticket` 區塊加上 `allow_script_changes: true`。
 
 ---
 
