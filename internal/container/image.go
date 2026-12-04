@@ -37,9 +37,12 @@ const (
 
 // The images an agent image is made of.
 const (
-	BaseImage   = "debian:trixie-slim"
-	UVImage     = "ghcr.io/astral-sh/uv:0.11"
-	dotnetImage = "mcr.microsoft.com/dotnet/sdk"
+	BaseImage = "debian:trixie-slim"
+	UVImage   = "ghcr.io/astral-sh/uv:0.11"
+	// PythonUserBase is where pip installs in a container: the lane's
+	// cache volume.
+	PythonUserBase = "/cache/python"
+	dotnetImage    = "mcr.microsoft.com/dotnet/sdk"
 )
 
 // Repository is the name every agent image has; its tag says which one.
@@ -249,6 +252,14 @@ func Dockerfile(t Toolchains) string {
 	if t.Python {
 		w("COPY --from=uv /uv /uvx /usr/local/bin/")
 		env = append(env, "UV_CACHE_DIR=/cache/uv", "PIP_CACHE_DIR=/cache/pip")
+		// The image's Python is Debian's, which lets no pip install into it
+		// (PEP 668), and the agent is not root on a read-only root: what a
+		// lane installs goes to its cache volume, as a user's packages, and
+		// is there for the lane's next container (design.md §5.8, 3.3e).
+		env = append(env, "PYTHONUSERBASE="+PythonUserBase, "PIP_USER=1", "PIP_BREAK_SYSTEM_PACKAGES=1")
+		// After the image's own: what a lane installed is found (pytest),
+		// and stands in for no tool of the image.
+		path = path + ":" + PythonUserBase + "/bin"
 	}
 	env = append(env, "PATH="+path)
 	w("ENV %s", strings.Join(env, " \\\n    "))

@@ -134,3 +134,56 @@ func TestRealVerifyInAContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestRealPythonInAContainer has a Python project's dependencies installed
+// in a real verify container, by the pip of the image's own Python, which is
+// Debian's and lets nothing be installed into it (PEP 668): they go to the
+// lane's cache as a user's packages, the lane's next container finds them and
+// the scripts they came with, and another lane's does not (design.md §5.8,
+// 3.3e). It is skipped unless AWKIT_REAL_CONTAINERS names python; the image of
+// a project whose one repo is Python must be built (awkit image build), and
+// AWKIT_EGRESS_DIR may name the proxy's folder.
+func TestRealPythonInAContainer(t *testing.T) {
+	if !slices.Contains(strings.Split(os.Getenv("AWKIT_REAL_CONTAINERS"), ","), "python") {
+		t.Skip("set AWKIT_REAL_CONTAINERS to python to install a Python project's dependencies in a real container")
+	}
+	nl := string(rune(10))
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, ".ai"), 0o755)
+	os.WriteFile(layout.Config(root), []byte("version: \"1.3\""+nl+"project: {name: tally, type: single-repo}"+nl+"repos:"+nl+"  - {name: root, path: ./, type: root, language: python}"+nl+"git: {integration_branch: develop}"+nl), 0o644)
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	s, err := New(ctx, Options{Root: root, Cfg: cfg, Log: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	_, wt := worktree(t)
+	os.WriteFile(filepath.Join(wt, "requirements.txt"), []byte("six==1.17.0"+nl+"pyflakes==3.2.0"+nl), 0o644)
+	const issue, other = 7, 8
+	defer s.DropCache(context.Background(), issue)
+	defer s.DropCache(context.Background(), other)
+
+	// The setup a Python repo gets when it names none, without the part
+	// that hides how it ended.
+	out, err := s.Verify(ctx, issue, wt, "pip install -r requirements.txt")
+	t.Logf("the install:%s%s", nl, out)
+	if err != nil || strings.Contains(out, "externally-managed-environment") {
+		t.Fatalf("pip in the verify container: %v", err)
+	}
+	// The lane's next container has them, with no network asked of.
+	out, err = s.Verify(ctx, issue, wt, "python3 -c 'import six, sys; print(six.__version__, six.__file__)' && pyflakes --version && command -v pyflakes")
+	t.Logf("the lane's next container:%s%s", nl, out)
+	if err != nil || !strings.Contains(out, "1.17.0 /cache/python/") || !strings.Contains(out, "/cache/python/bin/pyflakes") {
+		t.Fatalf("what the lane installed is not in its next container: %v", err)
+	}
+	// Another lane's container does not: a lane's cache is its own.
+	out, err = s.Verify(ctx, other, wt, "python3 -c 'import six'")
+	if err == nil || !strings.Contains(out, "No module named") {
+		t.Fatalf("another lane has what this one installed: %v%s%s", err, nl, out)
+	}
+}
