@@ -14,6 +14,7 @@ package confined
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -23,10 +24,14 @@ import (
 // ErrOutside is the error of a path that leaves its folder.
 var ErrOutside = errors.New("the path leaves its folder")
 
-// ReadFile reads the file name names under root: name is a path from root,
-// or one under it. A path that leaves root, through a link too, is an
-// ErrOutside.
-func ReadFile(root, name string) ([]byte, error) {
+// ErrNoFile is the error of a path that is there and is no file: a folder,
+// a pipe (which a read would wait on for ever), a device.
+var ErrNoFile = errors.New("it is no file")
+
+// Open opens the file name names under root for reading: name is a path
+// from root, or one under it. A path that leaves root, through a link too,
+// is an ErrOutside, and what is no file an ErrNoFile.
+func Open(root, name string) (*os.File, error) {
 	rel, err := under(root, name)
 	if err != nil {
 		return nil, err
@@ -36,11 +41,33 @@ func ReadFile(root, name string) ([]byte, error) {
 		return nil, err
 	}
 	defer r.Close()
-	data, err := r.ReadFile(rel)
+	// Asked before it is opened: opening a pipe waits for its other end.
+	info, err := r.Stat(rel)
 	if err != nil {
 		return nil, outside(root, name, err)
 	}
-	return data, nil
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: %w", name, ErrNoFile)
+	}
+	f, err := r.Open(rel)
+	if err != nil {
+		return nil, outside(root, name, err)
+	}
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("%s: %w", name, ErrNoFile)
+	}
+	return f, nil
+}
+
+// ReadFile reads the file name names under root, as Open opens it.
+func ReadFile(root, name string) ([]byte, error) {
+	f, err := Open(root, name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
 }
 
 // Lstat describes name under root. It follows no link at name itself, and
@@ -89,6 +116,24 @@ func WriteFile(root, name string, data []byte, perm fs.FileMode) error {
 	}
 	defer r.Close()
 	return outside(root, name, r.WriteFile(rel, data, perm))
+}
+
+// MkdirAll makes the folder name names under root, and those on the way to
+// it, where no link leads out of root.
+func MkdirAll(root, name string, perm fs.FileMode) error {
+	rel, err := under(root, name)
+	if err != nil {
+		return err
+	}
+	if rel == "." {
+		return nil
+	}
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return outside(root, name, r.MkdirAll(rel, perm))
 }
 
 // RemoveAll removes name under root and what it holds. A link is removed

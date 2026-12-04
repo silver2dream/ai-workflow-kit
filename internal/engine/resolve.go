@@ -17,6 +17,7 @@ import (
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 	"github.com/silver2dream/ai-workflow-kit/internal/ghutil"
 	"github.com/silver2dream/ai-workflow-kit/internal/gitlock"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
@@ -442,13 +443,7 @@ func (r *resolution) inputs(ctx context.Context, conflicted []string, ticket str
 	}
 	replaying, _ := r.git(ctx, "log", "-1", "--format=%h %s", "REBASE_HEAD")
 	for _, file := range conflicted {
-		text := "(the file is not in the worktree: one side deleted it)"
-		if data, err := os.ReadFile(filepath.Join(r.wt, filepath.FromSlash(file))); err == nil {
-			text = string(data)
-			if len(text) > maxConflictChars {
-				text = text[:maxConflictChars] + "\n(the rest of the file is left out: read it)"
-			}
-		}
+		text := conflictText(r.wt, file)
 		history, _ := r.git(ctx, "log", "-5", "--format=%h %s", "origin/"+r.base, "--", file)
 		if history != "" {
 			text = "The base's latest commits on this file:\n" + history + "\n\nThe file as the rebase left it:\n" + text
@@ -576,13 +571,32 @@ func (r *resolution) outside(before, after snapshot, conflicted []string) (outsi
 	return outside, allowed
 }
 
+// conflictText is a conflicted file as the rebase left it in the worktree
+// wt, for the resolver's prompt: read under the worktree, so that a file an
+// agent made a link is not followed to a file of this computer and sent to
+// the model (design.md §5.8, 3.3e).
+func conflictText(wt, file string) string {
+	data, err := confined.ReadFile(wt, filepath.FromSlash(file))
+	switch {
+	case errors.Is(err, confined.ErrOutside), errors.Is(err, confined.ErrNoFile):
+		return "(it is not read: it is a link out of the worktree, or no file)"
+	case err != nil:
+		return "(the file is not in the worktree: one side deleted it)"
+	}
+	text := string(data)
+	if len(text) > maxConflictChars {
+		text = text[:maxConflictChars] + "\n(the rest of the file is left out: read it)"
+	}
+	return text
+}
+
 // markersLeft are the conflicted files that still hold a conflict marker.
 func (r *resolution) markersLeft(conflicted []string) []string {
 	var marked []string
 	for _, file := range conflicted {
-		data, err := os.ReadFile(filepath.Join(r.wt, filepath.FromSlash(file)))
+		data, err := confined.ReadFile(r.wt, filepath.FromSlash(file))
 		if err != nil {
-			continue // resolved by deleting it
+			continue // resolved by deleting it, or no file of the worktree's: the hand-in's checks see that
 		}
 		if hasMarker(data) {
 			marked = append(marked, file)

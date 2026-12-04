@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
+	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 )
 
@@ -202,7 +203,7 @@ func keepFiles(from, to string) error {
 				return filepath.SkipDir
 			}
 		case d.Type().IsRegular():
-			if err := copyFile(path, target); err != nil {
+			if err := copyFile(from, path, target); err != nil {
 				failed = append(failed, fmt.Errorf("%s: %w", rel, err))
 			}
 		}
@@ -211,11 +212,12 @@ func keepFiles(from, to string) error {
 	return errors.Join(failed...)
 }
 
-// copyFile copies a file, at most keptFileBytes of it. A copy that was not
-// all written, its close included, is removed: a part of a file is not kept
-// as the file.
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
+// copyFile copies a file of the folder root, at most keptFileBytes of it:
+// opened under root, so that a link put where the file was since it was
+// listed is not followed out of it. A copy that was not all written, its
+// close included, is removed: a part of a file is not kept as the file.
+func copyFile(root, from, to string) error {
+	in, err := confined.Open(root, from)
 	if err != nil {
 		return err
 	}

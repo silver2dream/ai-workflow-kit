@@ -1,13 +1,14 @@
 package landing
 
 import (
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 )
 
 // ExpectsChecks reports whether a pull request into the integration branch
@@ -25,7 +26,9 @@ func ExpectsChecks(dir, integration string) bool {
 		files = append(files, found...)
 	}
 	for _, file := range files {
-		data, err := os.ReadFile(file)
+		// Under dir: a workflow that is a link out of the checkout is not
+		// read (3.3e).
+		data, err := confined.ReadFile(dir, file)
 		if err != nil {
 			continue
 		}

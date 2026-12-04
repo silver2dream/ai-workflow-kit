@@ -65,7 +65,7 @@ func (claudeAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 		if env.Container != nil {
 			// In a container the hook asks the host, through the proxy.
 			script := files.path("hook.js")
-			if err := os.WriteFile(script, []byte(guard.RemoteHookScript), 0o644); err != nil {
+			if err := files.write("hook.js", []byte(guard.RemoteHookScript)); err != nil {
 				return invocation{}, err
 			}
 			hook, err = guard.Hook{Remote: files.inside(env, script)}, nil
@@ -84,7 +84,7 @@ func (claudeAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 		return invocation{}, err
 	}
 	settingsFile := files.path("claude-settings.json")
-	if err := os.WriteFile(settingsFile, data, 0o644); err != nil {
+	if err := files.write("claude-settings.json", data); err != nil {
 		return invocation{}, err
 	}
 
@@ -163,7 +163,7 @@ type claudeResult struct {
 }
 
 func (claudeAdapter) parse(stdout, stderr []byte, files runFiles) (answer, error) {
-	_ = os.WriteFile(files.path("answer.json"), stdout, 0o644)
+	_ = files.write("answer.json", stdout)
 	var r claudeResult
 	if err := json.Unmarshal(stdout, &r); err != nil || r.Type != "result" {
 		return answer{}, fmt.Errorf("the claude CLI did not answer with its JSON result: %s", head(stdout, stderr))

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 	"github.com/silver2dream/ai-workflow-kit/internal/gitlock"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/util"
@@ -185,9 +186,11 @@ func cleanWorktree(ctx context.Context, wtDir string, timeout time.Duration, log
 	// Step 1: Remove stale index lock if present. With the repository's lock
 	// held, no git command of AWK's holds it: one left there is stale.
 	_ = gitlock.Hold(ctx, wtDir, func() error {
-		lockPath := filepath.Join(wtDir, ".git", "index.lock")
-		if _, err := os.Stat(lockPath); err == nil {
-			if rmErr := os.Remove(lockPath); rmErr != nil {
+		// Under the worktree: a .git that an agent made a link is not
+		// followed to a file of this computer (3.3e).
+		lockPath := filepath.Join(".git", "index.lock")
+		if _, err := confined.Lstat(wtDir, lockPath); err == nil {
+			if rmErr := confined.RemoveAll(wtDir, lockPath); rmErr != nil {
 				if logf != nil {
 					logf("WARNING: failed to remove worktree index.lock: %v", rmErr)
 				}

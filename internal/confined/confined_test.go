@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 // tree is a folder an agent wrote, beside a folder of this computer it was
@@ -164,5 +165,109 @@ func TestRegular(t *testing.T) {
 	}
 	if got, err := Regular(root, filepath.Join("folder", "secret.txt")); !errors.Is(err, ErrOutside) || got {
 		t.Fatalf("through a link out of the folder = %v, %v: want ErrOutside", got, err)
+	}
+}
+
+// What is there and is no file is not read: a folder, and a pipe, which a
+// read would wait on for ever.
+func TestOpen_NoFile(t *testing.T) {
+	root, _ := tree(t)
+	if _, err := ReadFile(root, "sub"); !errors.Is(err, ErrNoFile) {
+		t.Fatalf("a folder: %v", err)
+	}
+	f, err := Open(root, "a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if runtime.GOOS == "windows" {
+		return
+	}
+	pipe := filepath.Join(root, "pipe")
+	if out, err := exec.Command("mkfifo", pipe).CombinedOutput(); err != nil {
+		t.Skipf("no pipe could be made: %v: %s", err, out)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := ReadFile(root, "pipe")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrNoFile) {
+			t.Fatalf("a pipe: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read of a pipe waits")
+	}
+}
+
+// What this computer writes, makes and removes in the folder stays in it.
+func TestWriteMkdirRemove(t *testing.T) {
+	root, outside := tree(t)
+	if err := MkdirAll(root, filepath.Join(root, "new", "deeper"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := MkdirAll(root, root, 0o755); err != nil {
+		t.Fatalf("the folder itself: %v", err)
+	}
+	if err := WriteFile(root, filepath.Join("new", "deeper", "c.txt"), []byte("written"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "new", "deeper", "c.txt")); err != nil || string(data) != "written" {
+		t.Fatalf("what was written = %q, %v", data, err)
+	}
+	if err := RemoveAll(root, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "new")); !os.IsNotExist(err) {
+		t.Fatalf("the folder was not removed: %v", err)
+	}
+	if err := RemoveAll(root, "none"); err != nil {
+		t.Fatalf("what is not there: %v", err)
+	}
+	for name, do := range map[string]func(name string) error{
+		"write":  func(name string) error { return WriteFile(root, name, []byte("x"), 0o644) },
+		"mkdir":  func(name string) error { return MkdirAll(root, name, 0o755) },
+		"remove": func(name string) error { return RemoveAll(root, name) },
+	} {
+		for _, path := range []string{filepath.Join("..", "home", "x"), filepath.Join(outside, "x"), filepath.Join(outside, "secret.txt")} {
+			if err := do(path); !errors.Is(err, ErrOutside) {
+				t.Errorf("%s %s: %v, want ErrOutside", name, path, err)
+			}
+		}
+	}
+	if err := RemoveAll(root, root); !errors.Is(err, ErrOutside) {
+		t.Fatalf("removing the folder itself: %v", err)
+	}
+	secret := filepath.Join(outside, "secret.txt")
+	if data, err := os.ReadFile(secret); err != nil || string(data) != "a secret of this computer" {
+		t.Fatalf("the file out of the folder = %q, %v", data, err)
+	}
+
+	// Through a link an agent left: nothing out of the folder is written,
+	// made or removed, and removing the link removes the link.
+	link(t, outside, filepath.Join(root, "folder"))
+	link(t, secret, filepath.Join(root, "file.txt"))
+	if err := WriteFile(root, filepath.Join("folder", "planted.txt"), []byte("x"), 0o644); !errors.Is(err, ErrOutside) {
+		t.Errorf("a write through a link to a folder: %v", err)
+	}
+	if err := WriteFile(root, "file.txt", []byte("overwritten"), 0o644); !errors.Is(err, ErrOutside) {
+		t.Errorf("a write through a link to a file: %v", err)
+	}
+	if err := MkdirAll(root, filepath.Join("folder", "made"), 0o755); !errors.Is(err, ErrOutside) {
+		t.Errorf("a folder made through a link: %v", err)
+	}
+	if err := RemoveAll(root, filepath.Join("folder", "secret.txt")); !errors.Is(err, ErrOutside) {
+		t.Errorf("a removal through a link: %v", err)
+	}
+	if err := RemoveAll(root, "folder"); err != nil {
+		t.Errorf("removing a link: %v", err)
+	}
+	if data, err := os.ReadFile(secret); err != nil || string(data) != "a secret of this computer" {
+		t.Fatalf("the file out of the folder = %q, %v", data, err)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 1 {
+		t.Fatalf("the folder out of the tree holds %d entries", len(entries))
 	}
 }
