@@ -35,12 +35,24 @@ type HostLogins struct {
 	Renewer Renewer
 	// OnRenew hears of each renewal and how it went.
 	OnRenew func(backend string, err error)
+	// Presenter has Codex show a login it keeps where awkit does not read
+	// it (the system keyring); nil has none shown, and such a login is not
+	// found.
+	Presenter Presenter
+	// OnPresent hears of each time Codex was asked to show its login, and
+	// how it went.
+	OnPresent func(err error)
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 
 	mu    sync.Mutex
 	tried map[string]time.Time
 	locks map[string]*sync.Mutex
+	// shown is the login Codex last showed, kept in memory only; shownAt
+	// is when, and refused the token of it a host answered 401 to.
+	shown   *codexLogin
+	shownAt time.Time
+	refused string
 }
 
 // The backends whose logins are borrowed.
@@ -122,16 +134,23 @@ func (h *HostLogins) anthropic(ctx context.Context) (Secret, error) {
 }
 
 func (h *HostLogins) chatgpt(ctx context.Context) (Secret, error) {
-	c, err := h.readCodex()
+	c, err := h.codex(ctx)
 	if err != nil {
 		return Secret{}, err
 	}
 	if c.Mode != "chatgpt" || c.Access == "" || c.Account == "" {
 		return Secret{}, fmt.Errorf("%w: Codex is not signed in with ChatGPT on this computer (%s)", ErrNoLogin, c.Path)
 	}
-	if !c.Expires.IsZero() && c.Expires.Before(h.now().Add(codexEarly)) {
+	expiring := !c.Expires.IsZero() && c.Expires.Before(h.now().Add(codexEarly))
+	if expiring || (c.Shown && h.wasRefused(c.Access)) {
 		h.renew(ctx, BackendCodex)
-		if c, err = h.readCodex(); err != nil {
+		if c.Shown {
+			// The login Codex showed is in memory: it is shown again.
+			c, err = h.present(ctx, c.Access)
+		} else {
+			c, err = h.readCodex()
+		}
+		if err != nil {
 			return Secret{}, err
 		}
 		if !c.Expires.IsZero() && !c.Expires.After(h.now()) {
@@ -139,6 +158,81 @@ func (h *HostLogins) chatgpt(ctx context.Context) (Secret, error) {
 		}
 	}
 	return Secret{Kind: KindToken, Token: c.Access, Account: c.Account}, nil
+}
+
+// codex is Codex's login on this computer: its file's, or, when it keeps no
+// file and its configuration names another place for its login, the one it
+// shows (Presenter).
+func (h *HostLogins) codex(ctx context.Context) (codexLogin, error) {
+	c, err := h.readCodex()
+	if err == nil || !c.Missing || h.Presenter == nil || h.Presenter.Store() == "" {
+		return c, err
+	}
+	return h.present(ctx, "")
+}
+
+// present is the login Codex shows: the one it showed before, or, when
+// there is none or it is the stale one, one it is asked for now. One
+// presentation runs at a time, and whoever waited for it takes its login.
+// Codex is not asked again within renewGap of the last time: a login it
+// cannot show, or shows the same again, is not asked for at every request.
+func (h *HostLogins) present(ctx context.Context, stale string) (codexLogin, error) {
+	lock := h.lockOf("present")
+	lock.Lock()
+	defer lock.Unlock()
+	h.mu.Lock()
+	shown, at := h.shown, h.shownAt
+	h.mu.Unlock()
+	if shown != nil && (shown.Access != stale || h.now().Sub(at) < renewGap) {
+		return *shown, nil
+	}
+	store := h.Presenter.Store()
+	from := "Codex's own store (" + store + ")"
+	got, err := h.Presenter.Present(ctx)
+	if h.OnPresent != nil {
+		h.OnPresent(err)
+	}
+	if err != nil {
+		if shown != nil {
+			// What it showed before is what there is.
+			h.mu.Lock()
+			h.shownAt = h.now()
+			h.mu.Unlock()
+			return *shown, nil
+		}
+		return codexLogin{Path: from}, fmt.Errorf("%w: %v", ErrNoLogin, err)
+	}
+	c := codexLogin{
+		Path: from + ", shown by Codex", Mode: "chatgpt", Shown: true,
+		Access: got.Access, Account: got.Account, Plan: planOf(got.Access), Expires: jwtExpiry(got.Access),
+	}
+	h.mu.Lock()
+	h.shown, h.shownAt = &c, h.now()
+	if c.Access != h.refused {
+		h.refused = ""
+	}
+	h.mu.Unlock()
+	return c, nil
+}
+
+// Refused hears that a host answered 401 to a login the proxy put in. The
+// login Codex showed is then asked for again, once Codex has renewed it:
+// awkit holds a copy, and Codex's own may be newer.
+func (h *HostLogins) Refused(name string, secret Secret) {
+	if name != LoginChatGPT {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.shown != nil && h.shown.Access == secret.Token {
+		h.refused = secret.Token
+	}
+}
+
+func (h *HostLogins) wasRefused(token string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.refused != "" && h.refused == token
 }
 
 func (h *HostLogins) openai() (Secret, error) {
@@ -285,6 +379,9 @@ type codexLogin struct {
 	Plan    string
 	Expires time.Time
 	Renewed time.Time
+	// Missing says Codex has no auth.json; Shown that the login is one
+	// Codex showed, not one read from that file.
+	Missing, Shown bool
 }
 
 // CodexDir is where Codex keeps its configuration and login.
@@ -300,7 +397,7 @@ func (h *HostLogins) readCodex() (codexLogin, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return codexLogin{Path: path}, fmt.Errorf("%w: Codex is not signed in on this computer (no %s; a login kept in the system keyring is not read)", ErrNoLogin, path)
+			return codexLogin{Path: path, Missing: true}, fmt.Errorf("%w: Codex is not signed in on this computer (no %s, and its configuration names no other place for its login)", ErrNoLogin, path)
 		}
 		return codexLogin{Path: path}, fmt.Errorf("%w: Codex's login cannot be read: %v", ErrNoLogin, err)
 	}

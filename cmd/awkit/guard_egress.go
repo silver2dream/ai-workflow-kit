@@ -164,6 +164,11 @@ func setupEgress(f *egressFlags) (*egressSetup, int) {
 		fmt.Fprintln(os.Stderr, "awkit guard egress: write the authority's certificate: "+err.Error())
 		return nil, 1
 	}
+	// A Codex login kept in the system keyring is shown by Codex to a proxy
+	// that shows it this authority's certificates.
+	if p, ok := s.logins.Presenter.(*egress.CodexPresenter); ok {
+		p.CA, p.CertPath = s.ca, s.certPath
+	}
 	return s, 0
 }
 
@@ -407,7 +412,7 @@ func writePlaceholders(dir string, logins *egress.HostLogins, now time.Time) err
 	if logins.CodexLogin() != egress.LoginChatGPT {
 		return nil
 	}
-	data, err := logins.CodexPlaceholder(now)
+	data, err := logins.CodexPlaceholder(context.Background(), now)
 	if err != nil {
 		return fmt.Errorf("Codex's placeholder: %w", err)
 	}

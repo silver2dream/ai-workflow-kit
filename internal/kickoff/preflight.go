@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
@@ -564,7 +565,9 @@ func (p *PreflightChecker) CheckContainerRuntime() CheckResult {
 }
 
 // agentLogins is where the logins' check reads them; a test gives its own.
-var agentLogins = func() *egress.HostLogins { return &egress.HostLogins{} }
+var agentLogins = func() *egress.HostLogins {
+	return &egress.HostLogins{Presenter: &egress.CodexPresenter{Settings: agent.CodexLoginSettings}}
+}
 
 // CheckAgentLogins says which logins of this computer's agent CLIs the
 // egress proxy would borrow for the backends the project uses (design.md

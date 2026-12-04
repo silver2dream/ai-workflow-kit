@@ -134,7 +134,21 @@ func New(ctx context.Context, o Options) (*Sandbox, error) {
 		return nil, fmt.Errorf("write the egress authority's certificate: %w", err)
 	}
 	if s.logins == nil {
-		s.logins = &egress.HostLogins{Renewer: egress.CLIRenewer{}}
+		// The CLIs' own logins of this computer: read from their files, and
+		// a Codex login kept in the system keyring shown by Codex itself.
+		s.logins = &egress.HostLogins{
+			Renewer:   egress.CLIRenewer{},
+			Presenter: &egress.CodexPresenter{CA: ca, CertPath: s.certPath, Settings: agent.CodexLoginSettings},
+		}
+	}
+	if s.logins.OnPresent == nil {
+		s.logins.OnPresent = func(err error) {
+			if err != nil {
+				s.log("asked Codex to show the login it keeps in the system keyring, which failed: %v", err)
+				return
+			}
+			s.log("asked Codex to show the login it keeps in the system keyring: it is lent to the containers from memory, and written nowhere")
+		}
 	}
 	if s.logins.OnRenew == nil {
 		s.logins.OnRenew = func(backend string, err error) {
@@ -327,7 +341,7 @@ func (s *Sandbox) open(ctx context.Context, env agent.Envelope) (_ *box, err err
 			c.Env = append(c.Env, "OPENAI_API_KEY="+egress.Placeholder)
 			break
 		}
-		data, err := s.logins.CodexPlaceholder(time.Now())
+		data, err := s.logins.CodexPlaceholder(ctx, time.Now())
 		if err != nil {
 			return nil, err
 		}
