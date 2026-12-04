@@ -396,6 +396,7 @@
     - `awkit init` 的旗標改叫 `--implementer`，`--worker` 照收
     - 產生的 `CLAUDE.md`／`AGENTS.md`、guard 給 agent 的理由、教訓蒸餾的 prompt 照舊說 Worker，跟主控模式退場時一起改
     - 沒排的：`internal/session` 的整合測試測的是已經移除的指令；`awkit upgrade` 把 `.bak` 一起 commit
+    - 實跑（2026-12-04，測試專案 upgrade 成 1.3 之後，主機模式、Codex 0.172）：`agents.implementer` 設 `effort: low`、`minutes: 20`，一張兩個檔的小票 Codex 寫了 84 秒；3.3d-a 那次沒設 effort 是 615 秒。上面「時間花在哪裡沒有量」的那一項，effort 是其中一個原因
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8
