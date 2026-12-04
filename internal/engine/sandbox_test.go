@@ -26,6 +26,9 @@ type boxDocker struct {
 	volumes string
 	// block holds a run until its time is up.
 	block bool
+	// created are the arguments of the last container made: what docker
+	// says of it is what was asked.
+	created []string
 }
 
 func (d *boxDocker) said() string {
@@ -49,8 +52,14 @@ func (d *boxDocker) Run(ctx context.Context, _ io.Reader, _ io.Writer, args ...s
 func (d *boxDocker) Output(_ context.Context, args ...string) (string, error) {
 	d.mu.Lock()
 	d.calls = append(d.calls, strings.Join(args, " "))
+	if args[0] == "create" {
+		d.created = args
+	}
+	created := d.created
 	d.mu.Unlock()
 	switch {
+	case args[0] == "inspect":
+		return container.FakeInspect(created)
 	case len(args) > 1 && args[0] == "volume" && args[1] == "ls":
 		return d.volumes, nil
 	case args[0] == "image":
@@ -63,12 +72,28 @@ func (d *boxDocker) Output(_ context.Context, args ...string) (string, error) {
 	return "", nil
 }
 
+// gitSettings stands in for the settings the engine gives this process's
+// git in container mode, which a test's process is left without, and counts
+// how often they were given.
+func gitSettings(t *testing.T) *int {
+	t.Helper()
+	was := hardenGit
+	t.Cleanup(func() { hardenGit = was })
+	n := new(int)
+	hardenGit = func(context.Context) error {
+		*n++
+		return nil
+	}
+	return n
+}
+
 // With isolation: container the reviewer and the resolver run in
 // containers, and a run does not start without the image.
 func TestNew_InContainers(t *testing.T) {
 	t.Setenv(egress.DirEnv, filepath.Join(t.TempDir(), "egress"))
 	was := newSandbox
 	t.Cleanup(func() { newSandbox = was })
+	hardened := gitSettings(t)
 	root := t.TempDir()
 	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"isolation: container\n")
 	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644)
@@ -78,6 +103,36 @@ func TestNew_InContainers(t *testing.T) {
 	}
 	if _, err := New(Options{Root: root}); err == nil || !strings.Contains(err.Error(), "isolation is container") || !strings.Contains(err.Error(), "awkit image build") {
 		t.Fatalf("no image: %v", err)
+	}
+	// The git of this computer is held to container mode's settings before
+	// anything is run, or the run does not start: a git that takes none
+	// would run a project's hooks on what an agent wrote.
+	if *hardened != 1 {
+		t.Fatalf("git was given its settings %d times before the sandbox was made", *hardened)
+	}
+	hardenGit = func(context.Context) error {
+		return errors.New("git on this computer does not take the settings awkit gives it for container mode")
+	}
+	made := false
+	newSandbox = func(context.Context, sandbox.Options) (*sandbox.Sandbox, error) {
+		made = true
+		return nil, errors.New("unreached")
+	}
+	if _, err := New(Options{Root: root}); err == nil || !strings.Contains(err.Error(), "isolation is container: git on this computer does not take the settings") || made {
+		t.Fatalf("a git that takes no settings: %v (sandbox made: %v)", err, made)
+	}
+	hardened = gitSettings(t)
+	// On this computer, the project's git runs as the project set it.
+	plain := t.TempDir()
+	writeFile(t, plain+"/.ai/config.yaml", reviewConfig+"isolation: host\n")
+	os.WriteFile(filepath.Join(plain, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644)
+	if onHost, err := New(Options{Root: plain}); err != nil {
+		t.Fatal(err)
+	} else {
+		onHost.Close()
+	}
+	if *hardened != 0 {
+		t.Fatal("git was given container mode's settings in host mode")
 	}
 
 	newSandbox = func(ctx context.Context, o sandbox.Options) (*sandbox.Sandbox, error) {
@@ -179,6 +234,7 @@ func TestCaches_OfLanesThatEnd(t *testing.T) {
 	t.Setenv(egress.DirEnv, filepath.Join(t.TempDir(), "egress"))
 	was := newSandbox
 	t.Cleanup(func() { newSandbox = was })
+	gitSettings(t)
 	root := t.TempDir()
 	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"isolation: container"+string(rune(10)))
 	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x"+string(rune(10))+string(rune(10))+"go 1.27"+string(rune(10))), 0o644)

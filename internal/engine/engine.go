@@ -14,6 +14,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/hostgit"
 	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
 )
@@ -133,6 +134,12 @@ type Engine struct {
 // own.
 var newSandbox = sandbox.New
 
+// hardenGit holds the git this process starts to the settings of container
+// mode (no hooks, no file-system monitor, no look into submodules): what
+// the engine's git does in a worktree an agent wrote runs nothing the agent
+// wrote (design.md §5.8, 3.3e). A test leaves its own process as it is.
+var hardenGit = hostgit.Harden
+
 // Close closes the engine's journal, and the files of its agents'
 // containers' proxy.
 func (e *Engine) Close() error {
@@ -188,6 +195,11 @@ func New(opts Options) (*Engine, error) {
 		// (design.md §5.8); the image must be built and docker answer, or
 		// the run does not start.
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		if err = hardenGit(ctx); err != nil {
+			cancel()
+			journal.Close()
+			return nil, fmt.Errorf("isolation is container: %w", err)
+		}
 		box, err = newSandbox(ctx, sandbox.Options{Root: opts.Root, Cfg: cfg, Log: func(format string, args ...any) {
 			fmt.Fprintf(log, "[engine] "+format+"\n", args...)
 		}})

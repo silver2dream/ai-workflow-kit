@@ -460,6 +460,15 @@ func (w *writing) handIn(ctx context.Context, answer implementAnswer) (Transitio
 	if err := worker.StageChanges(ctx, wt, t.Repo, s.GitTimeout); err != nil {
 		return w.failed("git add: "+err.Error(), ""), nil
 	}
+	// A link out of the worktree, or a git repository of the agent's own in
+	// it, is not handed in: it would have this computer, and whoever checks
+	// the branch out, read or run what is not the project's (3.3e).
+	if leaving, err := worker.CheckLinks(ctx, wt); err != nil {
+		return w.failed("the change's links could not be checked: "+err.Error(), ""), nil
+	} else if len(leaving) > 0 {
+		guard.Record(s.Root, []guard.Verdict{linksVerdict(fmt.Sprintf("issue #%d's change", w.lane.Issue), leaving)}, w.lane.Issue)
+		return w.failed("the change reaches out of the worktree: "+strings.Join(leaving, "; "), worker.LinksFeedback(leaving)), nil
+	}
 	if t.RepoType == "submodule" {
 		if _, err := worker.CheckSubmoduleBoundary(ctx, wt, t.RepoPath, w.meta.AllowParentChanges); err != nil {
 			return w.failed(err.Error(), ""), nil

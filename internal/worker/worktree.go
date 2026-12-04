@@ -206,9 +206,11 @@ func cleanWorktree(ctx context.Context, wtDir string, timeout time.Duration, log
 		return fmt.Errorf("git reset --hard failed: %w", err)
 	}
 
-	// Step 3: Clean untracked files and directories
-	if err := runGit(ctx, wtDir, timeout, "clean", "-fd"); err != nil {
-		return fmt.Errorf("git clean -fd failed: %w", err)
+	// Step 3: Clean untracked files and directories. Twice forced: a git
+	// repository an agent left in the worktree goes with the rest, which
+	// one -f leaves in place (design.md §5.8, 3.3e).
+	if err := runGit(ctx, wtDir, timeout, "clean", "-ffd"); err != nil {
+		return fmt.Errorf("git clean -ffd failed: %w", err)
 	}
 
 	if logf != nil {

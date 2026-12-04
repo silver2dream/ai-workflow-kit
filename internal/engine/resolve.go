@@ -22,6 +22,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/gitlock"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/rules"
+	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 )
 
 // The engine's resolution of a pull request that conflicts with its base,
@@ -270,7 +271,7 @@ func (r *laneTree) ready(ctx context.Context) error {
 	if _, err := r.git(ctx, "reset", "--hard", "HEAD"); err != nil {
 		return err
 	}
-	_, err = r.git(ctx, "clean", "-fd")
+	_, err = r.git(ctx, "clean", "-ffd")
 	return err
 }
 
@@ -413,9 +414,17 @@ func (r *resolution) round(ctx context.Context, round int, conflicted []string, 
 	if left := r.unmerged(ctx); len(left) > 0 {
 		return r.failed("still in conflict after the resolution: " + strings.Join(left, ", ")), false
 	}
+	// As a change that is handed in: no link out of the worktree, and no
+	// git repository of the agent's own (3.3e).
+	if leaving, err := worker.CheckLinks(ctx, r.wt); err != nil {
+		return r.failed("the resolution's links could not be checked: " + err.Error()), false
+	} else if len(leaving) > 0 {
+		guard.Record(r.step.Root, []guard.Verdict{linksVerdict(fmt.Sprintf("PR #%d resolution", r.lane.PR), leaving)}, r.lane.Issue)
+		return r.failed("the resolution reaches out of the worktree: " + strings.Join(leaving, "; ")), false
+	}
 	// What its checks left behind (a binary, a cache) goes: it is not part
 	// of the change, and the review's run of the tests is not to see it.
-	if _, err := r.git(ctx, "clean", "-fd"); err != nil {
+	if _, err := r.git(ctx, "clean", "-ffd"); err != nil {
 		return r.failed("git clean: " + err.Error()), false
 	}
 	return Transition{}, true
@@ -569,6 +578,15 @@ func (r *resolution) outside(before, after snapshot, conflicted []string) (outsi
 	slices.Sort(outside)
 	slices.Sort(allowed)
 	return outside, allowed
+}
+
+// linksVerdict is the record of a change that was not handed in for what
+// in it reaches out of the worktree.
+func linksVerdict(source string, leaving []string) guard.Verdict {
+	return guard.Verdict{
+		Result: guard.Block, Class: guard.Security, Stage: guard.StageOutput, Rule: "worktree/1#reaches-out",
+		Source: source, Reason: "the change reaches out of the worktree: " + strings.Join(leaving, "; "),
+	}
 }
 
 // conflictText is a conflicted file as the rebase left it in the worktree
