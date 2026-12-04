@@ -130,6 +130,7 @@ func TestPolicyFor(t *testing.T) {
 		{"the implementer on codex", Spec{Role: "implementer", Backend: "codex", Toolchains: []string{"python"}}, []string{"chatgpt.com", "pypi.org", "files.pythonhosted.org"}},
 		{"codex with an API key", Spec{Role: "implementer", Backend: "codex", CodexLogin: LoginOpenAI, Toolchains: []string{"dotnet"}}, []string{"api.openai.com", "api.nuget.org"}},
 		{"the reviewer reads no package", Spec{Role: "reviewer", Backend: "claude-code", Toolchains: go_}, []string{"api.anthropic.com"}},
+		{"the tester builds and runs tests", Spec{Role: "tester", Backend: "claude-code", Toolchains: go_, Sources: []string{"npm.example.com"}}, []string{"api.anthropic.com", "proxy.golang.org", "sum.golang.org", "registry.npmjs.org", "npm.example.com"}},
 		{"the resolver reads no package", Spec{Role: "resolver", Backend: "codex", Toolchains: go_}, []string{"chatgpt.com"}},
 		{"the verify container reaches no model", Spec{Role: RoleVerify, Toolchains: go_}, []string{"proxy.golang.org", "sum.golang.org", "registry.npmjs.org"}},
 		{"a project's own source", Spec{Role: "implementer", Backend: "claude-code", Sources: []string{" NPM.Example.com "}}, []string{"api.anthropic.com", "npm.example.com"}},

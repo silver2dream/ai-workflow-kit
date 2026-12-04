@@ -7,13 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
-	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
 	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
@@ -212,23 +212,29 @@ func TestNew_InContainers(t *testing.T) {
 	d.block = false
 	d.mu.Unlock()
 
-	// The tests generated from a diff are generated and run on this
-	// computer: in container mode the review is told not to run them, and
-	// a project that turned them on is told at the start.
-	if e2.made.review.NoGeneratedTests != config.NoGeneratedTests || strings.Contains(log.String(), "review.jittest is on") {
-		t.Errorf("the generated tests in container mode: %q; log: %s", e2.made.review.NoGeneratedTests, log.String())
+	// The tests written of a change (review.jittest) are off unless the
+	// project turns them on; turned on, the tester that writes them runs in
+	// a container as the others do, with the project's settings of it.
+	if w := e2.made.review.Written; w.Enabled {
+		t.Errorf("written tests are on in a project that did not turn them on: %+v", w)
 	}
 	generated := t.TempDir()
-	writeFile(t, generated+"/.ai/config.yaml", strings.Replace(reviewConfig, "  human_feedback: false\n", "  human_feedback: false\n  jittest: {enabled: true}\n", 1))
+	writeFile(t, generated+"/.ai/config.yaml", strings.Replace(reviewConfig, "  human_feedback: false\n", "  human_feedback: false\n  jittest: {enabled: true, max_tests: 3, max_redo: 2}\n", 1)+"agents:\n  tester: {model: opus, minutes: 25}\n")
 	os.WriteFile(filepath.Join(generated, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644)
-	var said strings.Builder
-	e3, err := New(Options{Root: generated, Log: &said})
+	e3, err := New(Options{Root: generated})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e3.Close()
-	if !strings.Contains(said.String(), "[engine] review.jittest is on, and its tests are not run: they are generated and run on this computer") {
-		t.Errorf("a project with generated tests on is not told: %s", said.String())
+	defer e3.Close()
+	step := e3.made.review
+	if step.Written != (WrittenTests{Enabled: true, Max: 3, Redos: 2}) {
+		t.Errorf("the written tests' settings: %+v", step.Written)
+	}
+	if step.Tester.Role != agent.Tester || step.Tester.Model != "opus" || step.Tester.Minutes != 25 || step.Tester.Tools != agent.ShellTools {
+		t.Errorf("the tester's settings: %+v", step.Tester)
+	}
+	if _, ok := step.Agents.(*sandbox.Runner); !ok || !slices.Equal(step.Protected, []string{"develop", "main"}) {
+		t.Errorf("the tester's runner and the branches it may not push to: %T, %v", step.Agents, step.Protected)
 	}
 
 	// Without it, they run on this computer.
@@ -239,9 +245,6 @@ func TestNew_InContainers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Journal.Close()
-	if e.made.review.NoGeneratedTests != "" {
-		t.Errorf("the generated tests of a host project are held: %q", e.made.review.NoGeneratedTests)
-	}
 	if _, ok := e.made.review.Agents.(*agent.Runner); !ok {
 		t.Errorf("the reviewer of a host project: %T", e.made.review.Agents)
 	}

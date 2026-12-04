@@ -46,6 +46,8 @@ func TestBuild_TheLeastContext(t *testing.T) {
 		"the triage, a ticket":                        {Triage, KindTicket},
 		"the judge, the rules":                        {Judge, KindRules},
 		"the resolver, a review":                      {Resolver, KindReview},
+		"the tester, the lessons of past reviews":     {Tester, KindLesson},
+		"the tester, a comment on the pull request":   {Tester, KindPRComment},
 	} {
 		_, err := Build(c.role, []Input{{Kind: KindInstructions, Source: "awkit", Text: "do it"}, {Kind: c.kind, Source: "x", Text: "y"}}, false)
 		if err == nil || !strings.Contains(err.Error(), "is not given") {

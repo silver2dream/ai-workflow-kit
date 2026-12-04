@@ -58,12 +58,14 @@ type SubmitReviewOptions struct {
 	// Diff is the pull request's diff, when the caller has read it; "" reads
 	// it where it is needed.
 	Diff string
-	// NoGeneratedTests, when set, is why the tests generated from the diff
-	// (review.jittest) are not run, though the configuration turns them on:
-	// they are generated and run on this computer, which a run whose agents
-	// are in containers does not do with what an agent wrote (design.md
-	// §5.8, 3.3e).
-	NoGeneratedTests string
+	// EngineGenerates says the tests written from the diff (review.jittest)
+	// are the caller's: the engine has its tester write them and runs them
+	// itself, in a container where the agents are in containers (design.md
+	// §5.8, 3.3f), and GeneratedTests is what came of it, nil when there
+	// are none. Without it the tests are generated and run here, on this
+	// computer, as the Principal's workflow does.
+	EngineGenerates bool
+	GeneratedTests  *jittest.Result
 
 	// headSHA is the commit checked out in the worktree when the review
 	// started: the version this review judges. SubmitReview fills it in
@@ -236,8 +238,12 @@ func SubmitReview(ctx context.Context, opts SubmitReviewOptions) (result *Submit
 		}
 	}
 
-	// JiTTest: run independent tests generated from PR diff (if enabled)
-	jitResult := runJiTTestIfEnabled(ctx, opts)
+	// JiTTest: run independent tests generated from PR diff (if enabled),
+	// or take the ones the engine's tester wrote.
+	jitResult := opts.GeneratedTests
+	if !opts.EngineGenerates {
+		jitResult = runJiTTestIfEnabled(ctx, opts)
+	}
 	if jitResult != nil {
 		fmt.Printf("[REVIEW] JiT Tests — Generated: %d, Passed: %d, Failed: %d, Skipped: %d\n",
 			jitResult.Generated, jitResult.Passed, jitResult.Failed, jitResult.Skipped)
@@ -368,6 +374,9 @@ func SubmitReview(ctx context.Context, opts SubmitReviewOptions) (result *Submit
 	// Check if JiT test failure should block merge
 	if jitResult != nil && jitResult.IsBlocking(jitFailurePolicy(opts.StateRoot)) {
 		fmt.Printf("[REVIEW] ❌ JiT tests failed with block policy — requesting changes\n")
+		if opts.EngineGenerates {
+			return sendBackForWrittenTests(ctx, opts, jitResult)
+		}
 		return handleJiTTestBlock(ctx, opts, sessionID, jitResult)
 	}
 
@@ -837,11 +846,6 @@ func runJiTTestIfEnabled(ctx context.Context, opts SubmitReviewOptions) *jittest
 	if !jitCfg.IsEnabled() {
 		return nil
 	}
-	if opts.NoGeneratedTests != "" {
-		fmt.Printf("[REVIEW] JiT tests are not run: %s\n", opts.NoGeneratedTests)
-		return nil
-	}
-
 	fmt.Printf("[REVIEW] Running JiT tests...\n")
 
 	// What the pull request changes is what it adds to the branch it goes to.
@@ -886,6 +890,33 @@ func severityCheckEnabled(stateRoot string) bool {
 		return true
 	}
 	return cfg.Review.SeverityCheckEnabled()
+}
+
+// sendBackForWrittenTests sends a change back to the implementer for the
+// tests the engine's tester wrote of it that failed and count (the block
+// policy; design.md §5.8, 3.3f): as a review that asks for changes does,
+// with each failing test as it was written and what the run said of it, so
+// that the implementer can make the failure happen again. The tests are
+// not in the branch.
+func sendBackForWrittenTests(ctx context.Context, opts SubmitReviewOptions, result *jittest.Result) (*SubmitReviewResult, error) {
+	if err := opts.publisher().RequestChanges(ctx, opts.PRNumber, opts.Score); err != nil {
+		return nil, fmt.Errorf("failed to request changes on PR #%d: %w", opts.PRNumber, err)
+	}
+	if err := opts.publisher().Labels(ctx, opts.IssueNumber, []string{"ai-task"}, []string{"pr-ready"}); err != nil {
+		fmt.Fprintf(os.Stderr, "[REVIEW] warning: failed to edit issue labels: %v\n", err)
+	}
+	reason := fmt.Sprintf("%d of the %d tests written from the change failed", result.Failed, result.Generated)
+	comment := fmt.Sprintf("## AWK Review 不通過：另寫的測試失敗\n\n%s (review.jittest.failure_policy: block).\n\n%s\n---\n**Worker 請根據以上失敗的測試修改後重新提交。**\nPR: #%d",
+		reason, result.FormatFailures(), opts.PRNumber)
+	if err := opts.publisher().CommentIssue(ctx, opts.IssueNumber, comment); err != nil {
+		fmt.Fprintf(os.Stderr, "[REVIEW] warning: failed to post issue comment: %v\n", err)
+	}
+	closeLearningLoop(ctx, opts, learningOutcome{
+		Outcome:    lessons.OutcomeChangesRequested,
+		Categories: []string{"jittest"},
+		Findings:   result.FormatFeedback(),
+	})
+	return &SubmitReviewResult{Result: "changes_requested", Reason: reason, Next: NextRework}, nil
 }
 
 // handleJiTTestBlock handles JiT test failure in block mode.

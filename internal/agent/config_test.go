@@ -119,6 +119,29 @@ func TestFromConfig(t *testing.T) {
 	if a.Resolver.Backend != Codex || a.Resolver.Model != "gpt-5-codex" || a.Resolver.Effort != "low" || a.Resolver.Minutes != 20 {
 		t.Errorf("the resolver of a Codex implementer with a model: %+v", a.Resolver)
 	}
+	// The tester: its defaults, the project's settings of it, and the
+	// model the tests had before (review.jittest.model, a model of Claude
+	// Code's) where agents.tester names none.
+	if want := (Profile{Role: Tester, Backend: ClaudeCode, Model: "sonnet", Tools: ShellTools, Minutes: 15, SchemaRetries: 1}); a.Tester != want {
+		t.Errorf("the default tester: %+v", a.Tester)
+	}
+	cfg.Review.JiTTest.Model = "haiku"
+	if a, err := FromConfig(cfg); err != nil || a.Tester.Model != "haiku" {
+		t.Errorf("the model of review.jittest.model: %+v, %v", a.Tester, err)
+	}
+	cfg.Agents.Tester = config.AgentRole{Model: "opus", Minutes: 40, USD: 1}
+	if a, err := FromConfig(cfg); err != nil || a.Tester.Model != "opus" || a.Tester.Minutes != 40 || a.Tester.USD != 1 {
+		t.Errorf("the tester of agents.tester: %+v, %v", a.Tester, err)
+	}
+	cfg.Agents.Tester = config.AgentRole{Backend: Codex}
+	if a, err := FromConfig(cfg); err != nil || a.Tester.Backend != Codex || a.Tester.Model != "" {
+		t.Errorf("a tester on Codex is given Claude Code's model: %+v, %v", a.Tester, err)
+	}
+	cfg.Agents.Tester = config.AgentRole{Minutes: 90}
+	if _, err := FromConfig(cfg); err == nil || !strings.Contains(err.Error(), "agents.tester: the tester's time limit is 90 minutes: it must be 1 to 60") {
+		t.Errorf("a tester past its limit: %v", err)
+	}
+	cfg.Agents.Tester, cfg.Review.JiTTest.Model = config.AgentRole{}, "sonnet"
 	const before = " (what it leaves out is read from "
 	for _, c := range []struct {
 		set  func(*config.Config)

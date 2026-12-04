@@ -307,15 +307,10 @@ func TestReview_ARoundOfReview(t *testing.T) {
 	if o.TestRun == nil || o.TestRun.Output != f.run.Output {
 		t.Errorf("the evidence is not checked against the engine's run: %+v", o.TestRun)
 	}
-	// On this computer the tests generated from the diff are the
-	// project's to turn on; a step that holds them says why to the review.
-	if o.NoGeneratedTests != "" {
-		t.Errorf("the generated tests are held: %q", o.NoGeneratedTests)
-	}
-	held := newReviewFixture(t)
-	held.step.NoGeneratedTests = "the agents run in containers"
-	if tr := held.review(); tr.To != Merged || len(held.submitted) != 1 || held.submitted[0].NoGeneratedTests != "the agents run in containers" {
-		t.Errorf("a step that holds the generated tests: %+v, submitted %+v", tr, held.submitted)
+	// The tests written of a change are the engine's to see to: the review
+	// is told so, and given none where the project has none written.
+	if !o.EngineGenerates || o.GeneratedTests != nil {
+		t.Errorf("the written tests of a project that has none: %+v", o.GeneratedTests)
 	}
 	if !strings.Contains(o.ReviewBody, "#### 1. Score returns a-b") {
 		t.Errorf("review body:\n%s", o.ReviewBody)

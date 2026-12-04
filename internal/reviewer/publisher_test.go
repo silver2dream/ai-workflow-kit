@@ -22,6 +22,8 @@ type recordingPublisher struct {
 	mergeErr   error
 	mergeState string
 	commentErr error
+	// bodies are the comments it was given, whole.
+	bodies []string
 }
 
 func (p *recordingPublisher) did(format string, args ...any) {
@@ -33,11 +35,13 @@ func (p *recordingPublisher) Ticket(ctx context.Context, issue int) (string, err
 }
 func (p *recordingPublisher) CommentPR(ctx context.Context, pr int, body string) error {
 	p.did("comment-pr %d", pr)
+	p.bodies = append(p.bodies, body)
 	return p.commentErr
 }
 func (p *recordingPublisher) CommentIssue(ctx context.Context, issue int, body string) error {
 	first := strings.SplitN(body, "\n", 2)[0]
 	p.did("comment-issue %d %s", issue, first)
+	p.bodies = append(p.bodies, body)
 	return nil
 }
 func (p *recordingPublisher) Approve(ctx context.Context, pr, score int) error {

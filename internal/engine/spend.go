@@ -33,6 +33,7 @@ const (
 	SpendImplementer = "implementer"
 	SpendReviewer    = "reviewer"
 	SpendResolver    = "resolver"
+	SpendTester      = "tester"
 )
 
 // Spend is what one run of an agent used.

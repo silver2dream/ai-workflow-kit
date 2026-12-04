@@ -122,7 +122,9 @@ func PolicyFor(s Spec) Policy {
 		}
 		p.BackgroundHosts = append(p.BackgroundHosts, codexBackgroundHosts...)
 	}
-	if s.Role == "implementer" || s.Role == RoleVerify {
+	// The roles that build and test what a ticket needs reach the package
+	// sources: the implementer, the tester, and the verify container.
+	if s.Role == "implementer" || s.Role == "tester" || s.Role == RoleVerify {
 		for _, toolchain := range s.Toolchains {
 			for _, r := range registries[toolchain] {
 				p = p.with(r)

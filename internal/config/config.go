@@ -72,10 +72,6 @@ const HostReminder = "isolation is host: the agents run on this computer, where 
 // messages of a container mode that cannot start.
 const HostHint = "to run the agents on this computer instead, with no isolation of its files and network, set `isolation: host` in .ai/config.yaml"
 
-// NoGeneratedTests is why the tests generated from a pull request's diff
-// (review.jittest) are not run where the agents run in containers.
-const NoGeneratedTests = "they are generated and run on this computer, and where the agents run in containers nothing an agent wrote is run outside one. The tests the project has, and the ones the implementer wrote, run as always"
-
 // Guardrails are what the project adds to the guardrails (design.md §9).
 type Guardrails struct {
 	HighRisk HighRisk `yaml:"high_risk"`
@@ -282,6 +278,9 @@ type Agents struct {
 	Implementer AgentRole `yaml:"implementer"`
 	Reviewer    AgentRole `yaml:"reviewer"`
 	Resolver    AgentRole `yaml:"resolver"`
+	// Tester is the agent that writes tests of a pull request's change for
+	// the review, when review.jittest turns them on (design.md §5.8, 3.3f).
+	Tester AgentRole `yaml:"tester"`
 }
 
 // The backends an agent runs on, as the configuration names them.
@@ -417,6 +416,18 @@ type JiTTest struct {
 	TimeoutSeconds int    `yaml:"timeout_seconds"`
 	FailurePolicy  string `yaml:"failure_policy"`
 	Model          string `yaml:"model"`
+	// MaxRedo is how often, for one version of a pull request, the reviewer
+	// may send the written tests back to the tester; nil is once.
+	MaxRedo *int `yaml:"max_redo"`
+}
+
+// Redos is how often the reviewer may send one version's written tests back
+// to the tester: once unless the file says, and never below zero.
+func (c *JiTTest) Redos() int {
+	if c.MaxRedo == nil {
+		return 1
+	}
+	return max(*c.MaxRedo, 0)
 }
 
 // IsEnabled reports whether JiT tests are on. They are off by default.
