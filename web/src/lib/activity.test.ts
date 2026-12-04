@@ -74,6 +74,8 @@ group("the engine's events", () => {
       tone: "caution",
     });
     expect(whoOf(event({ component: "agent", type: "agent_run", data: { role: "planner" } }))).toBe("agent");
+    // The tester, which writes tests of a change before its review.
+    expect(whoOf(event({ component: "agent", type: "agent_run", data: { role: "tester" } }))).toBe("測試者");
   });
 
   it("says a run's own start and end as the run's, not the Principal's", () => {

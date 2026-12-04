@@ -437,3 +437,15 @@ func TestEachVerdict_AFileTimeCoarserThanTheClock(t *testing.T) {
 		t.Errorf("read %v", got)
 	}
 }
+
+// A person is told whose run it was in their own words, the tester's too;
+// a role the engine has no word for is named as it is.
+func TestRoleWords(t *testing.T) {
+	for role, want := range map[string]string{
+		SpendImplementer: "執行者", SpendReviewer: "審查者", SpendResolver: "解衝突者", SpendTester: "測試者", "planner": "planner",
+	} {
+		if got := roleWords(role); got != want {
+			t.Errorf("roleWords(%q) = %q, want %q", role, got, want)
+		}
+	}
+}

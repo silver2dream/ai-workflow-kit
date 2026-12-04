@@ -139,16 +139,13 @@ type testerRound struct {
 // run and judge them. It returns the result: with an Error and no tests
 // when there are none this round (a language tests are not written for, a
 // tester that failed or broke its rule): the review goes on without them,
-// and its comment says why. An error is the engine stopping.
+// and its comment says why. How often the version's tests were sent back is
+// the caller's to set. An error is the engine stopping.
 func (s *ReviewStep) written(ctx context.Context, lane Lane, rc *reviewer.ReviewContext, diff string, run *reviewer.TestRun,
 	settings reviewer.ReviewSettings, dir string, w testerRound) (*jittest.Result, error) {
 	start := s.now()
 	none := func(format string, args ...any) (*jittest.Result, error) {
-		r := &jittest.Result{Error: fmt.Sprintf(format, args...), Duration: s.now().Sub(start)}
-		if w.before != nil {
-			r.Redone = w.before.Redone
-		}
-		return r, nil
+		return &jittest.Result{Error: fmt.Sprintf(format, args...), Duration: s.now().Sub(start)}, nil
 	}
 	framework, example, rules, ok := jittest.Convention(rc.Language)
 	if !ok {
@@ -278,9 +275,6 @@ func (s *ReviewStep) written(ctx context.Context, lane Lane, rc *reviewer.Review
 	}
 	result.Summary = strings.TrimSpace(answer.Summary)
 	result.Duration = s.now().Sub(start)
-	if w.before != nil {
-		result.Redone = w.before.Redone
-	}
 	if len(found.Refused) > 0 {
 		s.logf("#%d: of what the tester wrote, not taken: %s", lane.Issue, refusals(found.Refused))
 	}
