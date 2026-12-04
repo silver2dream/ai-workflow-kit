@@ -520,6 +520,49 @@ func (p *PreflightChecker) CheckAgentImage() CheckResult {
 	return CheckResult{Name: name, Passed: true, Message: plan.Image + " is built (" + strings.Join(held, ", ") + ")"}
 }
 
+// CheckContainerRuntime says whether the runc docker runs containers with is
+// older than the releases that fixed the container escapes awkit knows of
+// (design.md §5.8, 3.3e). It never keeps a run from starting: the list of
+// escapes goes out of date, and says when it was last looked at. It says
+// nothing where the agents do not run in containers, or docker does not
+// answer (the agent image's check says that).
+func (p *PreflightChecker) CheckContainerRuntime() CheckResult {
+	const name = "Container runtime"
+	said := func(message string, warning bool) CheckResult {
+		return CheckResult{Name: name, Passed: true, Warning: warning, Message: message}
+	}
+	cfg, err := config.Load(layout.ProjectOf(p.configPath))
+	if err != nil || !cfg.InContainers() {
+		return CheckResult{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	runtime, err := container.RuntimeOf(ctx, agentImageDocker)
+	if err != nil {
+		return CheckResult{}
+	}
+	engine := "Docker " + runtime.Engine
+	if runtime.Runc == "" {
+		return said(engine+" does not say which runc it runs containers with: whether it has the fixes of the known container escapes cannot be told", true)
+	}
+	behind, ok := container.EscapesBehind(runtime.Runc)
+	if !ok {
+		return said(fmt.Sprintf("the version of runc (%q, %s) cannot be read: whether it has the fixes of the known container escapes cannot be told", runtime.Runc, engine), true)
+	}
+	if len(behind) == 0 {
+		return said(fmt.Sprintf("runc %s (%s) has the fixes of the container escapes awkit knows of (as of %s)", runtime.Runc, engine, container.EscapesReviewed), false)
+	}
+	var each []string
+	for _, b := range behind {
+		needs := "no release of its line has the fix"
+		if b.Needs != "" {
+			needs = "fixed in runc " + b.Needs
+		}
+		each = append(each, fmt.Sprintf("%s (%s; %s)", b.CVE, b.What, needs))
+	}
+	return said(fmt.Sprintf("runc %s (%s) is older than the releases that fix %s. Update Docker (the list is as of %s)", runtime.Runc, engine, strings.Join(each, ", and "), container.EscapesReviewed), true)
+}
+
 // agentLogins is where the logins' check reads them; a test gives its own.
 var agentLogins = func() *egress.HostLogins { return &egress.HostLogins{} }
 

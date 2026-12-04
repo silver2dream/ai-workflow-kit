@@ -28,6 +28,7 @@ type SetupProbe interface {
 	CheckPermissions() kickoff.CheckResult
 	CheckAgents() kickoff.CheckResult
 	CheckAgentImage() kickoff.CheckResult
+	CheckContainerRuntime() kickoff.CheckResult
 	CheckAgentLogins() kickoff.CheckResult
 	CheckGitClean() kickoff.CheckResult
 	CheckGitRemote() kickoff.CheckResult
@@ -76,6 +77,11 @@ func Setup(p SetupProbe) []CheckResult {
 		add(p.CheckPermissions())
 		add(p.CheckAgents())
 		add(p.CheckAgentImage())
+		// What runs the containers: said only where the agents run in
+		// them and docker answers.
+		if runtime := p.CheckContainerRuntime(); runtime.Name != "" {
+			add(runtime)
+		}
 		add(p.CheckAgentLogins())
 	}
 
