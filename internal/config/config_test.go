@@ -190,9 +190,9 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("the configuration =\n%+v\nwant\n%+v", cfg, want)
 	}
-	// Containers only when the file says so, until 3.3e makes them the
-	// default.
-	for isolation, in := range map[string]bool{"container": true, "host": false, "": false} {
+	// In containers, unless the file says host: a file that says nothing
+	// has them (3.3e).
+	for isolation, in := range map[string]bool{"container": true, "host": false, "": true} {
 		if got := (&Config{Isolation: isolation}).InContainers(); got != in {
 			t.Errorf("isolation %q: in containers %v, want %v", isolation, got, in)
 		}

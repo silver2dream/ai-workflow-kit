@@ -653,7 +653,7 @@ func TestPRFromURL(t *testing.T) {
 // analyzer, the limit the configuration sets.
 func TestNew(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"escalation:\n  max_review_attempts: 5\n")
+	writeFile(t, root+"/.ai/config.yaml", hostConfig+"escalation:\n  max_review_attempts: 5\n")
 	e, err := New(Options{Root: root, Only: 12})
 	if err != nil {
 		t.Fatal(err)
@@ -671,7 +671,7 @@ func TestNew(t *testing.T) {
 
 	// How much at once, and the backends the steps are counted by.
 	root = t.TempDir()
-	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"worker:\n  backend: codex\nagents:\n  resolver: {backend: claude-code}\nengine:\n  max_parallel: 3\n  max_per_backend: {codex: 2}\n")
+	writeFile(t, root+"/.ai/config.yaml", hostConfig+"worker:\n  backend: codex\nagents:\n  resolver: {backend: claude-code}\nengine:\n  max_parallel: 3\n  max_per_backend: {codex: 2}\n")
 	e, err = New(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
@@ -684,7 +684,7 @@ func TestNew(t *testing.T) {
 	// The project's budget and anomaly rules; each step tells the engine
 	// what its agents used.
 	root = t.TempDir()
-	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"worker:\n  backend: codex\nengine:\n  budget: {lane_usd: 2, run_minutes: 90}\n  anomalies: {rounds: 5, repeated: 0}\n")
+	writeFile(t, root+"/.ai/config.yaml", hostConfig+"worker:\n  backend: codex\nengine:\n  budget: {lane_usd: 2, run_minutes: 90}\n  anomalies: {rounds: 5, repeated: 0}\n")
 	e, err = New(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
@@ -718,7 +718,7 @@ func TestNew(t *testing.T) {
 		{name: "more minutes than the role may have, under the key of before", file: "timeouts: {codex_minutes: 300}\n", refused: "the implementer's time limit is 300 minutes: it must be 1 to 240"},
 	} {
 		root := t.TempDir()
-		writeFile(t, root+"/.ai/config.yaml", reviewConfig+c.file)
+		writeFile(t, root+"/.ai/config.yaml", hostConfig+c.file)
 		set, err := New(Options{Root: root})
 		if c.refused != "" {
 			if err == nil || !strings.Contains(err.Error(), c.refused) {
@@ -861,7 +861,7 @@ func TestReconcile_APersonsHand(t *testing.T) {
 func TestNew_TheAgentsSettings(t *testing.T) {
 	start := func(agents string) (*Engine, string, error) {
 		root := t.TempDir()
-		writeFile(t, root+"/.ai/config.yaml", reviewConfig+"worker:\n  backend: claude-code\n  claude_code: {model: opus}\n"+agents)
+		writeFile(t, root+"/.ai/config.yaml", hostConfig+"worker:\n  backend: claude-code\n  claude_code: {model: opus}\n"+agents)
 		var log bytes.Buffer
 		e, err := New(Options{Root: root, Log: &log})
 		if e != nil {
@@ -869,7 +869,9 @@ func TestNew_TheAgentsSettings(t *testing.T) {
 		}
 		return e, log.String(), err
 	}
-	if _, log, err := start(""); err != nil || log != "" {
+	// Nothing is said of the defaults but where the agents run, which is
+	// said at every start of a run on this computer.
+	if _, log, err := start(""); err != nil || strings.TrimSpace(log) != "[engine] "+config.HostReminder {
 		t.Errorf("the defaults: %v, %q", err, log)
 	}
 	if _, _, err := start("agents:\n  reviewer: {minutes: 500}\n"); err == nil || !strings.Contains(err.Error(), "agents.reviewer") {

@@ -63,6 +63,11 @@ type ReviewStep struct {
 	Publisher reviewer.Publisher
 	// GHTimeout bounds each call to GitHub; 0 is a minute.
 	GHTimeout time.Duration
+	// NoGeneratedTests, when set, is why the tests generated from a pull
+	// request's diff (review.jittest) are not run: set where the agents run
+	// in containers, since those tests are generated and run on this
+	// computer.
+	NoGeneratedTests string
 
 	// Replaced in tests.
 	now     func() time.Time
@@ -246,6 +251,7 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 		ScoreThreshold: settings.ScoreThreshold, MergeStrategy: settings.MergeStrategy,
 		GHTimeout: s.GHTimeout, TestTimeout: settings.TestTimeout,
 		Publisher: s.Publisher, TestRun: run, Diff: diff,
+		NoGeneratedTests: s.NoGeneratedTests,
 		// What the review approves goes to the merge queue (merge.go).
 		Queue: true,
 	}

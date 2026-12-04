@@ -48,8 +48,9 @@ type Config struct {
 	Guardrails Guardrails `yaml:"guardrails"`
 	// Isolation is where the agents run (design.md §5.8): "container", each
 	// dispatch in a container of its own whose network reaches nothing but
-	// the egress proxy, or "host", on this computer. Until the last step of
-	// task 3.3 it is host unless the file says container.
+	// the egress proxy, or "host", on this computer. A file that says
+	// nothing has them run in containers (3.3e): on this computer they run
+	// only where the file says so.
 	Isolation string `yaml:"isolation"`
 }
 
@@ -59,8 +60,21 @@ const (
 	IsolationHost      = "host"
 )
 
-// InContainers reports whether the agents run in containers.
-func (c *Config) InContainers() bool { return c.Isolation == IsolationContainer }
+// InContainers reports whether the agents run in containers: they do,
+// unless the configuration says isolation: host.
+func (c *Config) InContainers() bool { return c.Isolation != IsolationHost }
+
+// HostReminder is said at every start of a run whose agents run on this
+// computer: what the project chose, and what it gave up.
+const HostReminder = "isolation is host: the agents run on this computer, where they reach your files and your network. Without `isolation: host` in .ai/config.yaml they run in containers"
+
+// HostHint says how a project has its agents run on this computer, for the
+// messages of a container mode that cannot start.
+const HostHint = "to run the agents on this computer instead, with no isolation of its files and network, set `isolation: host` in .ai/config.yaml"
+
+// NoGeneratedTests is why the tests generated from a pull request's diff
+// (review.jittest) are not run where the agents run in containers.
+const NoGeneratedTests = "they are generated and run on this computer, and where the agents run in containers nothing an agent wrote is run outside one. The tests the project has, and the ones the implementer wrote, run as always"
 
 // Guardrails are what the project adds to the guardrails (design.md §9).
 type Guardrails struct {

@@ -207,7 +207,8 @@ func printInitSummary(w io.Writer, s initSummary) {
 	} else {
 		next(`git init && git add -A && git commit -m "[chore] set up awkit"`, "the project is not a git repository yet; it also needs a GitHub remote")
 	}
-	next("awkit doctor", "checks the tools, the remote and the configuration, and says how to fix what is missing")
+	next("awkit image build", "builds the image the agents run in (Docker must be running); without Docker, `isolation: host` in "+layout.ConfigFile+" runs them on this computer, with no isolation")
+	next("awkit doctor", "checks the tools, the remote, the configuration and the image, and says how to fix what is missing")
 	next(`awkit plan "<what you want built>"`, "the council writes the documents and proposes the tickets; you approve them")
 	next("awkit run", "works through the tickets")
 	fmt.Fprintln(w)

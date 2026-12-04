@@ -476,8 +476,10 @@ var agentImageDocker container.Docker = container.CLI{}
 // CheckAgentImage says where the project's agent image is (design.md §5.8):
 // whether docker answers, and whether the image is built, with what its last
 // build found in it. It starts no container: the workbench asks it every
-// time. It warns, unless the configuration says isolation: container, when
-// no run starts without the image.
+// time. Where the agents run in containers (they do unless the
+// configuration says isolation: host) no run starts without the image, and
+// what is missing is an error that says how to get it and how to run
+// without; with isolation: host it warns.
 func (p *PreflightChecker) CheckAgentImage() CheckResult {
 	const name = "Agent image"
 	warn := func(message string) CheckResult {
@@ -488,12 +490,12 @@ func (p *PreflightChecker) CheckAgentImage() CheckResult {
 	if err != nil {
 		return warn("the configuration cannot be read: " + err.Error())
 	}
-	// With isolation: container no run starts without the image: what is
-	// missing is an error.
+	// In containers no run starts without the image: what is missing is
+	// an error.
 	fail := warn
 	if cfg.InContainers() {
 		fail = func(message string) CheckResult {
-			return CheckResult{Name: name, Passed: false, Message: message + " (isolation: container)"}
+			return CheckResult{Name: name, Passed: false, Message: message + ". Or, " + config.HostHint}
 		}
 	}
 	plan, err := container.PlanOf(root, cfg)
@@ -572,8 +574,8 @@ var agentLogins = func() *egress.HostLogins {
 // CheckAgentLogins says which logins of this computer's agent CLIs the
 // egress proxy would borrow for the backends the project uses (design.md
 // §5.8): Claude Code always (the reviewer and the helpers), Codex when a
-// role is given it. It reads them and renews none. Until container mode
-// runs the agents (task 3.3), it warns at most.
+// role is given it. It reads them and renews none, and asks Codex to show
+// none: it warns at most, and a run says what it could not borrow.
 func (p *PreflightChecker) CheckAgentLogins() CheckResult {
 	const name = "Agent logins"
 	cfg, err := config.Load(layout.ProjectOf(p.configPath))
