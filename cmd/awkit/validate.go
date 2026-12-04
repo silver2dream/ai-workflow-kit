@@ -133,8 +133,31 @@ func cmdValidate(args []string) int {
 	if unread, err := config.UnreadKeys(*configPath); err == nil {
 		printUnreadKeys(os.Stdout, unread)
 	}
+	if renamed, err := config.RenamedKeys(*configPath); err == nil {
+		printRenamedKeys(os.Stdout, renamed)
+	}
 
 	return 0
+}
+
+// printRenamedKeys names the keys of the configuration that have another
+// name now. They are read where the file does not have the new one, so the
+// file is valid; `awkit upgrade` moves them.
+func printRenamedKeys(w io.Writer, renamed []config.RenamedKey) {
+	if len(renamed) == 0 {
+		return
+	}
+	fmt.Fprintln(w)
+	if len(renamed) == 1 {
+		fmt.Fprintln(w, "1 key of the configuration has another name now:")
+	} else {
+		fmt.Fprintf(w, "%d keys of the configuration have another name now:\n", len(renamed))
+	}
+	for _, key := range renamed {
+		fmt.Fprintf(w, "  - %s\n", key)
+	}
+	fmt.Fprintln(w, "They are read where the file does not have the new key; where it has both, the new one counts.")
+	fmt.Fprintln(w, "awkit upgrade moves them.")
 }
 
 // printUnreadKeys names the keys of the configuration that nothing reads.

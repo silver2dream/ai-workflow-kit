@@ -64,4 +64,50 @@ func TestCmdValidate_NamesTheKeysNothingReads(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "The engine's agents: agents.reviewer: the reviewer's time limit is 500 minutes") || strings.Contains(out, "Configuration is valid") {
 		t.Errorf("a reviewer past its limit: validate = %d\n%s", code, out)
 	}
+	code, out = validate(valid + "timeouts: {codex_minutes: 300}\n")
+	if code != 1 || !strings.Contains(out, "The engine's agents: agents.implementer (what it leaves out is read from worker.backend, worker.claude_code, timeouts.codex_minutes): the implementer's time limit is 300 minutes: it must be 1 to 240") {
+		t.Errorf("an implementer past its limit, under the key of before: validate = %d\n%s", code, out)
+	}
+}
+
+// `awkit validate` names the keys that have another name now, with the name:
+// the file is valid, since they are read where it does not have the new
+// key, and `awkit upgrade` moves them.
+func TestCmdValidate_NamesTheKeysThatHaveAnotherNameNow(t *testing.T) {
+	dir := t.TempDir()
+	file := layout.Config(dir)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const valid = "version: \"1.2\"\nproject: {name: demo, type: single-repo}\nrepos:\n  - {name: root, path: ./}\ngit: {integration_branch: main}\n"
+	validate := func(content string) (int, string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code := -1
+		out := captureStdout(t, func() { code = cmdValidate([]string{"--config", file}) })
+		return code, out
+	}
+
+	code, out := validate(valid + "worker:\n  backend: claude-code\n  claude_code:\n    model: opus\n    max_turns: 80\ntimeouts:\n  codex_minutes: 45\n")
+	for _, want := range []string{
+		"Configuration is valid",
+		"3 keys of the configuration have another name now:\n  - worker.backend (line 7) is now agents.implementer.backend\n  - worker.claude_code.model (line 9) is now agents.implementer.model\n  - timeouts.codex_minutes (line 12) is now agents.implementer.minutes\n",
+		"They are read where the file does not have the new key; where it has both, the new one counts.\nawkit upgrade moves them.\n",
+	} {
+		if code != 0 || !strings.Contains(out, want) {
+			t.Errorf("three keys under their old names: validate = %d, without %q\n%s", code, want, out)
+		}
+	}
+	if strings.Contains(out, "read by nothing") {
+		t.Errorf("a key with another name is said to be read by nothing:\n%s", out)
+	}
+
+	if code, out := validate(valid + "worker: {backend: codex}\n"); code != 0 || !strings.Contains(out, "1 key of the configuration has another name now:\n  - worker.backend (line 6) is now agents.implementer.backend\n") {
+		t.Errorf("one key under its old name: validate = %d\n%s", code, out)
+	}
+	if code, out := validate(valid + "agents:\n  implementer: {backend: codex, minutes: 40}\nworker: {knowledge_graph: off}\n"); code != 0 || strings.Contains(out, "another name") {
+		t.Errorf("the new keys: validate = %d\n%s", code, out)
+	}
 }

@@ -16,7 +16,12 @@ import (
 )
 
 // CodexBackend implements WorkerBackend for OpenAI Codex CLI.
-type CodexBackend struct{}
+type CodexBackend struct {
+	// Model and Effort are the model and the reasoning effort codex is
+	// started with (agents.implementer); empty leaves the person's own
+	// Codex configuration to say.
+	Model, Effort string
+}
 
 // NewCodexBackend creates a new CodexBackend.
 func NewCodexBackend() *CodexBackend {
@@ -46,6 +51,9 @@ func (b *CodexBackend) Execute(ctx context.Context, opts BackendOptions) Backend
 	}
 
 	cmdArgs, err := buildCodexCommand(ctx)
+	if err == nil {
+		cmdArgs = b.withModel(cmdArgs)
+	}
 	if err != nil {
 		result.ExitCode = 127
 		result.Attempts = 1
@@ -113,6 +121,18 @@ func (b *CodexBackend) Execute(ctx context.Context, opts BackendOptions) Backend
 	}
 
 	return result
+}
+
+// withModel adds the model and the effort the backend is set to, to the
+// arguments of `codex exec`.
+func (b *CodexBackend) withModel(args []string) []string {
+	if b.Model != "" {
+		args = append(args, "-m", b.Model)
+	}
+	if b.Effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+b.Effort)
+	}
+	return args
 }
 
 // codexFlagsInfo tracks detected flags for logging purposes

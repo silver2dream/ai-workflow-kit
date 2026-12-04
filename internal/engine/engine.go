@@ -213,11 +213,9 @@ func New(opts Options) (*Engine, error) {
 		fmt.Fprintf(log, "[engine] the implementer, the reviewer, the resolver and the engine's tests run in containers of %s\n", box.Image())
 	}
 	// The engine's implementer writes the tickets (design.md §5.8, 3.3c and
-	// 3.3d), within the Worker's times (timeouts); the Worker is the
-	// Principal's.
-	profile := implementer
-	profile.Minutes = cfg.Timeouts.CodexMinutes
-	implement := &ImplementStep{Root: opts.Root, GitHub: gh, Agents: runner, Profile: profile, Log: log, Verify: hostVerify,
+	// 3.3d), as agents.implementer sets it and within the times of git and
+	// gh (timeouts); the Worker is the Principal's.
+	implement := &ImplementStep{Root: opts.Root, GitHub: gh, Agents: runner, Profile: implementer, Log: log, Verify: hostVerify,
 		GitTimeout: time.Duration(cfg.Timeouts.GitSeconds) * time.Second, GHTimeout: time.Duration(cfg.Timeouts.GHSeconds) * time.Second}
 	review := &ReviewStep{Root: opts.Root, Agents: runner, Profile: reviewer}
 	resolve := &ResolveStep{Root: opts.Root, Agents: runner, Profile: resolver}

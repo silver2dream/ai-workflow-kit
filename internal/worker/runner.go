@@ -161,7 +161,7 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 		cfg = config.Default()
 	}
 
-	opts.fillTimeouts(cfg.Timeouts)
+	opts.fillTimes(cfg)
 
 	// Build retry config from workflow.yaml
 	ghRetryConfig := buildRetryConfig(cfg.Timeouts)
@@ -590,10 +590,7 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 	}
 
 	// Select and run AI worker backend
-	backendName := cfg.Worker.Backend
-	if backendName == "" {
-		backendName = "codex"
-	}
+	backendName := cfg.Implementer().Backend
 	backend, backendErr := registryFor(cfg).Get(backendName)
 	if backendErr != nil {
 		// Fallback to codex if unknown backend
@@ -1123,6 +1120,16 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 	return result, nil
 }
 
+// fillTimes gives the times the caller left open the values of the
+// configuration: the time of one attempt at writing is the implementer's
+// (agents.implementer), the others are the timeouts'.
+func (opts *RunIssueOptions) fillTimes(cfg *workflowConfig) {
+	if minutes := cfg.Implementer().Minutes; opts.CodexTimeout == 0 && minutes > 0 {
+		opts.CodexTimeout = time.Duration(minutes) * time.Minute
+	}
+	opts.fillTimeouts(cfg.Timeouts)
+}
+
 // fillTimeouts gives the timeouts the caller left open the values of the
 // configuration. A timeout the caller set stays.
 func (opts *RunIssueOptions) fillTimeouts(timeouts workflowTimeouts) {
@@ -1152,10 +1159,21 @@ func loadWorkflowConfig(path string) (*workflowConfig, error) {
 }
 
 // registryFor makes the backends a Worker can run, set as the configuration
-// says.
+// says: the one that writes has the implementer's model and effort
+// (agents.implementer), the other its own defaults.
 func registryFor(cfg *workflowConfig) *BackendRegistry {
-	claude := cfg.Worker.ClaudeCode
-	return DefaultRegistry(claude.Model, claude.Effort, claude.MaxTurns, claude.DangerouslySkipPermissions)
+	implementer, claude := cfg.Implementer(), cfg.Worker.ClaudeCode
+	codex := NewCodexBackend()
+	claudeModel, claudeEffort := claude.Model, claude.Effort
+	switch implementer.Backend {
+	case config.BackendCodex:
+		codex.Model, codex.Effort = implementer.Model, implementer.Effort
+	case config.BackendClaudeCode:
+		claudeModel, claudeEffort = implementer.Model, implementer.Effort
+	}
+	reg := DefaultRegistry(claudeModel, claudeEffort, claude.MaxTurns, claude.DangerouslySkipPermissions)
+	reg.Register(codex)
+	return reg
 }
 
 // resolveRepoConfig returns the type and the path of the repo a ticket names.

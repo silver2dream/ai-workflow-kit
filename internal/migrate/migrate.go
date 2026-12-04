@@ -5,11 +5,12 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/yamldoc"
 	"gopkg.in/yaml.v3"
 )
 
 // LatestVersion is the most recent config version.
-const LatestVersion = "1.2"
+const LatestVersion = "1.3"
 
 // Migration represents a single config migration step.
 type Migration struct {
@@ -30,6 +31,7 @@ type AppliedMigration struct {
 var registry = []Migration{
 	migrationV1_0ToV1_1,
 	migrationV1_1ToV1_2,
+	migrationV1_2ToV1_3,
 }
 
 // NeedsMigration checks if a config file needs migration and returns
@@ -97,8 +99,10 @@ func Run(configPath string, dryRun bool) ([]AppliedMigration, error) {
 		return applied, nil
 	}
 
-	// Marshal updated doc
-	out, err := yaml.Marshal(&doc)
+	// The file is written back as it was written: its indentation, its
+	// blank lines and its line ends stay, so the migration is a diff of
+	// what it moved.
+	out, err := yamldoc.Encode(&doc, data, yamldoc.TopLevelKey)
 	if err != nil {
 		return applied, fmt.Errorf("marshaling migrated config: %w", err)
 	}

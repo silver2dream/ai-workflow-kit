@@ -16,7 +16,7 @@
 `awkit init --preset godot-go` 寫下的就是這些；其他的鍵都用預設值，要改再加。
 
 ```yaml
-version: "1.2"
+version: "1.3"
 
 project:
   name: "demo"
@@ -48,8 +48,9 @@ rules:
     - frontend
     - testing
 
-worker:
-  backend: codex
+agents:
+  implementer:
+    backend: codex
 
 review:
   score_threshold: 7
@@ -60,7 +61,9 @@ review:
 
 ## `version`
 
-設定檔格式的版本，目前是 `"1.2"`。`awkit upgrade` 看到較舊的版本會把檔案轉成新格式，原檔留一份 `.bak`。沒有這個鍵會被當成 `"1.0"`。
+設定檔格式的版本，目前是 `"1.3"`。`awkit upgrade` 看到較舊的版本會把檔案轉成新格式，原檔留一份 `.bak`；檔案的縮排、空行與註解照原樣留著，只動它搬的那幾個鍵。沒有這個鍵會被當成 `"1.0"`。
+
+`"1.3"` 把「誰來寫程式」的設定從 `worker` 搬到 [`agents.implementer`](#agents)。還沒 upgrade 的檔案照樣能用：舊的鍵照讀，`awkit validate` 會列出它們的新名字。
 
 ## `project`
 
@@ -120,10 +123,25 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 |---|---|---|
 | `builtin` | `[pr-reviewer, conflict-resolver]` | kit 的 subagent |
 | `custom` | `[]` | 專案自己的 subagent，`awkit generate` 會把每一個寫成 `.claude/agents/<name>.md` |
+| `implementer.backend` | `codex` | 誰來寫程式（執行者）：`codex` 或 `claude-code`。對應的 CLI 必須裝好並登入，`awkit doctor` 會檢查。`claude-code` 需要支援 `--settings`、`--setting-sources` 與 `dontAsk` 權限模式的 Claude Code：執行者只帶 awkit 為它寫的設定執行（見 [`worker`](#worker) 一節的說明），太舊的 CLI 不會被執行 |
+| `implementer.model` | Claude Code 是 `sonnet`；Codex 用它自己的預設 | 寫程式用的模型，寫 backend 自己的名稱 |
+| `implementer.effort` | 不設 | 寫程式時想得多深，越高越仔細，也越慢、越花錢。Claude Code：`low`、`medium`、`high`、`xhigh` 或 `max`；Codex：`minimal`、`low`、`medium`、`high` 或 `xhigh`。不設就用 CLI 自己的預設。其他值是錯誤 |
+| `implementer.minutes` | `30` | 寫程式的一次嘗試最多幾分鐘，最多 240 |
+| `implementer.usd` | 不限 | 寫程式的一次嘗試最多花多少美元。只有 Claude Code 會回報金額；Codex 只受時間限制 |
 | `reviewer.backend`、`reviewer.model`、`reviewer.effort`、`reviewer.minutes`、`reviewer.usd` | `claude-code`；模型與執行者不同（執行者是 Claude Code 的 `opus` 時用 `sonnet`，否則用 `opus`）；20 分鐘；不限金額 | engine 的審查者（`awkit run` 用它；`AWKIT_ENGINE=principal` 時不用）。它只能讀檔，不能執行指令；`minutes` 最多 120。換 backend 時模型與 effort 從那個 backend 的預設開始 |
-| `resolver.backend`、`resolver.model`、`resolver.effort`、`resolver.minutes`、`resolver.usd` | 跟執行者一樣（`worker.backend` 與 Claude Code 的模型、effort）；20 分鐘；不限金額 | engine 的解衝突者（`awkit run` 用它；`AWKIT_ENGINE=principal` 時不用）：在 rebase 停住的 worktree 裡只改衝突的檔案，engine 檢查後才繼續、push。`minutes` 最多 120 |
+| `resolver.backend`、`resolver.model`、`resolver.effort`、`resolver.minutes`、`resolver.usd` | 跟執行者一樣（`implementer` 的 backend、模型、effort）；20 分鐘；不限金額 | engine 的解衝突者（`awkit run` 用它；`AWKIT_ENGINE=principal` 時不用）：在 rebase 停住的 worktree 裡只改衝突的檔案，engine 檢查後才繼續、push。`minutes` 最多 120 |
 
-這兩組設定超出角色允許的範圍（例如審查者設了 backend 沒有的值、`minutes` 超過上限）時，engine 不會啟動，並說明是哪一項。`awkit validate` 與工作台設定頁存檔前也做同一個檢查，不用等到開始工作才知道。這兩組也可以在工作台的「設定 → 專案設定 → 審查與解衝突」改。
+這三組設定超出角色允許的範圍（例如設了 backend 沒有的值、`minutes` 超過上限）時，engine 不會啟動，並說明是哪一項。`awkit validate` 與工作台設定頁存檔前也做同一個檢查，不用等到開始工作才知道。這三組也可以在工作台的「設定 → 專案設定」改。
+
+**`implementer` 的舊名。** 1.3 以前這些設定放在別的地方。檔案裡還有舊的鍵時照讀，每一項各自算：新的鍵沒寫那一項，才讀舊的；兩邊都寫，新的算數。`awkit upgrade` 會把它們搬過來。
+
+| 現在的鍵 | 以前的鍵 |
+|---|---|
+| `implementer.backend` | `worker.backend` |
+| `implementer.model`、`implementer.effort` | `worker.claude_code.model`、`worker.claude_code.effort`。它們是 Claude Code 的名稱，所以只有執行者是 Claude Code 時才讀；執行者是 Codex 時，upgrade 直接拿掉 |
+| `implementer.minutes` | `timeouts.codex_minutes` |
+
+`AWKIT_ENGINE=principal` 的 Worker 也讀 `agents.implementer` 的 backend、模型、effort 與時間。
 
 `custom` 的每一項：
 
@@ -140,10 +158,10 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
-| `backend` | `codex` | 誰來寫程式：`codex` 或 `claude-code`。對應的 CLI 必須裝好並登入，`awkit doctor` 會檢查。`claude-code` 需要支援 `--settings`、`--setting-sources` 與 `dontAsk` 權限模式的 Claude Code：執行者只帶 awkit 為它寫的設定執行（見下方說明），太舊的 CLI 不會被執行 |
+| `backend` | | 舊名：現在是 [`agents.implementer.backend`](#agents)。還在檔案裡時照讀 |
 | `codex.full_auto` | `true` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：以 `--full-auto` 執行 codex |
-| `claude_code.model` | `sonnet` | Claude Code 寫程式時用的模型 |
-| `claude_code.effort` | 不設 | 寫程式時想得多深：`low`、`medium`、`high`、`xhigh` 或 `max`，越高越仔細，也越慢、越花錢。不設就用 claude CLI 自己的預設。其他值是錯誤：CLI 遇到不認得的值只會警告、照預設跑，打錯了不會有人發現。CLI 太舊、沒有 `--effort` 時照常執行，並提醒一次 |
+| `claude_code.model` | | 舊名：現在是 [`agents.implementer.model`](#agents)。執行者是 Claude Code 時照讀 |
+| `claude_code.effort` | | 舊名：現在是 [`agents.implementer.effort`](#agents)。執行者是 Claude Code 時照讀 |
 | `claude_code.max_turns` | `50` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：一次嘗試最多幾輪 |
 | `claude_code.dangerously_skip_permissions` | `false` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：以 `--dangerously-skip-permissions` 執行，Claude Code 不再問、也不再擋權限設定裡沒允許的工具。awkit 的工具檢查（下方說明）照樣執行。只在隔離的機器上打開 |
 | `knowledge_graph` | `auto` | `auto`：專案有 `.understand-anything/knowledge-graph.json` 時，把和這張票有關的一小段放進執行者的 prompt。`off`：不放 |
@@ -158,7 +176,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 5. 跑工單的驗證指令，沒寫就跑設定的 `verify.build` 與 `verify.test`。
 6. commit、push、開 PR，交給審查。
 
-檢查或驗證沒過，原因與輸出的尾端會交給下一次；失敗 3 次就交給你（`worker-failed`）。一次寫程式的時間上限是 `timeouts.codex_minutes`。
+檢查或驗證沒過，原因與輸出的尾端會交給下一次；失敗 3 次就交給你（`worker-failed`）。一次寫程式的時間上限是 `agents.implementer.minutes`。
 
 Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項進去：Windows 的沙箱（`[windows] sandbox`），以及登入存在哪裡（`cli_auth_credentials_store`，例如登入存在系統 keyring）。
 
@@ -171,7 +189,7 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 | 鍵 | 預設 | 說明 |
 |---|---|---|
 | `max_parallel` | `1` | 同時在跑的步驟。執行者寫一張工單、審查一個 PR、解一次衝突，各算一步；合併不算（見下面的合併佇列）。它也是進行中工單的上限：寫、審、解衝突中的工單到了這個數字，就不再開新的工單。`1` 是一次一張；`0` 或負數都當作 `1` |
-| `max_per_backend` | 不限 | 每個 agent backend 同時在跑的步驟，例如 `{codex: 2, claude-code: 1}`。一步算在做那一步的角色的 backend 上：寫是 `worker.backend`，審查是 `agents.reviewer`，解衝突是 `agents.resolver`。只接受 `claude-code` 與 `codex`，數字至少是 `1`；沒列的 backend 只受 `max_parallel` 限制 |
+| `max_per_backend` | 不限 | 每個 agent backend 同時在跑的步驟，例如 `{codex: 2, claude-code: 1}`。一步算在做那一步的角色的 backend 上：寫是 `agents.implementer`，審查是 `agents.reviewer`，解衝突是 `agents.resolver`。只接受 `claude-code` 與 `codex`，數字至少是 `1`；沒列的 backend 只受 `max_parallel` 限制 |
 | `budget.lane_usd` | `0`（不限） | 一張工單最多花多少美元，所有派工加起來（重開也不歸零）。只算 backend 回報了的金額：Codex 不回報金額，它的派工不算進來 |
 | `budget.lane_minutes` | `0`（不限） | 一張工單的 AI 最多跑幾分鐘，所有派工加起來。每個工具都有時間，用 Codex 也管得住 |
 | `budget.run_usd` | `0`（不限） | 一輪 `awkit run` 最多花多少美元（同上，只算回報的金額） |
@@ -284,12 +302,12 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 |---|---|---|
 | `git_seconds` | `120` | 執行者那一步（與 Worker）的每個 git 指令 |
 | `gh_seconds` | `60` | 執行者那一步（與 Worker）的每個 `gh` 指令 |
-| `codex_minutes` | `30` | 寫程式的一次嘗試，不論 backend 是 `codex` 或 `claude-code` |
+| `codex_minutes` | | 舊名：現在是 [`agents.implementer.minutes`](#agents)（寫程式的一次嘗試最多幾分鐘）。還在檔案裡時照讀 |
 | `verify_minutes` | `10` | 一個建置、測試或 setup 指令：執行者寫之前與交付前跑的每一個，以及審查重跑的測試。超過就連同它啟動的行程一起停掉，算驗證失敗 |
 | `gh_retry_count` | `3` | `gh` 指令失敗時重試幾次 |
 | `gh_retry_base_delay` | `2` | 重試之間的基本等待秒數，每次加倍 |
 
-`AWKIT_ENGINE=principal` 時，一次派工最多等 Worker 60 分鐘。`codex_minutes` 乘上嘗試次數、再加上驗證指令的時間若超過這個數字，派工會先放棄。測試跑得久的專案，調高 `verify_minutes`。
+`AWKIT_ENGINE=principal` 時，一次派工最多等 Worker 60 分鐘。`agents.implementer.minutes` 乘上嘗試次數、再加上驗證指令的時間若超過這個數字，派工會先放棄。測試跑得久的專案，調高 `verify_minutes`。
 
 ## `feedback`
 

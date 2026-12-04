@@ -60,15 +60,15 @@ func Setup(p SetupProbe) []CheckResult {
 	}
 	add(p.CheckClaudeCLI())
 
-	// The configuration, and what it names. The Worker's tool is one of
-	// them: every ticket fails without it, so here it is not the warning a
-	// run makes of it.
+	// The configuration, and what it names. The implementer's tool is one
+	// of them: every ticket fails without it, so here it is not the warning
+	// a run makes of it.
 	configured := add(p.CheckConfig())
 	backend := fromPreflight(p.CheckCodexCLI())
 	if backend.Status == "warning" {
 		backend.Status = "error"
-		backend.Message = strings.TrimSuffix(backend.Message, " (worker execution may fail)") +
-			": the Worker runs it for every ticket. Install it, or name the other backend (worker.backend) in " + layout.ConfigFile
+		backend.Message = strings.TrimSuffix(backend.Message, " (the tickets cannot be written)") +
+			": the implementer runs it for every ticket. Install it, or name the other backend (agents.implementer.backend) in " + layout.ConfigFile
 	}
 	results = append(results, backend)
 	if configured {

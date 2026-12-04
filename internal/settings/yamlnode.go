@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/yamldoc"
 	"gopkg.in/yaml.v3"
 )
 
@@ -250,105 +251,9 @@ func remove(mapping *yaml.Node, key string) {
 	}
 }
 
-// encode writes a document as the file it came from was written: two spaces
-// to a level, its blank lines where they were, and its line ends.
-func encode(doc *yaml.Node, original []byte, spaced ...func(line string) bool) ([]byte, error) {
-	var out bytes.Buffer
-	encoder := yaml.NewEncoder(&out)
-	encoder.SetIndent(2)
-	if err := encoder.Encode(doc); err != nil {
-		return nil, err
-	}
-	if err := encoder.Close(); err != nil {
-		return nil, err
-	}
-	data := keepBlankLines(original, out.Bytes(), spaced...)
-	if bytes.Contains(original, []byte("\r\n")) {
-		data = bytes.ReplaceAll(data, []byte("\n"), []byte("\r\n"))
-	}
-	return data, nil
-}
-
-// keepBlankLines puts back the blank lines the YAML encoder drops: before a
-// line that had one in the original, and, for each kind of line given (a
-// top-level key, an item of a list), before every line of that kind but the
-// first when the original set them apart so. A comment right above such a
-// line goes with it.
-func keepBlankLines(original, encoded []byte, spaced ...func(line string) bool) []byte {
-	lines := func(data []byte) []string {
-		text := strings.ReplaceAll(string(data), "\r\n", "\n")
-		return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-	}
-	blank := func(line string) bool { return strings.TrimSpace(line) == "" }
-	before, after := lines(original), lines(encoded)
-
-	// The lines that came after a blank one, in order.
-	var anchors []string
-	for i := 1; i < len(before); i++ {
-		if !blank(before[i]) && blank(before[i-1]) {
-			anchors = append(anchors, before[i])
-		}
-	}
-	gap := make([]bool, len(after))
-	next := 0
-	for i, line := range after {
-		for k := next; k < len(anchors); k++ {
-			if anchors[k] == line {
-				gap[i], next = true, k+1
-				break
-			}
-		}
-	}
-
-	// blockStart is where a line's block begins: at the comment right above
-	// it, when it has one.
-	blockStart := func(all []string, i int) int {
-		for i > 0 && strings.HasPrefix(strings.TrimSpace(all[i-1]), "#") {
-			i--
-		}
-		return i
-	}
-	for _, kind := range spaced {
-		apart, first := false, true
-		for i, line := range before {
-			if !kind(line) {
-				continue
-			}
-			if !first {
-				if start := blockStart(before, i); start > 0 && blank(before[start-1]) {
-					apart = true
-					break
-				}
-			}
-			first = false
-		}
-		if !apart {
-			continue
-		}
-		first = true
-		for i, line := range after {
-			if !kind(line) {
-				continue
-			}
-			if !first {
-				gap[blockStart(after, i)] = true
-			}
-			first = false
-		}
-	}
-
-	var out strings.Builder
-	for i, line := range after {
-		if gap[i] && i > 0 && !blank(after[i-1]) {
-			out.WriteString("\n")
-		}
-		out.WriteString(line)
-		out.WriteString("\n")
-	}
-	return []byte(out.String())
-}
-
-// topLevelKey is a line that starts a key of the document.
-func topLevelKey(line string) bool {
-	return line != "" && line[0] != ' ' && line[0] != '#' && line[0] != '-' && strings.Contains(line, ":")
-}
+// The file is written back as it was written (yamldoc): two spaces to a
+// level, its blank lines where they were, and its line ends.
+var (
+	encode      = yamldoc.Encode
+	topLevelKey = yamldoc.TopLevelKey
+)

@@ -237,12 +237,58 @@ type Rules struct {
 type Agents struct {
 	Builtin []string      `yaml:"builtin"`
 	Custom  []CustomAgent `yaml:"custom"`
-	// Reviewer and Resolver are the settings of the engine's reviewer and
-	// resolver (internal/agent), when the engine runs the workflow: what is
-	// left empty keeps the role's default. The engine refuses settings that
-	// go past what the role may do.
-	Reviewer AgentRole `yaml:"reviewer"`
-	Resolver AgentRole `yaml:"resolver"`
+	// Implementer, Reviewer and Resolver are the settings of the agents
+	// that write a ticket, review its pull request and resolve its conflict
+	// (internal/agent): what is left empty keeps the role's default. The
+	// engine refuses settings that go past what the role may do.
+	//
+	// Implementer is read through Config.Implementer, which takes what the
+	// file leaves out from the keys it had before (worker.backend and the
+	// others RenamedKeys names).
+	Implementer AgentRole `yaml:"implementer"`
+	Reviewer    AgentRole `yaml:"reviewer"`
+	Resolver    AgentRole `yaml:"resolver"`
+}
+
+// The backends an agent runs on, as the configuration names them.
+const (
+	BackendCodex      = "codex"
+	BackendClaudeCode = "claude-code"
+)
+
+// Implementer is the settings of the agent that writes the tickets, as the
+// file gives them: agents.implementer, and for each setting it leaves out,
+// the key that held it before. The backend was worker.backend; the model and
+// the effort were worker.claude_code's, which are Claude Code's own names
+// and so are taken only when Claude Code writes; the minutes were
+// timeouts.codex_minutes. With neither, Codex writes for 30 minutes, and
+// Claude Code is sonnet.
+func (c *Config) Implementer() AgentRole {
+	r := c.Agents.Implementer
+	if r.Backend == "" {
+		r.Backend = c.Worker.Backend
+	}
+	if r.Backend == "" {
+		r.Backend = BackendCodex
+	}
+	if r.Backend == BackendClaudeCode {
+		if r.Model == "" {
+			r.Model = c.Worker.ClaudeCode.Model
+		}
+		if r.Model == "" {
+			r.Model = "sonnet"
+		}
+		if r.Effort == "" {
+			r.Effort = c.Worker.ClaudeCode.Effort
+		}
+	}
+	if r.Minutes == 0 {
+		r.Minutes = c.Timeouts.CodexMinutes
+	}
+	if r.Minutes == 0 {
+		r.Minutes = 30
+	}
+	return r
 }
 
 // AgentRole is the settings of one of the engine's agents.

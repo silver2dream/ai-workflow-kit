@@ -153,8 +153,8 @@ func TestMigrateV1_0ToV1_1_Basic(t *testing.T) {
 	}
 
 	// Full chain: v1.0 → v1.1 → v1.2
-	if len(applied) != 2 {
-		t.Fatalf("expected 2 migrations, got %d", len(applied))
+	if len(applied) != 3 {
+		t.Fatalf("expected 3 migrations, got %d", len(applied))
 	}
 	if applied[0].FromVersion != "1.0" || applied[0].ToVersion != "1.1" {
 		t.Errorf("unexpected first migration: %+v", applied[0])
@@ -169,7 +169,7 @@ func TestMigrateV1_0ToV1_1_Basic(t *testing.T) {
 	}
 
 	// Final version after full chain
-	assertYAMLVersion(t, data, "1.2")
+	assertYAMLVersion(t, data, LatestVersion)
 
 	// v1.0→v1.1 changes
 	assertYAMLLabelValue(t, data, "review_failed", "review-failed")
@@ -181,11 +181,15 @@ func TestMigrateV1_0ToV1_1_Basic(t *testing.T) {
 	assertYAMLReviewValue(t, data, "score_threshold", "7")
 	assertYAMLReviewValue(t, data, "merge_strategy", "squash")
 
-	// v1.1→v1.2 changes the version and writes no section.
-	for _, section := range []string{"agents:", "escalation:", "feedback:", "hooks:", "worker:"} {
+	// v1.1→v1.2 changes the version and writes no section; v1.2→v1.3 moves
+	// the time the file gave the Worker to agents.implementer.
+	for _, section := range []string{"escalation:", "feedback:", "hooks:", "worker:", "codex_minutes"} {
 		if strings.Contains(string(data), section) {
 			t.Errorf("the migration wrote %q:\n%s", section, data)
 		}
+	}
+	if !strings.Contains(string(data), "agents:\n  implementer:\n    minutes: 30\n") {
+		t.Errorf("the Worker's time is not the implementer's:\n%s", data)
 	}
 }
 
@@ -202,8 +206,8 @@ func TestMigrateV1_0ToV1_1_AlreadyHasFields(t *testing.T) {
 	}
 
 	// Full chain: v1.0 → v1.1 → v1.2
-	if len(applied) != 2 {
-		t.Fatalf("expected 2 migrations, got %d", len(applied))
+	if len(applied) != 3 {
+		t.Fatalf("expected 3 migrations, got %d", len(applied))
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -211,7 +215,7 @@ func TestMigrateV1_0ToV1_1_AlreadyHasFields(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertYAMLVersion(t, data, "1.2")
+	assertYAMLVersion(t, data, LatestVersion)
 	assertYAMLLabelValue(t, data, "review_failed", "review-failed")
 
 	// Existing fields should not be duplicated
@@ -239,8 +243,8 @@ func TestMigrateV1_1ToV1_2_Basic(t *testing.T) {
 		t.Fatalf("Run failed: %v", err)
 	}
 
-	if len(applied) != 1 {
-		t.Fatalf("expected 1 migration, got %d", len(applied))
+	if len(applied) != 2 {
+		t.Fatalf("expected 2 migrations, got %d", len(applied))
 	}
 	if applied[0].FromVersion != "1.1" || applied[0].ToVersion != "1.2" {
 		t.Errorf("unexpected migration: %+v", applied[0])
@@ -251,7 +255,7 @@ func TestMigrateV1_1ToV1_2_Basic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertYAMLVersion(t, data, "1.2")
+	assertYAMLVersion(t, data, LatestVersion)
 
 	// The sections version 1.2 reads are not written: a file that leaves
 	// them out has their defaults. The migration used to fill them in, with
@@ -286,8 +290,8 @@ func TestMigrateV1_1ToV1_2_AlreadyHasSections(t *testing.T) {
 		t.Fatalf("Run failed: %v", err)
 	}
 
-	if len(applied) != 1 {
-		t.Fatalf("expected 1 migration, got %d", len(applied))
+	if len(applied) != 2 {
+		t.Fatalf("expected 2 migrations, got %d", len(applied))
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -295,20 +299,26 @@ func TestMigrateV1_1ToV1_2_AlreadyHasSections(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertYAMLVersion(t, data, "1.2")
+	assertYAMLVersion(t, data, LatestVersion)
 
-	// Existing sections should not be duplicated
-	for _, section := range []string{"agents", "escalation", "feedback", "hooks", "worker"} {
+	// Existing sections should not be duplicated; the worker's one setting
+	// is the implementer's from v1.3 on, and its section is gone with it.
+	for _, section := range []string{"agents", "escalation", "feedback", "hooks"} {
 		count := strings.Count(string(data), section+":")
 		if count != 1 {
 			t.Errorf("%s should appear exactly once as a top-level key, got %d", section, count)
 		}
 	}
+	if strings.Contains(string(data), "worker:") {
+		t.Errorf("the worker section is still there:\n%s", data)
+	}
 
 	// User-customized values should be preserved
 	assertYAMLMapValue(t, data, "feedback", "enabled", "false")
 	assertYAMLMapValue(t, data, "feedback", "max_history_in_prompt", "20")
-	assertYAMLMapValue(t, data, "worker", "backend", "claude-code")
+	if cfg, err := config.LoadFile(configPath); err != nil || cfg.Implementer().Backend != "claude-code" || cfg.Agents.Implementer.Backend != "claude-code" {
+		t.Errorf("the implementer's backend: %v\n%s", err, data)
+	}
 	assertYAMLMapValue(t, data, "escalation", "max_consecutive_failures", "5")
 }
 
@@ -325,8 +335,8 @@ func TestMigrateV1_0ToV1_2_Chain(t *testing.T) {
 	}
 
 	// Should apply both migrations in one pass
-	if len(applied) != 2 {
-		t.Fatalf("expected 2 migrations (v1.0→v1.1→v1.2), got %d", len(applied))
+	if len(applied) != 3 {
+		t.Fatalf("expected 3 migrations (v1.0→v1.1→v1.2), got %d", len(applied))
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -334,7 +344,7 @@ func TestMigrateV1_0ToV1_2_Chain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertYAMLVersion(t, data, "1.2")
+	assertYAMLVersion(t, data, LatestVersion)
 
 	// v1.0→v1.1 changes present
 	assertYAMLLabelValue(t, data, "review_failed", "review-failed")
@@ -352,7 +362,7 @@ func TestMigrateV1_0ToV1_2_Chain(t *testing.T) {
 func TestMigrateAlreadyLatest(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "workflow.yaml")
-	if err := os.WriteFile(configPath, []byte(v1_2Config), 0644); err != nil {
+	if err := os.WriteFile(configPath, []byte(v1_3Config), 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -392,8 +402,8 @@ timeouts:
 	}
 
 	// Full chain from assumed 1.0: v1.0 → v1.1 → v1.2
-	if len(applied) != 2 {
-		t.Fatalf("expected 2 migrations (from assumed 1.0), got %d", len(applied))
+	if len(applied) != 3 {
+		t.Fatalf("expected 3 migrations (from assumed 1.0), got %d", len(applied))
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -401,7 +411,7 @@ timeouts:
 		t.Fatal(err)
 	}
 
-	assertYAMLVersion(t, data, "1.2")
+	assertYAMLVersion(t, data, LatestVersion)
 }
 
 func TestMigrateDryRun(t *testing.T) {
@@ -417,8 +427,8 @@ func TestMigrateDryRun(t *testing.T) {
 	}
 
 	// Full chain in dry-run
-	if len(applied) != 2 {
-		t.Fatalf("expected 2 migrations in dry-run, got %d", len(applied))
+	if len(applied) != 3 {
+		t.Fatalf("expected 3 migrations in dry-run, got %d", len(applied))
 	}
 
 	// File should NOT be modified
@@ -489,22 +499,42 @@ func TestNeedsMigration(t *testing.T) {
 		t.Errorf("expected version 1.1, got %s", ver)
 	}
 
-	// v1.2 does NOT need migration
+	// v1.2 needs migration too: its implementer's settings move
 	configPath3 := filepath.Join(dir, "v1_2.yaml")
 	if err := os.WriteFile(configPath3, []byte(v1_2Config), 0644); err != nil {
 		t.Fatal(err)
 	}
-	ver, needed, err = NeedsMigration(configPath3)
+	if ver, needed, err = NeedsMigration(configPath3); err != nil || !needed || ver != "1.2" {
+		t.Errorf("a v1.2 config: version %q, needed %v, err %v", ver, needed, err)
+	}
+
+	// The latest version does NOT need migration
+	configPath4 := filepath.Join(dir, "v1_3.yaml")
+	if err := os.WriteFile(configPath4, []byte(v1_3Config), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ver, needed, err = NeedsMigration(configPath4)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if needed {
-		t.Error("v1.2 config should not need migration")
+		t.Error("v1.3 config should not need migration")
 	}
-	if ver != "1.2" {
-		t.Errorf("expected version 1.2, got %s", ver)
+	if ver != LatestVersion {
+		t.Errorf("expected version %s, got %s", LatestVersion, ver)
 	}
 }
+
+const v1_3Config = `version: "1.3"
+
+project:
+  name: "test-project"
+  type: "single-repo"
+
+agents:
+  implementer:
+    backend: codex
+`
 
 func TestMigratePreservesUserValues(t *testing.T) {
 	config := `version: "1.0"
@@ -544,7 +574,7 @@ timeouts:
 		t.Fatal(err)
 	}
 
-	assertYAMLVersion(t, data, "1.2")
+	assertYAMLVersion(t, data, LatestVersion)
 
 	// User-customized values should be preserved
 	assertYAMLLabelValue(t, data, "task", "custom-task")

@@ -927,9 +927,10 @@ func TestWritePermissionResult(t *testing.T) {
 	}
 }
 
-// The check of the Worker's CLI names the backend the configuration names. It
-// runs before the configuration is checked, and used to look at codex whatever
-// the file said.
+// The check of the implementer's CLI names the backend the configuration
+// names: agents.implementer's, or the one of the key it had before. It runs
+// before the configuration is checked, and used to look at codex whatever the
+// file said.
 func TestCheckCodexCLI_ChecksTheConfiguredBackend(t *testing.T) {
 	write := func(content string) string {
 		t.Helper()
@@ -948,11 +949,13 @@ func TestCheckCodexCLI_ChecksTheConfiguredBackend(t *testing.T) {
 	tests := []struct {
 		name, content, want, program string
 	}{
-		{"claude-code", "worker: {backend: claude-code}\n", "claude CLI (worker backend: claude-code)", "claude"},
-		{"codex", "worker: {backend: codex}\n", "codex CLI (worker backend: codex)", "codex"},
-		{"no backend named", "project: {name: demo}\n", "codex CLI (worker backend: codex)", "codex"},
-		{"a file that is not valid", "worker: [claude-code\n", "codex CLI (worker backend: codex)", "codex"},
-		{"no file", "", "codex CLI (worker backend: codex)", "codex"},
+		{"claude-code", "agents: {implementer: {backend: claude-code}}\n", "claude CLI (the implementer's backend: claude-code)", "claude"},
+		{"codex", "agents: {implementer: {backend: codex}}\n", "codex CLI (the implementer's backend: codex)", "codex"},
+		{"claude-code, under the key of before", "worker: {backend: claude-code}\n", "claude CLI (the implementer's backend: claude-code)", "claude"},
+		{"both keys: the new one counts", "agents: {implementer: {backend: codex}}\nworker: {backend: claude-code}\n", "codex CLI (the implementer's backend: codex)", "codex"},
+		{"no backend named", "project: {name: demo}\n", "codex CLI (the implementer's backend: codex)", "codex"},
+		{"a file that is not valid", "worker: [claude-code\n", "codex CLI (the implementer's backend: codex)", "codex"},
+		{"no file", "", "codex CLI (the implementer's backend: codex)", "codex"},
 	}
 	for _, tt := range tests {
 		checker := NewPreflightChecker(write(tt.content), "")
@@ -972,7 +975,7 @@ func TestCheckCodexCLI_ChecksTheConfiguredBackend(t *testing.T) {
 	loaded := &Config{}
 	loaded.Worker.Backend = "claude-code"
 	checker.config = loaded
-	if result := checker.CheckCodexCLI(); result.Name != "claude CLI (worker backend: claude-code)" {
+	if result := checker.CheckCodexCLI(); result.Name != "claude CLI (the implementer's backend: claude-code)" {
 		t.Errorf("with a loaded configuration the check is %q", result.Name)
 	}
 
@@ -980,7 +983,7 @@ func TestCheckCodexCLI_ChecksTheConfiguredBackend(t *testing.T) {
 	t.Setenv("PATH", "")
 	for backend, program := range map[string]string{"claude-code": "claude", "codex": "codex"} {
 		result := NewPreflightChecker(write("worker: {backend: "+backend+"}\n"), "").CheckCodexCLI()
-		if !result.Passed || !result.Warning || result.Message != program+" not installed (worker execution may fail)" {
+		if !result.Passed || !result.Warning || result.Message != program+" not installed (the tickets cannot be written)" {
 			t.Errorf("%s without its program: %+v, want a warning that names %s", backend, result, program)
 		}
 	}
@@ -1110,7 +1113,7 @@ func TestPreflightSteps_WhichStopARun(t *testing.T) {
 		order = append(order, step.name)
 	}
 	want := map[string]bool{
-		"gh CLI": true, "gh auth": true, "claude CLI": true, "worker backend": false,
+		"gh CLI": true, "gh auth": true, "claude CLI": true, "implementer backend": false,
 		"git remote": true, "git": true, "stop marker": false, "lock": true,
 		"config": true, "repo paths": true, "integration branch": true,
 		"GitHub repo": false, "repo write access": true,
@@ -1188,6 +1191,10 @@ func TestCheckConfig_KeysNothingReadsAndRenamedLabels(t *testing.T) {
 		base:                                "Valid config for project: demo",
 		base + "specs: {path: .ai/specs}\n": "Valid config for project: demo (1 key is read by nothing: awkit validate names them)",
 		base + "audit: {}\nescalation: {triggers: [], retry_count: 1}\n": "Valid config for project: demo (2 keys are read by nothing: awkit validate names them)",
+		// The keys that have another name now are read, and said.
+		base + "worker: {backend: codex}\n":                                                "Valid config for project: demo (1 key has another name now: awkit upgrade moves them, awkit validate names them)",
+		base + "worker: {backend: codex}\ntimeouts: {codex_minutes: 40}\naudit: {}\n":      "Valid config for project: demo (1 key is read by nothing: awkit validate names them) (2 keys have another name now: awkit upgrade moves them, awkit validate names them)",
+		base + "agents: {implementer: {backend: codex}}\nworker: {knowledge_graph: off}\n": "Valid config for project: demo",
 	} {
 		if got := check(content); !got.Passed || got.Message != want {
 			t.Errorf("%q: passed %v, %q; want it to pass with %q", content, got.Passed, got.Message, want)
