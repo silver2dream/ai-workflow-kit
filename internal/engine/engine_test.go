@@ -878,9 +878,9 @@ func TestReconcile_APersonsHand(t *testing.T) {
 // The agents' settings come from the configuration, on the roles' defaults;
 // what goes past a role's limits keeps the engine from starting.
 func TestNew_TheAgentsSettings(t *testing.T) {
-	start := func(agents string) (*Engine, string, error) {
+	startOn := func(base, agents string) (*Engine, string, error) {
 		root := t.TempDir()
-		writeFile(t, root+"/.ai/config.yaml", hostConfig+"worker:\n  backend: claude-code\n  claude_code: {model: opus}\n"+agents)
+		writeFile(t, root+"/.ai/config.yaml", base+"worker:\n  backend: claude-code\n  claude_code: {model: opus}\n"+agents)
 		var log bytes.Buffer
 		e, err := New(Options{Root: root, Log: &log})
 		if e != nil {
@@ -888,6 +888,7 @@ func TestNew_TheAgentsSettings(t *testing.T) {
 		}
 		return e, log.String(), err
 	}
+	start := func(agents string) (*Engine, string, error) { return startOn(hostConfig, agents) }
 	// Nothing is said of the defaults but where the agents run, which is
 	// said at every start of a run on this computer.
 	if _, log, err := start(""); err != nil || strings.TrimSpace(log) != "[engine] "+config.HostReminder {
@@ -901,5 +902,21 @@ func TestNew_TheAgentsSettings(t *testing.T) {
 	}
 	if _, log, err := start("agents:\n  reviewer: {model: opus}\n"); err != nil || !strings.Contains(log, "same model as the implementer") {
 		t.Errorf("the reviewer is the implementer's model: %v, %q", err, log)
+	}
+	// So is a tester of the implementer's model, where the project has tests
+	// written of a change; a tester that is not used is not spoken of, nor
+	// one of another model.
+	written := strings.Replace(hostConfig, "review:\n", "review:\n  jittest: {enabled: true}\n", 1)
+	if written == hostConfig {
+		t.Fatal("the configuration is not what the test takes it to be")
+	}
+	if _, log, err := startOn(written, "agents:\n  tester: {model: opus}\n"); err != nil || !strings.Contains(log, "the tester is the same model as the implementer (claude-code opus)") {
+		t.Errorf("a tester of the implementer's model: %v, %q", err, log)
+	}
+	if _, log, err := start("agents:\n  tester: {model: opus}\n"); err != nil || strings.Contains(log, "the tester") {
+		t.Errorf("a tester that is not used: %v, %q", err, log)
+	}
+	if _, log, err := startOn(written, ""); err != nil || strings.Contains(log, "the tester") {
+		t.Errorf("a tester of another model: %v, %q", err, log)
 	}
 }

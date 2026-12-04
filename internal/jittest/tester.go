@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path"
 	"slices"
 	"sort"
@@ -114,7 +113,7 @@ func Collect(ctx context.Context, git Git, workDir, language string, max int) (C
 			refuse("its name does not hold " + Marker)
 			continue
 		case hidden(name):
-			refuse("it is in a folder whose name starts with a dot")
+			refuse("its name, or a folder's it is in, starts with a dot")
 			continue
 		case dotnet && !inAnyDir(name, projects):
 			refuse("it is in no test project")
@@ -145,11 +144,12 @@ func Collect(ctx context.Context, git Git, workDir, language string, max int) (C
 	return c, nil
 }
 
-// hidden says whether a path goes through a folder whose name starts with a
-// dot (.git, .github, .ai): no written test goes there.
+// hidden says whether a part of a path has a name that starts with a dot: a
+// folder (.git, .github, .ai), or the file itself, which the toolchains pass
+// over. No written test is there.
 func hidden(name string) bool {
-	for _, part := range strings.Split(path.Dir(name), "/") {
-		if strings.HasPrefix(part, ".") && part != "." {
+	for _, part := range strings.Split(name, "/") {
+		if strings.HasPrefix(part, ".") {
 			return true
 		}
 	}
@@ -161,7 +161,7 @@ func hidden(name string) bool {
 func Remove(workDir string, names []string) error {
 	var failed []error
 	for _, name := range names {
-		if err := confined.RemoveAll(workDir, name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := confined.RemoveAll(workDir, name); err != nil {
 			failed = append(failed, fmt.Errorf("%s: %w", name, err))
 		}
 	}

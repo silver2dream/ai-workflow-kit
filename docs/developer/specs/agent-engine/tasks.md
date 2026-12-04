@@ -416,7 +416,7 @@
     - 舊鍵 `review.jittest.model`、`timeout_seconds` 不列進改名清單（`awkit validate` 對改名的鍵說的是「`awkit upgrade` 會搬」，這裡不升設定檔版本，而且主控那條路還在讀）：`model` 逐項回退，`timeout_seconds` 在設定文件寫明是主控那條路的
     - 審查這一步在另寫測試打開時也算在測試者的 backend 上（`engine.max_per_backend`），同一個 backend 只算一件
     - 開工前檢查只在 `review.jittest.enabled` 打開時把測試者的 backend 算進需要的登入
-    - 只收新檔之外多一條：隱藏資料夾裡的不收；.NET 要在測試專案裡
+    - 只收新檔之外多一條：路徑裡有 `.` 開頭的名稱（資料夾或檔名本身）不收；.NET 要在測試專案裡
     - 同一個版本的結果存在 `.ai/state/engine/runs/<issue>/written-tests.json`（以 head SHA 對），連同已經用掉的打回次數
     - 設定頁加了測試者的卡（工具、模型、想多深、上限）；`review.jittest` 的開關與 `max_tests`、`failure_policy`、`max_redo` 沒有進設定頁，要在設定檔改
     - 沒排的：engine 自己從測試檔讀出測試名稱（現在靠測試者回報，少報的測試不在判定裡）；把好的測試留進 PR

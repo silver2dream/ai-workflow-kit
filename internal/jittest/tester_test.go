@@ -85,6 +85,8 @@ func TestCollect(t *testing.T) {
 	put(t, dir, "score_jittest.go", "package rally\n")
 	put(t, dir, ".github/workflows/x_jittest_test.go", "package x\n")
 	put(t, dir, "pkg/.cache/y_jittest_test.go", "package y\n")
+	put(t, dir, ".dot_jittest_test.go", "package rally\n")
+	put(t, dir, "jittest/plain_test.go", "package jittest\n")
 	put(t, dir, "big_jittest_test.go", strings.Repeat("x", MaxTestBytes+1))
 	put(t, dir, "bin/built_jittest_test.go", "package ignored\n")
 	c, err := Collect(t.Context(), plainGit, dir, "go", 5)
@@ -105,15 +107,17 @@ func TestCollect(t *testing.T) {
 		"notes.txt":                           "its name does not hold jittest",
 		"score_extra_test.go":                 "its name does not hold jittest",
 		"score_jittest.go":                    "it is no test file",
-		".github/workflows/x_jittest_test.go": "it is in a folder whose name starts with a dot",
-		"pkg/.cache/y_jittest_test.go":        "it is in a folder whose name starts with a dot",
+		".github/workflows/x_jittest_test.go": "its name, or a folder's it is in, starts with a dot",
+		"pkg/.cache/y_jittest_test.go":        "its name, or a folder's it is in, starts with a dot",
+		".dot_jittest_test.go":                "its name, or a folder's it is in, starts with a dot",
+		"jittest/plain_test.go":               "its name does not hold jittest",
 		"big_jittest_test.go":                 "it is larger than 64 KB",
 	} {
 		if why[name] != want {
 			t.Errorf("%s: refused for %q, want %q", name, why[name], want)
 		}
 	}
-	if _, listed := why["bin/built_jittest_test.go"]; listed || len(why) != 6 {
+	if _, listed := why["bin/built_jittest_test.go"]; listed || len(why) != 8 {
 		t.Errorf("what the project ignores is not the tester's to answer for: %v", why)
 	}
 
@@ -122,6 +126,14 @@ func TestCollect(t *testing.T) {
 	if err != nil || !slices.Equal(names(c.Tests), []string{"pkg/deep/Clock_JitTest_test.go"}) || refused(c)["score_jittest_test.go"] != "more than the 1 that were asked for" {
 		t.Fatalf("one test asked for: %v, %v, %v", names(c.Tests), refused(c), err)
 	}
+
+	// A file of the size limit is taken; one byte more is not (above).
+	put(t, dir, "atlimit_jittest_test.go", strings.Repeat("x", MaxTestBytes))
+	c, _ = Collect(t.Context(), plainGit, dir, "go", 9)
+	if !slices.Contains(names(c.Tests), "atlimit_jittest_test.go") {
+		t.Errorf("a file of the size limit: %v", refused(c))
+	}
+	os.Remove(filepath.Join(dir, "atlimit_jittest_test.go"))
 
 	// A link named as a test is no file of its own, wherever it leads.
 	if err := os.Symlink(filepath.Join(dir, "score.go"), filepath.Join(dir, "link_jittest_test.go")); err == nil {
@@ -146,6 +158,17 @@ func TestCollect(t *testing.T) {
 	}
 	if _, err := Collect(t.Context(), plainGit, t.TempDir(), "go", 5); err == nil {
 		t.Fatal("a folder that is no repository was read")
+	}
+
+	// A file that was moved is said once, by its new name: the name it came
+	// from is not read as a file of its own.
+	moved := testerRepo(t)
+	if _, err := plainGit(t.Context(), moved, "mv", "score.go", "points.go"); err != nil {
+		t.Fatal(err)
+	}
+	c, err = Collect(t.Context(), plainGit, moved, "go", 5)
+	if err != nil || !slices.Equal(c.Touched, []string{"points.go"}) || len(c.Tests)+len(c.Refused) != 0 {
+		t.Fatalf("a file that was moved: %+v, %v", c, err)
 	}
 }
 
@@ -294,6 +317,13 @@ func TestJudge(t *testing.T) {
 		t.Errorf("a test that passed and failed: %+v", both)
 	}
 
+	// A file with a test that failed has failed, whatever of its other
+	// tests the run does not name.
+	mixed := Judge([]GeneratedTest{{Filename: "f_jittest_test.go", Names: []string{"TestNotRun", "TestBroken"}}}, run)
+	if mixed.Failed != 1 || mixed.Skipped != 0 || mixed.Tests[0].State != StateFailed {
+		t.Errorf("a file with a test that failed and one not run: %+v", mixed)
+	}
+
 	// A run that did not build counts for nothing.
 	broken := Judge(tests, TestRun{Output: "./a_jittest_test.go:5:2: undefined: Scor\nFAIL\texample.com/rally [build failed]\n"})
 	if broken.Skipped != 4 || broken.Failed != 0 || broken.Passed != 0 || !strings.Contains(broken.Error, "did not build") || len(broken.Tests) != 4 || broken.Tests[0].State != StateSkipped {
@@ -331,6 +361,13 @@ func TestDiscount(t *testing.T) {
 			t.Errorf("%s: %s, %q", o.Test.Filename, o.State, o.Why)
 		}
 	}
+	// By a file's whole path, where files of one name are in two folders.
+	r = judged()
+	if unknown := r.Discount([]string{"pkg/a_jittest_test.go"}, "it is of another package"); len(unknown) != 0 || r.Dismissed != 1 || r.Passed != 0 {
+		t.Fatalf("left out by its path: %+v, unknown %v", r, unknown)
+	}
+	r = judged()
+	r.Discount([]string{"TestBroken", "a_jittest_test.go"}, "it asserts a score the ticket does not ask for")
 	// Twice is once; a test that did not count is left out too.
 	r.Discount([]string{"b_jittest_test.go", "pkg/a_jittest_test.go", "c_jittest_test.go"}, "again")
 	if r.Dismissed != 3 || r.Skipped != 0 || r.Failed != 0 || r.Passed != 0 {
@@ -407,5 +444,28 @@ func TestConvention(t *testing.T) {
 	}
 	if _, _, _, ok := Convention("gdscript"); ok {
 		t.Error("tests are written for a language with no conventions")
+	}
+}
+
+// What a run said of a written test that failed: the lines of the test, what
+// follows them up to the next test, and the lines that name the file; no
+// more than a comment can hold.
+func TestFailureOf(t *testing.T) {
+	out := "=== RUN   TestEdges\n    want love all\n    got 0:0\n--- FAIL: TestEdges (0.00s)\n=== RUN   TestOther\n    the other test's own words\n--- PASS: TestOther (0.00s)\nedges_jittest_test.go:9: a line that names the file\nFAIL\n"
+	want := "=== RUN   TestEdges\n    want love all\n    got 0:0\n--- FAIL: TestEdges (0.00s)\nedges_jittest_test.go:9: a line that names the file"
+	if got := failureOf(out, "pkg/edges_jittest_test.go", []string{"TestEdges"}); got != want {
+		t.Errorf("what the run said of the test:\n%s\nwant:\n%s", got, want)
+	}
+
+	// Many lines: the first of them, and a line that says there were more.
+	const more = "(more of the run's output is left out)"
+	got := strings.Split(failureOf(strings.Repeat("big_jittest_test.go:1: again\n", maxFailureLines+20), "big_jittest_test.go", []string{"TestBig"}), "\n")
+	if len(got) != maxFailureLines+1 || got[len(got)-1] != more || got[0] != "big_jittest_test.go:1: again" {
+		t.Errorf("a long failure is %d lines, the last %q", len(got), got[len(got)-1])
+	}
+	// Long lines: no more than the limit of characters.
+	long := failureOf(strings.Repeat("big_jittest_test.go:1: "+strings.Repeat("x", 500)+"\n", 10), "big_jittest_test.go", []string{"TestBig"})
+	if len(long) > maxFailureChars+len(more)+10 || !strings.HasSuffix(long, more) {
+		t.Errorf("a failure of long lines is %d characters", len(long))
 	}
 }

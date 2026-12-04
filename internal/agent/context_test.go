@@ -57,6 +57,11 @@ func TestBuild_TheLeastContext(t *testing.T) {
 	if _, err := Build("principal", nil, false); err == nil {
 		t.Error("an unknown role")
 	}
+	// The tester is given the reviewer's reason, when its tests are sent
+	// back to it.
+	if _, err := Build(Tester, []Input{{Kind: KindInstructions, Source: "awkit", Text: "do it"}, {Kind: KindReview, Source: "the reviewer", Text: "they test what the change did not touch"}}, false); err != nil {
+		t.Errorf("the tester, the reviewer's reason: %v", err)
+	}
 	for role, kinds := range roleKinds {
 		for _, kind := range kinds {
 			if _, ok := kindTrust[kind]; !ok {
