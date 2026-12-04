@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -76,6 +77,11 @@ func TestReadFile_APathOutOfTheFolder(t *testing.T) {
 		if !errors.Is(err, ErrOutside) || data != nil {
 			t.Errorf("ReadFile(%q) = %q, %v: want ErrOutside", name, data, err)
 		}
+	}
+	// A path of its own that is not under the folder is refused by its
+	// spelling, before anything of the folder is opened.
+	if _, err := ReadFile(filepath.Join(root, "none"), filepath.Join(outside, "secret.txt")); !errors.Is(err, ErrOutside) || !strings.Contains(err.Error(), "is not under") {
+		t.Errorf("a path out of a folder that is not there: %v", err)
 	}
 	// A path that goes up and comes back stays in the folder.
 	if data, err := ReadFile(root, filepath.Join("sub", "..", "a.txt")); err != nil || string(data) != "in the tree" {
@@ -151,6 +157,17 @@ func TestRegular(t *testing.T) {
 	}
 	if _, err := Regular(root, filepath.Join("..", "home", "secret.txt")); !errors.Is(err, ErrOutside) {
 		t.Fatalf("a path that goes up out of the folder: %v", err)
+	}
+
+	// A junction of Windows is no file of its own either.
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(root, "junction"), outside).CombinedOutput(); err == nil {
+			if got, err := Regular(root, "junction"); err != nil || got {
+				t.Errorf("Regular of a junction = %v, %v", got, err)
+			}
+		} else {
+			t.Logf("no junction could be made: %v: %s", err, out)
+		}
 	}
 
 	// A link is no file of its own, wherever it leads; and a file reached

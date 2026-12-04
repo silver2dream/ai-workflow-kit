@@ -497,6 +497,9 @@ func TestHostLogins_AShownLoginRenewed(t *testing.T) {
 		t.Fatalf("a refusal of another login: asked %d times", q.calls.Load())
 	}
 	h.Refused(LoginChatGPT, first)
+	// A refusal of a token that is not the one awkit holds, after it, does
+	// not take the refusal back.
+	h.Refused(LoginChatGPT, Secret{Token: "another"})
 	if login().Token != old || q.calls.Load() != 1 {
 		t.Fatalf("refused within the gap: asked %d times", q.calls.Load())
 	}

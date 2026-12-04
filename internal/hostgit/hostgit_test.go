@@ -219,9 +219,16 @@ func TestHarden(t *testing.T) {
 		t.Setenv("GIT_CONFIG_VALUE_"+i, "")
 	}
 	os.Unsetenv("GIT_CONFIG_COUNT")
-	if err := Check(t.Context()); err == nil {
-		t.Skip("this computer's git has the settings without awkit, so the test tests nothing")
-	} else if !strings.Contains(err.Error(), "git 2.31 or later is needed") {
+	// A git that reads no settings of this computer's own: none of awkit's
+	// can come from the person's configuration.
+	empty := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", empty)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Chdir(t.TempDir())
+	if err := Check(t.Context()); err == nil || !strings.Contains(err.Error(), "git 2.31 or later is needed") || !strings.Contains(err.Error(), "core.hooksPath") {
 		t.Fatalf("a git without the settings: %v", err)
 	}
 	if err := Harden(t.Context()); err != nil {

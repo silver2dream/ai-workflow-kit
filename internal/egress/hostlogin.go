@@ -165,7 +165,7 @@ func (h *HostLogins) chatgpt(ctx context.Context) (Secret, error) {
 // shows (Presenter).
 func (h *HostLogins) codex(ctx context.Context) (codexLogin, error) {
 	c, err := h.readCodex()
-	if err == nil || !c.Missing || h.Presenter == nil || h.Presenter.Store() == "" {
+	if !c.Missing || h.Presenter == nil || h.Presenter.Store() == "" {
 		return c, err
 	}
 	return h.present(ctx, "")
