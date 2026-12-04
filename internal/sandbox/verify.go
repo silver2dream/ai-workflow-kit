@@ -60,14 +60,14 @@ func (s *Sandbox) Verify(ctx context.Context, issue int, dir, command string) (o
 		{Source: volume, Target: container.Cache, Volume: true},
 	}
 	env := container.AgentEnv()
-	gitMount, gitEnv, err := s.gitOf(ctx, dir)
+	view, err := s.gitOf(ctx, dir, b.shieldDir)
 	if err != nil {
 		return fail(err)
 	}
-	if gitMount != nil {
-		mounts = append(mounts, *gitMount)
+	if view != nil {
+		mounts = append(mounts, view.mounts...)
+		env = append(env, view.env...)
 	}
-	env = append(env, gitEnv...)
 	if s.goos == "windows" {
 		for _, m := range mounts {
 			if m.Volume {
@@ -94,6 +94,12 @@ func (s *Sandbox) Verify(ctx context.Context, issue int, dir, command string) (o
 	s.docker.Output(removeCtx, "rm", "--force", name)
 	if err != nil && ctx.Err() != nil {
 		err = errors.Join(ctx.Err(), err)
+	}
+	// The worktree's git pointers are as they were, or the command did not
+	// pass, whatever it said.
+	if changed := view.check(); changed != nil {
+		s.changedPointer(issue, changed)
+		return out.String(), changed
 	}
 	return out.String(), err
 }

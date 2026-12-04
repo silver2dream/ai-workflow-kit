@@ -1059,6 +1059,21 @@
 - 交出改動時多一道檢查：這次改動新增或改了一個指到 worktree 外面的連結（絕對路徑，或 `..` 走出去）就拒絕，算這次失敗、告訴下一次。這樣的連結不會進 PR，之後的步驟也讀不到它。
 - git 自己的動作（diff、add、commit）記的是連結本身，不讀它指到的內容，不用改。
 
+**3 的補充（2026-12-04 動工時發現、實測確認；同一類問題：agent 寫進 worktree 的東西，讓主機上的 git 替它做事）：**
+- **worktree 的 `.git` 指標可以被換掉。** 它是 worktree 裡的一個檔，容器掛的 worktree 是可寫的。換掉之後有兩個後果：
+  - 主機上的 git 在這個 worktree 做任何事（engine 交出改動時的 `status`、`add`、`commit`）都會去用 agent 指的那個 git 資料夾，裡面的設定可以指定要執行的指令（`core.fsmonitor`）：等於在主機上執行 agent 給的指令。
+  - 下一個容器掛進去的「repo 的 git 資料夾」是照這個指標算出來的，agent 可以讓它變成使用者的家目錄。
+- 做法（三道）：
+  - **對照專案真正的 repo 核對**：指標必須是一般的檔（不是連結），指到的必須是專案 repo 的 git 資料夾底下登記的 worktree（`<repo 的 git 資料夾>/worktrees/<名字>`），而且那裡記的「這是哪個 worktree」要指回這個 worktree。repo 的 git 資料夾從專案資料夾問 git 得來，不從 worktree 得來；掛進容器的也是它，不是指標裡寫的路徑。
+  - **容器裡改不到**：容器的 `/work/.git` 另外蓋上一個唯讀的檔（內容是容器裡看得懂的指標）。實測（Docker Desktop 29.4.2）：刪、搬、覆寫、換成連結都被拒絕，主機上的指標沒變。蓋上去的檔在 awkit 自己的暫存資料夾，不佔 Docker Desktop 的掛載深度。
+  - **跑完再對一次**：容器結束後指標必須和開始前一樣；不一樣就還原、這一步算失敗，原因寫明。
+- **submodule 的指標一樣處理**：repo 的 index 裡登記的每個 submodule（mode 160000），它在 worktree 裡的 `.git` 指標也要指進專案 repo 的 git 資料夾，也蓋上唯讀的檔。submodule 的 `.git` 是資料夾（很舊的 clone 才有）：拒絕，說要先 `git submodule absorbgitdirs`。
+- **agent 自己放的 git repository**（worktree 裡多出來的 `.git`）：實測 `git add -A` 會把它記成 submodule，之後主機上的 `git status`、`git diff`、`git commit` 會進去跑 git，用的是它的設定（實測：設定裡的指令在主機上被執行了）。做法：
+  - 交出改動時，這次改動新增了 submodule（mode 160000 的新項目）就拒絕，算這次失敗、告訴下一次。
+  - 容器模式下，awkit 啟動的每個 git 都帶三個設定（用環境變數，awkit 啟動的所有 git 與它們再啟動的 git 都吃得到）：`core.fsmonitor=false`、`diff.ignoreSubmodules=dirty`（不進 submodule 裡跑 git；submodule 指到的 commit 變了還是看得到）、`core.hooksPath=/dev/null`。
+- **專案自己的 git hook**（`core.hooksPath` 指到 worktree 裡的資料夾，husky 就是這樣）：hook 的檔是 agent 可以改的，主機上 `git commit`、`git push` 會執行它（實測確認）。容器模式下不跑：上面第三個設定。**行為變化**：容器模式下 awkit 的 commit 不再跑專案的 pre-commit hook；該擋的由驗證指令與 CI 擋。主機模式照舊。
+- 環境變數設定需要 git 2.31 以上：開工前檢查會確認設定真的生效，沒生效就擋下並說要升級 git。
+
 **4. 專案自己的套件來源與 Go 模組網域：**
 - 設定鍵 `guardrails.egress.sources`（專案自己的套件來源，例如私有 registry；只能讀）與 `guardrails.egress.module_hosts`（Go 模組可以來自的網域）。只能加，拿不掉內建的。
 - 值是主機名稱（不帶 `https://`、埠、路徑、`*`）：proxy 是照主機名稱比對的，寫成網址或樣式會什麼都對不到。寫錯的在 `awkit validate` 就說。

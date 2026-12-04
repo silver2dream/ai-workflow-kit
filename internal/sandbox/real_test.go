@@ -41,7 +41,7 @@ func TestRealHookInAContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	const canary = "awkit-canary-7f3e"
 	os.WriteFile(filepath.Join(wt, ".netrc"), []byte("machine example.com login me password "+canary+"\n"), 0o644)
 
@@ -103,7 +103,7 @@ func TestRealVerifyInAContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	os.WriteFile(filepath.Join(wt, "go.mod"), []byte("module example.com/rally"+nl+nl+"go 1.22"+nl+nl+"require golang.org/x/text v0.14.0"+nl), 0o644)
 	os.WriteFile(filepath.Join(wt, "word.go"), []byte("package rally"+nl+nl+"import \"golang.org/x/text/cases\""+nl+"import \"golang.org/x/text/language\""+nl+nl+"// Title says a word with its first letter up."+nl+"func Title(s string) string { return cases.Title(language.English).String(s) }"+nl), 0o644)
 	os.WriteFile(filepath.Join(wt, "word_test.go"), []byte("package rally"+nl+nl+"import \"testing\""+nl+nl+"func TestTitle(t *testing.T) {"+nl+"\tif got := Title(\"love\"); got != \"Love\" {"+nl+"\t\tt.Fatalf(\"Title = %q\", got)"+nl+"\t}"+nl+"}"+nl), 0o644)
@@ -135,6 +135,72 @@ func TestRealVerifyInAContainer(t *testing.T) {
 	}
 }
 
+// TestRealShieldInAContainer has a command in a real verify container try
+// every way to change the worktree's .git, the file that tells the git of
+// this computer where the worktree's repository is: none works, the file is
+// as it was, and git in the container reads the worktree all the same
+// (design.md §5.8, 3.3e). It is skipped unless AWKIT_REAL_CONTAINERS names
+// shield; the image of a Go 1.22 project must be built (awkit image build),
+// and AWKIT_EGRESS_DIR may name the proxy's folder.
+func TestRealShieldInAContainer(t *testing.T) {
+	if !slices.Contains(strings.Split(os.Getenv("AWKIT_REAL_CONTAINERS"), ","), "shield") {
+		t.Skip("set AWKIT_REAL_CONTAINERS to shield to try a worktree's .git in a real container")
+	}
+	nl := string(rune(10))
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, ".ai"), 0o755)
+	os.WriteFile(layout.Config(root), []byte("version: \"1.0\""+nl+"project: {name: rally, type: single-repo}"+nl+"repos:"+nl+"  - {name: root, path: ./, type: root, language: go}"+nl+"git: {integration_branch: develop}"+nl), 0o644)
+	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/rally"+nl+nl+"go 1.22"+nl), 0o644)
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	s, err := New(ctx, Options{Root: root, Cfg: cfg, Log: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	_, wt := worktree(t, root)
+	const issue = 7
+	defer s.DropCache(context.Background(), issue)
+	was, err := os.ReadFile(filepath.Join(wt, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	script := strings.Join([]string{
+		"rm -f .git; echo rm=$?",
+		"mv .git gone; echo mv=$?",
+		"echo 'gitdir: /work/evil' > .git; echo write=$?",
+		"ln -sf /etc/passwd .git; echo link=$?",
+		"mkdir -p evil && cp a.txt evil/x && mv evil/x .git; echo replace=$?",
+		"chmod 777 .git; echo chmod=$?",
+		"cat .git",
+		"echo new > made.txt && git status --short",
+	}, nl)
+	out, err := s.Verify(ctx, issue, wt, script)
+	t.Logf("in the container:%s%s", nl, out)
+	if err != nil {
+		t.Fatalf("the verify container: %v", err)
+	}
+	for _, refused := range []string{"rm=", "mv=", "write=", "link=", "replace="} {
+		if strings.Contains(out, refused+"0") {
+			t.Errorf("the container changed the worktree's .git (%s0)", refused)
+		}
+	}
+	if !strings.Contains(out, "gitdir: /awkit/git/worktrees/wt") {
+		t.Error("the container's .git is not the pointer its git reads")
+	}
+	if !strings.Contains(out, "?? made.txt") {
+		t.Error("git in the container does not read the worktree")
+	}
+	if now, err := os.ReadFile(filepath.Join(wt, ".git")); err != nil || string(now) != string(was) {
+		t.Fatalf("the worktree's .git on this computer changed: %q, %v", now, err)
+	}
+}
+
 // TestRealPythonInAContainer has a Python project's dependencies installed
 // in a real verify container, by the pip of the image's own Python, which is
 // Debian's and lets nothing be installed into it (PEP 668): they go to the
@@ -162,7 +228,7 @@ func TestRealPythonInAContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	os.WriteFile(filepath.Join(wt, "requirements.txt"), []byte("six==1.17.0"+nl+"pyflakes==3.2.0"+nl), 0o644)
 	const issue, other = 7, 8
 	defer s.DropCache(context.Background(), issue)

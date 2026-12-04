@@ -48,7 +48,7 @@ func TestVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	var model, modules int
 	d.run = func(_ context.Context, out io.Writer, args []string) error {
 		port := relayPort(t, d)
@@ -127,7 +127,7 @@ func TestVerify_FailuresAndTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	d.run = func(_ context.Context, out io.Writer, args []string) error {
 		io.WriteString(out, "--- FAIL: TestScore\nFAIL\n")
 		return errors.New("exit status 1")
@@ -184,7 +184,7 @@ func TestRunner_TheLanesCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	cacheOf := func(role agent.Role, backend string) *agent.Mount {
 		inner := &captured{}
 		res := (&Runner{Inner: inner, Sandbox: s}).Run(t.Context(), agent.Envelope{Profile: agent.Defaults(role, agent.Profile{Backend: backend}), Dir: wt, Issue: 9, StateRoot: root})
