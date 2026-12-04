@@ -1031,6 +1031,74 @@
   - `internal/session` 的整合測試測的是 #250 已經移除的 `awkit session` 指令。它找執行檔的順序是 repo 根目錄的 `awkit.exe`、再來 PATH：根目錄有新建的就一定失敗，沒有就拿 PATH 上的舊版（v0.14.5 還有這個指令）而通過，都沒有就跳過（CI）。等於沒在測現在的程式。
   - `awkit upgrade` 自動 commit 時把 `.ai/config.yaml.bak` 也 commit 進專案（原本就這樣）。
 
+設計（3.3e；2026-12-04 寫，動工前。一個 PR 做完）：
+
+**1. 開完容器先核對，再讓它跑：**
+- 現在是 `docker run` 一步到位，容器一建好裡面的程式就開始跑，來不及核對。
+- 改成三步：`docker create` → `docker inspect` 核對 → `docker start --attach --interactive`。跑 agent 的容器與驗證容器都這樣；awkit 自己的 relay 容器不跑專案的程式，不在內。
+- 核對的是 awkit 要求的每一項，不是「看起來差不多」：
+  - 使用者是 agent（非 root）、沒有任何 Linux 權限也沒有加回任何一個、`no-new-privileges`、根目錄唯讀、不是 privileged。
+  - 只在這次派工的網路上；pid、ipc、uts、user namespace 都不是主機的。
+  - 掛載正好是要求的那幾個（來源、位置、唯讀與否），沒有多的；沒有裝置。
+  - 記憶體、行程數、CPU 的上限是要求的值。
+- 對不上：容器刪掉、這一步不做，原因寫明是哪一項（例如 `the container has the capability NET_RAW, which was not asked for`）。和「容器建不起來」走同一條路。
+- 為什麼會對不上：`docker` 不是 Docker（別的工具的相容層可能略過旗標）、daemon 的預設或外掛多加東西。平常不會發生；發生時不該在不知道的情況下照跑。
+
+**2. Docker 是否低於修好已知逃逸漏洞的版本（`awkit doctor`）：**
+- 逃逸漏洞主要在 runc，不在 Docker Engine 本身。Docker Desktop 與各發行版的 runc 版本和 Engine 版本不同步，所以看 `docker version` 回報的 runc 版本。
+- 程式裡放一張表，註明查核日期（2026-12-04，來源是 runc 的 security advisories 與 Docker Engine 的 release notes）。只列嚴重度 High、能從容器或映像寫到主機的：
+  - CVE-2024-21626：runc 1.1.12 修好。
+  - CVE-2025-31133、CVE-2025-52565、CVE-2025-52881：runc 1.2.8、1.3.3、1.4.0 修好。
+  - CVE-2026-119101（2026-11-12）：runc 1.3.7、1.4.4、1.5.3 修好。它要 checkpoint／restore 不可信的映像才打得到，awkit 不用這個功能；照樣列，訊息寫明這一點。
+- 低於表上的版本：警告，說是哪個 CVE、要升到哪一版。讀不到版本也說讀不到。不擋開工（表會過時，擋了會變成每個人都得先升級才能用）。
+- 不列的：Docker Engine 自己 `docker cp` 的幾個漏洞（awkit 不用 `docker cp`）。
+
+**3. 主機上讀 worktree 不跟著符號連結走出去：**
+- agent 能在 worktree 放一個指向主機任何檔案的連結。engine 在主機上讀 worktree 裡的檔案內容時（解衝突時讀衝突的檔、審查時讀測試檔、讀 worktree 自己的 `.git` 指標）若跟著走，主機的檔案就會進到 prompt 或檢查結果。
+- 做法：所有「在主機上讀 worktree 裡某個檔的內容」都改經一個函式，用 Go 的 `os.Root` 開檔：路徑上任何一段連結指到 worktree 外面就拒絕。動工時逐個找出來改，清單寫進實作紀錄。
+- 交出改動時多一道檢查：這次改動新增或改了一個指到 worktree 外面的連結（絕對路徑，或 `..` 走出去）就拒絕，算這次失敗、告訴下一次。這樣的連結不會進 PR，之後的步驟也讀不到它。
+- git 自己的動作（diff、add、commit）記的是連結本身，不讀它指到的內容，不用改。
+
+**4. 專案自己的套件來源與 Go 模組網域：**
+- 設定鍵 `guardrails.egress.sources`（專案自己的套件來源，例如私有 registry；只能讀）與 `guardrails.egress.module_hosts`（Go 模組可以來自的網域）。只能加，拿不掉內建的。
+- 值是網域（可以帶埠），不是網址；寫錯的在 `awkit validate` 就說。
+- `awkit guard egress serve`／`try` 原本的 `--source`、`--module-host` 旗標留著，加在設定之上。
+
+**5. 容器裡的 Python 相依：**
+- 現況：映像用 Debian 的系統 Python，容器裡不是 root、根目錄唯讀，`pip install` 被 PEP 668 擋下；依語言推出來的 setup 又把錯誤吞掉，相依其實沒裝。
+- 做法：映像裡替 Python 專案設好環境變數，把 `pip install` 導到這條線的快取（`PYTHONUSERBASE=/cache/python`、`PIP_USER=1`、`PIP_BREAK_SYSTEM_PACKAGES=1`，`PATH` 加上 `/cache/python/bin`）。裝的東西跟著這條線的 volume：實作者、驗證、審查前的測試看到同一份，線結束就刪。
+- 映像的內容變了，tag 跟著變，要重建一次（`awkit image build`）。
+- 依語言推出來的 setup 指令不改（主機模式也用它）。
+
+**6. 預設翻成容器模式：**
+- 設定檔沒寫 `isolation` 就是 `container`。寫 `isolation: host` 才在這台電腦上跑。
+- 主機模式每次開工都提醒一次：agent 在你的電腦上跑，碰得到你的檔案與網路；拿掉 `isolation: host` 就回到容器模式。
+- 沒有 Docker、或映像還沒建：開工前檢查擋下，說怎麼裝、怎麼建，以及不想用容器時怎麼設 `isolation: host`。
+- 已經在用的專案升級後也跟著變成容器模式（這是 2026-12-02 定的）。升級後第一次開工若沒有 Docker 或映像，會被上面那一條擋下並說明。
+- 主控模式（`AWKIT_ENGINE=principal`）不受影響：它的 Worker 一直在主機上跑，下一版移除。
+- 文件：前置需求加 Docker；`isolation` 一節改寫。
+
+**7. 容器模式用得到存在 keyring 的 Codex 登入**（使用者 2026-12-04 定：這個 PR 一起做）：
+- 現況：容器裡的 Codex 帶的是假登入，真的登入由主機上的 proxy 代填；proxy 的登入是讀 `~/.codex/auth.json` 來的。Codex 設成 `cli_auth_credentials_store = "keyring"` 之後沒有這個檔。
+- 實測 0.172（Windows）：登入被加密成 `~/.codex/secrets/codex_auth.age`，金鑰在系統的憑證儲存區。Codex 沒有任何指令會把登入交出來。
+- 兩種做法：
+  - **自己解密**：從憑證儲存區拿金鑰、解開那個檔。要跟著 Codex 內部的存法走（它已經改過一次：以前是整份登入直接放 keyring），三個作業系統各一套讀法，再加一個解密的相依套件。Codex 一改存法就壞。
+  - **請 Codex 自己出示**（採用，待實測確認）：在主機上起一個只收不放的 proxy，讓主機上的 `codex` 對它發一個請求；proxy 從那個請求的標頭記下登入（存取權杖與帳號 id），然後就地回絕，請求不會到 OpenAI，不花額度。登入只在 awkit 的記憶體裡，不寫到任何地方。
+- 採用第二種的理由：不管 Codex 把登入存在哪裡、以後怎麼改，都用同一個做法；用的是 awkit 已經有的 proxy 與 CA；awkit 依然只讀不寫。
+- 什麼時候做：容器模式開工時，`auth.json` 不在、而 Codex 的設定說登入存在別處，就做一次；權杖快過期或被拒時再做一次（Codex 這時會先自己換新，換新的請求要照常放行到 OpenAI）。
+- `auth.json` 在的時候照舊讀檔，不走這條路。
+- `awkit login status`、`awkit doctor` 的「Agent logins」說明登入是從哪裡來的（檔案，或「Codex 出示的」）。
+- **要先用真的登入試一次才能定案**（要先問）：確認主機上的 Codex 會照 `HTTPS_PROXY` 與 `CODEX_CA_CERTIFICATE` 走、第一個請求就帶登入、被回絕後不會把登入弄壞。試的時候只記標頭的名稱與長度，不記內容。
+
+**8. 驗證：**
+- 單元測試、突變測試、Windows 與 WSL race 全套。
+- 真的 Docker（不用登入）：核對會擋下被改過的容器（用一個故意多加權限的 `docker create` 試）；Python 專案的 `pip install` 裝得進 `/cache`、下一個容器看得到；設定鍵加的網域放行、沒加的擋下。
+- 完整實跑（要先問）：測試專案拿掉 `isolation`（就是預設的容器模式），Codex 用 keyring 的登入，一張票從派工跑到合併。
+
+**知道、這次不做的：**
+- `internal/session` 的整合測試、`awkit upgrade` commit `.bak`、主機模式下 Codex 沙箱寫不到 `GOTMPDIR`（都是之前回報過、沒排的）。
+- 工作台的設定頁沒有 `isolation` 的開關：要在主機上跑的人改設定檔。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。
