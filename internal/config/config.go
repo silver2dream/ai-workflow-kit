@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -64,7 +65,26 @@ func (c *Config) InContainers() bool { return c.Isolation == IsolationContainer 
 // Guardrails are what the project adds to the guardrails (design.md §9).
 type Guardrails struct {
 	HighRisk HighRisk `yaml:"high_risk"`
+	Egress   Egress   `yaml:"egress"`
 }
+
+// Egress adds to what a container of the project may reach through the
+// egress proxy (design.md §5.8); it cannot take a built-in rule away.
+type Egress struct {
+	// Sources are package sources of the project's own (a private
+	// registry), by host name: the implementer's and the verify container's
+	// may read them, with no login.
+	Sources []string `yaml:"sources"`
+	// ModuleHosts are hosts Go modules may come from, besides the usual
+	// ones and the ones the project's go.sum already names.
+	ModuleHosts []string `yaml:"module_hosts"`
+}
+
+var hostName = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+
+// IsHostName says whether s is the name of a host as the egress settings
+// take one: no scheme, no port, no path, no wildcard.
+func IsHostName(s string) bool { return len(s) <= 253 && hostName.MatchString(s) }
 
 // HighRisk adds to the built-in rules of a change that waits for its
 // owner's approval before it is merged (design.md §10); it cannot take one

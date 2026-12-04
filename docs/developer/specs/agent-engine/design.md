@@ -1061,7 +1061,7 @@
 
 **4. 專案自己的套件來源與 Go 模組網域：**
 - 設定鍵 `guardrails.egress.sources`（專案自己的套件來源，例如私有 registry；只能讀）與 `guardrails.egress.module_hosts`（Go 模組可以來自的網域）。只能加，拿不掉內建的。
-- 值是網域（可以帶埠），不是網址；寫錯的在 `awkit validate` 就說。
+- 值是主機名稱（不帶 `https://`、埠、路徑、`*`）：proxy 是照主機名稱比對的，寫成網址或樣式會什麼都對不到。寫錯的在 `awkit validate` 就說。
 - `awkit guard egress serve`／`try` 原本的 `--source`、`--module-host` 旗標留著，加在設定之上。
 
 **5. 容器裡的 Python 相依：**

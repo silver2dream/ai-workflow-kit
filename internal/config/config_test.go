@@ -137,6 +137,7 @@ lessons:
 engine: {max_parallel: 3, max_per_backend: {codex: 2, claude-code: 1}, budget: {run_usd: 20, run_minutes: 180, lane_usd: 2.5, lane_minutes: 45}, anomalies: {rounds: 5, spike: 2.5, repeated: 0}}
 guardrails:
   high_risk: {paths: ["billing/**", "internal/payments/*.go"], delete_threshold: 8}
+  egress: {sources: [packages.example.com], module_hosts: [git.example.com, go.example.org]}
 isolation: container
 `
 
@@ -182,8 +183,9 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		Lessons: Lessons{Enabled: &no, MaxActive: 7, InjectTopK: 2, InjectMaxChars: 300, Distiller: LessonsDistiller{Model: "haiku", TimeoutSeconds: 20}},
 		Engine: Engine{MaxParallel: 3, MaxPerBackend: map[string]int{"codex": 2, "claude-code": 1}, Budget: Budget{RunUSD: 20, RunMinutes: 180, LaneUSD: 2.5, LaneMinutes: 45},
 			Anomalies: Anomalies{Rounds: &five, Spike: &twoAndAHalf, Repeated: &zero}},
-		Guardrails: Guardrails{HighRisk: HighRisk{Paths: []string{"billing/**", "internal/payments/*.go"}, DeleteThreshold: 8}},
-		Isolation:  "container",
+		Guardrails: Guardrails{HighRisk: HighRisk{Paths: []string{"billing/**", "internal/payments/*.go"}, DeleteThreshold: 8},
+			Egress: Egress{Sources: []string{"packages.example.com"}, ModuleHosts: []string{"git.example.com", "go.example.org"}}},
+		Isolation: "container",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("the configuration =\n%+v\nwant\n%+v", cfg, want)
@@ -479,6 +481,15 @@ func TestValidate(t *testing.T) {
 			"engine.max_per_backend.codex: invalid limit: -2: a backend that may run no step never runs its roles (expected: 1 or more)"},
 		{"a high-risk path written another way", func(c *Config) { c.Guardrails.HighRisk.Paths = []string{"billing/**", "/etc/passwd"} },
 			"guardrails.high_risk.paths[1]: the path \"/etc/passwd\" starts with /: write it from the project's root, without the / (expected: a path from the project's root, with *, ? and ** only)"},
+		{"a package source written as an address", func(c *Config) {
+			c.Guardrails.Egress.Sources = []string{"packages.example.com", "https://packages.example.com/simple"}
+		}, "guardrails.egress.sources[1]: not a host name: \"https://packages.example.com/simple\" (expected: the name of a host, such as packages.example.com (no https://, no port, no path, no *))"},
+		{"a module host with a pattern", func(c *Config) { c.Guardrails.Egress.ModuleHosts = []string{"*.example.com"} },
+			"guardrails.egress.module_hosts[0]: not a host name: \"*.example.com\" (expected: the name of a host, such as packages.example.com (no https://, no port, no path, no *))"},
+		{"a module host with a port", func(c *Config) { c.Guardrails.Egress.ModuleHosts = []string{"git.example.com:8443"} },
+			"guardrails.egress.module_hosts[0]: not a host name: \"git.example.com:8443\" (expected: the name of a host, such as packages.example.com (no https://, no port, no path, no *))"},
+		{"a package source that is nothing", func(c *Config) { c.Guardrails.Egress.Sources = []string{""} },
+			"guardrails.egress.sources[0]: not a host name: \"\" (expected: the name of a host, such as packages.example.com (no https://, no port, no path, no *))"},
 	}
 	for _, tt := range tests {
 		cfg := valid()

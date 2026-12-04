@@ -94,4 +94,31 @@ func TestProjectSpec(t *testing.T) {
 	if spec.Role != "implementer" {
 		t.Fatal("the spec lost what it was given")
 	}
+
+	// What the project's configuration adds (guardrails.egress) is added to
+	// what the spec was given: a package source of its own, read only, and
+	// hosts its Go modules may come from.
+	cfg.Guardrails.Egress = config.Egress{Sources: []string{"packages.example.com", "mirror.example.com"}, ModuleHosts: []string{"git.example.com", "go.example.org"}}
+	spec = ProjectSpec(root, cfg, Spec{Role: "implementer", Sources: []string{"mirror.example.com"}, ModuleHosts: []string{"go.example.org"}})
+	if !slices.Equal(spec.Sources, []string{"mirror.example.com", "packages.example.com"}) {
+		t.Fatalf("sources = %v", spec.Sources)
+	}
+	if !slices.Equal(spec.ModuleHosts, []string{"go.example.org", "git.example.com", "github.com"}) {
+		t.Fatalf("module hosts = %v", spec.ModuleHosts)
+	}
+	policy := PolicyFor(spec)
+	rule, ok := policy.rule("packages.example.com")
+	if !ok || !slices.Equal(rule.Methods, readOnly) || rule.Login != "" {
+		t.Fatalf("the project's package source: %+v, %v", rule, ok)
+	}
+	if !slices.Contains(policy.ModuleHosts, "git.example.com") {
+		t.Fatalf("the policy's module hosts = %v", policy.ModuleHosts)
+	}
+	if _, ok := policy.rule("other.example.com"); ok {
+		t.Fatal("a host the configuration does not name is allowed")
+	}
+	// The reviewer reads no package source, the project's own neither.
+	if _, ok := PolicyFor(ProjectSpec(root, cfg, Spec{Role: "reviewer", Backend: backendClaude})).rule("packages.example.com"); ok {
+		t.Fatal("the reviewer may read the project's package source")
+	}
 }
