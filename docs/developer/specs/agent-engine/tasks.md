@@ -348,6 +348,7 @@
       - 3.3d-a 主機模式也改用它，engine 路上不再有 Worker（主控模式照舊用 Worker）；補 3.3c 漏的 `verify.setup`、答案與 diff 不一致的處理、Codex 登入存放方式的帶入
       - 3.3d 其餘（原本叫 3.3d-b，一個 PR 做完）：`agents.implementer` 從 `worker.*` 遷移（設定檔 1.2 → 1.3、`awkit upgrade`、舊鍵照讀並在 `awkit validate` 與開工前檢查說是舊名）、主控模式的 Worker 也讀新鍵、設定頁、`awkit init` 的範本、使用者文件與 CLI 的用字
     - 3.3e 加固與預設（一個 PR；細節在 `design.md` §5.8 的「設計（3.3e）」）：容器改成 create → `docker inspect` 核對 → start、`awkit doctor` 看 runc 版本（帶查核日期的表）、主機讀 worktree 不跟符號連結（`os.Root`）與交出時拒絕指到外面的連結、`guardrails.egress.sources`／`module_hosts` 設定鍵、容器裡 Python 的使用者安裝導到這條線的 `/cache`（PEP 668）、預設翻成 `container`、host 模式每次提醒、容器模式用得到存在 keyring 的 Codex 登入（使用者 2026-12-04 定：一起做）、完整實跑。「engine 啟動時清殘留」3.3a 已經做了
+    - 3.3f 獨立的 JiT agent（使用者 2026-12-04 定：3.3e 之後做，先寫設計給他看）：審查時「依 diff 另寫一批測試」改成一個獨立的角色，生成由這個角色做、測試在驗證容器裡跑；容器模式下現在不跑（3.3e 擋住的那個在主機上執行的版本）
   - 3.3a：細節在 `design.md` §5.8 的「實作（3.3a）」。原本沒寫清楚、這次定下的：
     - Codex 自己的沙箱在容器裡起不來（實測 0.171：`workspace-write` 連 shell 都開不了），在容器裡給 `danger-full-access`，由容器當沙箱；容器裡也不讀主機的 Windows 沙箱設定
     - 容器裡的 CLI 是映像裡的 `claude`、`codex`；它們支援什麼在 engine 啟動時於映像裡問一次，不問主機上的
@@ -397,6 +398,18 @@
     - 產生的 `CLAUDE.md`／`AGENTS.md`、guard 給 agent 的理由、教訓蒸餾的 prompt 照舊說 Worker，跟主控模式退場時一起改
     - 沒排的：`internal/session` 的整合測試測的是已經移除的指令；`awkit upgrade` 把 `.bak` 一起 commit
     - 實跑（2026-12-04，測試專案 upgrade 成 1.3 之後，主機模式、Codex 0.172）：`agents.implementer` 設 `effort: low`、`minutes: 20`，一張兩個檔的小票 Codex 寫了 84 秒；3.3d-a 那次沒設 effort 是 615 秒。上面「時間花在哪裡沒有量」的那一項，effort 是其中一個原因
+  - 3.3e：細節在 `design.md` §5.8 的「設計（3.3e）」「3 的補充」與「實作（3.3e）」。原本沒寫清楚、這次定下的：
+    - Docker Desktop 回報 bind 來源有兩種寫法（原樣，或虛擬機裡的路徑），核對兩種都認
+    - 動工時實測到同一類的三個洞，一起補：worktree 的 `.git` 指標可以被換掉（主機的 git 會去用 agent 的設定、下一個容器會掛進別的資料夾）、agent 放的巢狀 repository 會讓主機的 git 執行它設定裡的指令、專案的 git hook 在主機上執行 agent 寫的檔
+    - `.git` 指標：對照專案真正的 repo 核對、容器裡用唯讀檔蓋住、跑完再對一次；submodule 的指標一樣
+    - 容器模式下主機的 git 不跑 hook、不跑 fsmonitor、不進 submodule 跑 git（環境變數，要 git 2.31 以上，啟動時確認生效）。**行為變化**：容器模式下 awkit 的 commit 不跑專案的 pre-commit hook；Git LFS 的 `pre-push` 也不跑（已知限制，寫在使用者文件）
+    - 交出改動時拒絕：指到 worktree 外面的連結、新增的巢狀 repository；worktree 的清理改成 `git clean -ffd`
+    - 主機讀寫 worktree 與 run 資料夾的地方全部改經 `internal/confined`（清單在 `design.md`）；不是一般檔案的不讀
+    - 被拒（401）時重新出示登入：proxy 把 401 告訴借出登入的一方
+    - `review.jittest`：容器模式下不跑（它在主機上生成與執行），開工時說一句；獨立的 JiT agent 是 3.3f
+    - `awkit init` 與 `awkit help` 的步驟加上 `awkit image build`
+    - 補上兩個 3.3e 前幾個 commit 漏改的測試替身（engine 的假 docker 不回答 `inspect`、工作台的假 doctor 少一個方法）
+    - 沒排的：submodule 自己 repo 裡的連結不檢查；submodule 裡再包 submodule 的指標沒有遮蓋；`internal/gitlock` 仍直接讀 `.git` 指標（靠上面三道保護）
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

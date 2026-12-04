@@ -1125,6 +1125,35 @@
 - `internal/session` 的整合測試、`awkit upgrade` commit `.bak`、主機模式下 Codex 沙箱寫不到 `GOTMPDIR`（都是之前回報過、沒排的）。
 - 工作台的設定頁沒有 `isolation` 的開關：要在主機上跑的人改設定檔。
 
+實作（3.3e；2026-12-04）：
+
+**程式在哪裡：**
+- `internal/container/made.go`：`Make`（create → inspect → `RunSpec.Check` → 對不上就刪）、`StartArgs`。`samePath` 認得 Docker Desktop 把 bind 的來源寫成虛擬機裡的路徑（`/run/desktop/mnt/host/c/…`、`/host_mnt/…`）：實測它只對排在 volume 後面的 bind 這樣寫，其他照原樣。
+- `internal/container/runtime.go`：已知逃逸的表（`KnownEscapes`、`EscapesReviewed`）與 `EscapesBehind`；`kickoff.CheckContainerRuntime`。
+- `internal/confined`：`Open`、`ReadFile`、`Lstat`、`Regular`、`WriteFile`、`MkdirAll`、`RemoveAll`，都用 `os.Root`。不是一般檔案的（資料夾、pipe）不讀：開 pipe 會一直等。
+- `internal/sandbox/git.go`：`.git` 指標的核對（`worktreePointer`、`modulePointer`）、遮蓋用的檔（`shieldOf`，在每次派工自己的暫存資料夾）、跑完再對一次（`gitView.check`）。
+- `internal/worker/links.go`：`CheckLinks`（交出改動時）、`LinkLeaves`。
+- `internal/hostgit`：容器模式下給主機 git 的三個設定（`Harden`、`Check`）。
+- `internal/egress/present.go`：`CodexPresenter` 與它的擷取 proxy；`hostlogin.go` 的 `codex`、`present`、`Refused`。
+- `config.InContainers()`：不是 `host` 就是容器。`config.HostReminder`、`config.HostHint` 是兩句固定的話。
+
+**改成經 `internal/confined` 的讀寫**（清點過 engine 會走到的每個套件）：
+- 讀 worktree：解衝突時的衝突檔（進 prompt 的 `conflictText`、找標記的 `markersLeft`）、code map（`worker/knowledgegraph.go`）、engine 測試的變更檔與 `.csproj`（`jittest`）、審查證據的測試檔（`reviewer/evidence.go`）、判斷專案有沒有 CI 的 workflow 檔（`landing/workflows.go`）、清 `index.lock`（`worker/worktree.go`）。
+- 讀寫 run 資料夾（容器掛的是暫存的那一個，每次嘗試一個子資料夾，前一次嘗試的容器可以先在下一次的位置放連結）：Codex 的 `last-message.txt`、留存容器檔案時的開檔、runtime 寫進去的 `hook.js`、`claude-settings.json`、`schema.json`、`answer.json`、`events.jsonl`。
+- 沒改的：`internal/gitlock` 也讀 worktree 的 `.git` 指標（決定鎖檔在哪）。它在每個主機 git 指令之前跑，而指標已經有上面三道保護，所以沒動；主機模式本來就沒有隔離。
+
+**和動工前的設計不同的地方：**
+- 第 3 項多做了「3 的補充」那一整段（`.git` 指標、巢狀 repository、hook）：動工時實測發現的，同一類問題。
+- 巢狀 repository 留在 worktree 裡，`git clean -fd` 清不掉（git 對巢狀 repository 要兩個 `-f`）：worktree 的清理改成 `-ffd`。專案自己的 submodule 是有登記的，不受影響。
+- 被拒（401）時再出示一次：proxy 把 401 告訴借出登入的一方（`Refused`），下一個請求才重新出示；和換新一樣，兩分鐘內不重複問 Codex。
+
+**已知的限制：**
+- 容器模式下主機的 git 不跑任何 hook，所以 Git LFS 的 `pre-push` 也不跑，LFS 物件不會上傳。用 LFS 的專案目前要 `isolation: host`。
+- submodule 型工單：連結與巢狀 repository 的檢查只看父 repo 這次的改動，submodule 自己 repo 裡的改動不看（密鑰檢查也是這樣，§5.8 3.3c 記過）。submodule 裡再包 submodule 的 `.git` 指標沒有遮蓋，只靠「不進 submodule 跑 git」那個設定擋。
+- `review.jittest.enabled`（預設關）：它的測試是在主機上生成與執行的（主機上的 `claude`、主機上的測試指令），等於在容器外面執行 agent 寫的程式。容器模式下不跑它（`ReviewStep.NoGeneratedTests`，開工時說一句）；專案自己的測試與執行者寫的測試照跑。改成獨立的角色、在容器裡跑，是 3.3f（使用者 2026-12-04 定）。主機模式照舊。
+- 巢狀 repository 的 filter 設定（`filter.<name>.clean`）沒有另外實測到會被執行；擋法是不進去跑 git，不是逐項關設定。
+- macOS 上 Docker Desktop 回報 bind 來源的寫法（`/host_mnt/…`）是依過去的版本寫的，這台機器驗不到。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。

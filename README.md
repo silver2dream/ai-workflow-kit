@@ -25,7 +25,7 @@ awkit run  ──►  next ticket ──► implementer writes the change ──
 | [`claude`](https://claude.com/claude-code) (Claude Code) | plays the reviewer and the council |
 | `codex`, or `claude` again | plays the implementer (`agents.implementer.backend`, `codex` unless you change it) |
 | On Windows: Git for Windows | Claude Code needs its Git Bash, and the build and test commands run through it |
-| Docker (Docker Desktop on Windows and macOS), for container mode | container mode, coming, runs the agents and the build and test commands in containers (`awkit image build`); not needed yet |
+| Docker (Docker Desktop on Windows and macOS) | the agents, and the build and test commands, run in containers that reach only the files of their ticket and the hosts on a list (`awkit image build` builds the image). Without Docker, `isolation: host` in `.ai/config.yaml` runs them on your computer, with none of that |
 
 `awkit doctor` checks all of this in a project and says what is missing.
 
@@ -50,7 +50,8 @@ In the repository you want worked on:
 ```bash
 awkit init                       # or: awkit init --preset godot-go --scaffold
 git add -A && git commit -m "[chore] set up awkit" && git push
-awkit doctor                     # the tools, the remote, the configuration
+awkit image build                # the image the agents run in (needs Docker)
+awkit doctor                     # the tools, the remote, the configuration, the image
 awkit plan "A daily login reward: seven days, the reward grows, a missed day starts over"
 awkit plan approve <plan>        # creates the issues
 awkit run                        # works through them

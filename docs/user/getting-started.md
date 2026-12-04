@@ -13,6 +13,7 @@
 | [`claude`](https://claude.com/claude-code)（Claude Code CLI） | 扮演審查者與議會 |
 | `codex` 或 `claude` | 扮演執行者（寫程式的角色）；用哪個由 `agents.implementer.backend` 決定，預設 `codex` |
 | Windows：Git for Windows | Claude Code 需要它的 Git Bash，建置與測試指令也透過它執行 |
+| Docker（Windows 與 macOS 是 Docker Desktop），而且開著 | 代理與建置、測試指令都在容器裡跑，只碰得到那張工單的工作區、只連得到白名單上的網站。沒有 Docker 時在 `.ai/config.yaml` 寫 `isolation: host`，改在你的電腦上跑，就沒有這層隔離（見[設定檔的 `isolation`](configuration.md#isolation)） |
 
 安裝 `awkit`：
 
@@ -51,13 +52,16 @@ git add -A && git commit -m "[chore] set up awkit"
 git push          # 分支還沒有 upstream 時：git push -u origin <分支>
 ```
 
-## 3. 檢查
+## 3. 建映像、檢查
 
 ```bash
+awkit image build     # 代理在裡面跑的映像；依專案的語言裝工具，第一次要幾分鐘
 awkit doctor
 ```
 
-它把 run 開始前會檢查的事一次問完：工具與登入、設定檔是否有效、`origin` 是否存在、integration branch 是否在 `origin` 上、對 repository 有沒有寫入權限。每個問題都附怎麼修。全部通過再往下。
+`awkit image build` 只在第一次、以及專案的語言或版本變了之後要跑（`awkit doctor` 會說映像是不是還對得上）。設了 `isolation: host` 的專案不用。
+
+`awkit doctor` 把 run 開始前會檢查的事一次問完：工具與登入、設定檔是否有效、`origin` 是否存在、integration branch 是否在 `origin` 上、對 repository 有沒有寫入權限、Docker 與映像。每個問題都附怎麼修。全部通過再往下。
 
 ## 4. 規劃
 
