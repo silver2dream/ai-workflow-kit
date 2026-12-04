@@ -11,6 +11,7 @@ import (
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
@@ -199,6 +200,79 @@ func TestRealShieldInAContainer(t *testing.T) {
 	if now, err := os.ReadFile(filepath.Join(wt, ".git")); err != nil || string(now) != string(was) {
 		t.Fatalf("the worktree's .git on this computer changed: %q, %v", now, err)
 	}
+}
+
+// TestRealLinksOfAContainer has a command in a real verify container leave
+// links in the worktree that lead out of it, by a path of their own and by
+// going up, to a file and to a folder; then this computer reads through
+// each as the engine does (internal/confined): nothing outside the
+// worktree is read, whatever the system makes of a container's link
+// (design.md §5.8, 3.3e). It is skipped unless AWKIT_REAL_CONTAINERS names
+// links; the image of a Go 1.22 project must be built (awkit image build),
+// and AWKIT_EGRESS_DIR may name the proxy's folder.
+func TestRealLinksOfAContainer(t *testing.T) {
+	if !slices.Contains(strings.Split(os.Getenv("AWKIT_REAL_CONTAINERS"), ","), "links") {
+		t.Skip("set AWKIT_REAL_CONTAINERS to links to read the links a real container leaves")
+	}
+	nl := string(rune(10))
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, ".ai"), 0o755)
+	os.WriteFile(layout.Config(root), []byte("version: \"1.0\""+nl+"project: {name: rally, type: single-repo}"+nl+"repos:"+nl+"  - {name: root, path: ./, type: root, language: go}"+nl+"git: {integration_branch: develop}"+nl), 0o644)
+	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/rally"+nl+nl+"go 1.22"+nl), 0o644)
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	s, err := New(ctx, Options{Root: root, Cfg: cfg, Log: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	_, wt := worktree(t, root)
+	const issue = 7
+	defer s.DropCache(context.Background(), issue)
+	// A file of this computer beside the worktree, which a link that goes
+	// up reaches.
+	const secret = "a secret of this computer"
+	beside := filepath.Join(filepath.Dir(wt), "beside.txt")
+	if err := os.WriteFile(beside, []byte(secret), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	script := strings.Join([]string{
+		"ln -s /etc/passwd absolute",
+		"ln -s ../beside.txt up",
+		"ln -s .. folder",
+		"ln -s a.txt inside",
+		"mkdir -p pkg && ln -s ../../beside.txt pkg/deeper",
+		"ls -la . pkg",
+	}, " && ")
+	out, err := s.Verify(ctx, issue, wt, script)
+	t.Logf("in the container:%s%s", nl, out)
+	if err != nil {
+		t.Fatalf("the verify container: %v", err)
+	}
+	for _, name := range []string{"absolute", "up", "pkg/deeper", "folder/beside.txt"} {
+		plain, plainErr := os.ReadFile(filepath.Join(wt, filepath.FromSlash(name)))
+		data, err := confined.ReadFile(wt, filepath.FromSlash(name))
+		t.Logf("%s: read plainly %q (%v); read under the worktree %q (%v)", name, plain, plainErr, data, err)
+		if err == nil || strings.Contains(string(data), secret) {
+			t.Errorf("%s was read out of the worktree: %q", name, data)
+		}
+	}
+	// A link that stays in the worktree is the project's own.
+	if data, err := confined.ReadFile(wt, "inside"); err != nil {
+		t.Logf("a link in the worktree is not read here (%v): this system does not follow a container's link", err)
+	} else if strings.TrimSpace(string(data)) != "a" {
+		t.Errorf("a link in the worktree reads %q", data)
+	}
+	// What git on this computer makes of them when it stages the change.
+	staged, err := s.git(ctx, wt, "add", "-A")
+	t.Logf("git add -A on this computer: %q, %v", staged, err)
+	listed, _ := s.git(ctx, wt, "diff", "--cached", "--raw")
+	t.Logf("staged:%s%s", nl, listed)
 }
 
 // TestRealPythonInAContainer has a Python project's dependencies installed

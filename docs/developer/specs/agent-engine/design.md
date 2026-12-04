@@ -1153,6 +1153,16 @@
 - `review.jittest.enabled`（預設關）：它的測試是在主機上生成與執行的（主機上的 `claude`、主機上的測試指令），等於在容器外面執行 agent 寫的程式。容器模式下不跑它（`ReviewStep.NoGeneratedTests`，開工時說一句）；專案自己的測試與執行者寫的測試照跑。改成獨立的角色、在容器裡跑，是 3.3f（使用者 2026-12-04 定）。主機模式照舊。
 - 巢狀 repository 的 filter 設定（`filter.<name>.clean`）沒有另外實測到會被執行；擋法是不進去跑 git，不是逐項關設定。
 - macOS 上 Docker Desktop 回報 bind 來源的寫法（`/host_mnt/…`）是依過去的版本寫的，這台機器驗不到。
+- Windows 主機：容器裡建的符號連結，在主機上是 Windows 打不開的連結（WSL 的格式）。實測（2026-12-04，Docker Desktop 29.4.2）：主機上直接讀或經 `internal/confined` 讀都讀不到任何內容，所以不會外洩；但主機的 `git add -A` 也會失敗（`error: open("…"): Function not implemented`、`unable to index file`），這次嘗試算失敗、訊息交給下一次。所以 Windows 上要提交符號連結的工單，容器模式做不了（被 `.gitignore` 忽略的連結，例如 `node_modules/.bin`，不受影響）。這是 3.3c 起就有的，不是這次造成的。Linux 與 macOS 主機上容器建的連結是真的連結，`CheckLinks` 與 `internal/confined` 是在那裡起作用。
+
+**驗證（2026-12-04）：**
+- Windows 全套測試通過；WSL race 全套見 PR。突變測試 87 項全部被測試抓到（其中 2 項只有 Linux 抓得到：要 pipe 或符號連結）。突變測試找到一個多餘的判斷（拿掉）與四處沒釘住的測試（補上）。
+- 真的 Docker、不用登入（`TestRealMake`、`TestRealVerifyInAContainer`、`TestRealPythonInAContainer`、`TestRealShieldInAContainer`、`TestRealLinksOfAContainer`）：
+  - 照要求建的容器通過核對並執行；多一個權限、多一個掛載的不通過。
+  - Python：`pip install -r requirements.txt` 裝進 `/cache/python`，同一條線的下一個容器找得到套件與它帶的指令，另一條線找不到。
+  - `.git` 遮蓋：容器裡 `rm`、`mv`、覆寫、`ln -sf`、換檔、`chmod` 全部被拒，主機上的指標沒變，容器裡的 git 照常讀得到 worktree。
+  - 容器建的連結（絕對路徑、`..`、指到資料夾）：主機上經 `internal/confined` 都讀不到 worktree 外面的內容。
+  - 設定鍵：`guardrails.egress.sources: [example.com]` 之後，驗證容器 GET `example.com` 得到 200、POST 被擋（只能讀）、沒加的 `example.org` 被擋。
 
 ### 5.9 指令通道
 

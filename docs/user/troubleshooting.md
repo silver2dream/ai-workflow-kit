@@ -81,6 +81,7 @@ awkit events --issue 42 --level error    # 這張票出過的錯
 - **執行者改了受保護的檔案**（`.claude/`、`.ai/agent/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json`）。票真的需要改它們時，在 `awk-ticket` 區塊加 `allow_script_changes: true`。
 - **diff 裡有看起來像密碼或金鑰的字串。** 確實需要時（例如測試用的假金鑰），在區塊加 `allow_secrets: true`。
 - **改動伸到工作區外面。** 訊息是 `the change reaches out of the worktree`，後面是哪個檔：一個指到工作區外面的符號連結，或執行者自己放的 git repository（裡面有 `.git` 的資料夾）。這種改動不交出去，下一次派工會告訴執行者拿掉。專案真的需要連結時，讓它指到專案裡的檔案（用相對路徑）。
+- **Windows、容器模式：`git add` 說 `unable to index file`。** 執行者（或建置）在工作區建了符號連結。容器裡建的連結 Windows 打不開，所以 awkit 在你電腦上的 `git add` 會失敗，下一次派工會把這個訊息交給執行者。被 `.gitignore` 忽略的（例如 `node_modules`）不受影響；專案真的要提交符號連結時，這張工單要用 `isolation: host`。
 - **容器裡跑的東西動了工作區的 `.git`。** 訊息是 `changed where git looks for the worktree's repository`。awkit 會把它還原，這一次不算數。正常不會發生；一再發生時看 `awkit events --issue 42` 裡 `worktree/1#git-pointer` 那幾筆。
 - **Codex 的登入借不到（容器模式）。** 訊息以 `Codex was asked to show its login` 開頭，後面是原因。先確認 `codex login status` 是已登入；登入存在 keyring 時 awkit 要啟動你電腦上的 `codex` 一次，它要在 `PATH` 上。
 
