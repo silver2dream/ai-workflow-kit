@@ -1088,7 +1088,18 @@
 - 什麼時候做：容器模式開工時，`auth.json` 不在、而 Codex 的設定說登入存在別處，就做一次；權杖快過期或被拒時再做一次（Codex 這時會先自己換新，換新的請求要照常放行到 OpenAI）。
 - `auth.json` 在的時候照舊讀檔，不走這條路。
 - `awkit login status`、`awkit doctor` 的「Agent logins」說明登入是從哪裡來的（檔案，或「Codex 出示的」）。
-- **要先用真的登入試一次才能定案**（要先問）：確認主機上的 Codex 會照 `HTTPS_PROXY` 與 `CODEX_CA_CERTIFICATE` 走、第一個請求就帶登入、被回絕後不會把登入弄壞。試的時候只記標頭的名稱與長度，不記內容。
+- **用真的登入試過了**（2026-12-04，使用者同意；Codex 0.172、Windows；只記標頭的名稱與長度）：
+  - 主機上的 Codex 照 `HTTPS_PROXY` 與 `CODEX_CA_CERTIFICATE` 走：40 個請求全部進了 proxy，沒有一個到 OpenAI。
+  - 第一個請求（`GET chatgpt.com/backend-api/codex/models`）就帶 `Authorization: Bearer`（1727 個字元）與 `chatgpt-account-id`（36 個字元）。
+  - 每個請求回 503（暫時性的錯誤，不是「登入無效」的 401，免得 Codex 以為登入壞了）。Codex 重試 5 次、30 秒後自己結束；之後 `codex login status` 仍是已登入。
+  - 這次不需要換新權杖，所以「換新的請求照常放行」那一段只有設計、沒有實測到。
+- **定案的細節：**
+  - 只有 `chatgpt.com` 與 `api.openai.com` 的連線由 proxy 解開來看；其他網域（`auth.openai.com` 換新權杖）原樣放行，不解密。
+  - 拿到第一個帶登入的請求就把 `codex` 停掉（連同它啟動的行程），不等它自己重試完。等最多 30 秒；沒等到就說 Codex 沒有出示登入、它印了什麼。
+  - 這個 proxy 只聽 `127.0.0.1`，而且只收帶著這一次專用通關碼的連線（放在給 `codex` 的 proxy 位址裡）。沒有這一道的話，這台電腦上別的程式可以在那兩三秒內搶先送一個假的登入進來，之後容器裡的請求就會用到別人的帳號。
+  - `codex` 以 `--ignore-user-config` 啟動，只帶登入存放方式（與 Windows 的沙箱模式），不會啟動使用者設定裡的 MCP server。
+  - 出示的登入記在記憶體裡，到期前一分鐘照現有的做法請 Codex 換新、再出示一次。同時要登入的多條線只出示一次。
+
 
 **8. 驗證：**
 - 單元測試、突變測試、Windows 與 WSL race 全套。
