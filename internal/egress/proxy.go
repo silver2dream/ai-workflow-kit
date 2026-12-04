@@ -414,6 +414,13 @@ func (t *tunnel) handle(w http.ResponseWriter, r *http.Request) {
 		ErrorLog:      log.New(io.Discard, "", 0),
 		ModifyResponse: func(resp *http.Response) error {
 			t.ev.answered(resp.StatusCode)
+			// A login the host does not take: whoever lends it hears, and
+			// may have a newer one the next time.
+			if resp.StatusCode == http.StatusUnauthorized && t.rule.Login != "" {
+				if hears, ok := t.session.proxy.Logins.(interface{ Refused(string, Secret) }); ok {
+					hears.Refused(t.rule.Login, secret)
+				}
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

@@ -7,14 +7,11 @@
 package sandbox
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -137,7 +134,21 @@ func New(ctx context.Context, o Options) (*Sandbox, error) {
 		return nil, fmt.Errorf("write the egress authority's certificate: %w", err)
 	}
 	if s.logins == nil {
-		s.logins = &egress.HostLogins{Renewer: egress.CLIRenewer{}}
+		// The CLIs' own logins of this computer: read from their files, and
+		// a Codex login kept in the system keyring shown by Codex itself.
+		s.logins = &egress.HostLogins{
+			Renewer:   egress.CLIRenewer{},
+			Presenter: &egress.CodexPresenter{CA: ca, CertPath: s.certPath, Settings: agent.CodexLoginSettings},
+		}
+	}
+	if s.logins.OnPresent == nil {
+		s.logins.OnPresent = func(err error) {
+			if err != nil {
+				s.log("asked Codex to show the login it keeps in the system keyring, which failed: %v", err)
+				return
+			}
+			s.log("asked Codex to show the login it keeps in the system keyring: it is lent to the containers from memory, and written nowhere")
+		}
 	}
 	if s.logins.OnRenew == nil {
 		s.logins.OnRenew = func(backend string, err error) {
@@ -218,7 +229,24 @@ func (r *Runner) Run(ctx context.Context, env agent.Envelope) agent.Result {
 	}
 	defer box.close()
 	env.Container = box.container
-	return r.Inner.Run(ctx, env)
+	res := r.Inner.Run(ctx, env)
+	// The worktree's git pointers are as they were, or the run is not kept:
+	// the git of this computer is not run on what an agent made of them.
+	if err := box.git.check(); err != nil {
+		r.Sandbox.changedPointer(env.Issue, err)
+		return agent.Result{Status: agent.StatusFailed, Error: err.Error(), Usage: res.Usage}
+	}
+	return res
+}
+
+// changedPointer records that what ran in a container changed where git
+// looks for the worktree's repository.
+func (s *Sandbox) changedPointer(issue int, err error) {
+	s.log("%v", err)
+	guard.Record(s.root, []guard.Verdict{{
+		Result: guard.Block, Class: guard.Security, Stage: guard.StageMonitor,
+		Rule: pointerRule, Reason: err.Error(),
+	}}, issue)
 }
 
 // box is what one run's container needs, and what it made.
@@ -227,6 +255,23 @@ type box struct {
 	session      *egress.Session
 	egress       *container.Egress
 	placeholders string
+	// git is how the container's git sees the worktree, and shields the
+	// folder of the files that cover the worktree's git pointers in it.
+	git     *gitView
+	shields string
+}
+
+// shieldDir is the folder of the box's shields, made when the first is
+// written.
+func (b *box) shieldDir() (string, error) {
+	if b.shields == "" {
+		dir, err := os.MkdirTemp("", "awkit-git-")
+		if err != nil {
+			return "", err
+		}
+		b.shields = dir
+	}
+	return b.shields, nil
 }
 
 func (b *box) close() {
@@ -240,6 +285,9 @@ func (b *box) close() {
 	}
 	if b.placeholders != "" {
 		os.RemoveAll(b.placeholders)
+	}
+	if b.shields != "" {
+		os.RemoveAll(b.shields)
 	}
 }
 
@@ -278,14 +326,13 @@ func (s *Sandbox) open(ctx context.Context, env agent.Envelope) (_ *box, err err
 		}
 		c.Mounts = append(c.Mounts, agent.Mount{Source: volume, Target: container.Cache, Volume: true})
 	}
-	gitMount, gitEnv, err := s.gitOf(ctx, env.Dir)
-	if err != nil {
+	if b.git, err = s.gitOf(ctx, env.Dir, b.shieldDir); err != nil {
 		return nil, err
 	}
-	if gitMount != nil {
-		c.Mounts = append(c.Mounts, *gitMount)
+	if b.git != nil {
+		c.Mounts = append(c.Mounts, b.git.mounts...)
+		c.Env = append(c.Env, b.git.env...)
 	}
-	c.Env = append(c.Env, gitEnv...)
 	switch p.Backend {
 	case agent.ClaudeCode:
 		c.Env = append(c.Env, egress.ClaudePlaceholderEnv())
@@ -294,7 +341,7 @@ func (s *Sandbox) open(ctx context.Context, env agent.Envelope) (_ *box, err err
 			c.Env = append(c.Env, "OPENAI_API_KEY="+egress.Placeholder)
 			break
 		}
-		data, err := s.logins.CodexPlaceholder(time.Now())
+		data, err := s.logins.CodexPlaceholder(ctx, time.Now())
 		if err != nil {
 			return nil, err
 		}
@@ -380,64 +427,4 @@ func (s *Sandbox) hook(env agent.Envelope) egress.HookFunc {
 		guard.Record(s.root, []guard.Verdict{v}, env.Issue)
 		return false, v.Reason + " (" + v.Rule + "). If the task needs it, say so in your answer instead."
 	}
-}
-
-// gitOf is how git in the container sees the worktree: the repository's
-// .git mounted read only (the agent changes neither its settings nor its
-// hooks, and commits nothing: the engine does), the worktree's own git
-// folder in it, and the line-ending settings of the repository, without
-// which a Windows checkout's every line reads as changed.
-func (s *Sandbox) gitOf(ctx context.Context, dir string) (*agent.Mount, []string, error) {
-	dotGit := filepath.Join(dir, ".git")
-	info, err := os.Stat(dotGit)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil, nil
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	common, gitDir := dotGit, containerGit
-	if !info.IsDir() {
-		data, err := os.ReadFile(dotGit)
-		if err != nil {
-			return nil, nil, err
-		}
-		own := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(data)), "gitdir:"))
-		if !filepath.IsAbs(own) {
-			own = filepath.Join(dir, own)
-		}
-		link, err := os.ReadFile(filepath.Join(own, "commondir"))
-		if err != nil {
-			return nil, nil, fmt.Errorf("the worktree's git folder names no repository: %w", err)
-		}
-		common = filepath.Clean(strings.TrimSpace(string(link)))
-		if !filepath.IsAbs(common) {
-			common = filepath.Clean(filepath.Join(own, common))
-		}
-		rel, err := filepath.Rel(common, own)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			return nil, nil, fmt.Errorf("the worktree's git folder %s is not in its repository's %s", own, common)
-		}
-		gitDir = containerGit + "/" + filepath.ToSlash(rel)
-	}
-	settings := []string{"safe.directory=*"}
-	for _, key := range []string{"core.autocrlf", "core.eol"} {
-		if v, err := s.git(ctx, dir, "config", "--get", key); err == nil && strings.TrimSpace(v) != "" {
-			settings = append(settings, key+"="+strings.TrimSpace(v))
-		}
-	}
-	env := []string{"GIT_DIR=" + gitDir, "GIT_WORK_TREE=" + agent.ContainerWork, "GIT_OPTIONAL_LOCKS=0", fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(settings))}
-	for i, kv := range settings {
-		k, v, _ := strings.Cut(kv, "=")
-		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, k), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, v))
-	}
-	return &agent.Mount{Source: common, Target: containerGit, ReadOnly: true}, env, nil
-}
-
-func runGit(ctx context.Context, dir string, args ...string) (string, error) {
-	var out bytes.Buffer
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Stdout, cmd.Stderr = &out, io.Discard
-	err := cmd.Run()
-	return out.String(), err
 }

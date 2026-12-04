@@ -57,6 +57,18 @@ func (h *HostLogins) codexStatus() LoginStatus {
 	}
 	c, err := h.readCodex()
 	s.From = c.Path
+	if err != nil && c.Missing && h.Presenter != nil && h.Presenter.Store() != "" {
+		// Kept where awkit does not read it: Codex shows it when a run
+		// needs it. What it last showed, when it has, says how long it is
+		// good for; nothing is asked of Codex for a status.
+		s.Kind, s.From = "chatgpt", "Codex's own store ("+h.Presenter.Store()+"), which Codex shows awkit when a container needs it"
+		h.mu.Lock()
+		if h.shown != nil {
+			s.Plan, s.Expires = h.shown.Plan, h.shown.Expires
+		}
+		h.mu.Unlock()
+		return s
+	}
 	if err != nil {
 		s.Problem = problem(err)
 		return s

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/container"
 )
 
 // The test binary is also the fake CLI: run with GO_AGENT_FAKE set, it
@@ -42,6 +44,48 @@ func TestMain(m *testing.M) {
 
 func fakeCLI(args []string) int {
 	dir := os.Getenv("GO_AGENT_DIR")
+	// As docker: a container is made (its arguments are kept, in the order
+	// they were made), and what docker says of the last one made is what a
+	// docker that does as it is told would say, or that with GO_AGENT_TAMPER
+	// ("old=>new") changed in it. Neither is one of the script's calls.
+	if len(args) > 0 && args[0] == "create" {
+		if os.Getenv("GO_AGENT_NO_CREATE") != "" {
+			fmt.Fprintln(os.Stderr, "Error: no such image")
+			return 1
+		}
+		n := 0
+		for {
+			if _, err := os.Stat(filepath.Join(dir, fmt.Sprintf("created-%d.json", n))); os.IsNotExist(err) {
+				break
+			}
+			n++
+		}
+		data, _ := json.Marshal(args)
+		_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("created-%d.json", n)), data, 0o644)
+		fmt.Println("0123abcd")
+		return 0
+	}
+	if len(args) > 0 && args[0] == "inspect" {
+		var last []string
+		for n := 0; ; n++ {
+			data, err := os.ReadFile(filepath.Join(dir, fmt.Sprintf("created-%d.json", n)))
+			if err != nil {
+				break
+			}
+			last = nil
+			_ = json.Unmarshal(data, &last)
+		}
+		out, err := container.FakeInspect(last)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if old, new, ok := strings.Cut(os.Getenv("GO_AGENT_TAMPER"), "=>"); ok {
+			out = strings.Replace(out, old, new, 1)
+		}
+		fmt.Print(out)
+		return 0
+	}
 	stdin, _ := io.ReadAll(os.Stdin)
 	cwd, _ := os.Getwd()
 	var env []string
@@ -128,6 +172,24 @@ func fake(t *testing.T, replies ...fakeReply) (*Runner, string) {
 }
 
 // calls are what the fake CLI was asked, in order.
+// created are the arguments of each `docker create` the fake CLI was asked,
+// in order.
+func created(t *testing.T, dir string) [][]string {
+	t.Helper()
+	var out [][]string
+	for n := 0; ; n++ {
+		data, err := os.ReadFile(filepath.Join(dir, "created-"+strconv.Itoa(n)+".json"))
+		if err != nil {
+			return out
+		}
+		var args []string
+		if err := json.Unmarshal(data, &args); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, args)
+	}
+}
+
 func calls(t *testing.T, dir string) []fakeCall {
 	t.Helper()
 	var out []fakeCall

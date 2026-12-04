@@ -51,9 +51,10 @@ func TestPrintInitSummary(t *testing.T) {
 		"backend/, frontend/ the project skeleton, 15 files\n",
 		"  1. Look over .ai/config.yaml\n",
 		"  2. git add -A && git commit -m \"[chore] set up awkit\"\n     a run starts from a clean working tree\n",
-		"  3. awkit doctor\n",
-		"  4. awkit plan \"<what you want built>\"\n",
-		"  5. awkit run\n",
+		"  3. awkit image build\n     builds the image the agents run in (Docker must be running); without Docker, `isolation: host` in .ai/config.yaml runs them on this computer, with no isolation\n",
+		"  4. awkit doctor\n",
+		"  5. awkit plan \"<what you want built>\"\n",
+		"  6. awkit run\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the summary lacks %q:\n%s", want, out)

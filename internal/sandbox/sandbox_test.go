@@ -27,6 +27,10 @@ type fakeDocker struct {
 	built bool
 	fail  map[string]error
 	run   func(ctx context.Context, out io.Writer, args []string) error
+	// created are the arguments of the last container made; what docker
+	// says of it is what was asked, or that with tamper done to it.
+	created []string
+	tamper  func(inspect string) string
 }
 
 func (d *fakeDocker) Run(ctx context.Context, _ io.Reader, out io.Writer, args ...string) error {
@@ -50,6 +54,15 @@ func (d *fakeDocker) Output(_ context.Context, args ...string) (string, error) {
 		return "", err
 	}
 	switch key {
+	case "create":
+		d.created = args
+		return "0123abcd\n", nil
+	case "inspect":
+		out, err := container.FakeInspect(d.created)
+		if err == nil && d.tamper != nil {
+			out = d.tamper(out)
+		}
+		return out, err
 	case "image ls":
 		if d.built {
 			return "sha256:abc\n", nil
@@ -144,27 +157,34 @@ func TestNew(t *testing.T) {
 	}
 }
 
-// git makes a repository with a worktree of it, whose line endings are
-// Windows'.
-func worktree(t *testing.T) (repo, wt string) {
+// git runs git in a folder, and says what it printed.
+func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	repo, wt = filepath.Join(t.TempDir(), "repo"), filepath.Join(t.TempDir(), "wt")
-	run := func(dir string, args ...string) {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
-	os.MkdirAll(repo, 0o755)
-	run(repo, "init", "-q", "-b", "develop")
-	run(repo, "config", "user.email", "t@example.invalid")
-	run(repo, "config", "user.name", "t")
-	run(repo, "config", "core.autocrlf", "true")
-	os.WriteFile(filepath.Join(repo, "a.txt"), []byte("a\n"), 0o644)
-	run(repo, "add", "a.txt")
-	run(repo, "commit", "-q", "-m", "first")
-	run(repo, "worktree", "add", "-q", "-b", "feat/x", wt)
+	return string(out)
+}
+
+// worktree makes the project at root a repository, when it is none yet,
+// whose line endings are Windows', and a worktree of it: as the engine's
+// lanes are. It says the repository (root) and the worktree.
+func worktree(t *testing.T, root string) (repo, wt string) {
+	t.Helper()
+	repo, wt = root, filepath.Join(t.TempDir(), "wt")
+	if _, err := os.Stat(filepath.Join(repo, ".git")); err != nil {
+		git(t, repo, "init", "-q", "-b", "develop")
+		git(t, repo, "config", "user.email", "t@example.invalid")
+		git(t, repo, "config", "user.name", "t")
+		git(t, repo, "config", "core.autocrlf", "true")
+		os.WriteFile(filepath.Join(repo, "a.txt"), []byte("a\n"), 0o644)
+		git(t, repo, "add", "a.txt")
+		git(t, repo, "commit", "-q", "-m", "first")
+	}
+	git(t, repo, "worktree", "add", "-q", "-b", "feat/"+filepath.Base(filepath.Dir(wt)), wt)
 	return repo, wt
 }
 
@@ -210,7 +230,7 @@ func TestRunner_TheReviewer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo, wt := worktree(t)
+	repo, wt := worktree(t, root)
 	inner := &captured{}
 	r := &Runner{Inner: inner, Sandbox: s}
 	res := r.Run(t.Context(), agent.Envelope{Profile: agent.Defaults(agent.Reviewer, agent.Profile{}), Dir: wt, Issue: 7, StateRoot: root})
@@ -260,7 +280,7 @@ func TestRunner_TheReviewer(t *testing.T) {
 
 func TestRunner_CodexsPlaceholders(t *testing.T) {
 	root, cfg := project(t)
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	for _, chatgpt := range []bool{true, false} {
 		s, err := New(t.Context(), Options{Root: root, Cfg: cfg, Docker: &fakeDocker{built: true}, Logins: logins(t, chatgpt)})
 		if err != nil {
@@ -306,7 +326,7 @@ func TestRunner_NoToolsAndFailures(t *testing.T) {
 	}
 	d.fail = map[string]error{"network create": errors.New("boom")}
 	inner = &captured{}
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	res := (&Runner{Inner: inner, Sandbox: s}).Run(t.Context(), agent.Envelope{Profile: agent.Defaults(agent.Reviewer, agent.Profile{}), Dir: wt})
 	if res.Status != agent.StatusFailed || !strings.Contains(res.Error, "container could not be made") || len(inner.envs) != 0 {
 		t.Fatalf("a network not made: %+v", res)
@@ -353,7 +373,7 @@ func TestRunner_TooDeepOnWindows(t *testing.T) {
 	if !strings.Contains(d.said(), "network rm awkit-net-") {
 		t.Fatal("what the run made was left")
 	}
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	if res := (&Runner{Inner: inner, Sandbox: s}).Run(t.Context(), agent.Envelope{Profile: agent.Defaults(agent.Reviewer, agent.Profile{}), Dir: wt, Issue: 7, StateRoot: root}); res.Status != agent.StatusOK {
 		t.Fatalf("a worktree Docker Desktop mounts: %+v", res)
 	}
@@ -406,7 +426,7 @@ func TestRunner_TheSessionAnswersTheHook(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	var answers []string
 	inner := &captured{during: func(agent.Envelope) {
 		port := relayPort(t, d)
@@ -463,31 +483,5 @@ func TestCPULimits(t *testing.T) {
 		if got := cpuLimits(ncpu); !slices.Equal(got, want) {
 			t.Errorf("cpuLimits(%q) = %v, want %v", ncpu, got, want)
 		}
-	}
-}
-
-func TestGitOf(t *testing.T) {
-	s := &Sandbox{git: func(context.Context, string, ...string) (string, error) { return "", errors.New("unset") }}
-	if m, env, err := s.gitOf(t.Context(), t.TempDir()); err != nil || m != nil || env != nil {
-		t.Fatalf("no git: %v %v %v", m, env, err)
-	}
-	repo, _ := worktree(t)
-	m, env, err := s.gitOf(t.Context(), repo)
-	if err != nil || m == nil || filepath.Clean(m.Source) != filepath.Clean(filepath.Join(repo, ".git")) || !slices.Contains(env, "GIT_DIR=/awkit/git") || !slices.Contains(env, "GIT_CONFIG_COUNT=1") {
-		t.Fatalf("a repository's own checkout: %+v %v %v", m, env, err)
-	}
-	broken := t.TempDir()
-	os.WriteFile(filepath.Join(broken, ".git"), []byte("gitdir: "+filepath.Join(t.TempDir(), "nowhere")), 0o644)
-	if _, _, err := s.gitOf(t.Context(), broken); err == nil {
-		t.Fatal("a worktree whose git folder is gone")
-	}
-	// A git folder that is not in the repository it names would be mounted
-	// at a path the container's git cannot find: it is refused.
-	astray, own := t.TempDir(), filepath.Join(t.TempDir(), "own")
-	os.MkdirAll(own, 0o755)
-	os.WriteFile(filepath.Join(own, "commondir"), []byte(filepath.Join(repo, ".git")+"\n"), 0o644)
-	os.WriteFile(filepath.Join(astray, ".git"), []byte("gitdir: "+own+"\n"), 0o644)
-	if _, _, err := s.gitOf(t.Context(), astray); err == nil || !strings.Contains(err.Error(), "is not in its repository") {
-		t.Fatalf("a git folder outside its repository: %v", err)
 	}
 }

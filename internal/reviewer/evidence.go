@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/repo"
 	"github.com/silver2dream/ai-workflow-kit/internal/util"
@@ -913,7 +914,9 @@ func VerifyAssertions(worktreePath string, verifications []CriteriaVerification)
 	// Read all test file contents
 	var allTestContent strings.Builder
 	for _, tf := range testFiles {
-		content, err := os.ReadFile(tf)
+		// Under the worktree: a test file that is a link out of it is
+		// not read as the project's (3.3e).
+		content, err := confined.ReadFile(worktreePath, tf)
 		if err != nil {
 			continue
 		}

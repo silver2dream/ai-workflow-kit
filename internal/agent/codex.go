@@ -93,6 +93,21 @@ func codexCredentialStore() (store, path string, err error) {
 	return store, path, nil
 }
 
+// CodexLoginSettings reads, from the person's Codex configuration, the two
+// settings a codex that reads none of that configuration is told when it is
+// to find the person's login: where the login is kept ("" when the
+// configuration names no place, which is Codex's file) and the Windows
+// sandbox mode ("" when it names none).
+func CodexLoginSettings() (store, windowsSandbox string, err error) {
+	if store, _, err = codexCredentialStore(); err != nil {
+		return "", "", err
+	}
+	if windowsSandbox, _, err = codexWindowsSandbox(); err != nil {
+		return "", "", err
+	}
+	return store, windowsSandbox, nil
+}
+
 // tomlValue finds a string key of a table in a TOML text: under [table], or
 // as table.key at the top. It reads only what that takes.
 func tomlValue(text, table, key string) string {
@@ -241,7 +256,7 @@ func (codexAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	if env.Schema != nil {
 		if env.codexSupports("--output-schema") {
 			path := files.path("schema.json")
-			if err := os.WriteFile(path, compact(env.Schema), 0o644); err != nil {
+			if err := files.write("schema.json", compact(env.Schema)); err != nil {
 				return invocation{}, err
 			}
 			args = append(args, "--output-schema", path)
@@ -288,7 +303,7 @@ type codexEvent struct {
 }
 
 func (codexAdapter) parse(stdout, stderr []byte, files runFiles) (answer, error) {
-	_ = os.WriteFile(files.path("events.jsonl"), stdout, 0o644)
+	_ = files.write("events.jsonl", stdout)
 	var a answer
 	var said []string
 	scanner := bufio.NewScanner(bytes.NewReader(stdout))
@@ -318,7 +333,7 @@ func (codexAdapter) parse(stdout, stderr []byte, files runFiles) (answer, error)
 			said = append(said, strings.TrimSpace(e.Type+": "+msg))
 		}
 	}
-	if last, err := os.ReadFile(files.path("last-message.txt")); err == nil && len(bytes.TrimSpace(last)) > 0 {
+	if last, err := files.read("last-message.txt"); err == nil && len(bytes.TrimSpace(last)) > 0 {
 		a.text = strings.TrimSpace(string(last))
 	}
 	if len(said) > 0 {

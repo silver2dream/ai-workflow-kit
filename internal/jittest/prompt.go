@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 	"github.com/silver2dream/ai-workflow-kit/internal/repo"
 )
 
@@ -146,7 +147,7 @@ func findDotnetTestProjects(workDir string) []string {
 		if !strings.HasSuffix(info.Name(), ".csproj") {
 			return nil
 		}
-		content, readErr := os.ReadFile(path)
+		content, readErr := confined.ReadFile(workDir, path)
 		if readErr != nil || !dotnetTestProject.Match(content) {
 			return nil
 		}

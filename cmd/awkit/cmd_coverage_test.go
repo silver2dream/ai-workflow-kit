@@ -874,8 +874,9 @@ func TestUsage_ListsWhatAPersonRuns(t *testing.T) {
 			t.Errorf("the usage shows %q, which a person does not run", command)
 		}
 	}
-	// The way from nothing to a run, the commit included.
-	for _, step := range []string{"awkit init\n", "git add -A && git commit", "awkit doctor\n", "awkit plan ", "awkit run\n", "awkit help --all"} {
+	// The way from nothing to a run, the commit and the agents' image
+	// included.
+	for _, step := range []string{"awkit init\n", "git add -A && git commit", "awkit image build", "awkit doctor\n", "awkit plan ", "awkit run\n", "awkit help --all"} {
 		if !strings.Contains(output, step) {
 			t.Errorf("the usage lacks %q", step)
 		}

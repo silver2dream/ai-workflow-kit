@@ -18,6 +18,9 @@ type fakeProbe struct {
 	asked    []string
 	unclean  bool
 	noWorker bool
+	// noRuntime: the agents do not run in containers, or docker does not
+	// answer, and the runtime's check has nothing to say.
+	noRuntime bool
 }
 
 func (f *fakeProbe) answer(name string) kickoff.CheckResult {
@@ -44,7 +47,14 @@ func (f *fakeProbe) CheckPermissions() kickoff.CheckResult { return f.answer("Pe
 func (f *fakeProbe) CheckAgents() kickoff.CheckResult      { return f.answer("Agents") }
 func (f *fakeProbe) CheckAgentImage() kickoff.CheckResult  { return f.answer("Agent image") }
 func (f *fakeProbe) CheckAgentLogins() kickoff.CheckResult { return f.answer("Agent logins") }
-func (f *fakeProbe) CheckGitRemote() kickoff.CheckResult   { return f.answer("Git Remote") }
+func (f *fakeProbe) CheckContainerRuntime() kickoff.CheckResult {
+	if f.noRuntime {
+		f.asked = append(f.asked, "Container runtime")
+		return kickoff.CheckResult{}
+	}
+	return f.answer("Container runtime")
+}
+func (f *fakeProbe) CheckGitRemote() kickoff.CheckResult { return f.answer("Git Remote") }
 
 func (f *fakeProbe) CheckCodexCLI() kickoff.CheckResult {
 	f.asked = append(f.asked, "implementer backend")
@@ -90,7 +100,7 @@ func TestSetupChecks_AsksEverything(t *testing.T) {
 	probe := &fakeProbe{}
 	results := Setup(probe)
 
-	want := []string{"gh CLI", "gh Auth", "claude CLI", "Config", "implementer backend", "Repo Paths", "Permissions", "Agents", "Agent image", "Agent logins", "Git Remote", "Integration Branch", "GitHub Repo", "Repo Write Access", "Git Status"}
+	want := []string{"gh CLI", "gh Auth", "claude CLI", "Config", "implementer backend", "Repo Paths", "Permissions", "Agents", "Agent image", "Container runtime", "Agent logins", "Git Remote", "Integration Branch", "GitHub Repo", "Repo Write Access", "Git Status"}
 	if !reflect.DeepEqual(probe.asked, want) {
 		t.Errorf("asked %v\nwant  %v", probe.asked, want)
 	}
@@ -105,6 +115,16 @@ func TestSetupChecks_AsksEverything(t *testing.T) {
 	}
 	if errors, warnings := totals(results); errors != 0 || warnings != 0 {
 		t.Errorf("totals = %d errors, %d warnings", errors, warnings)
+	}
+	if _, said := statusOf(results)["Container runtime"]; !said {
+		t.Error("what runs the containers is not reported")
+	}
+	// Where the agents do not run in containers, the runtime's check has
+	// nothing to say, and no line is made of it.
+	for _, r := range Setup(&fakeProbe{noRuntime: true}) {
+		if r.Name == "" || r.Name == "Container runtime" {
+			t.Errorf("a line for a check that said nothing: %+v", r)
+		}
 	}
 }
 

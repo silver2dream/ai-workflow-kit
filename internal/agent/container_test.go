@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/container"
 )
 
 func TestContainerPath(t *testing.T) {
@@ -37,13 +39,16 @@ func TestContainerized(t *testing.T) {
 		Limits: []string{"--memory", "6g"},
 	}}
 	settings := filepath.Join(run, "try-1", "claude-settings.json")
-	inv := containerized(env, invocation{program: "claude", args: []string{"--print", "--settings", settings}, stdin: "the prompt"}, run, "awkit-agent-p-1-1")
-	if inv.program != dockerProgram || inv.stdin != "the prompt" {
+	asked := invocation{program: "claude", args: []string{"--print", "--settings", settings}, stdin: "the prompt", unenforced: []string{"x"}}
+	spec, command := containerOf(env, asked, run, "awkit-agent-p-1-1")
+	// It is started, once made and checked, with what the CLI is given.
+	inv := started(asked, "awkit-agent-p-1-1")
+	if inv.program != dockerProgram || inv.stdin != "the prompt" || !slices.Equal(inv.args, []string{"start", "--attach", "--interactive", "awkit-agent-p-1-1"}) || !slices.Equal(inv.unenforced, []string{"x"}) {
 		t.Fatalf("invocation %+v", inv)
 	}
-	args := inv.args
+	args := container.CreateArgs(spec, command...)
 	for _, want := range [][]string{
-		{"run", "--rm", "--interactive", "--name", "awkit-agent-p-1-1"},
+		{"create", "--rm", "--interactive", "--name", "awkit-agent-p-1-1"},
 		{"--label", "awkit.project=p"}, {"--label", "awkit.owner=42"},
 		{"--network", "awkit-net-p-1"}, {"--user", "1000:1000"}, {"--cap-drop", "ALL"},
 		{"--security-opt", "no-new-privileges"}, {"--read-only"}, {"--workdir", "/work"}, {"--memory", "6g"},
@@ -63,9 +68,9 @@ func TestContainerized(t *testing.T) {
 		t.Fatal("/tmp is not a tmpfs that runs what tests build")
 	}
 	env.Container.ReadOnly = false
-	inv = containerized(env, invocation{program: "codex"}, run, "n")
-	if !hasSeq(inv.args, []string{"--mount", "type=bind,source=" + work + ",target=/work"}) {
-		t.Fatalf("a role that writes got a read-only worktree: %v", inv.args)
+	spec, command = containerOf(env, invocation{program: "codex"}, run, "n")
+	if args := container.CreateArgs(spec, command...); !hasSeq(args, []string{"--mount", "type=bind,source=" + work + ",target=/work"}) {
+		t.Fatalf("a role that writes got a read-only worktree: %v", args)
 	}
 }
 
@@ -126,11 +131,19 @@ func TestRunner_InAContainer(t *testing.T) {
 	}
 	got := calls(t, dir)
 	if len(got) != 2 {
-		t.Fatalf("%d calls, want the run and its removal", len(got))
+		t.Fatalf("%d calls, want the start of the container and its removal", len(got))
 	}
-	runArgs := got[0].Args
-	if runArgs[0] != "run" || !hasSeq(runArgs, []string{"--name", "awkit-agent-x-1"}) || !hasSeq(runArgs, []string{"awkit-agent:t", "claude", "--print"}) {
-		t.Fatalf("the run: %v", runArgs)
+	// The container is made first, checked, and started only then.
+	made := created(t, dir)
+	if len(made) != 1 {
+		t.Fatalf("%d containers made, want one", len(made))
+	}
+	runArgs := made[0]
+	if runArgs[0] != "create" || !hasSeq(runArgs, []string{"--name", "awkit-agent-x-1"}) || !hasSeq(runArgs, []string{"awkit-agent:t", "claude", "--print"}) {
+		t.Fatalf("the container made: %v", runArgs)
+	}
+	if !slices.Equal(got[0].Args, []string{"start", "--attach", "--interactive", "awkit-agent-x-1"}) {
+		t.Fatalf("the start: %v", got[0].Args)
 	}
 	if !hasSeq(runArgs, []string{"--settings", "/awkit/run/try-1/claude-settings.json"}) {
 		t.Fatalf("the settings are not where the container sees them: %v", runArgs)
@@ -274,7 +287,7 @@ func TestCodex_InAContainerOnWindows(t *testing.T) {
 	if res.Status != StatusOK {
 		t.Fatalf("result %+v", res)
 	}
-	args := strings.Join(calls(t, dir)[0].Args, " ")
+	args := strings.Join(created(t, dir)[0], " ")
 	if strings.Contains(args, "windows.sandbox") || strings.Contains(args, "cli_auth_credentials_store") || !strings.Contains(args, "i codex -a never exec") {
 		t.Fatalf("codex in a container: %s", args)
 	}
@@ -284,5 +297,73 @@ func TestCodex_InAContainerOnWindows(t *testing.T) {
 	}
 	if !slices.ContainsFunc(res.Expanded.Unenforced, func(u string) bool { return strings.Contains(u, "its container holds the commands") }) {
 		t.Fatalf("unenforced: %v", res.Expanded.Unenforced)
+	}
+}
+
+// inAContainer runs the reviewer in a container of the fake docker, and
+// gives its result and the folder the fake kept its calls in.
+func inAContainer(t *testing.T) (Result, string) {
+	t.Helper()
+	r, dir := fake(t, fakeReply{Stdout: claudeJSON(map[string]any{"structured_output": map[string]any{"count": 4}})})
+	self, _ := os.Executable()
+	was := dockerProgram
+	dockerProgram = self
+	t.Cleanup(func() { dockerProgram = was })
+	t.Setenv("GO_AGENT_FAKE", "1")
+	t.Setenv("GO_AGENT_DIR", dir)
+	help := "--output-format --settings --setting-sources --tools --json-schema --strict-mcp-config --no-session-persistence dontAsk"
+	res := r.Run(t.Context(), Envelope{
+		Profile: Defaults(Reviewer, Profile{}), Dir: t.TempDir(), Prompt: "count", Schema: json.RawMessage(countSchema),
+		StateRoot: t.TempDir(), Issue: 12, RunDir: t.TempDir(),
+		Container: &Container{Image: "awkit-agent:t", Network: "net", Name: "awkit-agent-x", ReadOnly: true, Limits: []string{"--memory", "6g"},
+			Facts: Facts{ClaudeHelp: strings.ReplaceAll(help, " ", "\n"), ClaudeVersion: "2.1.332"}},
+	})
+	return res, dir
+}
+
+// A container docker made that is not the one asked for runs nothing: the
+// CLI is not started in it, it is removed, and the run is refused (a person
+// looks at it; trying again would make the same container).
+func TestRunner_AContainerThatIsNotWhatWasAsked(t *testing.T) {
+	for name, tc := range map[string]struct{ tamper, want string }{
+		"a capability more":         {`"CapAdd":null=>"CapAdd":["NET_RAW"]`, "it has the capability NET_RAW, which was not asked for"},
+		"a root it can write":       {`"ReadonlyRootfs":true=>"ReadonlyRootfs":false`, "its root is not read only"},
+		"more memory":               {`"Memory":6442450944=>"Memory":0`, "its limit of memory is 0, not 6442450944"},
+		"the worktree it may write": {`"Destination":"/work","Name":"","RW":false=>"Destination":"/work","Name":"","RW":true`, "its mount at /work is writable, and was asked for read only"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GO_AGENT_TAMPER", tc.tamper)
+			res, dir := inAContainer(t)
+			if res.Status != StatusRefused || !strings.Contains(res.Error, "the container is not the one that was asked for (awkit-agent-x-1), and nothing was started in it") || !strings.Contains(res.Error, tc.want) {
+				t.Fatalf("result %+v", res)
+			}
+			got := calls(t, dir)
+			for _, c := range got {
+				if c.Args[0] == "start" {
+					t.Fatalf("the container was started: %v", got)
+				}
+			}
+			if len(got) == 0 || !slices.Equal(got[0].Args, []string{"rm", "--force", "awkit-agent-x-1"}) {
+				t.Fatalf("the container was not removed: %v", got)
+			}
+		})
+	}
+	// The check is the one of the container's own spec: with nothing
+	// changed, the same run goes through.
+	if res, _ := inAContainer(t); res.Status != StatusOK {
+		t.Fatalf("a container made as asked: %+v", res)
+	}
+}
+
+// A container docker could not make is a failure of the run, to be tried
+// again, and not a refusal.
+func TestRunner_AContainerDockerDidNotMake(t *testing.T) {
+	t.Setenv("GO_AGENT_NO_CREATE", "1")
+	res, dir := inAContainer(t)
+	if res.Status != StatusFailed || !strings.Contains(res.Error, "docker did not make the container awkit-agent-x-1") || !strings.Contains(res.Error, "no such image") {
+		t.Fatalf("result %+v", res)
+	}
+	if got := calls(t, dir); len(got) != 0 {
+		t.Fatalf("docker was asked more: %v", got)
 	}
 }

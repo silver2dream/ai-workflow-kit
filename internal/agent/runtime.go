@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 	"github.com/silver2dream/ai-workflow-kit/internal/util"
@@ -157,6 +158,34 @@ type runFiles struct {
 
 func (f runFiles) path(name string) string { return filepath.Join(f.dir, name) }
 
+// A container writes the run's folder, and an earlier try's can have left a
+// link where this try's files go: what this computer reads and writes there
+// follows no link out of the folder (design.md §5.8, 3.3e).
+
+// base is the folder the try's files may not leave.
+func (f runFiles) base() string {
+	if f.root != "" {
+		return f.root
+	}
+	return f.dir
+}
+
+// make makes the try's folder.
+func (f runFiles) make() error {
+	if f.root == "" {
+		return os.MkdirAll(f.dir, 0o755)
+	}
+	return confined.MkdirAll(f.root, f.dir, 0o755)
+}
+
+// read reads one of the try's files.
+func (f runFiles) read(name string) ([]byte, error) { return confined.ReadFile(f.base(), f.path(name)) }
+
+// write writes one of the try's files.
+func (f runFiles) write(name string, data []byte) error {
+	return confined.WriteFile(f.base(), f.path(name), data, 0o644)
+}
+
 // Runner runs agents.
 type Runner struct {
 	// Writer is the event stream runs are written to; nil writes to the
@@ -253,7 +282,7 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 	for try := 0; try <= p.SchemaRetries; try++ {
 		res.Tries = try + 1
 		files := runFiles{dir: filepath.Join(filesRoot, fmt.Sprintf("try-%d", try+1)), root: filesRoot}
-		if err := os.MkdirAll(files.dir, 0o755); err != nil {
+		if err := files.make(); err != nil {
 			res.Status, res.Error = StatusFailed, err.Error()
 			return res
 		}
@@ -278,7 +307,21 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 			for i, a := range inv.args {
 				res.Expanded.Args[i] = containerPath(filesRoot, a)
 			}
-			inv = containerized(env, inv, filesRoot, container)
+			// The container is made and checked before the CLI starts in
+			// it: one that is not what was asked for runs nothing.
+			spec, command := containerOf(env, inv, filesRoot, container)
+			if err := makeContainer(ctx, spec, command...); err != nil {
+				switch {
+				case ctx.Err() != nil:
+					res.Status, res.Error = StatusFailed, "the run was stopped"
+				case errors.Is(err, containerNotAsAsked):
+					res.Status, res.Error = StatusRefused, err.Error()
+				default:
+					res.Status, res.Error = StatusFailed, err.Error()
+				}
+				return res
+			}
+			inv = started(inv, container)
 		}
 
 		started := r.now()

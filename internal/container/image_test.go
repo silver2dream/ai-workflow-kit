@@ -102,6 +102,10 @@ func TestDockerfile(t *testing.T) {
 		"GOMODCACHE=/cache/go/mod",
 		"NUGET_PACKAGES=/cache/nuget",
 		"UV_CACHE_DIR=/cache/uv",
+		// pip installs into the lane's cache, as a user's packages, and
+		// what it installed is found after the image's own tools.
+		"PYTHONUSERBASE=/cache/python", "PIP_USER=1", "PIP_BREAK_SYSTEM_PACKAGES=1",
+		":/usr/bin:/sbin:/bin:/cache/python/bin\n",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 		"DISABLE_AUTOUPDATER=1",
 		"PATH=/usr/local/go/bin:/usr/local/sbin:",
@@ -115,7 +119,7 @@ func TestDockerfile(t *testing.T) {
 		}
 	}
 	generic := Dockerfile(Toolchains{Node: 22})
-	for _, not := range []string{"golang", "dotnet", "uv", "python3", "libicu", "GOTOOLCHAIN"} {
+	for _, not := range []string{"golang", "dotnet", "uv", "python3", "libicu", "GOTOOLCHAIN", "PYTHONUSERBASE", "PIP_", "/cache/python"} {
 		if strings.Contains(generic, not) {
 			t.Errorf("a generic image has %q:\n%s", not, generic)
 		}

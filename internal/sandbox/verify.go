@@ -60,14 +60,14 @@ func (s *Sandbox) Verify(ctx context.Context, issue int, dir, command string) (o
 		{Source: volume, Target: container.Cache, Volume: true},
 	}
 	env := container.AgentEnv()
-	gitMount, gitEnv, err := s.gitOf(ctx, dir)
+	view, err := s.gitOf(ctx, dir, b.shieldDir)
 	if err != nil {
 		return fail(err)
 	}
-	if gitMount != nil {
-		mounts = append(mounts, *gitMount)
+	if view != nil {
+		mounts = append(mounts, view.mounts...)
+		env = append(env, view.env...)
 	}
-	env = append(env, gitEnv...)
 	if s.goos == "windows" {
 		for _, m := range mounts {
 			if m.Volume {
@@ -79,17 +79,27 @@ func (s *Sandbox) Verify(ctx context.Context, issue int, dir, command string) (o
 		}
 	}
 	name := "awkit-verify-" + dispatch
-	args := container.RunArgs(container.RunSpec{
+	// Made, checked with docker, and only then started: a container that
+	// is not the one asked for runs no command of the project's.
+	if err := container.Make(ctx, s.docker, container.RunSpec{
 		Name: name, Image: s.image, Labels: s.labels(), Network: b.egress.Network,
 		Mounts: mounts, Env: env, Limits: s.limits,
-	}, "sh", "-c", command)
+	}, "sh", "-c", command); err != nil {
+		return fail(err)
+	}
 	var out bytes.Buffer
-	err = s.docker.Run(ctx, nil, &out, args...)
+	err = s.docker.Run(ctx, nil, &out, container.StartArgs(name)...)
 	removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	s.docker.Output(removeCtx, "rm", "--force", name)
 	if err != nil && ctx.Err() != nil {
 		err = errors.Join(ctx.Err(), err)
+	}
+	// The worktree's git pointers are as they were, or the command did not
+	// pass, whatever it said.
+	if changed := view.check(); changed != nil {
+		s.changedPointer(issue, changed)
+		return out.String(), changed
 	}
 	return out.String(), err
 }

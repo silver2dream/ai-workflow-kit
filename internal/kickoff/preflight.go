@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
@@ -475,8 +476,10 @@ var agentImageDocker container.Docker = container.CLI{}
 // CheckAgentImage says where the project's agent image is (design.md §5.8):
 // whether docker answers, and whether the image is built, with what its last
 // build found in it. It starts no container: the workbench asks it every
-// time. It warns, unless the configuration says isolation: container, when
-// no run starts without the image.
+// time. Where the agents run in containers (they do unless the
+// configuration says isolation: host) no run starts without the image, and
+// what is missing is an error that says how to get it and how to run
+// without; with isolation: host it warns.
 func (p *PreflightChecker) CheckAgentImage() CheckResult {
 	const name = "Agent image"
 	warn := func(message string) CheckResult {
@@ -487,12 +490,12 @@ func (p *PreflightChecker) CheckAgentImage() CheckResult {
 	if err != nil {
 		return warn("the configuration cannot be read: " + err.Error())
 	}
-	// With isolation: container no run starts without the image: what is
-	// missing is an error.
+	// In containers no run starts without the image: what is missing is
+	// an error.
 	fail := warn
 	if cfg.InContainers() {
 		fail = func(message string) CheckResult {
-			return CheckResult{Name: name, Passed: false, Message: message + " (isolation: container)"}
+			return CheckResult{Name: name, Passed: false, Message: message + ". Or, " + config.HostHint}
 		}
 	}
 	plan, err := container.PlanOf(root, cfg)
@@ -520,14 +523,59 @@ func (p *PreflightChecker) CheckAgentImage() CheckResult {
 	return CheckResult{Name: name, Passed: true, Message: plan.Image + " is built (" + strings.Join(held, ", ") + ")"}
 }
 
+// CheckContainerRuntime says whether the runc docker runs containers with is
+// older than the releases that fixed the container escapes awkit knows of
+// (design.md §5.8, 3.3e). It never keeps a run from starting: the list of
+// escapes goes out of date, and says when it was last looked at. It says
+// nothing where the agents do not run in containers, or docker does not
+// answer (the agent image's check says that).
+func (p *PreflightChecker) CheckContainerRuntime() CheckResult {
+	const name = "Container runtime"
+	said := func(message string, warning bool) CheckResult {
+		return CheckResult{Name: name, Passed: true, Warning: warning, Message: message}
+	}
+	cfg, err := config.Load(layout.ProjectOf(p.configPath))
+	if err != nil || !cfg.InContainers() {
+		return CheckResult{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	runtime, err := container.RuntimeOf(ctx, agentImageDocker)
+	if err != nil {
+		return CheckResult{}
+	}
+	engine := "Docker " + runtime.Engine
+	if runtime.Runc == "" {
+		return said(engine+" does not say which runc it runs containers with: whether it has the fixes of the known container escapes cannot be told", true)
+	}
+	behind, ok := container.EscapesBehind(runtime.Runc)
+	if !ok {
+		return said(fmt.Sprintf("the version of runc (%q, %s) cannot be read: whether it has the fixes of the known container escapes cannot be told", runtime.Runc, engine), true)
+	}
+	if len(behind) == 0 {
+		return said(fmt.Sprintf("runc %s (%s) has the fixes of the container escapes awkit knows of (as of %s)", runtime.Runc, engine, container.EscapesReviewed), false)
+	}
+	var each []string
+	for _, b := range behind {
+		needs := "no release of its line has the fix"
+		if b.Needs != "" {
+			needs = "fixed in runc " + b.Needs
+		}
+		each = append(each, fmt.Sprintf("%s (%s; %s)", b.CVE, b.What, needs))
+	}
+	return said(fmt.Sprintf("runc %s (%s) is older than the releases that fix %s. Update Docker (the list is as of %s)", runtime.Runc, engine, strings.Join(each, ", and "), container.EscapesReviewed), true)
+}
+
 // agentLogins is where the logins' check reads them; a test gives its own.
-var agentLogins = func() *egress.HostLogins { return &egress.HostLogins{} }
+var agentLogins = func() *egress.HostLogins {
+	return &egress.HostLogins{Presenter: &egress.CodexPresenter{Settings: agent.CodexLoginSettings}}
+}
 
 // CheckAgentLogins says which logins of this computer's agent CLIs the
 // egress proxy would borrow for the backends the project uses (design.md
 // §5.8): Claude Code always (the reviewer and the helpers), Codex when a
-// role is given it. It reads them and renews none. Until container mode
-// runs the agents (task 3.3), it warns at most.
+// role is given it. It reads them and renews none, and asks Codex to show
+// none: it warns at most, and a run says what it could not borrow.
 func (p *PreflightChecker) CheckAgentLogins() CheckResult {
 	const name = "Agent logins"
 	cfg, err := config.Load(layout.ProjectOf(p.configPath))

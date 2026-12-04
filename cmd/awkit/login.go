@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
 )
 
@@ -23,7 +24,10 @@ Claude Code and Codex already have here, and never writes them:
   Claude Code   ANTHROPIC_API_KEY, or its own login (~/.claude/.credentials.json,
                 CLAUDE_CONFIG_DIR, or the macOS keychain)
   Codex         CODEX_API_KEY or OPENAI_API_KEY, or its own login
-                (~/.codex/auth.json, or CODEX_HOME)
+                (~/.codex/auth.json, or CODEX_HOME). A login Codex keeps in
+                the system keyring (cli_auth_credentials_store) is not read:
+                Codex is run once when a container needs it, and shows it to
+                awkit's proxy, which keeps it in memory only
 
 When a subscription's login is about to expire, awkit asks the CLI itself to
 renew it (claude auth status; a tiny codex exec), so your own use of the CLI
@@ -32,7 +36,9 @@ stays signed in. To sign in, use the CLI: claude, then /login; codex login.
 }
 
 // loginHost is where the command reads the logins; a test gives its own.
-var loginHost = func() *egress.HostLogins { return &egress.HostLogins{} }
+var loginHost = func() *egress.HostLogins {
+	return &egress.HostLogins{Presenter: &egress.CodexPresenter{Settings: agent.CodexLoginSettings}}
+}
 
 func cmdLogin(args []string) int {
 	if len(args) > 0 && args[0] != "status" {

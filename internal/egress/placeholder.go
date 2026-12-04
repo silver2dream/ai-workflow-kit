@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -26,8 +27,8 @@ func ClaudePlaceholderEnv() string { return "CLAUDE_CODE_OAUTH_TOKEN=" + Placeho
 // and nothing else of the login: its tokens are no tokens, unsigned and
 // good for a year, so Codex never tries to renew them in the container. The
 // email address and the user are left out.
-func (h *HostLogins) CodexPlaceholder(now time.Time) ([]byte, error) {
-	c, err := h.readCodex()
+func (h *HostLogins) CodexPlaceholder(ctx context.Context, now time.Time) ([]byte, error) {
+	c, err := h.codex(ctx)
 	if err != nil {
 		return nil, err
 	}

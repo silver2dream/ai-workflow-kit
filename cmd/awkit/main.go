@@ -251,7 +251,7 @@ Keep up:
 The first time:
   awkit init
   git add -A && git commit -m "[chore] set up awkit"
-  awkit doctor
+  awkit image build && awkit doctor
   awkit plan "a daily login reward that grows over seven days"
   awkit run
 

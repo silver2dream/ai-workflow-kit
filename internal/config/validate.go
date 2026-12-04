@@ -191,6 +191,15 @@ func (c *Config) Validate() []ValidationError {
 			errors = append(errors, ValidationError{Field: fmt.Sprintf("guardrails.high_risk.paths[%d]", i), Message: err.Error(), Expected: "a path from the project's root, with *, ? and ** only"})
 		}
 	}
+	// What the egress settings add is a host by its name: the proxy looks a
+	// host up as it is written, so a URL or a pattern would match nothing.
+	for key, hosts := range map[string][]string{"sources": c.Guardrails.Egress.Sources, "module_hosts": c.Guardrails.Egress.ModuleHosts} {
+		for i, host := range hosts {
+			if !IsHostName(host) {
+				errors = append(errors, ValidationError{Field: fmt.Sprintf("guardrails.egress.%s[%d]", key, i), Message: fmt.Sprintf("not a host name: %q", host), Expected: "the name of a host, such as packages.example.com (no https://, no port, no path, no *)"})
+			}
+		}
+	}
 	// The claude CLI takes an effort it does not know with a warning and goes
 	// on with its default: a misspelt one would change nothing, unnoticed.
 	if !claudecli.ValidEffort(c.Worker.ClaudeCode.Effort) {

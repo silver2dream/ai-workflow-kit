@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
+	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 )
 
 // GenerateInput provides everything needed for LLM-based test generation.
@@ -89,8 +89,9 @@ func ReadSourceFiles(workDir string, diffContent string) map[string]string {
 	sources := make(map[string]string, len(files))
 
 	for _, f := range files {
-		fullPath := filepath.Join(workDir, f)
-		content, err := os.ReadFile(fullPath)
+		// Under the worktree: a changed file that is a link out of it is
+		// not sent to the model as the project's source (3.3e).
+		content, err := confined.ReadFile(workDir, filepath.FromSlash(f))
 		if err != nil {
 			continue // skip unreadable files
 		}

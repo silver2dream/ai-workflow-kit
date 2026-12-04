@@ -139,6 +139,10 @@ lessons:
   enabled: false
 `
 
+// hostConfig is the same project with its agents on this computer: what a
+// test of the engine's own settings starts, with no docker to ask.
+const hostConfig = reviewConfig + "isolation: host\n"
+
 type reviewFixture struct {
 	t         *testing.T
 	root, wt  string
@@ -302,6 +306,16 @@ func TestReview_ARoundOfReview(t *testing.T) {
 	}
 	if o.TestRun == nil || o.TestRun.Output != f.run.Output {
 		t.Errorf("the evidence is not checked against the engine's run: %+v", o.TestRun)
+	}
+	// On this computer the tests generated from the diff are the
+	// project's to turn on; a step that holds them says why to the review.
+	if o.NoGeneratedTests != "" {
+		t.Errorf("the generated tests are held: %q", o.NoGeneratedTests)
+	}
+	held := newReviewFixture(t)
+	held.step.NoGeneratedTests = "the agents run in containers"
+	if tr := held.review(); tr.To != Merged || len(held.submitted) != 1 || held.submitted[0].NoGeneratedTests != "the agents run in containers" {
+		t.Errorf("a step that holds the generated tests: %+v, submitted %+v", tr, held.submitted)
 	}
 	if !strings.Contains(o.ReviewBody, "#### 1. Score returns a-b") {
 		t.Errorf("review body:\n%s", o.ReviewBody)

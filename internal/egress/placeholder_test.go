@@ -20,7 +20,7 @@ func TestCodexPlaceholder(t *testing.T) {
 	codexFile(t, home, auth)
 	h := hostLogins(home, nil, nil)
 
-	data, err := h.CodexPlaceholder(t0)
+	data, err := h.CodexPlaceholder(t.Context(), t0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,11 +70,11 @@ func TestCodexPlaceholder(t *testing.T) {
 
 func TestCodexPlaceholder_NoChatGPTLogin(t *testing.T) {
 	home := t.TempDir()
-	if _, err := hostLogins(home, nil, nil).CodexPlaceholder(t0); !errors.Is(err, ErrNoLogin) {
+	if _, err := hostLogins(home, nil, nil).CodexPlaceholder(t.Context(), t0); !errors.Is(err, ErrNoLogin) {
 		t.Fatalf("no login: %v", err)
 	}
 	codexFile(t, home, map[string]any{"auth_mode": "apikey", "OPENAI_API_KEY": "sk"})
-	if _, err := hostLogins(home, nil, nil).CodexPlaceholder(t0); !errors.Is(err, ErrNoLogin) {
+	if _, err := hostLogins(home, nil, nil).CodexPlaceholder(t.Context(), t0); !errors.Is(err, ErrNoLogin) {
 		t.Fatalf("an API key: %v", err)
 	}
 }

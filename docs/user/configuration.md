@@ -220,12 +220,14 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 
 ## `guardrails`
 
-你加在內建防護之上的規則。目前只有高風險的部分。
+你加在內建防護之上的規則：哪些改動算高風險，以及容器另外可以連到哪裡。都只能加，拿不掉內建的。
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
 | `high_risk.paths` | 無 | glob 清單，從專案根目錄寫起，寫法與工單的 `paths` 相同（`*`、`?`、`**`）。改到符合的檔案的 PR，合併前要你核可 |
 | `high_risk.delete_threshold` | `20` | 一個 PR 刪掉的檔案超過這個數字，合併前要你核可；`0` 或負數都當作 `20` |
+| `egress.sources` | 無 | 專案自己的套件來源（例如私有的 registry），寫主機名稱，例如 `packages.example.com`。執行者與驗證的容器可以從它讀（`GET`、`HEAD`），不帶登入。不是網址：不要 `https://`、埠、路徑或 `*` |
+| `egress.module_hosts` | 無 | Go 模組還可以來自哪些主機，寫主機名稱，例如 `git.example.com`。常見的主機與專案 `go.sum` 已經列的本來就放行，不用寫 |
 
 **高風險的 PR 要你核可才合併。** 審查通過之後，下面任一種情況的 PR 不會直接進合併佇列，而是停在「等你核可」，issue 上會留言說為什麼：
 
@@ -248,7 +250,9 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 - `container`：每次派工在自己的容器裡跑，掛進去的只有那張工單的工作區；網路只能經過你電腦上的 awkit，只連得到白名單（見[容器能連到哪裡](#容器能連到哪裡)）。要先裝 Docker、`awkit image build`。
 - `host`：在你的電腦上直接跑，靠角色設定與指令檢查擋，沒有檔案與網路的隔離。
 
-目前還沒寫時是 `host`。全部接上之後，預設會改成 `container`；沒有 Docker 的電腦要明寫 `host` 才能開工。
+沒寫就是 `container`。要在自己的電腦上直接跑，寫 `isolation: host`；這樣每次 `awkit run` 開始都會提醒一次：代理碰得到你的檔案與網路。
+
+從舊版升級上來、設定檔沒寫這個鍵的專案，也變成 `container`：第一次開工前要有 Docker、跑過 `awkit image build`，否則 `awkit run` 不開工，並說缺什麼、以及怎麼改回 `host`。`AWKIT_ENGINE=principal`（舊的做法，下一版移除）不受這個鍵影響，一直在你的電腦上跑。
 
 **容器模式下，每一步都在容器裡：**
 
@@ -260,11 +264,20 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 
 主機模式是同樣的步驟，只是都在你的電腦上跑（見 [`worker`](#worker) 的「`awkit run` 怎麼寫一張工單」）。
 
-**驗證容器。** 相依的安裝與測試在「驗證容器」裡跑：只連得到你專案語言的套件來源，沒有任何登入。每張工單有自己的快取（Docker volume `awkit-cache-…`），寫程式的容器與驗證容器共用，下載過的模組與建置結果留著給下一次用，工單結束就刪。寫與測都在同一種 Linux 環境裡，工作目錄裡裝的相依（`node_modules`、`.venv`）也是。目前已知的限制：Python 專案用系統的 `pip install`（沒有 `.venv`）裝的相依，容器裡裝不上；請在 `verify.setup` 建 `.venv`（例如 `uv sync`）。
+**驗證容器。** 相依的安裝與測試在「驗證容器」裡跑：只連得到你專案語言的套件來源，沒有任何登入。每張工單有自己的快取（Docker volume `awkit-cache-…`），寫程式的容器與驗證容器共用，下載過的模組與建置結果留著給下一次用，工單結束就刪。寫與測都在同一種 Linux 環境裡，工作目錄裡裝的相依（`node_modules`、`.venv`）也是。Python 專案直接 `pip install -r requirements.txt` 也可以：裝的套件放在這張工單的快取裡（`/cache/python`），它帶的指令也找得到。
+
+**容器裡的東西出不來。** 代理寫的是它的工作區，awkit 在你的電腦上處理這個工作區時，不會被裡面的東西帶著走：
+
+- **連結**：工作區裡指到工作區外面的符號連結，awkit 不跟著讀。這次改動新增了這種連結（絕對路徑，或 `..` 走出去），改動不交出去，退回重做並說是哪一個。
+- **另一個 git repository**：代理在工作區裡 `git init` 或 `git clone` 出來的資料夾，不交出去（git 會把它當成 submodule），退回重做。專案本來就有的 submodule 不受影響。
+- **git hook**：容器模式下，awkit 在你的電腦上做的 commit 與 push **不跑專案的 git hook**（`core.hooksPath`、husky、pre-commit、`.git/hooks`）。hook 執行的是工作區裡的檔案，那是代理寫的。該擋的事放在 `verify` 的指令與 CI。主機模式照舊會跑。
+- **工作區的 `.git`**：容器裡改不到它。
+
+已知的限制：用 Git LFS 的專案，LFS 物件是靠 `pre-push` hook 上傳的，容器模式下不會上傳；這種專案目前請用 `isolation: host`。
 
 `codex.full_auto`、`claude_code.max_turns`、`claude_code.dangerously_skip_permissions` 在 `awkit run` 不適用（兩種模式都是）：執行者能做什麼由它的角色與指令檢查決定。
 
-寫了 `container`，而 Docker 沒開或映像還沒建，`awkit run` 不會開工；`awkit doctor` 的「Agent image」會說怎麼補。Windows 上的 Docker Desktop 掛不了磁碟下超過 16 層的資料夾，所以專案資料夾最多只能在磁碟下 14 層（例如 `D:\projects\my-app` 是 2 層）；太深時 `awkit run` 會說要移到哪裡。容器裡的代理用的是你電腦上 Claude Code 與 Codex 現在的登入，由 awkit 代填，登入本身不會放進容器（`awkit login status` 看得到借用的是哪個）。
+容器模式下 Docker 沒開、或映像還沒建，`awkit run` 不會開工，並說缺什麼；`awkit doctor` 的「Agent image」也會說怎麼補，「Container runtime」會說 Docker 的 runc 是不是比已知容器逃逸漏洞的修正版本舊。你電腦上的 git 要 2.31 以上。Windows 上的 Docker Desktop 掛不了磁碟下超過 16 層的資料夾，所以專案資料夾最多只能在磁碟下 14 層（例如 `D:\projects\my-app` 是 2 層）；太深時 `awkit run` 會說要移到哪裡。容器裡的代理用的是你電腦上 Claude Code 與 Codex 現在的登入，由 awkit 代填，登入本身不會放進容器（`awkit login status` 看得到借用的是哪個）。Codex 把登入存在系統 keyring 的電腦（`cli_auth_credentials_store = "keyring"`）也可以：awkit 不去讀 keyring，而是在需要時啟動一次你電腦上的 Codex，請它把登入出示給 awkit，那一次請求不會送到 OpenAI、不花額度，登入只記在記憶體裡。
 
 ## `review`
 
@@ -276,7 +289,7 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 | `human_feedback` | `true` | 有寫入權限的人在 pull request 上留下、還沒解決的審查意見，會擋住合併並把票退回給執行者；合併之後才留下的意見會在下一次派工前被讀進來，變成教訓。合併本身不等人 |
 | `multi_model` | `false` | 除了主要的審查者，再請其他模型各看一次，分數合併：主要審查者占 0.7，其餘平分 0.3；任何一位回報 `[ERROR]` 等級的問題時，最後分數不超過 6 |
 | `secondary_reviewers` | 一位著重架構的 `opus` | `multi_model` 打開時的其他審查者。每一項有 `model`、`focus_area`（例如 `architecture`、`security`），以及只用來顯示的 `backend` |
-| `jittest.enabled` | `false` | 審查時依 diff 產生測試、跑一次、然後丟掉 |
+| `jittest.enabled` | `false` | 審查時依 diff 產生測試、跑一次、然後丟掉。它在你的電腦上產生與執行，所以只在 `isolation: host` 時有作用；容器模式下不跑，`awkit run` 開始時會說。專案自己的測試不受影響 |
 | `jittest.max_tests` | `5` | 最多產生幾個測試 |
 | `jittest.timeout_seconds` | `120` | 產生與執行的時間上限 |
 | `jittest.failure_policy` | `warn` | `warn`：失敗的測試寫進審查留言。`block`：失敗的測試讓審查不通過 |

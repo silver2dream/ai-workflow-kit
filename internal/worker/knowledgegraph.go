@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 )
 
 // knowledgeGraphRelPath is where Understand-Anything (and compatible tools)
@@ -47,17 +49,14 @@ func loadKnowledgeGraphContext(stateRoot string, issueID int, ticket string, wor
 	}
 
 	// Prefer the worktree copy (matches the branch being worked on), then
-	// fall back to the repo root copy.
-	candidates := []string{
-		filepath.Join(stateRoot, ".worktrees", fmt.Sprintf("issue-%d", issueID), knowledgeGraphRelPath),
-		filepath.Join(stateRoot, knowledgeGraphRelPath),
-	}
-	var data []byte
-	for _, p := range candidates {
-		if b, err := os.ReadFile(p); err == nil {
-			data = b
-			break
-		}
+	// fall back to the repo root copy. The worktree's copy is read under
+	// the worktree: an agent that made it a link has no file of this
+	// computer read into the next prompt
+	// (design.md §5.8, 3.3e).
+	worktree := filepath.Join(stateRoot, ".worktrees", fmt.Sprintf("issue-%d", issueID))
+	data, err := confined.ReadFile(worktree, knowledgeGraphRelPath)
+	if err != nil {
+		data, _ = os.ReadFile(filepath.Join(stateRoot, knowledgeGraphRelPath))
 	}
 	if len(data) == 0 {
 		return ""

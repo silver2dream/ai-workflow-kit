@@ -14,6 +14,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/hostgit"
 	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
 )
@@ -133,6 +134,18 @@ type Engine struct {
 // own.
 var newSandbox = sandbox.New
 
+// hardenGit holds the git this process starts to the settings of container
+// mode (no hooks, no file-system monitor, no look into submodules): what
+// the engine's git does in a worktree an agent wrote runs nothing the agent
+// wrote (design.md §5.8, 3.3e). A test leaves its own process as it is.
+var hardenGit = hostgit.Harden
+
+// containerModeError is the error of a run whose agents are to run in
+// containers and cannot: what is missing, and the way to run without them.
+func containerModeError(err error) error {
+	return fmt.Errorf("the agents run in containers, which cannot start: %w. Or, %s", err, config.HostHint)
+}
+
 // Close closes the engine's journal, and the files of its agents'
 // containers' proxy.
 func (e *Engine) Close() error {
@@ -188,13 +201,18 @@ func New(opts Options) (*Engine, error) {
 		// (design.md §5.8); the image must be built and docker answer, or
 		// the run does not start.
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		if err = hardenGit(ctx); err != nil {
+			cancel()
+			journal.Close()
+			return nil, containerModeError(err)
+		}
 		box, err = newSandbox(ctx, sandbox.Options{Root: opts.Root, Cfg: cfg, Log: func(format string, args ...any) {
 			fmt.Fprintf(log, "[engine] "+format+"\n", args...)
 		}})
 		cancel()
 		if err != nil {
 			journal.Close()
-			return nil, fmt.Errorf("isolation is container: %w", err)
+			return nil, containerModeError(err)
 		}
 		runner = &sandbox.Runner{Inner: agent.NewRunner(), Sandbox: box}
 		// The cache volumes of lanes that ended while no engine was there
@@ -211,6 +229,9 @@ func New(opts Options) (*Engine, error) {
 			fmt.Fprintf(log, "[engine] removed %d cache volume(s) of lanes that ended\n", len(swept))
 		}
 		fmt.Fprintf(log, "[engine] the implementer, the reviewer, the resolver and the engine's tests run in containers of %s\n", box.Image())
+	} else {
+		// Said at every start: what the project chose, and what it gave up.
+		fmt.Fprintln(log, "[engine] "+config.HostReminder)
 	}
 	// The engine's implementer writes the tickets (design.md §5.8, 3.3c and
 	// 3.3d), as agents.implementer sets it and within the times of git and
@@ -225,6 +246,13 @@ func New(opts Options) (*Engine, error) {
 		// in the lane's verify container.
 		review.test, merge.test = containerTests(box), containerTests(box)
 		implement.Verify = containerVerify(box)
+		// The tests generated from a diff (review.jittest) are generated
+		// and run on this computer: not where the agents are in containers.
+		// A tester of its own, in a container, is the task after 3.3e.
+		review.NoGeneratedTests = config.NoGeneratedTests
+		if cfg.Review.JiTTest.IsEnabled() {
+			fmt.Fprintln(log, "[engine] review.jittest is on, and its tests are not run: "+config.NoGeneratedTests)
+		}
 	}
 	e := &Engine{
 		Root: opts.Root, Journal: journal,

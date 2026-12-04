@@ -48,7 +48,7 @@ func TestVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	var model, modules int
 	d.run = func(_ context.Context, out io.Writer, args []string) error {
 		port := relayPort(t, d)
@@ -63,9 +63,10 @@ func TestVerify(t *testing.T) {
 	if model != http.StatusForbidden || modules != http.StatusOK {
 		t.Errorf("the verify container's proxy answered %d to a model API and %d to the Go modules", model, modules)
 	}
+	// The container is made, checked with docker, and started only then.
 	var run []string
 	for _, c := range d.calls {
-		if c[0] == "run" && slices.Contains(c, "sh") {
+		if c[0] == "create" && slices.Contains(c, "sh") {
 			run = c
 		}
 	}
@@ -94,8 +95,25 @@ func TestVerify(t *testing.T) {
 			t.Errorf("the verify lacks %q:\n%s", step, said)
 		}
 	}
-	if strings.Index(said, "rm --force awkit-verify-") < strings.Index(said, "sh -c") {
-		t.Error("the container was removed before it ran")
+	made, asked, started, removed := strings.Index(said, "create --rm"), strings.Index(said, "inspect --type container awkit-verify-"), strings.Index(said, "start --attach --interactive awkit-verify-"), strings.Index(said, "rm --force awkit-verify-")
+	if made < 0 || !(made < asked && asked < started && started < removed) {
+		t.Errorf("the container was not made, checked, started and removed in that order (%d, %d, %d, %d):\n%s", made, asked, started, removed, said)
+	}
+
+	// A container that is not the one asked for runs no command: it is
+	// removed, and the verify says in what it was not.
+	d.calls = nil
+	d.tamper = func(inspect string) string {
+		return strings.Replace(inspect, `"NetworkMode":"awkit-net-`, `"NetworkMode":"bridge-`, 1)
+	}
+	ran := false
+	d.run = func(context.Context, io.Writer, []string) error { ran = true; return nil }
+	_, err = s.Verify(t.Context(), 7, wt, "go test -v ./...")
+	if err == nil || !strings.Contains(err.Error(), "the verify container could not be made: the container is not the one that was asked for") || !strings.Contains(err.Error(), "its network is") {
+		t.Fatalf("a verify container on another network: %v", err)
+	}
+	if ran || strings.Contains(d.said(), "start --attach") || !strings.Contains(d.said(), "rm --force awkit-verify-") {
+		t.Errorf("the container was started, or not removed:\n%s", d.said())
 	}
 }
 
@@ -109,7 +127,7 @@ func TestVerify_FailuresAndTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	d.run = func(_ context.Context, out io.Writer, args []string) error {
 		io.WriteString(out, "--- FAIL: TestScore\nFAIL\n")
 		return errors.New("exit status 1")
@@ -166,7 +184,7 @@ func TestRunner_TheLanesCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, wt := worktree(t)
+	_, wt := worktree(t, root)
 	cacheOf := func(role agent.Role, backend string) *agent.Mount {
 		inner := &captured{}
 		res := (&Runner{Inner: inner, Sandbox: s}).Run(t.Context(), agent.Envelope{Profile: agent.Defaults(role, agent.Profile{Backend: backend}), Dir: wt, Issue: 9, StateRoot: root})

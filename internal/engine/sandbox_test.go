@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
 	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
@@ -26,6 +27,9 @@ type boxDocker struct {
 	volumes string
 	// block holds a run until its time is up.
 	block bool
+	// created are the arguments of the last container made: what docker
+	// says of it is what was asked.
+	created []string
 }
 
 func (d *boxDocker) said() string {
@@ -49,8 +53,14 @@ func (d *boxDocker) Run(ctx context.Context, _ io.Reader, _ io.Writer, args ...s
 func (d *boxDocker) Output(_ context.Context, args ...string) (string, error) {
 	d.mu.Lock()
 	d.calls = append(d.calls, strings.Join(args, " "))
+	if args[0] == "create" {
+		d.created = args
+	}
+	created := d.created
 	d.mu.Unlock()
 	switch {
+	case args[0] == "inspect":
+		return container.FakeInspect(created)
 	case len(args) > 1 && args[0] == "volume" && args[1] == "ls":
 		return d.volumes, nil
 	case args[0] == "image":
@@ -63,12 +73,28 @@ func (d *boxDocker) Output(_ context.Context, args ...string) (string, error) {
 	return "", nil
 }
 
+// gitSettings stands in for the settings the engine gives this process's
+// git in container mode, which a test's process is left without, and counts
+// how often they were given.
+func gitSettings(t *testing.T) *int {
+	t.Helper()
+	was := hardenGit
+	t.Cleanup(func() { hardenGit = was })
+	n := new(int)
+	hardenGit = func(context.Context) error {
+		*n++
+		return nil
+	}
+	return n
+}
+
 // With isolation: container the reviewer and the resolver run in
 // containers, and a run does not start without the image.
 func TestNew_InContainers(t *testing.T) {
 	t.Setenv(egress.DirEnv, filepath.Join(t.TempDir(), "egress"))
 	was := newSandbox
 	t.Cleanup(func() { newSandbox = was })
+	hardened := gitSettings(t)
 	root := t.TempDir()
 	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"isolation: container\n")
 	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644)
@@ -76,8 +102,38 @@ func TestNew_InContainers(t *testing.T) {
 	newSandbox = func(context.Context, sandbox.Options) (*sandbox.Sandbox, error) {
 		return nil, errors.New("the agent image awkit-agent:x is not built: awkit image build builds it")
 	}
-	if _, err := New(Options{Root: root}); err == nil || !strings.Contains(err.Error(), "isolation is container") || !strings.Contains(err.Error(), "awkit image build") {
+	if _, err := New(Options{Root: root}); err == nil || !strings.Contains(err.Error(), "the agents run in containers, which cannot start") || !strings.Contains(err.Error(), "awkit image build") || !strings.Contains(err.Error(), "set `isolation: host` in .ai/config.yaml") {
 		t.Fatalf("no image: %v", err)
+	}
+	// The git of this computer is held to container mode's settings before
+	// anything is run, or the run does not start: a git that takes none
+	// would run a project's hooks on what an agent wrote.
+	if *hardened != 1 {
+		t.Fatalf("git was given its settings %d times before the sandbox was made", *hardened)
+	}
+	hardenGit = func(context.Context) error {
+		return errors.New("git on this computer does not take the settings awkit gives it for container mode")
+	}
+	made := false
+	newSandbox = func(context.Context, sandbox.Options) (*sandbox.Sandbox, error) {
+		made = true
+		return nil, errors.New("unreached")
+	}
+	if _, err := New(Options{Root: root}); err == nil || !strings.Contains(err.Error(), "the agents run in containers, which cannot start: git on this computer does not take the settings") || made {
+		t.Fatalf("a git that takes no settings: %v (sandbox made: %v)", err, made)
+	}
+	hardened = gitSettings(t)
+	// On this computer, the project's git runs as the project set it.
+	plain := t.TempDir()
+	writeFile(t, plain+"/.ai/config.yaml", reviewConfig+"isolation: host\n")
+	os.WriteFile(filepath.Join(plain, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644)
+	if onHost, err := New(Options{Root: plain}); err != nil {
+		t.Fatal(err)
+	} else {
+		onHost.Close()
+	}
+	if *hardened != 0 {
+		t.Fatal("git was given container mode's settings in host mode")
 	}
 
 	newSandbox = func(ctx context.Context, o sandbox.Options) (*sandbox.Sandbox, error) {
@@ -113,8 +169,10 @@ func TestNew_InContainers(t *testing.T) {
 		o.Docker = d
 		return sandbox.New(ctx, o)
 	}
+	// A configuration that says nothing of it has them run in containers
+	// too: on this computer they run only where it says so (3.3e).
 	other := t.TempDir()
-	writeFile(t, other+"/.ai/config.yaml", reviewConfig+"isolation: container\n")
+	writeFile(t, other+"/.ai/config.yaml", reviewConfig)
 	os.WriteFile(filepath.Join(other, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644)
 	e2, err := New(Options{Root: other})
 	if err != nil {
@@ -154,14 +212,36 @@ func TestNew_InContainers(t *testing.T) {
 	d.block = false
 	d.mu.Unlock()
 
+	// The tests generated from a diff are generated and run on this
+	// computer: in container mode the review is told not to run them, and
+	// a project that turned them on is told at the start.
+	if e2.made.review.NoGeneratedTests != config.NoGeneratedTests || strings.Contains(log.String(), "review.jittest is on") {
+		t.Errorf("the generated tests in container mode: %q; log: %s", e2.made.review.NoGeneratedTests, log.String())
+	}
+	generated := t.TempDir()
+	writeFile(t, generated+"/.ai/config.yaml", strings.Replace(reviewConfig, "  human_feedback: false\n", "  human_feedback: false\n  jittest: {enabled: true}\n", 1))
+	os.WriteFile(filepath.Join(generated, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644)
+	var said strings.Builder
+	e3, err := New(Options{Root: generated, Log: &said})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e3.Close()
+	if !strings.Contains(said.String(), "[engine] review.jittest is on, and its tests are not run: they are generated and run on this computer") {
+		t.Errorf("a project with generated tests on is not told: %s", said.String())
+	}
+
 	// Without it, they run on this computer.
 	host := t.TempDir()
-	writeFile(t, host+"/.ai/config.yaml", reviewConfig)
+	writeFile(t, host+"/.ai/config.yaml", hostConfig)
 	e, err = New(Options{Root: host})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer e.Journal.Close()
+	if e.made.review.NoGeneratedTests != "" {
+		t.Errorf("the generated tests of a host project are held: %q", e.made.review.NoGeneratedTests)
+	}
 	if _, ok := e.made.review.Agents.(*agent.Runner); !ok {
 		t.Errorf("the reviewer of a host project: %T", e.made.review.Agents)
 	}
@@ -179,6 +259,7 @@ func TestCaches_OfLanesThatEnd(t *testing.T) {
 	t.Setenv(egress.DirEnv, filepath.Join(t.TempDir(), "egress"))
 	was := newSandbox
 	t.Cleanup(func() { newSandbox = was })
+	gitSettings(t)
 	root := t.TempDir()
 	writeFile(t, root+"/.ai/config.yaml", reviewConfig+"isolation: container"+string(rune(10)))
 	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x"+string(rune(10))+string(rune(10))+"go 1.27"+string(rune(10))), 0o644)

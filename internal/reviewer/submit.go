@@ -58,6 +58,12 @@ type SubmitReviewOptions struct {
 	// Diff is the pull request's diff, when the caller has read it; "" reads
 	// it where it is needed.
 	Diff string
+	// NoGeneratedTests, when set, is why the tests generated from the diff
+	// (review.jittest) are not run, though the configuration turns them on:
+	// they are generated and run on this computer, which a run whose agents
+	// are in containers does not do with what an agent wrote (design.md
+	// §5.8, 3.3e).
+	NoGeneratedTests string
 
 	// headSHA is the commit checked out in the worktree when the review
 	// started: the version this review judges. SubmitReview fills it in
@@ -829,6 +835,10 @@ func runJiTTestIfEnabled(ctx context.Context, opts SubmitReviewOptions) *jittest
 	}
 	jitCfg := cfg.Review.JiTTest
 	if !jitCfg.IsEnabled() {
+		return nil
+	}
+	if opts.NoGeneratedTests != "" {
+		fmt.Printf("[REVIEW] JiT tests are not run: %s\n", opts.NoGeneratedTests)
 		return nil
 	}
 

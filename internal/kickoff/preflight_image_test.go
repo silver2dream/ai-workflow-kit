@@ -44,14 +44,16 @@ func (d *imageDocker) Output(_ context.Context, args ...string) (string, error) 
 }
 
 // The agent image's check: docker that does not answer, an image not built,
-// and one built, with what its build found; a warning at most, and no
-// container started.
+// and one built, with what its build found, and no container started. Where
+// the agents run on this computer (isolation: host) it warns at most; where
+// they run in containers, which is where they run unless the configuration
+// says host, a missing image or docker is an error that says both ways out.
 func TestCheckAgentImage(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".ai"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(layout.Config(root), []byte("version: \"1.0\"\nproject: {name: x, type: single-repo}\nrepos:\n  - {name: root, path: ./, type: root, language: go}\ngit: {integration_branch: develop}\n"), 0o644); err != nil {
+	if err := os.WriteFile(layout.Config(root), []byte("version: \"1.0\"\nproject: {name: x, type: single-repo}\nrepos:\n  - {name: root, path: ./, type: root, language: go}\ngit: {integration_branch: develop}\nisolation: host\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644); err != nil {
@@ -97,22 +99,26 @@ func TestCheckAgentImage(t *testing.T) {
 		t.Error("a container was started")
 	}
 
-	// With isolation: container, a missing image or docker is an error: no
-	// run starts without them.
+	// In containers, which is where the agents run when the configuration
+	// says so and when it says nothing, a missing image or docker is an
+	// error: no run starts without them. It says how to get them, and how
+	// to run without.
 	cfgText, _ := os.ReadFile(layout.Config(root))
-	if err := os.WriteFile(layout.Config(root), append(cfgText, []byte("isolation: container\n")...), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	d.images = map[string]bool{}
-	if r := check(); r.Passed || r.Warning || !strings.Contains(r.Message, "(isolation: container)") {
-		t.Errorf("not built, in container mode: %+v", r)
-	}
-	d.down = true
-	if r := check(); r.Passed || !strings.Contains(r.Message, "docker does not answer") {
-		t.Errorf("no docker, in container mode: %+v", r)
-	}
-	d.down, d.images[plan.Image] = false, true
-	if r := check(); !r.Passed {
-		t.Errorf("built, in container mode: %+v", r)
+	for name, isolation := range map[string]string{"nothing said": "", "container": "isolation: container\n"} {
+		if err := os.WriteFile(layout.Config(root), []byte(strings.Replace(string(cfgText), "isolation: host\n", isolation, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		d.down, d.images = false, map[string]bool{}
+		if r := check(); r.Passed || r.Warning || !strings.Contains(r.Message, "awkit image build builds it") || !strings.Contains(r.Message, "Or, to run the agents on this computer instead") || !strings.Contains(r.Message, "set `isolation: host` in .ai/config.yaml") {
+			t.Errorf("%s: not built: %+v", name, r)
+		}
+		d.down = true
+		if r := check(); r.Passed || !strings.Contains(r.Message, "docker does not answer") || !strings.Contains(r.Message, "set `isolation: host`") {
+			t.Errorf("%s: no docker: %+v", name, r)
+		}
+		d.down, d.images[plan.Image] = false, true
+		if r := check(); !r.Passed || strings.Contains(r.Message, "isolation: host") {
+			t.Errorf("%s: built: %+v", name, r)
+		}
 	}
 }
