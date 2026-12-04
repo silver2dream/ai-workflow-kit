@@ -410,6 +410,8 @@
     - `awkit init` 與 `awkit help` 的步驟加上 `awkit image build`
     - 補上兩個 3.3e 前幾個 commit 漏改的測試替身（engine 的假 docker 不回答 `inspect`、工作台的假 doctor 少一個方法）
     - 沒排的：submodule 自己 repo 裡的連結不檢查；submodule 裡再包 submodule 的指標沒有遮蓋；`internal/gitlock` 仍直接讀 `.git` 指標（靠上面三道保護）
+    - 實測到的原有限制：Windows 主機上，容器建的符號連結主機讀不到（不外洩），主機的 `git add` 也因此失敗，要提交符號連結的工單在 Windows 的容器模式做不了
+    - 實跑（2026-12-04，測試專案拿掉 `isolation`、Codex 的登入在 keyring）：票 #62 → PR #63 合併，全程在容器裡，Codex 的登入由它自己出示一次；登入檔前後沒變
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

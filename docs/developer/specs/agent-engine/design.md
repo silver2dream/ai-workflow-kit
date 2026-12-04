@@ -1163,6 +1163,12 @@
   - `.git` 遮蓋：容器裡 `rm`、`mv`、覆寫、`ln -sf`、換檔、`chmod` 全部被拒，主機上的指標沒變，容器裡的 git 照常讀得到 worktree。
   - 容器建的連結（絕對路徑、`..`、指到資料夾）：主機上經 `internal/confined` 都讀不到 worktree 外面的內容。
   - 設定鍵：`guardrails.egress.sources: [example.com]` 之後，驗證容器 GET `example.com` 得到 200、POST 被擋（只能讀）、沒加的 `example.org` 被擋。
+- 完整實跑（使用者同意；測試專案 `awk-engine-test` 的設定檔拿掉 `isolation`，就是預設的容器模式；主機上的 Codex 0.172，登入在 keyring；映像 `awkit-agent:c01a8997d18e`）：票 #62 → PR #63，從派工到合併不到三分鐘。
+  - 開工時 engine 說執行者、審查者、解衝突者與測試都在容器裡。
+  - 第一次需要 Codex 的登入時，主機上的 Codex 出示了一次（帶著那一次的通關碼連到擷取 proxy；這是「proxy 位址裡的通關碼」第一次用真的 Codex 驗到）。之後容器裡的 Codex 每個請求都由 proxy 代填（事件 `login=chatgpt login_put=1`）。
+  - 審查者（Claude Code）在容器裡；驗證容器跑了 262 個測試；審查 9 分，合併。
+  - 前後比對：Claude 的 credentials、Codex 的加密登入檔與設定檔的 sha256 都沒變，前後都沒有 `auth.json`，`codex login status` 仍是已登入；沒有留下 codex 行程、容器、網路或快取 volume。
+  - 這次沒有驗到的：登入快過期或被拒時的重新出示（權杖還沒到期），只有單元測試。
 
 ### 5.9 指令通道
 
