@@ -113,12 +113,12 @@ func TestCollectTickets_Stages(t *testing.T) {
 		why[ticket.Number] = ticket.Why
 	}
 	for number, want := range map[int]string{
-		9:  "its Worker failed on every attempt",
+		9:  "its implementer failed on every attempt",
 		14: "marked needs-human-review",
 		23: "its awk-ticket block cannot be read",
 		12: "waits for the review",
 		11: "reviewed again",
-		13: "a Worker is on it",
+		13: "its implementer is on it",
 		10: "conflicts with the branch it goes to",
 		8:  "is behind the branch it goes to",
 		21: "waits for #16",

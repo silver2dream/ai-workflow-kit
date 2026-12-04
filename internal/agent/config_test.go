@@ -15,16 +15,15 @@ import (
 // page reads the same cases, so that the defaults it shows are the ones the
 // engine gives.
 type defaultsCase struct {
-	Name   string `json:"name"`
-	Worker struct {
-		Backend string `json:"backend"`
-		Model   string `json:"model"`
-		Effort  string `json:"effort"`
-	} `json:"worker"`
-	ReviewerSet *shown `json:"reviewer_set"`
-	ResolverSet *shown `json:"resolver_set"`
-	Reviewer    shown  `json:"reviewer"`
-	Resolver    shown  `json:"resolver"`
+	Name string `json:"name"`
+	// What the file sets of each role (agents.implementer, agents.reviewer,
+	// agents.resolver), and what the role then runs with.
+	ImplementerSet *shown `json:"implementer_set"`
+	ReviewerSet    *shown `json:"reviewer_set"`
+	ResolverSet    *shown `json:"resolver_set"`
+	Implementer    shown  `json:"implementer"`
+	Reviewer       shown  `json:"reviewer"`
+	Resolver       shown  `json:"resolver"`
 }
 
 // shown is a role's settings: as a case sets them, or as it gets them.
@@ -45,15 +44,9 @@ func (s shown) role() config.AgentRole {
 func configOf(t *testing.T, c defaultsCase) *config.Config {
 	t.Helper()
 	var b strings.Builder
-	b.WriteString("version: \"1.0\"\nproject: {name: p, type: single-repo}\nrepos: [{name: root, path: ./, type: root}]\ngit: {integration_branch: develop, release_branch: main}\n")
-	if c.Worker.Backend != "" || c.Worker.Model != "" || c.Worker.Effort != "" {
-		b.WriteString("worker:\n")
-		if c.Worker.Backend != "" {
-			fmt.Fprintf(&b, "  backend: %s\n", c.Worker.Backend)
-		}
-		if c.Worker.Model != "" || c.Worker.Effort != "" {
-			fmt.Fprintf(&b, "  claude_code: {model: %q, effort: %q}\n", c.Worker.Model, c.Worker.Effort)
-		}
+	b.WriteString("version: \"1.3\"\nproject: {name: p, type: single-repo}\nrepos: [{name: root, path: ./, type: root}]\ngit: {integration_branch: develop, release_branch: main}\n")
+	if s := c.ImplementerSet; s != nil {
+		fmt.Fprintf(&b, "agents:\n  implementer: {backend: %q, model: %q, effort: %q, minutes: %d, usd: %v}\n", s.Backend, s.Model, s.Effort, s.Minutes, s.USD)
 	}
 	cfg, err := config.Parse("config.yaml", []byte(b.String()))
 	if err != nil {
@@ -92,7 +85,7 @@ func TestFromConfig_TheDefaultsCases(t *testing.T) {
 			role string
 			p    Profile
 			want shown
-		}{{"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}} {
+		}{{"implementer", a.Implementer, c.Implementer}, {"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}} {
 			if have := (shown{got.p.Backend, got.p.Model, got.p.Effort, got.p.Minutes, got.p.USD}); have != got.want {
 				t.Errorf("%s, the %s: %+v, want %+v", c.Name, got.role, have, got.want)
 			}
@@ -100,21 +93,49 @@ func TestFromConfig_TheDefaultsCases(t *testing.T) {
 	}
 }
 
-// The Worker's settings as the roles that follow it read them; settings
-// past a role's limits are refused, naming the key.
+// The implementer's settings as the roles that follow it read them, from
+// agents.implementer and from the keys it had before; settings past a
+// role's limits are refused, naming the key.
 func TestFromConfig(t *testing.T) {
 	cfg := config.Default()
-	if p := ImplementerOf(cfg); p.Backend != Codex || p.Model != "" {
-		t.Errorf("the default Worker: %+v", p)
+	if p := ImplementerOf(cfg); p != (Profile{Role: Implementer, Backend: Codex, Tools: ShellTools, Minutes: 30}) {
+		t.Errorf("the default implementer: %+v", p)
 	}
 	cfg.Worker.Backend, cfg.Worker.ClaudeCode.Model, cfg.Worker.ClaudeCode.Effort = ClaudeCode, "opus", "high"
 	if p := ImplementerOf(cfg); p.Backend != ClaudeCode || p.Model != "opus" || p.Effort != "high" {
-		t.Errorf("a Claude Code Worker: %+v", p)
+		t.Errorf("a Claude Code implementer, under the keys of before: %+v", p)
 	}
+	// The new key: Codex has a model and an effort of its own, and the
+	// resolver works as the implementer does.
+	cfg = config.Default()
+	cfg.Agents.Implementer = config.AgentRole{Backend: Codex, Model: "gpt-5-codex", Effort: "low", Minutes: 45, USD: 2}
+	a, err := FromConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Profile{Role: Implementer, Backend: Codex, Model: "gpt-5-codex", Effort: "low", Tools: ShellTools, Minutes: 45, USD: 2}); a.Implementer != want {
+		t.Errorf("the implementer of agents.implementer: %+v, want %+v", a.Implementer, want)
+	}
+	if a.Resolver.Backend != Codex || a.Resolver.Model != "gpt-5-codex" || a.Resolver.Effort != "low" || a.Resolver.Minutes != 20 {
+		t.Errorf("the resolver of a Codex implementer with a model: %+v", a.Resolver)
+	}
+	const before = " (what it leaves out is read from "
 	for _, c := range []struct {
 		set  func(*config.Config)
 		want string
 	}{
+		{func(c *config.Config) { c.Agents.Implementer.Minutes = 500 }, "agents.implementer" + before + "worker.backend, worker.claude_code): the implementer's time limit is 500 minutes: it must be 1 to 240"},
+		{func(c *config.Config) { c.Timeouts.CodexMinutes = 300 }, "agents.implementer" + before + "worker.backend, worker.claude_code, timeouts.codex_minutes): the implementer's time limit is 300 minutes: it must be 1 to 240"},
+		{func(c *config.Config) { c.Agents.Implementer.Backend = "nobody" }, "agents.implementer" + before + "worker.claude_code, timeouts.codex_minutes): the implementer cannot run on \"nobody\""},
+		{func(c *config.Config) { c.Worker.Backend = "nobody" }, "agents.implementer" + before + "worker.backend, worker.claude_code, timeouts.codex_minutes): the implementer cannot run on \"nobody\""},
+		{func(c *config.Config) {
+			c.Agents.Implementer = config.AgentRole{Backend: ClaudeCode, Model: "opus", Effort: "ultra", Minutes: 10}
+		}, "agents.implementer: the implementer's effort \"ultra\" is not one the claude CLI takes"},
+		{func(c *config.Config) {
+			c.Agents.Implementer = config.AgentRole{Backend: Codex, Effort: "max"}
+		}, "agents.implementer" + before + "worker.claude_code, timeouts.codex_minutes): the implementer's effort \"max\" is not one codex takes"},
+		{func(c *config.Config) { c.Agents.Implementer.USD = -1 }, "agents.implementer" + before + "worker.backend, worker.claude_code, timeouts.codex_minutes): the implementer's spend limit is negative"},
+		{func(c *config.Config) { c.Agents.Implementer.Minutes = -5 }, "agents.implementer" + before + "worker.backend, worker.claude_code): the implementer's time limit is -5 minutes: it must be 1 to 240"},
 		{func(c *config.Config) { c.Agents.Reviewer.Minutes = 500 }, "agents.reviewer: the reviewer's time limit is 500 minutes: it must be 1 to 120"},
 		{func(c *config.Config) { c.Agents.Resolver.Backend = "nobody" }, "agents.resolver: the resolver cannot run on \"nobody\""},
 		{func(c *config.Config) { c.Agents.Reviewer.Effort = "minimal" }, "agents.reviewer: the reviewer's effort \"minimal\" is not one the claude CLI takes"},

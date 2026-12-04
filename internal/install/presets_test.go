@@ -37,6 +37,13 @@ type presetConfig struct {
 		Kit    []string `yaml:"kit"`
 		Custom []string `yaml:"custom"`
 	} `yaml:"rules"`
+	Agents struct {
+		Implementer struct {
+			Backend string `yaml:"backend"`
+		} `yaml:"implementer"`
+	} `yaml:"agents"`
+	// Worker is where the implementer's backend was before version 1.3: a
+	// new file does not have it.
 	Worker struct {
 		Backend string `yaml:"backend"`
 	} `yaml:"worker"`
@@ -100,11 +107,19 @@ func TestPresets_WriteOnlyWhatIsRead(t *testing.T) {
 		if err != nil || len(unread) != 0 {
 			t.Errorf("preset %q writes keys nothing reads: %v (err %v)", preset, unread, err)
 		}
+		// A new file is of the latest version, with every key under the
+		// name it has now: `awkit upgrade` has nothing to move in it.
+		if renamed, err := config.RenamedKeys(layout.Config(dir)); err != nil || len(renamed) != 0 {
+			t.Errorf("preset %q writes keys under names they had before: %v (err %v)", preset, renamed, err)
+		}
+		if version, needed, err := migrate.NeedsMigration(layout.Config(dir)); err != nil || needed {
+			t.Errorf("preset %q writes version %s, which needs a migration to %s (err %v)", preset, version, migrate.LatestVersion, err)
+		}
 		data, err := os.ReadFile(layout.Config(dir))
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, gone := range []string{"labels:", "description:", "commit_format", "agents:", "timeouts:", "escalation:", "feedback:", "hooks:"} {
+		for _, gone := range []string{"labels:", "description:", "commit_format", "worker:", "timeouts:", "escalation:", "feedback:", "hooks:"} {
 			if strings.Contains(string(data), gone) {
 				t.Errorf("preset %q still writes %q", preset, gone)
 			}
@@ -166,8 +181,8 @@ func TestPreset_GodotGoIsGoBackendAndCSharpFrontend(t *testing.T) {
 	if !slices.Contains(cfg.Rules.Custom, "backend") || !slices.Contains(cfg.Rules.Custom, "frontend") {
 		t.Errorf("rules.custom = %v lacks the rules of the two repos", cfg.Rules.Custom)
 	}
-	if cfg.Worker.Backend != "codex" {
-		t.Errorf("worker.backend = %q, want the shared default", cfg.Worker.Backend)
+	if cfg.Agents.Implementer.Backend != "codex" || cfg.Worker.Backend != "" {
+		t.Errorf("agents.implementer.backend = %q (worker.backend %q), want the shared default under the new key", cfg.Agents.Implementer.Backend, cfg.Worker.Backend)
 	}
 }
 

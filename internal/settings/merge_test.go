@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -77,6 +78,19 @@ func TestMergeConfig_TheAgents(t *testing.T) {
 	theirs.Agents.Reviewer.USD = &usd
 	if merged, _ := mergeConfig(was, mine, theirs); merged.Agents.Reviewer.USD != nil {
 		t.Errorf("a limit taken out is put back: %v", *merged.Agents.Reviewer.USD)
+	}
+	// The implementer is merged setting by setting like the others, and a
+	// branch that still has it under the keys of before is read as it means.
+	was = readConfig(t, oldKeysFile)
+	mine = readConfig(t, oldKeysFile)
+	mine.Agents.Implementer.Model = "sonnet"
+	theirs = readConfig(t, strings.Replace(oldKeysFile, "codex_minutes: 50", "codex_minutes: 70", 1))
+	merged, err = mergeConfig(was, mine, theirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := merged.Agents.Implementer; i.Backend != "claude-code" || i.Model != "sonnet" || i.Effort != "high" || i.Minutes == nil || *i.Minutes != 70 {
+		t.Errorf("the implementer merged = %+v", i)
 	}
 }
 

@@ -351,8 +351,8 @@ func TestCmdInit_AsksAtATerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Worker.Backend != install.WorkerClaudeCode || len(cfg.Repos) != 2 || cfg.Git.IntegrationBranch != "main" {
-		t.Errorf("the configuration does not follow the answers: worker %q, %d repos, integration %q", cfg.Worker.Backend, len(cfg.Repos), cfg.Git.IntegrationBranch)
+	if cfg.Agents.Implementer.Backend != install.WorkerClaudeCode || len(cfg.Repos) != 2 || cfg.Git.IntegrationBranch != "main" {
+		t.Errorf("the configuration does not follow the answers: implementer %q, %d repos, integration %q", cfg.Agents.Implementer.Backend, len(cfg.Repos), cfg.Git.IntegrationBranch)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "backend", "go.mod")); err != nil {
 		t.Errorf("the skeleton the person asked for is not there: %v", err)
@@ -397,7 +397,7 @@ func TestCmdInit_AsksNothing(t *testing.T) {
 				}
 				return
 			}
-			if cfg, err := config.Load(dir); err != nil || len(cfg.Repos) != 1 || cfg.Worker.Backend != install.WorkerCodex {
+			if cfg, err := config.Load(dir); err != nil || len(cfg.Repos) != 1 || cfg.Agents.Implementer.Backend != install.WorkerCodex {
 				t.Errorf("init did not take the defaults: %+v, %v", cfg, err)
 			}
 		})
@@ -423,7 +423,8 @@ func TestCmdInit_AsksNothing(t *testing.T) {
 	})
 }
 
-// The flags say what the questions ask, for a script: the Worker, the
+// The flags say what the questions ask, for a script: the implementer (here
+// under --worker, the name the flag had before, which is still taken), the
 // contract, and what is decided about a repo.
 func TestCmdInit_TheAnswersAsFlags(t *testing.T) {
 	dir := inNewDir(t)
@@ -441,8 +442,8 @@ func TestCmdInit_TheAnswersAsFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Worker.Backend != install.WorkerClaudeCode {
-		t.Errorf("worker.backend = %q", cfg.Worker.Backend)
+	if cfg.Agents.Implementer.Backend != install.WorkerClaudeCode {
+		t.Errorf("agents.implementer.backend = %q", cfg.Agents.Implementer.Backend)
 	}
 	if backend := rule(t, dir, "backend"); !strings.Contains(backend, "：「PostgreSQL, gRPC」") || !strings.Contains(backend, "契約的唯一來源是 `backend/api/proto/`") {
 		t.Errorf("backend.md does not carry what the flags said:\n%s", backend)
@@ -455,7 +456,8 @@ func TestCmdInit_TheAnswersAsFlags(t *testing.T) {
 // A flag that cannot be is refused before anything is written.
 func TestCmdInit_AFlagThatCannotBe(t *testing.T) {
 	for name, args := range map[string][]string{
-		"an unknown Worker":            {"--worker", "cursor"},
+		"an unknown implementer":       {"--implementer", "cursor"},
+		"one under the flag of before": {"--worker", "cursor"},
 		"a repo the preset has not":    {"--preset", "godot-go", "--decided", "server=x", "--yes"},
 		"--decided without what":       {"--decided", "backend"},
 		"a repo of the generic preset": {"--decided", "backend=x", "--yes"},
@@ -474,13 +476,27 @@ func TestCmdInit_AFlagThatCannotBe(t *testing.T) {
 	}
 }
 
+// --implementer takes its value from the argument after it, wherever it is
+// among the flags.
+func TestCmdInit_TheImplementerBeforeOtherFlags(t *testing.T) {
+	dir := inNewDir(t)
+	captureStdout(t, func() {
+		if code := cmdInit([]string{"--implementer", "claude-code", "--yes"}); code != 0 {
+			t.Errorf("cmdInit = %d, want 0", code)
+		}
+	})
+	if cfg, err := config.Load(dir); err != nil || cfg.Agents.Implementer.Backend != install.WorkerClaudeCode {
+		t.Errorf("the configuration: %+v, %v", cfg, err)
+	}
+}
+
 // At a terminal, a flag still answers its question: what the person types
 // goes to the questions that are left, and all of it reaches the project.
 func TestCmdInit_AtATerminalAFlagIsNotAsked(t *testing.T) {
 	dir := inNewDir(t)
 	atTerminal(t, "n\ndevelop,main\n\nGo modules\n\n")
 	out := captureStdout(t, func() {
-		if code := cmdInit([]string{"--preset", "godot-go", "--worker", "claude-code"}); code != 0 {
+		if code := cmdInit([]string{"--preset", "godot-go", "--implementer", "claude-code"}); code != 0 {
 			t.Errorf("cmdInit = %d, want 0", code)
 		}
 	})
@@ -496,8 +512,8 @@ func TestCmdInit_AtATerminalAFlagIsNotAsked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Worker.Backend != install.WorkerClaudeCode || cfg.Git.IntegrationBranch != "develop" || cfg.Git.ReleaseBranch != "main" {
-		t.Errorf("the configuration: worker %q, branches %s/%s, want claude-code and develop/main", cfg.Worker.Backend, cfg.Git.IntegrationBranch, cfg.Git.ReleaseBranch)
+	if cfg.Agents.Implementer.Backend != install.WorkerClaudeCode || cfg.Git.IntegrationBranch != "develop" || cfg.Git.ReleaseBranch != "main" {
+		t.Errorf("the configuration: implementer %q, branches %s/%s, want claude-code and develop/main", cfg.Agents.Implementer.Backend, cfg.Git.IntegrationBranch, cfg.Git.ReleaseBranch)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "backend")); err == nil {
 		t.Error("the person said n to the skeleton, and it was written")
@@ -526,8 +542,8 @@ func TestCmdInit_AtATerminalAFlagIsNotAsked(t *testing.T) {
 		if !strings.Contains(out, "The project has its rules already (.claude/rules/).") {
 			t.Errorf("init %s does not say where what is decided goes:\n%s", flag, out)
 		}
-		if cfg, err := config.Load(dir); err != nil || cfg.Worker.Backend != install.WorkerCodex {
-			t.Errorf("init %s: the answer did not reach the configuration: %+v, %v", flag, cfg.Worker.Backend, err)
+		if cfg, err := config.Load(dir); err != nil || cfg.Agents.Implementer.Backend != install.WorkerCodex {
+			t.Errorf("init %s: the answer did not reach the configuration: %+v, %v", flag, cfg.Agents.Implementer.Backend, err)
 		}
 		if backend := rule(t, dir, "backend"); !strings.Contains(backend, "：「Go modules」") || strings.Contains(backend, "nobody's answer") {
 			t.Errorf("init %s changed the project's rule:\n%s", flag, backend)
@@ -570,8 +586,8 @@ func TestCmdInit_TheWorkerThatIsInstalled(t *testing.T) {
 			t.Errorf("cmdInit = %d, want 0", code)
 		}
 	})
-	if cfg, err := config.Load(dir); err != nil || cfg.Worker.Backend != install.WorkerClaudeCode {
-		t.Errorf("only claude is installed, and the Worker is %+v (%v)", cfg.Worker.Backend, err)
+	if cfg, err := config.Load(dir); err != nil || cfg.Agents.Implementer.Backend != install.WorkerClaudeCode {
+		t.Errorf("only claude is installed, and the implementer is %+v (%v)", cfg.Agents.Implementer.Backend, err)
 	}
 }
 

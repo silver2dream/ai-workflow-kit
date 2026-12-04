@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AgentRole, Config, Defaults, Roster } from "@/lib/settings";
-import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, decimalOf, editable, freeID, globProblem, implementerOf, numberOf, riskPaths, rosterProblems, same, sendable, withLimit } from "./model";
+import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, decimalOf, editable, FOLLOWING_ROLES, freeID, globProblem, implementerOf, numberOf, riskPaths, rosterProblems, same, sendable, withLimit } from "./model";
 
 const roster = (): Roster => ({
   language: "",
@@ -21,8 +21,7 @@ const config = (): Config => ({
   integration_branch: "develop",
   release_branch: "main",
   repos: [{ name: "root", path: "./", language: "go", setup: "", build: "", test: "" }],
-  worker: { backend: "codex", model: "", effort: "" },
-  agents: { reviewer: role(), resolver: role() },
+  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role() },
   review: { score_threshold: 7, merge_strategy: "squash" },
   retries: { review_attempts: null, worker: null },
   verify_minutes: null,
@@ -49,7 +48,11 @@ const defaults: Defaults["config"] = {
   backends: ["codex", "claude-code"],
   strategies: ["squash", "merge", "rebase"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
-  agents: { minutes: { reviewer: 20, resolver: 20 }, max_minutes: { reviewer: 120, resolver: 120 }, codex_efforts: ["minimal", "low", "medium", "high", "xhigh"] },
+  agents: {
+    minutes: { implementer: 30, reviewer: 20, resolver: 20 },
+    max_minutes: { implementer: 240, reviewer: 120, resolver: 120 },
+    codex_efforts: ["minimal", "low", "medium", "high", "xhigh"],
+  },
 };
 
 interface Shown {
@@ -70,9 +73,10 @@ function repoRoot(): string {
 
 interface DefaultsCase {
   name: string;
-  worker: { backend?: string; model?: string; effort?: string };
+  implementer_set?: Partial<Shown>;
   reviewer_set?: Partial<Shown>;
   resolver_set?: Partial<Shown>;
+  implementer: Shown;
   reviewer: Shown;
   resolver: Shown;
 }
@@ -81,25 +85,43 @@ describe("the agents' defaults", () => {
   // The cases internal/agent reads too: the defaults the page shows are the
   // ones the engine runs with.
   const cases: DefaultsCase[] = JSON.parse(readFileSync(join(repoRoot(), "internal", "agent", "testdata", "defaults.json"), "utf8"));
+  const asSet = (set?: Partial<Shown>) => role({ ...set, minutes: set?.minutes ?? null, usd: set?.usd ?? null });
 
   it("are the engine's, for every case", () => {
     expect(cases.length).toBeGreaterThanOrEqual(5);
+    expect(AGENT_ROLES).toEqual(["implementer", "reviewer", "resolver"]);
+    expect(FOLLOWING_ROLES).toEqual(["reviewer", "resolver"]);
     for (const c of cases) {
-      const worker = { backend: c.worker.backend ?? "", model: c.worker.model ?? "", effort: c.worker.effort ?? "" };
+      const implementer = asSet(c.implementer_set);
       for (const name of AGENT_ROLES) {
-        const set = c[`${name}_set`];
-        const got = agentProfile(name, role({ ...set, minutes: set?.minutes ?? null, usd: set?.usd ?? null }), worker, defaults);
+        const got = agentProfile(name, asSet(c[`${name}_set`]), implementer, defaults);
         expect(got, `${c.name}, the ${name}`).toEqual({ usd: 0, ...c[name] });
       }
     }
   });
 
-  it("read the Worker as the form has it, saved or not", () => {
-    const worker = { backend: "claude-code", model: "opus", effort: "" };
-    expect(implementerOf(worker, defaults)).toEqual({ backend: "claude-code", model: "opus", effort: "" });
-    expect(agentDefaults("reviewer", worker, defaults).model).toBe("sonnet");
-    expect(agentDefaults("reviewer", { ...worker, model: "" }, defaults).model).toBe("opus");
-    expect(implementerOf({ backend: "", model: "opus", effort: "high" }, defaults)).toEqual({ backend: "codex", model: "", effort: "" });
+  it("read the implementer as the form has it, saved or not", () => {
+    const implementer = role({ backend: "claude-code", model: "opus" });
+    expect(implementerOf(implementer, defaults)).toEqual({ backend: "claude-code", model: "opus", effort: "" });
+    expect(agentDefaults("reviewer", implementer, defaults).model).toBe("sonnet");
+    expect(agentDefaults("reviewer", { ...implementer, model: "" }, defaults).model).toBe("opus");
+    // Claude Code with no model named is the default one; Codex's model and effort are its own.
+    expect(implementerOf(role({ backend: "claude-code" }), defaults)).toEqual({ backend: "claude-code", model: "sonnet", effort: "" });
+    expect(implementerOf(role({ model: "gpt-5-codex", effort: "high" }), defaults)).toEqual({ backend: "codex", model: "gpt-5-codex", effort: "high" });
+    // The implementer's own defaults do not follow what the form sets of it.
+    expect(agentDefaults("implementer", implementer, defaults)).toEqual({ backend: "codex", model: "", effort: "", minutes: 30, usd: 0 });
+  });
+
+  it("names what is wrong with the implementer's limits as with the others'", () => {
+    const c = config();
+    c.agents.implementer = role({ backend: "codex", minutes: 500, usd: -1 });
+    c.agents.reviewer = role({ minutes: 121 });
+    const fields = configProblems(c, defaults).fields;
+    expect(fields["implementer.minutes"]).toContain("240");
+    expect(fields["implementer.usd"]).toBeTruthy();
+    expect(fields["reviewer.minutes"]).toContain("120");
+    c.agents.implementer = role({ backend: "codex", minutes: 240 });
+    expect(configProblems(c, defaults).fields["implementer.minutes"]).toBeUndefined();
   });
 
   it("keep a number typed as it is, fraction and all", () => {

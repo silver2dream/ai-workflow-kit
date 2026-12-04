@@ -28,7 +28,7 @@ var Stages = []struct{ Stage, Title string }{
 	{StageNeedsYou, "needs you"},
 	{StageInReview, "in review"},
 	{StageInProgress, "in progress"},
-	{StageRework, "back to a Worker"},
+	{StageRework, "back to its implementer"},
 	{StageReady, "ready"},
 	{StageWaiting, "waiting"},
 }
@@ -123,9 +123,9 @@ func CollectTickets(ctx context.Context, labels config.Labels, list IssueLister)
 		case has[labels.NeedsHumanReview]:
 			t.Stage, t.Why = StageNeedsYou, "marked "+labels.NeedsHumanReview+"; the issue's comments say why"
 		case has[labels.WorkerFailed]:
-			t.Stage, t.Why = StageNeedsYou, "its Worker failed on every attempt; the issue has the last error"
+			t.Stage, t.Why = StageNeedsYou, "its implementer failed on every attempt; the issue has the last error"
 		case has[labels.InProgress]:
-			t.Stage, t.Why = StageInProgress, "a Worker is on it"
+			t.Stage, t.Why = StageInProgress, "its implementer is on it"
 		case has[labels.PRReady]:
 			t.Stage, t.Why = StageInReview, "its pull request waits for the review"
 		case has[labels.ReviewFailed]:

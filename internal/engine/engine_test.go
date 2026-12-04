@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
@@ -698,6 +699,43 @@ func TestNew(t *testing.T) {
 	}
 	if e.Anomalies != (Anomalies{Rounds: 5, Spike: 3, Repeated: 0}) {
 		t.Errorf("anomalies %+v", e.Anomalies)
+	}
+	// agents.implementer sets the implementer; what it leaves out is what
+	// the key of before says, and settings past the role's limits are
+	// refused before a run starts.
+	for _, c := range []struct {
+		name, file string
+		want       agent.Profile
+		refused    string
+	}{
+		{name: "the new key over the keys of before", file: "agents:\n  implementer: {backend: claude-code, model: opus, effort: high, minutes: 45, usd: 2.5}\nworker:\n  backend: codex\ntimeouts: {codex_minutes: 20}\n",
+			want: agent.Profile{Role: agent.Implementer, Backend: "claude-code", Model: "opus", Effort: "high", Tools: agent.ShellTools, Minutes: 45, USD: 2.5}},
+		{name: "the keys of before", file: "worker:\n  backend: claude-code\n  claude_code: {model: opus, effort: low}\ntimeouts: {codex_minutes: 20}\n",
+			want: agent.Profile{Role: agent.Implementer, Backend: "claude-code", Model: "opus", Effort: "low", Tools: agent.ShellTools, Minutes: 20}},
+		{name: "Codex with a model of its own", file: "agents:\n  implementer: {model: gpt-5-codex, effort: low}\n",
+			want: agent.Profile{Role: agent.Implementer, Backend: "codex", Model: "gpt-5-codex", Effort: "low", Tools: agent.ShellTools, Minutes: 30}},
+		{name: "more minutes than the role may have", file: "agents:\n  implementer: {minutes: 500}\n", refused: "agents.implementer (what it leaves out is read from worker.backend, worker.claude_code): the implementer's time limit is 500 minutes: it must be 1 to 240"},
+		{name: "more minutes than the role may have, under the key of before", file: "timeouts: {codex_minutes: 300}\n", refused: "the implementer's time limit is 300 minutes: it must be 1 to 240"},
+	} {
+		root := t.TempDir()
+		writeFile(t, root+"/.ai/config.yaml", reviewConfig+c.file)
+		set, err := New(Options{Root: root})
+		if c.refused != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refused) {
+				t.Errorf("%s: err = %v, want %q", c.name, err, c.refused)
+			}
+			if set != nil {
+				set.Journal.Close()
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := set.made.implement.Profile; got != c.want || set.Backends.Implementer != c.want.Backend {
+			t.Errorf("%s: the implementer is %+v (backend counted: %q), want %+v", c.name, got, set.Backends.Implementer, c.want)
+		}
+		set.Journal.Close()
 	}
 	for _, tell := range []func(Spend){e.made.implement.Spent, e.made.review.Spent, e.made.resolve.Spent} {
 		if tell == nil {

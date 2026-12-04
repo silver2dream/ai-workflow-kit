@@ -39,9 +39,12 @@ export interface Config {
   integration_branch: string;
   release_branch: string;
   repos: RepoCommands[];
-  worker: { backend: string; model: string; effort: string };
-  /** The engine's reviewer and resolver: what is empty or null is the role's default, which follows the Worker. */
-  agents: { reviewer: AgentRole; resolver: AgentRole };
+  /**
+   * The agents that write a ticket, review its pull request and resolve its conflict: what is empty or null is the role's
+   * default, and the reviewer's and the resolver's defaults follow the implementer. The implementer is read from the keys
+   * it had before too (worker.backend and the others), and saved under agents.implementer.
+   */
+  agents: { implementer: AgentRole; reviewer: AgentRole; resolver: AgentRole };
   review: { score_threshold: number | null; merge_strategy: string };
   retries: { review_attempts: number | null; worker: number | null };
   verify_minutes: number | null;
@@ -72,7 +75,7 @@ export interface HighRisk {
   delete_threshold: number | null;
 }
 
-export type AgentRoleName = "reviewer" | "resolver";
+export type AgentRoleName = "implementer" | "reviewer" | "resolver";
 
 /** One of the engine's agents as the file sets it. */
 export interface AgentRole {

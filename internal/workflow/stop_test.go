@@ -86,7 +86,7 @@ func TestEndingFor(t *testing.T) {
 	for reason, want := range map[string]string{
 		"all_tasks_complete":      "Every ticket is done.",
 		"needs_human_review":      "A ticket needs you.",
-		"worker_failed":           "A ticket's Worker failed on every attempt.",
+		"worker_failed":           "A ticket's implementer failed on every attempt.",
 		"blocked_by_dependencies": "Every open ticket waits for an issue that is not done.",
 		"invalid_ticket":          "A ticket cannot be read.",
 	} {

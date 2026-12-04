@@ -633,8 +633,8 @@ func TestInstall_NoStarterRulesWithoutThePresetsConfiguration(t *testing.T) {
 	}
 }
 
-// The configuration of a new project names the Worker the owner chose, and
-// codex when the owner chose none.
+// The configuration of a new project names the implementer the owner chose
+// (agents.implementer.backend), and codex when the owner chose none.
 func TestInstall_TheWorkerTheOwnerChose(t *testing.T) {
 	for _, preset := range Presets {
 		for worker, want := range map[string]string{"": WorkerCodex, WorkerCodex: WorkerCodex, WorkerClaudeCode: WorkerClaudeCode} {
@@ -646,11 +646,11 @@ func TestInstall_TheWorkerTheOwnerChose(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.Worker.Backend != want {
-				t.Errorf("%s with the Worker %q: worker.backend = %q, want %q", preset, worker, cfg.Worker.Backend, want)
+			if cfg.Agents.Implementer.Backend != want || cfg.Implementer().Backend != want {
+				t.Errorf("%s with the implementer %q: agents.implementer.backend = %q, want %q", preset, worker, cfg.Agents.Implementer.Backend, want)
 			}
 			if problems := cfg.Validate(); len(problems) != 0 {
-				t.Errorf("%s with the Worker %q: the configuration is not valid: %v", preset, worker, problems)
+				t.Errorf("%s with the implementer %q: the configuration is not valid: %v", preset, worker, problems)
 			}
 		}
 	}

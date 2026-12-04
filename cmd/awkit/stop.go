@@ -15,7 +15,7 @@ import (
 func usageStop() {
 	fmt.Fprint(os.Stderr, `Ask the run that is going to stop
 
-The run ends when the step it is on is done: a Worker or a review that is
+The run ends when the step it is on is done: an implementer or a review that is
 running finishes first, and nothing is left half done. "awkit run" goes on
 from there later.
 
@@ -91,7 +91,7 @@ func stopRun(w io.Writer, root string, ask stopAsk) int {
 	if ask.engine {
 		return sendStop(w, root, engine.CommandStop, ask.wait)
 	}
-	fmt.Fprintln(w, "Asked the run to stop. It ends when the step it is on is done: a Worker or a review that is running finishes first.")
+	fmt.Fprintln(w, "Asked the run to stop. It ends when the step it is on is done: an implementer or a review that is running finishes first.")
 	fmt.Fprintln(w, "awkit status shows where it is. awkit run goes on from there later.")
 	return 0
 }

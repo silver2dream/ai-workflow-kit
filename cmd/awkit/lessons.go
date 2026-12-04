@@ -42,7 +42,7 @@ Subcommands:
                          lesson into a rule/audit check (human-gated)
   approve <L-xxx>        Give a quarantined lesson its trial: you read it and
                          vouch for it. A lesson the distiller writes is
-                         screened before any Worker reads it; one that fails
+                         screened before the implementer reads it; one that fails
                          is quarantined, and 'list' says why
   reject <L-xxx>         Turn a quarantined lesson down: it is retired and
                          given to no one. Both decisions are recorded in the
@@ -153,7 +153,7 @@ func lessonsDecide(stateRoot, id, decision string) int {
 		return 1
 	}
 	if decision == guard.ApproveDecision {
-		fmt.Printf("%s is a candidate now: Workers get it on trial, as any new lesson.\n", id)
+		fmt.Printf("%s is a candidate now: the implementer gets it on trial, as any new lesson.\n", id)
 	} else {
 		fmt.Printf("%s is retired: it is given to no one.\n", id)
 	}
@@ -286,7 +286,7 @@ func lessonsDistill(stateRoot string, maxEntries int) int {
 		fmt.Printf("  upvoted: %s\n", id)
 	}
 	for _, id := range report.Recurred {
-		fmt.Printf("  not upvoted (was already in the Worker's prompt): %s\n", id)
+		fmt.Printf("  not upvoted (was already in the implementer's prompt): %s\n", id)
 	}
 	printPendingRejections(stateRoot)
 	return 0
@@ -349,7 +349,7 @@ Harden proven lesson **%s** into an enforced gate so this failure pattern can no
 ## Evidence
 %s
 ## Proposed enforcement (pick the first form that can express the lesson)
-A check that runs by itself holds on every ticket and costs no prompt space. A rule file is read by every Worker on every ticket and is still only text, so it comes last.
+A check that runs by itself holds on every ticket and costs no prompt space. A rule file is read by the implementer on every ticket and is still only text, so it comes last.
 - [ ] audit.custom check in `+layout.ConfigFile+` (deterministic gate)
 - [ ] lifecycle hook (pre_dispatch / pre_review command)
 - [ ] escalation trigger (pause/approval pattern)

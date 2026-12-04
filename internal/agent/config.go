@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 )
@@ -15,13 +16,17 @@ type Agents struct {
 }
 
 // FromConfig gives the engine's agents their settings: the implementer's
-// from the project's worker, and the reviewer's and the resolver's from
+// from agents.implementer (and the keys it had before, see
+// config.Config.Implementer), and the reviewer's and the resolver's from
 // agents.reviewer and agents.resolver on their roles' defaults. Settings
 // that go past a role's limits are refused, naming the key. The engine
 // starts with these; the settings page and `awkit validate` check with them
 // before a run would.
 func FromConfig(cfg *config.Config) (Agents, error) {
 	a := Agents{Implementer: ImplementerOf(cfg)}
+	if err := a.Implementer.check(limits[Implementer]); err != nil {
+		return Agents{}, fmt.Errorf("agents.implementer%s: %w", earlierKeys(cfg), err)
+	}
 	var err error
 	if a.Reviewer, err = Resolve(Reviewer, a.Implementer, OverrideOf(cfg.Agents.Reviewer)); err != nil {
 		return Agents{}, fmt.Errorf("agents.reviewer: %w", err)
@@ -32,17 +37,32 @@ func FromConfig(cfg *config.Config) (Agents, error) {
 	return a, nil
 }
 
-// ImplementerOf is the Worker's settings, as the roles that follow it read
-// them: its backend, and, for Claude Code, its model and effort.
+// ImplementerOf is the implementer's settings as the configuration gives
+// them, unchecked: the roles that follow it read its backend, model and
+// effort from here.
 func ImplementerOf(cfg *config.Config) Profile {
-	p := Profile{Role: Implementer, Backend: cfg.Worker.Backend}
-	if p.Backend == "" {
-		p.Backend = Codex
+	r := cfg.Implementer()
+	return Defaults(Implementer, Profile{Backend: r.Backend, Model: r.Model, Effort: r.Effort, Minutes: r.Minutes, USD: r.USD})
+}
+
+// earlierKeys says, for an error, where a setting agents.implementer leaves
+// out is read from: the value that is refused may be one of those.
+func earlierKeys(cfg *config.Config) string {
+	r := cfg.Agents.Implementer
+	var from []string
+	if r.Backend == "" {
+		from = append(from, "worker.backend")
 	}
-	if p.Backend == ClaudeCode {
-		p.Model, p.Effort = cfg.Worker.ClaudeCode.Model, cfg.Worker.ClaudeCode.Effort
+	if r.Model == "" || r.Effort == "" {
+		from = append(from, "worker.claude_code")
 	}
-	return p
+	if r.Minutes == 0 {
+		from = append(from, "timeouts.codex_minutes")
+	}
+	if len(from) == 0 {
+		return ""
+	}
+	return " (what it leaves out is read from " + strings.Join(from, ", ") + ")"
 }
 
 // OverrideOf is a role's settings as the configuration gives them.

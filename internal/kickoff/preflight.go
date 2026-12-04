@@ -85,11 +85,11 @@ func (p *PreflightChecker) steps() []preflightStep {
 		{"gh CLI", p.CheckGhCLI, true},
 		{"gh auth", p.CheckGhAuth, true},
 		{"claude CLI", p.CheckClaudeCLI, true},
-		// The Worker's backend: a warning here. `awkit doctor` calls it what
+		// The implementer's backend: a warning here. `awkit doctor` calls it what
 		// it is, a problem.
-		{"worker backend", p.CheckCodexCLI, false},
+		{"implementer backend", p.CheckCodexCLI, false},
 		// A repository with a remote: the workflow lives in GitHub issues and
-		// pull requests, and a Worker pushes its branch to origin.
+		// pull requests, and a ticket's branch is pushed to origin.
 		{"git remote", p.CheckGitRemote, true},
 		{"git", p.CheckGitClean, true},
 		// The marker of the last run: said, and cleared when the run starts.
@@ -181,27 +181,28 @@ func (p *PreflightChecker) CheckClaudeCLI() CheckResult {
 	}
 }
 
-// CheckCodexCLI checks if the configured worker backend CLI is installed (warning only).
-// It reads worker.backend from config and checks the corresponding binary.
+// CheckCodexCLI checks if the CLI of the implementer's backend is installed
+// (warning only). It reads the backend from the configuration
+// (agents.implementer) and checks the corresponding binary.
 func (p *PreflightChecker) CheckCodexCLI() CheckResult {
 	// This check runs before the one of the configuration. A file that
 	// cannot be read is reported there; here it only fails to name a backend,
 	// and the default one is checked.
-	backend := config.Default().Worker.Backend
+	backend := config.Default().Implementer().Backend
 	if cfg := p.config; cfg != nil {
-		backend = cfg.Worker.Backend
+		backend = cfg.Implementer().Backend
 	} else if cfg, err := config.LoadFile(p.configPath); err == nil {
-		backend = cfg.Worker.Backend
+		backend = cfg.Implementer().Backend
 	}
 
 	var binaryName, displayName string
 	switch backend {
-	case "claude-code":
+	case config.BackendClaudeCode:
 		binaryName = "claude"
-		displayName = "claude CLI (worker backend: claude-code)"
+		displayName = "claude CLI (the implementer's backend: claude-code)"
 	default:
 		binaryName = "codex"
-		displayName = "codex CLI (worker backend: codex)"
+		displayName = "codex CLI (the implementer's backend: codex)"
 	}
 
 	_, err := exec.LookPath(binaryName)
@@ -209,7 +210,7 @@ func (p *PreflightChecker) CheckCodexCLI() CheckResult {
 		return CheckResult{
 			Name:    displayName,
 			Passed:  true, // Non-fatal
-			Message: fmt.Sprintf("%s not installed (worker execution may fail)", binaryName),
+			Message: fmt.Sprintf("%s not installed (the tickets cannot be written)", binaryName),
 			Warning: true,
 		}
 	}
@@ -235,7 +236,7 @@ func (p *PreflightChecker) CheckGitRemote() CheckResult {
 	if err != nil || strings.TrimSpace(string(out)) == "" {
 		return CheckResult{
 			Name:    name,
-			Message: "the repository has no remote named origin. Tickets are GitHub issues and a Worker pushes its branch there: git remote add origin <url of the GitHub repository>",
+			Message: "the repository has no remote named origin. Tickets are GitHub issues and a ticket's branch is pushed there: git remote add origin <url of the GitHub repository>",
 		}
 	}
 	return CheckResult{Name: name, Passed: true, Message: "origin is " + strings.TrimSpace(string(out))}
@@ -350,6 +351,13 @@ func (p *PreflightChecker) CheckConfig() CheckResult {
 			keys = "key is"
 		}
 		message += fmt.Sprintf(" (%d %s read by nothing: awkit validate names them)", len(unread), keys)
+	}
+	if renamed, err := config.RenamedKeys(p.configPath); err == nil && len(renamed) > 0 {
+		keys := "keys have"
+		if len(renamed) == 1 {
+			keys = "key has"
+		}
+		message += fmt.Sprintf(" (%d %s another name now: awkit upgrade moves them, awkit validate names them)", len(renamed), keys)
 	}
 	return CheckResult{
 		Name:    "Config",
@@ -527,7 +535,7 @@ func (p *PreflightChecker) CheckAgentLogins() CheckResult {
 		return CheckResult{Name: name, Passed: true, Warning: true, Message: "the configuration cannot be read: " + err.Error()}
 	}
 	used := map[string]bool{egress.BackendClaude: true}
-	for _, backend := range []string{cfg.Worker.Backend, cfg.Agents.Reviewer.Backend, cfg.Agents.Resolver.Backend} {
+	for _, backend := range []string{cfg.Implementer().Backend, cfg.Agents.Reviewer.Backend, cfg.Agents.Resolver.Backend} {
 		if backend == egress.BackendCodex {
 			used[egress.BackendCodex] = true
 		}

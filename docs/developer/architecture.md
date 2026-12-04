@@ -13,7 +13,7 @@
 | 角色 | 誰扮演 | 做什麼 | 不做什麼 |
 |---|---|---|---|
 | Engine | awkit（`awkit run` 預設） | 依線的狀態決定下一步，派工、送審、解衝突、合併，把線投影成標籤 | 不寫程式、不審查內容 |
-| Worker | `codex` 或 `claude`（`worker.backend`） | 在自己的 worktree 裡改檔案、跑驗證 | 不碰 git、不開 pull request（runner 做） |
+| Implementer（執行者） | engine 啟動的 `codex` 或 `claude`（`agents.implementer`） | 在自己的 worktree 裡改檔案、跑驗證 | 不碰 git、不開 pull request（engine 檢查後才做） |
 | Reviewer | engine 啟動的唯讀審查者（`agents.reviewer`，預設 Claude Code） | 讀 diff 與 engine 跑的測試結果，交一份結構化的審查 | 不決定合併（`reviewer.SubmitReview` 驗證之後決定；engine 的路上，通過的進合併佇列） |
 | Resolver | engine 啟動的解衝突者（`agents.resolver`） | 在 rebase 停住的 worktree 裡只改衝突的檔案 | 不 commit、不 push（engine 檢查後才做） |
 

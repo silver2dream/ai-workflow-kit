@@ -36,9 +36,9 @@ func TestPrintStatus_Tickets(t *testing.T) {
 	out := statusText(statusView{
 		Project: "demo", Integration: "develop", Release: "main",
 		Tickets: ticketsOf(
-			status.Ticket{Number: 9, Title: "[feat] add login", Stage: status.StageNeedsYou, Why: "its Worker failed on every attempt; the issue has the last error"},
+			status.Ticket{Number: 9, Title: "[feat] add login", Stage: status.StageNeedsYou, Why: "its implementer failed on every attempt; the issue has the last error"},
 			status.Ticket{Number: 12, Title: "[feat] daily reward", Stage: status.StageInReview, Why: "its pull request waits for the review"},
-			status.Ticket{Number: 13, Title: "[feat] shop page", Stage: status.StageInProgress, Why: "a Worker is on it"},
+			status.Ticket{Number: 13, Title: "[feat] shop page", Stage: status.StageInProgress, Why: "its implementer is on it"},
 			status.Ticket{Number: 10, Title: "[feat] sign up", Stage: status.StageRework, Why: "its pull request conflicts with the branch it goes to"},
 			status.Ticket{Number: 16, Title: "[feat] shop checkout", Stage: status.StageReady},
 			status.Ticket{Number: 21, Title: "[feat] receipts", Stage: status.StageWaiting, Why: "waits for #16", WaitsFor: []int{16}},
@@ -49,10 +49,10 @@ func TestPrintStatus_Tickets(t *testing.T) {
 		"demo: pull requests go to develop, releases are cut from main\n",
 		"Run       not going\n",
 		"Tickets   6 open, 3 done\n",
-		"\n  needs you\n    #9    [feat] add login\n          its Worker failed on every attempt; the issue has the last error\n",
+		"\n  needs you\n    #9    [feat] add login\n          its implementer failed on every attempt; the issue has the last error\n",
 		"\n  in review\n    #12   [feat] daily reward\n",
 		"\n  in progress\n    #13   [feat] shop page\n",
-		"\n  back to a Worker\n    #10   [feat] sign up\n          its pull request conflicts with the branch it goes to\n",
+		"\n  back to its implementer\n    #10   [feat] sign up\n          its pull request conflicts with the branch it goes to\n",
 		"\n  ready\n    #16   [feat] shop checkout\n",
 		"\n  waiting\n    #21   [feat] receipts\n          waits for #16\n",
 		"Next      Look at #9 (gh issue view 9 --comments).",
@@ -62,7 +62,7 @@ func TestPrintStatus_Tickets(t *testing.T) {
 		}
 	}
 	// The stage says it for a ticket in review or in progress.
-	for _, noise := range []string{"waits for the review", "a Worker is on it", "STOP", "no_lock", "rules.kit"} {
+	for _, noise := range []string{"waits for the review", "its implementer is on it", "STOP", "no_lock", "rules.kit"} {
 		if strings.Contains(out, noise) {
 			t.Errorf("status shows %q:\n%s", noise, out)
 		}

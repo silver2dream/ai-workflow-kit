@@ -41,12 +41,13 @@ type initGiven struct {
 var (
 	initInput      io.Reader = os.Stdin
 	initAtTerminal           = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
-	// initLookPath finds a Worker's command. Replaced in tests.
+	// initLookPath finds the command of an implementer's backend. Replaced
+	// in tests.
 	initLookPath = exec.LookPath
 )
 
-// defaultWorker is the Worker a new project gets when nobody chooses: codex,
-// unless only claude is installed here.
+// defaultWorker is the implementer a new project gets when nobody chooses:
+// codex, unless only claude is installed here.
 func defaultWorker() string {
 	if _, err := initLookPath("codex"); err == nil {
 		return install.WorkerCodex
@@ -154,7 +155,7 @@ func askInit(in io.Reader, out io.Writer, targetDir, target string, choices init
 	}
 
 	if !given.Worker {
-		fmt.Fprintln(out, "\nA Worker writes the code of each ticket.")
+		fmt.Fprintln(out, "\nAn implementer writes the code of each ticket.")
 		choices.Worker = iv.ask("Who is it, "+strings.Join(install.WorkerBackends, " or "), choices.Worker, func(answer string) (string, error) {
 			for _, backend := range install.WorkerBackends {
 				if answer == backend {

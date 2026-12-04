@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,7 +12,7 @@ import (
 // configFile is a configuration as awkit init writes it.
 const configFile = `# The configuration of this project for AWK. A key that is left out takes its
 # default.
-version: "1.2"
+version: "1.3"
 
 project:
   name: "tennis"
@@ -31,9 +33,10 @@ git:
   integration_branch: "develop"
   release_branch: "main"
 
-worker:
-  # Who writes the code: codex or claude-code.
-  backend: codex
+agents:
+  implementer:
+    # Who writes the code: codex or claude-code.
+    backend: codex
 
 review:
   # The score out of 10 a review has to give.
@@ -52,7 +55,7 @@ func readConfig(t *testing.T, data string) *Config {
 
 func TestReadConfig_ReadsWhatTheFileSays(t *testing.T) {
 	cfg := readConfig(t, configFile)
-	if cfg.Name != "tennis" || cfg.Integration != "develop" || cfg.Release != "main" || cfg.Worker.Backend != "codex" || cfg.Worker.Model != "" {
+	if cfg.Name != "tennis" || cfg.Integration != "develop" || cfg.Release != "main" || cfg.Agents.Implementer.Backend != "codex" || cfg.Agents.Implementer.Model != "" || cfg.Agents.Implementer.Minutes != nil {
 		t.Errorf("config = %+v", cfg)
 	}
 	if len(cfg.Repos) != 1 || cfg.Repos[0].Name != "root" || cfg.Repos[0].Language != "go" || cfg.Repos[0].Build != "" {
@@ -83,7 +86,7 @@ func TestApplyConfig_ChangesInPlaceAndKeepsTheRest(t *testing.T) {
 	cfg.Description = "A tennis game"
 	cfg.Repos[0].Build = "go build ./..."
 	cfg.Repos[0].Test = "go test ./..."
-	cfg.Worker = Worker{Backend: "claude-code", Model: "opus", Effort: "high"}
+	cfg.Agents.Implementer = AgentRole{Backend: "claude-code", Model: "opus", Effort: "high", Minutes: intOf(45)}
 	cfg.Review.ScoreThreshold = intOf(8)
 	cfg.Retries.Worker = intOf(0)
 	cfg.VerifyMinutes = intOf(20)
@@ -96,7 +99,7 @@ func TestApplyConfig_ChangesInPlaceAndKeepsTheRest(t *testing.T) {
 	}
 	want := `# The configuration of this project for AWK. A key that is left out takes its
 # default.
-version: "1.2"
+version: "1.3"
 
 project:
   name: "Tennis Arena"
@@ -118,12 +121,13 @@ git:
   integration_branch: "develop"
   release_branch: "main"
 
-worker:
-  # Who writes the code: codex or claude-code.
-  backend: claude-code
-  claude_code:
+agents:
+  implementer:
+    # Who writes the code: codex or claude-code.
+    backend: claude-code
     model: opus
     effort: high
+    minutes: 45
 
 review:
   # The score out of 10 a review has to give.
@@ -143,8 +147,9 @@ timeouts:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.Escalation.RetryCount != 0 || parsed.Worker.ClaudeCode.Effort != "high" || parsed.Timeouts.VerifyMinutes != 20 {
-		t.Errorf("parsed = %+v %+v %+v", parsed.Escalation, parsed.Worker, parsed.Timeouts)
+	if parsed.Escalation.RetryCount != 0 || parsed.Timeouts.VerifyMinutes != 20 ||
+		parsed.Implementer() != (config.AgentRole{Backend: "claude-code", Model: "opus", Effort: "high", Minutes: 45}) {
+		t.Errorf("parsed = %+v %+v %+v", parsed.Escalation, parsed.Implementer(), parsed.Timeouts)
 	}
 }
 
@@ -152,14 +157,17 @@ timeouts:
 // with it.
 func TestApplyConfig_TheDefaultIsNotWrittenDown(t *testing.T) {
 	cfg := readConfig(t, configFile)
-	cfg.Worker = Worker{Backend: "claude-code", Model: "opus"}
+	cfg.Agents.Implementer = AgentRole{Backend: "claude-code", Model: "opus", Minutes: intOf(60), USD: floatOf(2)}
 	cfg.VerifyMinutes = intOf(20)
 	changed, err := ApplyConfig([]byte(configFile), *cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	back := readConfig(t, string(changed))
-	back.Worker = Worker{Backend: "codex"}
+	if got := back.Agents.Implementer; got.Backend != "claude-code" || got.Model != "opus" || got.Minutes == nil || *got.Minutes != 60 || got.USD == nil || *got.USD != 2 {
+		t.Errorf("the implementer read back = %+v", got)
+	}
+	back.Agents.Implementer = AgentRole{Backend: "codex", Minutes: intOf(0), USD: floatOf(0)}
 	back.VerifyMinutes = nil
 	out, err := ApplyConfig(changed, *back)
 	if err != nil {
@@ -172,9 +180,12 @@ func TestApplyConfig_TheDefaultIsNotWrittenDown(t *testing.T) {
 
 func TestApplyConfig_RefusesWhatARunCannotUse(t *testing.T) {
 	for name, change := range map[string]func(c *Config){
-		"no name":      func(c *Config) { c.Name = " " },
-		"bad effort":   func(c *Config) { c.Worker.Effort = "huge" },
-		"unknown repo": func(c *Config) { c.Repos[0].Name = "client" },
+		"no name":                        func(c *Config) { c.Name = " " },
+		"bad effort":                     func(c *Config) { c.Agents.Implementer.Effort = "huge" },
+		"a Claude Code effort for Codex": func(c *Config) { c.Agents.Implementer.Effort = "max" },
+		"too long":                       func(c *Config) { c.Agents.Implementer.Minutes = intOf(500) },
+		"no backend":                     func(c *Config) { c.Agents.Implementer.Backend = "cursor" },
+		"unknown repo":                   func(c *Config) { c.Repos[0].Name = "client" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := readConfig(t, configFile)
@@ -268,17 +279,17 @@ func TestApplyConfig_TheBudgetAndTheAnomalies(t *testing.T) {
 	}
 }
 
+// noAgents is configFile without its agents section.
+var noAgents = strings.Replace(configFile, "agents:\n  implementer:\n    # Who writes the code: codex or claude-code.\n    backend: codex\n\n", "", 1)
+
 // The engine's reviewer and resolver: read as the file has them, written
 // under agents beside what else is there, and taken out again when set back
 // to the defaults.
 func TestApplyConfig_TheAgents(t *testing.T) {
-	file := configFile + `
-agents:
-  # The subagents the Principal starts.
-  builtin: [pr-reviewer, conflict-resolver]
-  reviewer:
-    model: sonnet
-`
+	file := strings.Replace(configFile, "agents:\n", "agents:\n  # The subagents the Principal starts.\n  builtin: [pr-reviewer, conflict-resolver]\n  reviewer:\n    model: sonnet\n", 1)
+	if file == configFile || noAgents == configFile || strings.Contains(noAgents, "agents:") {
+		t.Fatal("the fixtures are not what the test takes them to be")
+	}
 	cfg := readConfig(t, file)
 	if cfg.Agents.Reviewer.Model != "sonnet" || cfg.Agents.Reviewer.Minutes != nil || cfg.Agents.Resolver != (AgentRole{}) {
 		t.Errorf("agents = %+v", cfg.Agents)
@@ -312,12 +323,36 @@ agents:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(out), "reviewer:") || strings.Contains(string(out), "resolver:") || !strings.Contains(string(out), "builtin: [pr-reviewer, conflict-resolver]") {
+	if strings.Contains(string(out), "reviewer:") || strings.Contains(string(out), "resolver:") || strings.Contains(string(out), "implementer:") || !strings.Contains(string(out), "builtin: [pr-reviewer, conflict-resolver]") {
 		t.Errorf("defaults are written down:\n%s", out)
 	}
 	// A file with no agents gets none written when none are set.
-	if out, _ := ApplyConfig([]byte(configFile), *readConfig(t, configFile)); strings.Contains(string(out), "agents:") {
-		t.Errorf("agents written:\n%s", out)
+	if out, err := ApplyConfig([]byte(noAgents), *readConfig(t, noAgents)); err != nil || string(out) != noAgents {
+		t.Errorf("agents written (err %v):\n%s", err, out)
+	}
+	// The implementer is the first of the roles a file gains.
+	set := readConfig(t, noAgents)
+	set.Agents = Agents{Resolver: AgentRole{Model: "opus"}, Implementer: AgentRole{Backend: "claude-code", USD: floatOf(1.5)}, Reviewer: AgentRole{Minutes: intOf(30)}}
+	out, err = ApplyConfig([]byte(noAgents), *set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "agents:\n  implementer:\n    backend: claude-code\n    usd: 1.5\n  reviewer:\n    minutes: 30\n  resolver:\n    model: opus\n"; !strings.Contains(string(out), want) {
+		t.Errorf("the file has no %q:\n%s", want, out)
+	}
+	// A role a file gains goes where the order of the roles puts it, beside
+	// the ones it has: the implementer before a resolver that was there, the
+	// reviewer between them.
+	some := noAgents + "\nagents:\n  resolver:\n    model: opus\n"
+	gains := readConfig(t, some)
+	gains.Agents.Implementer = AgentRole{Backend: "claude-code"}
+	gains.Agents.Reviewer = AgentRole{Minutes: intOf(30)}
+	out, err = ApplyConfig([]byte(some), *gains)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "agents:\n  implementer:\n    backend: claude-code\n  reviewer:\n    minutes: 30\n  resolver:\n    model: opus\n"; !strings.Contains(string(out), want) {
+		t.Errorf("the file has no %q:\n%s", want, out)
 	}
 }
 
@@ -342,8 +377,22 @@ func TestApplyConfig_RefusesAgentsTheEngineWouldNot(t *testing.T) {
 	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "agents.resolver") {
 		t.Errorf("a resolver on codex thinking at max: %v", err)
 	}
-	if err := CheckConfig([]byte(configFile + "agents:\n  resolver: {minutes: 121}\n")); err == nil || !strings.Contains(err.Error(), "agents.resolver") {
+	if err := CheckConfig([]byte(noAgents + "agents:\n  resolver: {minutes: 121}\n")); err == nil || !strings.Contains(err.Error(), "agents.resolver") {
 		t.Errorf("check = %v", err)
+	}
+	// The implementer is held to its role's limits like the others.
+	for want, role := range map[string]AgentRole{
+		"the implementer's time limit is 500 minutes: it must be 1 to 240": {Backend: "codex", Minutes: intOf(500)},
+		"the implementer cannot run on \"gpt\"":                            {Backend: "gpt"},
+		"the implementer's effort \"max\" is not one codex takes":          {Backend: "codex", Effort: "max"},
+		"the implementer's effort \"minimal\" is not one the claude CLI":   {Backend: "claude-code", Effort: "minimal"},
+		"the implementer's spend limit is negative":                        {Backend: "codex", USD: &negative},
+	} {
+		cfg := readConfig(t, configFile)
+		cfg.Agents.Implementer = role
+		if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "agents.implementer") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%+v: %v, want %q", role, err, want)
+		}
 	}
 }
 
@@ -351,7 +400,7 @@ func TestApplyConfig_RefusesAgentsTheEngineWouldNot(t *testing.T) {
 // their limits and codex's efforts, from the roles themselves.
 func TestDefaultsOfConfig_TheAgents(t *testing.T) {
 	a := DefaultsOfConfig().Agents
-	if a.Minutes["reviewer"] != 20 || a.Minutes["resolver"] != 20 || a.MaxMinutes["reviewer"] != 120 || a.MaxMinutes["resolver"] != 120 {
+	if a.Minutes["implementer"] != 30 || a.MaxMinutes["implementer"] != 240 || a.Minutes["reviewer"] != 20 || a.Minutes["resolver"] != 20 || a.MaxMinutes["reviewer"] != 120 || a.MaxMinutes["resolver"] != 120 {
 		t.Errorf("minutes = %v, max %v", a.Minutes, a.MaxMinutes)
 	}
 	if len(a.CodexEfforts) == 0 || a.CodexEfforts[0] != "minimal" {
@@ -443,7 +492,7 @@ func TestApplyConfig_TheEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "worker:\n  # Who writes the code: codex or claude-code.\n  backend: codex\n\nengine:\n  max_parallel: 3\n  max_per_backend:\n    claude-code: 1\n    codex: 2\n\nreview:\n"; !strings.Contains(string(out), want) {
+	if want := "agents:\n  implementer:\n    # Who writes the code: codex or claude-code.\n    backend: codex\n\nengine:\n  max_parallel: 3\n  max_per_backend:\n    claude-code: 1\n    codex: 2\n\nreview:\n"; !strings.Contains(string(out), want) {
 		t.Errorf("the file has no %q:\n%s", want, out)
 	}
 	back := readConfig(t, string(out))
@@ -488,4 +537,127 @@ func TestApplyConfig_TheEngine(t *testing.T) {
 	if _, err := ApplyConfig([]byte(odd), *cfg); err == nil || !strings.Contains(err.Error(), "engine.max_per_backend.gemini: unknown backend") {
 		t.Errorf("a backend the page does not know: %v", err)
 	}
+}
+
+func floatOf(n float64) *float64 { return &n }
+
+// oldKeysFile has the implementer's settings under the keys they had before
+// version 1.3, beside what only the Principal's Worker reads.
+const oldKeysFile = `version: "1.2"
+
+project:
+  name: "tennis"
+  type: "single-repo"
+
+git:
+  integration_branch: "develop"
+
+# Who writes.
+worker:
+  # Who writes the code: codex or claude-code.
+  backend: claude-code
+  claude_code:
+    model: opus # the big one
+    effort: high
+    max_turns: 80
+
+review:
+  score_threshold: 7
+
+timeouts:
+  codex_minutes: 50
+  verify_minutes: 15
+`
+
+// A file that has the implementer's settings under the keys of before is
+// read as it means, and saved with them under agents.implementer: moved as
+// `awkit upgrade` moves them, comments and all, with the rest of the file as
+// it was. Its version is left to `awkit upgrade`.
+func TestConfig_TheKeysOfBefore(t *testing.T) {
+	cfg := readConfig(t, oldKeysFile)
+	got := cfg.Agents.Implementer
+	if got.Backend != "claude-code" || got.Model != "opus" || got.Effort != "high" || got.Minutes == nil || *got.Minutes != 50 || got.USD != nil {
+		t.Fatalf("the implementer read = %+v", got)
+	}
+	out, err := ApplyConfig([]byte(oldKeysFile), *cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `version: "1.2"
+
+project:
+  name: "tennis"
+  type: "single-repo"
+
+git:
+  integration_branch: "develop"
+
+agents:
+  implementer:
+    # Who writes the code: codex or claude-code.
+    backend: claude-code
+    model: opus # the big one
+    effort: high
+    minutes: 50
+
+# Who writes.
+worker:
+  claude_code:
+    max_turns: 80
+
+review:
+  score_threshold: 7
+
+timeouts:
+  verify_minutes: 15
+`
+	if string(out) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+	// What was written reads the same, and writes the same again.
+	again := readConfig(t, string(out))
+	if a := again.Agents.Implementer; a.Backend != got.Backend || a.Model != got.Model || a.Effort != got.Effort || a.Minutes == nil || *a.Minutes != 50 {
+		t.Errorf("read again = %+v", a)
+	}
+	if twice, err := ApplyConfig(out, *again); err != nil || string(twice) != want {
+		t.Errorf("written again:\n%s\nerr %v", twice, err)
+	}
+	if renamed, err := renamedIn(t, out); err != nil || len(renamed) != 0 {
+		t.Errorf("keys under names of before: %v, %v", renamed, err)
+	}
+
+	// A change on the page is a change of the new key.
+	cfg.Agents.Implementer.Model, cfg.Agents.Implementer.Minutes = "", intOf(0)
+	changed, err := ApplyConfig([]byte(oldKeysFile), *cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(changed); !strings.Contains(s, "agents:\n  implementer:\n    # Who writes the code: codex or claude-code.\n    backend: claude-code\n    effort: high\n\n") || strings.Contains(s, "opus") || strings.Contains(s, "minutes: 50") {
+		t.Errorf("a model and a time set back to their defaults:\n%s", s)
+	}
+
+	// Codex writes: Claude Code's model, which nothing read, is not the
+	// implementer's, and is not kept.
+	const codex = "version: \"1.2\"\nproject: {name: tennis, type: single-repo}\ngit: {integration_branch: develop}\nworker:\n  backend: codex\n  claude_code:\n    model: opus\n"
+	read := readConfig(t, codex)
+	if r := read.Agents.Implementer; r.Backend != "codex" || r.Model != "" {
+		t.Errorf("a Codex implementer read = %+v", r)
+	}
+	saved, err := ApplyConfig([]byte(codex), *read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(saved); !strings.Contains(s, "agents:\n  implementer:\n    backend: codex\n") || strings.Contains(s, "worker:") || strings.Contains(s, "opus") {
+		t.Errorf("a Codex implementer saved:\n%s", s)
+	}
+}
+
+// renamedIn names the keys of a file's text that have another name now.
+func renamedIn(t *testing.T, data []byte) ([]config.RenamedKey, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return config.RenamedKeys(path)
 }

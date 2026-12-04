@@ -217,7 +217,7 @@ func run() int {
 func usage() {
 	fmt.Fprint(os.Stderr, `awkit - AI Workflow Kit
 
-A ticket is a GitHub issue. awkit hands each one to a Worker, has the pull
+A ticket is a GitHub issue. awkit hands each one to an implementer, has the pull
 request reviewed, and merges what passes.
 
 Usage:
@@ -241,7 +241,7 @@ Work:
 
 Look into what happened:
   events       What a run did, step by step
-  lessons      What the reviews taught the Workers
+  lessons      What the reviews taught the implementer
 
 Keep up:
   upgrade      Bring a project's kit files up to this version of awkit
@@ -299,7 +299,7 @@ Run the workflow:
 Look into what happened:
   events          What a run did, step by step
   feedback-stats  How often reviews turned work back, and for what
-  lessons         What the reviews taught the Workers (list/stats/add/distill/promote)
+  lessons         What the reviews taught the implementer (list/stats/add/distill/promote)
   evaluate        Run the evaluation gates (--offline, --strict)
   hooks           The commands the workflow runs at its lifecycle points
 
@@ -461,7 +461,7 @@ which are the project's own from then on. An option answers its question;
 Options:
   --preset        What the project is built with (%s) [default: generic]
   --scaffold      Write the preset's project skeleton
-  --worker        Who writes the code: %s [default: codex, or claude-code
+  --implementer   Who writes the code: %s [default: codex, or claude-code
                   where only claude is installed]
   --contract      Where the contract between the repos is defined (for instance
                   backend/api/proto/); it is named in the rules
@@ -601,7 +601,10 @@ func cmdInit(args []string) int {
 	forceConfig := fs.Bool("force-config", false, "")
 	dryRun := fs.Bool("dry-run", false, "")
 	projectName := fs.String("project-name", "", "")
-	worker := fs.String("worker", "", "")
+	// Who writes the code. --worker is the name the option had while the
+	// Worker wrote the tickets; it is still taken.
+	worker := fs.String("implementer", "", "")
+	workerBefore := fs.String("worker", "", "")
 	contract := fs.String("contract", "", "")
 	decided := decidedFlag{}
 	fs.Var(decided, "decided", "")
@@ -612,7 +615,7 @@ func cmdInit(args []string) int {
 
 	// Reorder args to put flags before positional arguments
 	// This is needed because flag.Parse stops at the first non-flag argument
-	takesValue := map[string]bool{"preset": true, "project-name": true, "worker": true, "contract": true, "decided": true}
+	takesValue := map[string]bool{"preset": true, "project-name": true, "implementer": true, "worker": true, "contract": true, "decided": true}
 	var flags []string
 	var positional []string
 	for i := 0; i < len(args); i++ {
@@ -663,9 +666,12 @@ func cmdInit(args []string) int {
 	if *scaffold && !install.HasScaffold(*preset) {
 		return noScaffoldForPreset(*preset)
 	}
+	if *worker == "" {
+		*worker = *workerBefore
+	}
 	if *worker != "" && !slices.Contains(install.WorkerBackends, *worker) {
-		errorf("Unknown Worker %q\n", *worker)
-		fmt.Fprintf(os.Stderr, "A Worker is one of: %s\n", strings.Join(install.WorkerBackends, ", "))
+		errorf("Unknown implementer %q\n", *worker)
+		fmt.Fprintf(os.Stderr, "The implementer is one of: %s\n", strings.Join(install.WorkerBackends, ", "))
 		return 2
 	}
 

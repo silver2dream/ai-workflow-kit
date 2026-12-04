@@ -44,7 +44,7 @@ func TestEndedByMarker(t *testing.T) {
 		{"all_tasks_complete", 0, []string{"Every ticket is done."}},
 		{"user_stopped", 0, []string{"The run was stopped, as asked.", "awkit run goes on"}},
 		{"needs_human_review", 1, []string{"A ticket needs you.", "awkit status"}},
-		{"worker_failed", 1, []string{"Worker failed on every attempt", "awkit reset --labels"}},
+		{"worker_failed", 1, []string{"A ticket's implementer failed on every attempt", "awkit reset --labels"}},
 		{"blocked_by_dependencies", 1, []string{"waits for an issue that is not done"}},
 	} {
 		if err := stopmark.Write(dir, "stop-workflow", tc.reason); err != nil {

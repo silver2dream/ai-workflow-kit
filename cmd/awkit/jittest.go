@@ -18,7 +18,7 @@ func usageJiTTest() {
 	fmt.Fprint(os.Stderr, `Run JiT (Just-in-Time) tests for a PR
 
 JiT tests are generated from the PR diff, executed once, then discarded.
-They provide an independent verification layer beyond Worker-written tests.
+They provide an independent verification layer beyond the tests the implementer wrote.
 
 Usage:
   awkit jittest --pr <N> --issue <N> [options]

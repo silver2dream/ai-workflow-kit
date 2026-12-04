@@ -346,7 +346,7 @@
     - 3.3c 實作者改走 agent runtime（容器模式）：engine 自己的實作步驟（worktree、context builder、容器、engine 驗證、檢查、commit、push、開 PR），`isolation: container` 時用；主機模式與主控照舊用 Worker
     - 3.3d 分兩個 PR（2026-12-03 動工時拆，細節在 `design.md` §5.8 的「設計（3.3d）」）：
       - 3.3d-a 主機模式也改用它，engine 路上不再有 Worker（主控模式照舊用 Worker）；補 3.3c 漏的 `verify.setup`、答案與 diff 不一致的處理、Codex 登入存放方式的帶入
-      - 3.3d-b `agents.implementer` 從 `worker.*` 遷移（`awkit upgrade`、舊鍵照讀並記 deprecation）、設定頁、`awkit init` 的範本
+      - 3.3d 其餘（原本叫 3.3d-b，一個 PR 做完）：`agents.implementer` 從 `worker.*` 遷移（設定檔 1.2 → 1.3、`awkit upgrade`、舊鍵照讀並在 `awkit validate` 與開工前檢查說是舊名）、主控模式的 Worker 也讀新鍵、設定頁、`awkit init` 的範本、使用者文件與 CLI 的用字
     - 3.3e 加固與預設：`docker inspect` 核對、Docker 版本、主機讀 worktree 不跟符號連結、engine 啟動時清殘留、專案來源與模組網域的設定鍵、容器裡 Python 的使用者安裝導到這條線的 `/cache`（PEP 668）、預設翻成 `container`、host 模式提醒、完整實跑
   - 3.3a：細節在 `design.md` §5.8 的「實作（3.3a）」。原本沒寫清楚、這次定下的：
     - Codex 自己的沙箱在容器裡起不來（實測 0.171：`workspace-write` 連 shell 都開不了），在容器裡給 `danger-full-access`，由容器當沙箱；容器裡也不讀主機的 Windows 沙箱設定
@@ -386,6 +386,17 @@
     - 實跑（2026-12-04，主機模式、Codex 0.172、Windows）看到、沒有排的：
       - Codex 的沙箱寫不到工作區外的 `GOTMPDIR`（使用者環境變數設的），實作者自己跑 `go test` 第一次失敗、自己把暫存改到 `TEMP` 才過。engine 的驗證在沙箱外，不受影響；Worker 用同一個沙箱，原本就這樣
       - 一張兩個檔的小票 Codex 寫了約 10 分鐘（一輪、6 個指令），時間花在哪裡沒有量
+  - 3.3d 其餘（`agents.implementer`）：細節在 `design.md` §5.8 的「設計（3.3d 其餘）」與「實作（3.3d 其餘）」。原本沒寫清楚、這次定下的：
+    - 舊鍵每一項各自回退（不是「有新的整段就不看舊的」）；Claude Code 的模型與 effort 只在執行者是 Claude Code 時才讀、才搬
+    - 執行者的時間現在有上限（1 到 240 分鐘）；舊檔的 `timeouts.codex_minutes` 超過會在開工前被拒絕
+    - Codex 也能設模型與 effort
+    - `worker.knowledge_graph` 與只有主控模式用的三個鍵留在 `worker` 底下，不算舊名
+    - 設定檔版本 1.3；`awkit upgrade` 寫回時保留檔案的縮排、空行、行尾（原本整份重排）
+    - 設定頁存檔時就把舊鍵搬過去，版本號留給 `awkit upgrade`
+    - `awkit init` 的旗標改叫 `--implementer`，`--worker` 照收
+    - 產生的 `CLAUDE.md`／`AGENTS.md`、guard 給 agent 的理由、教訓蒸餾的 prompt 照舊說 Worker，跟主控模式退場時一起改
+    - 沒排的：`internal/session` 的整合測試測的是已經移除的指令；`awkit upgrade` 把 `.bak` 一起 commit
+    - 實跑（2026-12-04，測試專案 upgrade 成 1.3 之後，主機模式、Codex 0.172）：`agents.implementer` 設 `effort: low`、`minutes: 20`，一張兩個檔的小票 Codex 寫了 84 秒；3.3d-a 那次沒設 effort 是 615 秒。上面「時間花在哪裡沒有量」的那一項，effort 是其中一個原因
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

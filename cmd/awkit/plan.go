@@ -76,7 +76,7 @@ What a plan does:
     awkit plan approve <plan>
 
   Nothing is created on GitHub before that. The documents the council wrote
-  are in your working tree only: a Worker, which starts from the integration
+  are in your working tree only: the implementer, which starts from the integration
   branch, sees them once they are committed there. With --merge-docs the
   approval does that too: the issues are created without the task label, the
   documents go to the integration branch through a pull request that is
@@ -349,7 +349,7 @@ func cmdPlan(args []string) int {
 	fmt.Println("Nothing is on GitHub yet. Read the work list, change what you want changed, then:")
 	fmt.Printf("  %s\n", cyan("awkit plan approve "+plan.ID))
 	fmt.Println("")
-	fmt.Printf("A Worker reads the project from %s: commit and push the documents there before %s.\n", integrationBranch(root), cyan("awkit run"))
+	fmt.Printf("The implementer reads the project from %s: commit and push the documents there before %s.\n", integrationBranch(root), cyan("awkit run"))
 	return 0
 }
 
@@ -426,7 +426,7 @@ func cmdPlanApprove(args []string) int {
 	}
 	if !*dryRun {
 		if dirty := uncommittedDocs(root, roster); dirty != "" {
-			warn("The project's documents have changes that are not committed. A Worker reads the project from %s and will not see them:\n%s\n", integrationBranch(root), dirty)
+			warn("The project's documents have changes that are not committed. The implementer reads the project from %s and will not see them:\n%s\n", integrationBranch(root), dirty)
 		}
 	}
 	approval, err := council.Approve(context.Background(), council.ApproveOptions{

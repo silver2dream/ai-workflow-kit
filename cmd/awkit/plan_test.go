@@ -826,7 +826,7 @@ func TestCmdPlan_WritesByTheProjectsRules(t *testing.T) {
 	}
 }
 
-// A Worker reads the project from the integration branch: an approval says so
+// The implementer reads the project from the integration branch: an approval says so
 // when what the council wrote is not committed, under docs/ or where the
 // roster keeps a document with its repo. A dry run creates nothing and has
 // nothing to warn about.
@@ -885,7 +885,7 @@ func TestCmdPlanApprove_WarnsAboutDocsThatAreNotCommitted(t *testing.T) {
 	}
 	warned := approve()
 	// The architect's document is kept with the repo: it is named too.
-	for _, want := range []string{"The project's documents have changes that are not committed. A Worker reads the project from the integration branch (develop) and will not see them:", "?? docs/", "?? backend/"} {
+	for _, want := range []string{"The project's documents have changes that are not committed. The implementer reads the project from the integration branch (develop) and will not see them:", "?? docs/", "?? backend/"} {
 		if !strings.Contains(warned, want) {
 			t.Errorf("the approval should warn %q:\n%s", want, warned)
 		}

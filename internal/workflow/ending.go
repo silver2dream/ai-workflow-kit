@@ -32,7 +32,7 @@ func EndingFor(reason string) Ending {
 	case "review_max_retries":
 		return Ending{Summary: "A pull request was turned back by the review as often as a review is tried.", Next: "awkit status shows which one. Read the review comments on it, then awkit run."}
 	case "worker_failed", "max_failures":
-		return Ending{Summary: "A ticket's Worker failed on every attempt.", Next: "awkit status shows which one; the issue has a comment with the last error. Fix the cause or the ticket, then awkit reset --labels and awkit run."}
+		return Ending{Summary: "A ticket's implementer failed on every attempt.", Next: "awkit status shows which one; the issue has a comment with the last error. Fix the cause or the ticket, then awkit reset --labels and awkit run."}
 	case "invalid_ticket":
 		return Ending{Summary: "A ticket cannot be read.", Next: "The issue has a comment that says what is wrong with its awk-ticket block. Correct it, take the needs-human-review label off, then awkit run."}
 	case "blocked_by_dependencies":

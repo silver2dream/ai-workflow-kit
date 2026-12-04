@@ -6,9 +6,10 @@ import (
 	"testing"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/kickoff"
+	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
-const workerBackendCheck = "codex CLI (worker backend: codex)"
+const workerBackendCheck = "codex CLI (the implementer's backend: codex)"
 
 // fakeProbe answers the doctor's questions from a table, and writes down
 // which ones were asked.
@@ -46,9 +47,9 @@ func (f *fakeProbe) CheckAgentLogins() kickoff.CheckResult { return f.answer("Ag
 func (f *fakeProbe) CheckGitRemote() kickoff.CheckResult   { return f.answer("Git Remote") }
 
 func (f *fakeProbe) CheckCodexCLI() kickoff.CheckResult {
-	f.asked = append(f.asked, "worker backend")
+	f.asked = append(f.asked, "implementer backend")
 	if f.noWorker {
-		return kickoff.CheckResult{Name: workerBackendCheck, Passed: true, Warning: true, Message: "codex not installed (worker execution may fail)"}
+		return kickoff.CheckResult{Name: workerBackendCheck, Passed: true, Warning: true, Message: "codex not installed (the tickets cannot be written)"}
 	}
 	return kickoff.CheckResult{Name: workerBackendCheck, Passed: true, Message: "codex installed"}
 }
@@ -89,7 +90,7 @@ func TestSetupChecks_AsksEverything(t *testing.T) {
 	probe := &fakeProbe{}
 	results := Setup(probe)
 
-	want := []string{"gh CLI", "gh Auth", "claude CLI", "Config", "worker backend", "Repo Paths", "Permissions", "Agents", "Agent image", "Agent logins", "Git Remote", "Integration Branch", "GitHub Repo", "Repo Write Access", "Git Status"}
+	want := []string{"gh CLI", "gh Auth", "claude CLI", "Config", "implementer backend", "Repo Paths", "Permissions", "Agents", "Agent image", "Agent logins", "Git Remote", "Integration Branch", "GitHub Repo", "Repo Write Access", "Git Status"}
 	if !reflect.DeepEqual(probe.asked, want) {
 		t.Errorf("asked %v\nwant  %v", probe.asked, want)
 	}
@@ -144,8 +145,8 @@ func TestSetupChecks_SaysAllThatIsWrong(t *testing.T) {
 	for _, r := range results {
 		switch r.Name {
 		case workerBackendCheck:
-			if !strings.Contains(r.Message, "the Worker runs it for every ticket") || !strings.Contains(r.Message, "worker.backend") || strings.Contains(r.Message, "may fail") {
-				t.Errorf("the missing worker backend: %q", r.Message)
+			if r.Message != "codex not installed: the implementer runs it for every ticket. Install it, or name the other backend (agents.implementer.backend) in "+layout.ConfigFile {
+				t.Errorf("the missing backend of the implementer: %q", r.Message)
 			}
 		case "Git Status":
 			if !strings.Contains(r.Message, "git add -A && git commit") {
@@ -169,7 +170,7 @@ func TestSetupChecks_SkipsWhatCannotBeAnswered(t *testing.T) {
 		asked   []string
 	}{
 		{"no gh", "gh CLI", []string{"gh Auth", "GitHub Repo", "Repo Write Access"}, []string{"claude CLI", "Config", "Git Remote", "Integration Branch"}},
-		{"no configuration", "Config", []string{"Repo Paths", "Permissions", "Agents", "Integration Branch"}, []string{"gh Auth", "Git Remote", "GitHub Repo", "Repo Write Access", "worker backend"}},
+		{"no configuration", "Config", []string{"Repo Paths", "Permissions", "Agents", "Integration Branch"}, []string{"gh Auth", "Git Remote", "GitHub Repo", "Repo Write Access", "implementer backend"}},
 		{"no remote", "Git Remote", []string{"Integration Branch", "GitHub Repo", "Repo Write Access"}, []string{"gh Auth", "Config", "Repo Paths"}},
 	} {
 		probe := &fakeProbe{failing: map[string]string{tc.failing: "not there"}}
