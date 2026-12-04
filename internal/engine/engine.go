@@ -262,6 +262,10 @@ func New(opts Options) (*Engine, error) {
 		Backends: Backends{Implementer: implementer.Backend, Reviewer: reviewer.Backend, Resolver: resolver.Backend},
 		sandbox:  box,
 	}
+	if review.Written.Enabled {
+		// A review runs the tester first: it is a step of its backend too.
+		e.Backends.Tester = agents.Tester.Backend
+	}
 	// What each run of an agent uses is told to the engine as it ends.
 	implement.Spent, review.Spent, resolve.Spent = e.spend, e.spend, e.spend
 	e.made.implement, e.made.review, e.made.resolve, e.made.merge = implement, review, resolve, merge

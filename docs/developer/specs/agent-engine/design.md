@@ -1236,6 +1236,30 @@
 - 真的 Docker：測試者容器裡寫的檔，engine 收得到、驗證容器跑得到、跑完刪乾淨；測試者改了既有檔時被還原。
 - 實跑（要先問）：測試專案打開 `review.jittest`，一張票跑到合併，看留言裡的另寫測試結果。
 
+實作（3.3f；2026-12-04）：
+
+**程式在哪裡：**
+- `internal/agent/role.go`、`context.go`、`config.go`：角色 `tester`（預設 Claude Code、`sonnet`、15 分鐘、最多 60；工具和執行者同一級）、它拿得到的內容種類、`agents.tester` 的解析（`TesterOverride`：沒寫 `model` 而且是 Claude Code 時回退到 `review.jittest.model`）。
+- `internal/engine/tester.go` 與 `tester_instructions.md`：測試者的那一輪（`ReviewStep.written`）：派工、收檔、engine 自己再跑、判定、刪掉並確認 worktree 回到 PR 的版本、把檔留一份在 `<run 資料夾>/tester-N/written/`、同一個版本沿用結果（`.ai/state/engine/runs/<issue>/written-tests.json`，以 PR 的 head SHA 對）。
+- `internal/engine/review.go`：審查這一步的迴圈（測試者 → 審查者；審查者說 `redo` 就再一輪，到 `max_redo` 為止）、依「還能不能打回」給審查者不同的答案格式（`reviewSchemaFor`：只會出現 `accept` + `redo`，或 `accept` + `discount`）。
+- `internal/jittest/tester.go`：`Collect`（只收沒追蹤的新檔、檔名帶 `jittest`、是這個語言的測試檔、不在隱藏資料夾、單檔 64 KB 內、不超過 `max_tests`；.NET 還要在測試專案裡）、`Judge`（用測試者回報的測試名稱去對 engine 那一次執行的輸出）、`Remove`、`Restore`、`Clean`、`Discount`。`result.go`：留言與失敗明細（`FormatComment`、`FormatFailures`）。
+- `internal/reviewer/submit.go`：`sendBackForWrittenTests`（`failure_policy: block` 而且有沒被不採計的失敗時退回執行者，留言附失敗測試的原始碼與輸出）。
+- `internal/engine/parallel.go`：審查這一步同時算在測試者的 backend 上（`backendsOf`）。
+- 設定頁：`internal/settings`（讀、寫、合併 `agents.tester`）、`web/src/pages/settings`（測試者那張卡）；`internal/kickoff/preflight.go`（`review.jittest.enabled` 打開時才把測試者的 backend 算進這一輪需要的登入）。
+
+**和動工前的設計不同的地方：**
+- 設計寫「`review.jittest.timeout_seconds` 不再用，`awkit validate` 說它現在叫什麼」。沒有這樣做：`awkit validate` 與開工前檢查對改名的鍵說的是「`awkit upgrade` 會搬」，這裡不升設定檔版本、`upgrade` 不會搬；而且 `AWKIT_ENGINE=principal` 那條路還在讀這兩個鍵。所以兩個舊鍵都不列進改名清單：`model` 照設計逐項回退，`timeout_seconds` 只在設定文件裡寫明它是主控那條路的。主控那條路移除時再一起清。
+- 設計沒寫到 `engine.max_per_backend`：測試者是在審查這一步裡跑的，原本這一步只算審查者的 backend，測試者用另一個 backend 時就不受那個 backend 的上限管。改成審查這一步在另寫測試打開時同時算兩個 backend（同一個 backend 只算一件）。代價是測試者與審查者是不同 backend 時，這一步從頭到尾占著兩邊各一個名額，雖然兩個是先後跑的。
+- 檔名的規則比設計多一條：不收隱藏資料夾（`.` 開頭）裡的檔。
+- 測試者改了既有的檔時，記的 guard 判定是 `tester/1#only-new-tests`。
+
+**已知的限制：**
+- 打開與關掉 `review.jittest`、`max_tests`、`failure_policy`、`max_redo` 只能在設定檔改，設定頁沒有這幾個欄位（設定頁只有測試者用哪個工具與模型）。設定頁因此不知道有沒有打開：「同時做幾件事」那一段把測試者寫成「測試者（另寫測試打開時）」。
+- 逐個測試的判定靠測試者回報的測試名稱。報錯名稱：engine 那一次執行裡找不到，那個檔算略過。少報：沒報的那個測試不在判定裡，它失敗也不會讓那個檔算失敗（執行的輸出與測試的原始碼審查者都看得到）。要補就是 engine 自己從檔裡讀出測試名稱，每個語言各寫一套，這次沒做。
+- 測試者看得到執行者寫的測試（同一個 worktree），只靠指示要求它寫自己的。
+- 產生的測試不進 PR：`block` 退回時，執行者是從留言裡的原始碼重現，不是從 repo 裡的檔。
+- `AWKIT_ENGINE=principal` 那條路照舊在主機上產生並執行（下一版移除）。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。

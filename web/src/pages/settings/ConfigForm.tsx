@@ -143,6 +143,8 @@ function EngineFields({
     ["執行者", implementerOf(config.agents.implementer, defaults).backend],
     ["審查者", agentProfile("reviewer", config.agents.reviewer, config.agents.implementer, defaults).backend],
     ["解衝突者", agentProfile("resolver", config.agents.resolver, config.agents.implementer, defaults).backend],
+    // The tester runs in the review's step, where the project has tests written; the page does not know whether it has.
+    ["測試者（另寫測試打開時）", agentProfile("tester", config.agents.tester, config.agents.implementer, defaults).backend],
   ];
   return (
     <div className="grid gap-4 px-5 pb-5">

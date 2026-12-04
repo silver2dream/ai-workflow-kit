@@ -191,7 +191,7 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 | 鍵 | 預設 | 說明 |
 |---|---|---|
 | `max_parallel` | `1` | 同時在跑的步驟。執行者寫一張工單、審查一個 PR、解一次衝突，各算一步；合併不算（見下面的合併佇列）。它也是進行中工單的上限：寫、審、解衝突中的工單到了這個數字，就不再開新的工單。`1` 是一次一張；`0` 或負數都當作 `1` |
-| `max_per_backend` | 不限 | 每個 agent backend 同時在跑的步驟，例如 `{codex: 2, claude-code: 1}`。一步算在做那一步的角色的 backend 上：寫是 `agents.implementer`，審查是 `agents.reviewer`，解衝突是 `agents.resolver`。只接受 `claude-code` 與 `codex`，數字至少是 `1`；沒列的 backend 只受 `max_parallel` 限制 |
+| `max_per_backend` | 不限 | 每個 agent backend 同時在跑的步驟，例如 `{codex: 2, claude-code: 1}`。一步算在做那一步的角色的 backend 上：寫是 `agents.implementer`，審查是 `agents.reviewer`，解衝突是 `agents.resolver`。`review.jittest.enabled` 打開時，審查那一步先由測試者（`agents.tester`）寫測試，所以它同時也算在測試者的 backend 上（兩個是同一個 backend 就只算一件）。只接受 `claude-code` 與 `codex`，數字至少是 `1`；沒列的 backend 只受 `max_parallel` 限制 |
 | `budget.lane_usd` | `0`（不限） | 一張工單最多花多少美元，所有派工加起來（重開也不歸零）。只算 backend 回報了的金額：Codex 不回報金額，它的派工不算進來 |
 | `budget.lane_minutes` | `0`（不限） | 一張工單的 AI 最多跑幾分鐘，所有派工加起來。每個工具都有時間，用 Codex 也管得住 |
 | `budget.run_usd` | `0`（不限） | 一輪 `awkit run` 最多花多少美元（同上，只算回報的金額） |

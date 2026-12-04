@@ -680,6 +680,25 @@ func TestNew(t *testing.T) {
 	if e.maxParallel() != 3 || e.MaxPerBackend["codex"] != 2 || e.Backends != (Backends{Implementer: "codex", Reviewer: "claude-code", Resolver: "claude-code"}) {
 		t.Errorf("engine: %d, %v, %+v", e.maxParallel(), e.MaxPerBackend, e.Backends)
 	}
+	// A review is counted for the tester's backend too, where the project
+	// has tests written of a change; a tester that is set and not used is
+	// counted for nothing.
+	for enabled, want := range map[string]string{"true": "codex", "false": ""} {
+		root = t.TempDir()
+		written := strings.Replace(hostConfig, "review:\n", "review:\n  jittest: {enabled: "+enabled+"}\n", 1)
+		if written == hostConfig {
+			t.Fatal("the configuration is not what the test takes it to be")
+		}
+		writeFile(t, root+"/.ai/config.yaml", written+"agents:\n  tester: {backend: codex}\n")
+		e, err = New(Options{Root: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.Backends.Tester != want || e.Backends.Reviewer != "claude-code" {
+			t.Errorf("review.jittest.enabled %s: the backends are %+v", enabled, e.Backends)
+		}
+		e.Journal.Close()
+	}
 
 	// The project's budget and anomaly rules; each step tells the engine
 	// what its agents used.
