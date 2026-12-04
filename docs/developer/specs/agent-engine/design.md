@@ -1011,6 +1011,26 @@
   - 不改：標籤名（`worker-failed`）、analyzer 的動作名、主控模式專用指令（`dispatch-worker`、`run-issue`、`check-result`）的說明、產生的 `CLAUDE.md`／`AGENTS.md`（那是給 agent 讀的 prompt，兩種模式共用，跟主控模式退場時一起改）。
 - **驗證**：單元測試（讀法的每種組合、遷移、舊名清單、設定頁的讀寫與三方合併）、突變測試、Windows 與 WSL race 全套、前端測試；設定頁用真的 `awkit ui` 把每個控制項點過（兩種視窗大小）；`awkit upgrade`、`awkit init`、`awkit validate` 在 scratch 專案實跑。engine 派工的行為沒變，測試專案的設定檔 upgrade 之後跑一張票確認（要先問）。
 
+實作（3.3d 其餘）：
+
+- **讀法**：`config.Config.Implementer()`（帶預設）與 `ImplementerAsWritten()`（檔案怎麼寫就怎麼給；設定頁讀沒套預設的檔案時用它，空的就是「預設」）。
+- **舊名清單**：`config.RenamedKeys`。`awkit validate` 逐個列出舊名、行號、新名；開工前檢查的 Config 那一行說有幾個。
+- **`awkit upgrade` 保留檔案的格式**：
+  - 動工後發現，遷移原本用 `yaml.Marshal` 寫回，整份設定檔被重排（縮排變 4 格、空行全部消失）。以前的遷移很少人碰到；這次每個專案都會經過 1.2 → 1.3。
+  - 設定頁早就有「照原檔寫回」的寫法（縮排 2 格、空行留在原位、行尾不變）。抽成 `internal/yamldoc`，遷移與設定頁共用。舊的遷移一起受益。
+- **設定頁存檔用同一段搬移**：`migrate.MoveImplementer`。只刪舊鍵、另寫新鍵的話，鍵上面的註解會不見、段落的位置會跑掉。版本號不動。
+- **主控模式的 Worker**：`backendOf`、`registryFor`、`fillTimes` 讀 `cfg.Implementer()`；Codex 帶 `-m` 與 `-c model_reasoning_effort=`。
+- **設定頁**：
+  - 三個角色的模型、effort、時間、金額是同一個元件（`AgentTuning`）；執行者的工具用原本的單選鈕。換工具時模型與 effort 清空（兩邊的名稱不通用）。
+  - Go 與頁面共用的預設值案例（`internal/agent/testdata/defaults.json`）加了執行者：解衝突者跟著執行者，Codex 的模型與 effort 也跟。
+  - 金額上限的說明照實寫：Codex 不回報金額，上限對它沒有作用。原本三個角色在 Codex 上都說「超過就算這一步沒做成」，那句只對會回報金額的後端成立。
+- **用字，設計之外多改的**：GitHub 標籤的說明文字（`in-progress`、`worker-failed` 的 description；名稱不變）、run 結束時的訊息（`A ticket's implementer failed on every attempt.`）、`docs/developer/architecture.md` 的角色表。
+- **用字，設計之外沒改的**：guard 擋下時給 agent 的理由（`a Worker is not given the tool …`）、教訓蒸餾的 prompt、diff 訊號的來源字串（`the Worker's change`；舊紀錄裡有它，工作台照它翻譯）。都是給 agent 讀的字或已經寫進紀錄的字，兩種模式共用。
+- **這個 repo 自己的 `.ai/config.yaml`** 還是 1.2、舊鍵：沒有動（不在這個 repo 裡跑 `awkit upgrade`）。照舊讀得到。
+- **範圍外、沒排的**：
+  - `internal/session` 的整合測試測的是 #250 已經移除的 `awkit session` 指令。它找執行檔的順序是 repo 根目錄的 `awkit.exe`、再來 PATH：根目錄有新建的就一定失敗，沒有就拿 PATH 上的舊版（v0.14.5 還有這個指令）而通過，都沒有就跳過（CI）。等於沒在測現在的程式。
+  - `awkit upgrade` 自動 commit 時把 `.ai/config.yaml.bak` 也 commit 進專案（原本就這樣）。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。

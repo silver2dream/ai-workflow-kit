@@ -386,6 +386,16 @@
     - 實跑（2026-12-04，主機模式、Codex 0.172、Windows）看到、沒有排的：
       - Codex 的沙箱寫不到工作區外的 `GOTMPDIR`（使用者環境變數設的），實作者自己跑 `go test` 第一次失敗、自己把暫存改到 `TEMP` 才過。engine 的驗證在沙箱外，不受影響；Worker 用同一個沙箱，原本就這樣
       - 一張兩個檔的小票 Codex 寫了約 10 分鐘（一輪、6 個指令），時間花在哪裡沒有量
+  - 3.3d 其餘（`agents.implementer`）：細節在 `design.md` §5.8 的「設計（3.3d 其餘）」與「實作（3.3d 其餘）」。原本沒寫清楚、這次定下的：
+    - 舊鍵每一項各自回退（不是「有新的整段就不看舊的」）；Claude Code 的模型與 effort 只在執行者是 Claude Code 時才讀、才搬
+    - 執行者的時間現在有上限（1 到 240 分鐘）；舊檔的 `timeouts.codex_minutes` 超過會在開工前被拒絕
+    - Codex 也能設模型與 effort
+    - `worker.knowledge_graph` 與只有主控模式用的三個鍵留在 `worker` 底下，不算舊名
+    - 設定檔版本 1.3；`awkit upgrade` 寫回時保留檔案的縮排、空行、行尾（原本整份重排）
+    - 設定頁存檔時就把舊鍵搬過去，版本號留給 `awkit upgrade`
+    - `awkit init` 的旗標改叫 `--implementer`，`--worker` 照收
+    - 產生的 `CLAUDE.md`／`AGENTS.md`、guard 給 agent 的理由、教訓蒸餾的 prompt 照舊說 Worker，跟主控模式退場時一起改
+    - 沒排的：`internal/session` 的整合測試測的是已經移除的指令；`awkit upgrade` 把 `.bak` 一起 commit
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8
