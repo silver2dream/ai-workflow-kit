@@ -382,7 +382,10 @@
     - 動工後又找到的 3.3c 缺陷：多條線同時寫時預設值的 data race、git 與 gh 的時間沒照設定、`post_dispatch` 掛鉤的 `AWK_STATUS` 與 Worker 不同且沒有 `AWK_PR_URL`
     - submodule 型 repo 答「不用改」時不再像 Worker 那樣失敗到上限（刻意不同）
     - 舊 engine 留在 `implementing` 的線直接重派；Worker 推過的分支與 PR 由「沒有新改動」那條路接起來
-    - 全面改用字（README 等）跟 3.3d-b 一起
+    - 全面改用字（README 等）跟 3.3d-b 一起；`awkit status` 說 engine 的線與 `awkit lane` 的說明這次就改，不然同一行混用兩個詞
+    - 實跑（2026-12-04，主機模式、Codex 0.172、Windows）看到、沒有排的：
+      - Codex 的沙箱寫不到工作區外的 `GOTMPDIR`（使用者環境變數設的），實作者自己跑 `go test` 第一次失敗、自己把暫存改到 `TEMP` 才過。engine 的驗證在沙箱外，不受影響；Worker 用同一個沙箱，原本就這樣
+      - 一張兩個檔的小票 Codex 寫了約 10 分鐘（一輪、6 個指令），時間花在哪裡沒有量
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8
