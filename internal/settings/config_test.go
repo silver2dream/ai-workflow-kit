@@ -340,6 +340,20 @@ func TestApplyConfig_TheAgents(t *testing.T) {
 	if want := "agents:\n  implementer:\n    backend: claude-code\n    usd: 1.5\n  reviewer:\n    minutes: 30\n  resolver:\n    model: opus\n"; !strings.Contains(string(out), want) {
 		t.Errorf("the file has no %q:\n%s", want, out)
 	}
+	// A role a file gains goes where the order of the roles puts it, beside
+	// the ones it has: the implementer before a resolver that was there, the
+	// reviewer between them.
+	some := noAgents + "\nagents:\n  resolver:\n    model: opus\n"
+	gains := readConfig(t, some)
+	gains.Agents.Implementer = AgentRole{Backend: "claude-code"}
+	gains.Agents.Reviewer = AgentRole{Minutes: intOf(30)}
+	out, err = ApplyConfig([]byte(some), *gains)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "agents:\n  implementer:\n    backend: claude-code\n  reviewer:\n    minutes: 30\n  resolver:\n    model: opus\n"; !strings.Contains(string(out), want) {
+		t.Errorf("the file has no %q:\n%s", want, out)
+	}
 }
 
 // What the engine would refuse to start with is refused before it is saved,

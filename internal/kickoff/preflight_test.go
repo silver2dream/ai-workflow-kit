@@ -973,7 +973,7 @@ func TestCheckCodexCLI_ChecksTheConfiguredBackend(t *testing.T) {
 	// Once the configuration is loaded, it is the one that is asked.
 	checker := NewPreflightChecker(write("worker: {backend: codex}\n"), "")
 	loaded := &Config{}
-	loaded.Worker.Backend = "claude-code"
+	loaded.Agents.Implementer.Backend, loaded.Worker.Backend = "claude-code", "codex"
 	checker.config = loaded
 	if result := checker.CheckCodexCLI(); result.Name != "claude CLI (the implementer's backend: claude-code)" {
 		t.Errorf("with a loaded configuration the check is %q", result.Name)

@@ -15,10 +15,13 @@ import (
 // The logins' check: the backends the project uses, said by what the proxy
 // would borrow; a warning at most, and never the login itself.
 func TestCheckAgentLogins(t *testing.T) {
-	project := func(worker string) string {
+	// The implementer's backend is agents.implementer's: the key it had
+	// before says the other one, and is not the one that counts.
+	project := func(implementer string) string {
 		root := t.TempDir()
 		os.MkdirAll(filepath.Join(root, ".ai"), 0o755)
-		cfg := "version: \"1.0\"\nproject: {name: x, type: single-repo}\nrepos:\n  - {name: root, path: ./, type: root, language: go}\ngit: {integration_branch: develop}\nworker: {backend: " + worker + "}\n"
+		before := map[string]string{"codex": "claude-code", "claude-code": "codex"}[implementer]
+		cfg := "version: \"1.0\"\nproject: {name: x, type: single-repo}\nrepos:\n  - {name: root, path: ./, type: root, language: go}\ngit: {integration_branch: develop}\nagents: {implementer: {backend: " + implementer + "}}\nworker: {backend: " + before + "}\n"
 		if err := os.WriteFile(layout.Config(root), []byte(cfg), 0o644); err != nil {
 			t.Fatal(err)
 		}

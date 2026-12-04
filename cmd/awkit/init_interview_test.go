@@ -476,6 +476,20 @@ func TestCmdInit_AFlagThatCannotBe(t *testing.T) {
 	}
 }
 
+// --implementer takes its value from the argument after it, wherever it is
+// among the flags.
+func TestCmdInit_TheImplementerBeforeOtherFlags(t *testing.T) {
+	dir := inNewDir(t)
+	captureStdout(t, func() {
+		if code := cmdInit([]string{"--implementer", "claude-code", "--yes"}); code != 0 {
+			t.Errorf("cmdInit = %d, want 0", code)
+		}
+	})
+	if cfg, err := config.Load(dir); err != nil || cfg.Agents.Implementer.Backend != install.WorkerClaudeCode {
+		t.Errorf("the configuration: %+v, %v", cfg, err)
+	}
+}
+
 // At a terminal, a flag still answers its question: what the person types
 // goes to the questions that are left, and all of it reaches the project.
 func TestCmdInit_AtATerminalAFlagIsNotAsked(t *testing.T) {

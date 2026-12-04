@@ -590,13 +590,7 @@ func RunIssue(ctx context.Context, opts RunIssueOptions) (*RunIssueResult, error
 	}
 
 	// Select and run AI worker backend
-	backendName := cfg.Implementer().Backend
-	backend, backendErr := registryFor(cfg).Get(backendName)
-	if backendErr != nil {
-		// Fallback to codex if unknown backend
-		fmt.Fprintf(os.Stderr, "[worker] warning: %v, falling back to codex\n", backendErr)
-		backend = NewCodexBackend()
-	}
+	backend, backendName := backendOf(cfg)
 	logger.Log("AI worker 開始 (backend=%s, timeout=%s)", backendName, resolveTimeout("AI_CODEX_TIMEOUT", opts.CodexTimeout))
 	codexStart := time.Now()
 	codex := backend.Execute(ctx, BackendOptions{
@@ -1156,6 +1150,19 @@ func (opts *RunIssueOptions) fillTimeouts(timeouts workflowTimeouts) {
 
 func loadWorkflowConfig(path string) (*workflowConfig, error) {
 	return config.LoadFile(path)
+}
+
+// backendOf is the backend a Worker writes with, and its name: the
+// implementer's (agents.implementer.backend), or Codex when the
+// configuration names one a Worker cannot run.
+func backendOf(cfg *workflowConfig) (WorkerBackend, string) {
+	name := cfg.Implementer().Backend
+	backend, err := registryFor(cfg).Get(name)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[worker] warning: %v, falling back to codex\n", err)
+		return NewCodexBackend(), name
+	}
+	return backend, name
 }
 
 // registryFor makes the backends a Worker can run, set as the configuration
