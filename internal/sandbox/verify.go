@@ -79,12 +79,16 @@ func (s *Sandbox) Verify(ctx context.Context, issue int, dir, command string) (o
 		}
 	}
 	name := "awkit-verify-" + dispatch
-	args := container.RunArgs(container.RunSpec{
+	// Made, checked with docker, and only then started: a container that
+	// is not the one asked for runs no command of the project's.
+	if err := container.Make(ctx, s.docker, container.RunSpec{
 		Name: name, Image: s.image, Labels: s.labels(), Network: b.egress.Network,
 		Mounts: mounts, Env: env, Limits: s.limits,
-	}, "sh", "-c", command)
+	}, "sh", "-c", command); err != nil {
+		return fail(err)
+	}
 	var out bytes.Buffer
-	err = s.docker.Run(ctx, nil, &out, args...)
+	err = s.docker.Run(ctx, nil, &out, container.StartArgs(name)...)
 	removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	s.docker.Output(removeCtx, "rm", "--force", name)

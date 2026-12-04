@@ -27,6 +27,10 @@ type fakeDocker struct {
 	built bool
 	fail  map[string]error
 	run   func(ctx context.Context, out io.Writer, args []string) error
+	// created are the arguments of the last container made; what docker
+	// says of it is what was asked, or that with tamper done to it.
+	created []string
+	tamper  func(inspect string) string
 }
 
 func (d *fakeDocker) Run(ctx context.Context, _ io.Reader, out io.Writer, args ...string) error {
@@ -50,6 +54,15 @@ func (d *fakeDocker) Output(_ context.Context, args ...string) (string, error) {
 		return "", err
 	}
 	switch key {
+	case "create":
+		d.created = args
+		return "0123abcd\n", nil
+	case "inspect":
+		out, err := container.FakeInspect(d.created)
+		if err == nil && d.tamper != nil {
+			out = d.tamper(out)
+		}
+		return out, err
 	case "image ls":
 		if d.built {
 			return "sha256:abc\n", nil

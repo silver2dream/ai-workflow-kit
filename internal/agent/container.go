@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -111,10 +112,10 @@ func containerPath(runDir, path string) string {
 	return ContainerRun + "/" + filepath.ToSlash(rel)
 }
 
-// containerized is the invocation that runs inv in the envelope's container.
-// The CLI's arguments that name the run's files name them as the container
-// sees them.
-func containerized(env Envelope, inv invocation, runDir string, name string) invocation {
+// containerOf is the container inv runs in, the envelope's, and the CLI's
+// command in it. The CLI's arguments that name the run's files name them as
+// the container sees them.
+func containerOf(env Envelope, inv invocation, runDir string, name string) (container.RunSpec, []string) {
 	c := env.Container
 	mounts := append([]Mount{
 		{Source: env.Dir, Target: ContainerWork, ReadOnly: c.ReadOnly},
@@ -132,11 +133,49 @@ func containerized(env Envelope, inv invocation, runDir string, name string) inv
 	for _, a := range inv.args {
 		command = append(command, containerPath(runDir, a))
 	}
-	args := container.RunArgs(container.RunSpec{
+	return container.RunSpec{
 		Name: name, Image: c.Image, Labels: c.Labels, Network: c.Network,
 		Mounts: mounts, Env: c.Env, Limits: c.Limits,
-	}, command...)
-	return invocation{program: dockerProgram, args: args, stdin: inv.stdin, env: os.Environ(), settings: inv.settings, unenforced: inv.unenforced}
+	}, command
+}
+
+// containerNotAsAsked is the error of a container docker made that is not
+// the one asked for: the run is refused, not failed.
+var containerNotAsAsked = container.ErrNotAsAsked
+
+// makeContainer makes a run's container and checks with docker that it is
+// the one asked for, before the CLI is started in it (design.md §5.8, 3.3e).
+// A variable for tests.
+var makeContainer = func(ctx context.Context, spec container.RunSpec, command ...string) error {
+	return container.Make(ctx, docker{}, spec, command...)
+}
+
+// started is the invocation that starts the container a run of inv was made
+// for: docker, with what the CLI is given on standard input.
+func started(inv invocation, name string) invocation {
+	return invocation{program: dockerProgram, args: container.StartArgs(name), stdin: inv.stdin, env: os.Environ(), settings: inv.settings, unenforced: inv.unenforced}
+}
+
+// docker is the docker the runs' containers are made with (dockerProgram).
+type docker struct{}
+
+func (docker) Run(ctx context.Context, in io.Reader, out io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, dockerProgram, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, out
+	return cmd.Run()
+}
+
+func (docker) Output(ctx context.Context, args ...string) (string, error) {
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, dockerProgram, args...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if said := strings.TrimSpace(stderr.String()); said != "" {
+			return stdout.String(), fmt.Errorf("%w: %s", err, said)
+		}
+		return stdout.String(), err
+	}
+	return stdout.String(), nil
 }
 
 // keptFileBytes is the most of one file of a container's that is kept.

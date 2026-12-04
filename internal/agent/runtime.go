@@ -278,7 +278,21 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 			for i, a := range inv.args {
 				res.Expanded.Args[i] = containerPath(filesRoot, a)
 			}
-			inv = containerized(env, inv, filesRoot, container)
+			// The container is made and checked before the CLI starts in
+			// it: one that is not what was asked for runs nothing.
+			spec, command := containerOf(env, inv, filesRoot, container)
+			if err := makeContainer(ctx, spec, command...); err != nil {
+				switch {
+				case ctx.Err() != nil:
+					res.Status, res.Error = StatusFailed, "the run was stopped"
+				case errors.Is(err, containerNotAsAsked):
+					res.Status, res.Error = StatusRefused, err.Error()
+				default:
+					res.Status, res.Error = StatusFailed, err.Error()
+				}
+				return res
+			}
+			inv = started(inv, container)
 		}
 
 		started := r.now()
