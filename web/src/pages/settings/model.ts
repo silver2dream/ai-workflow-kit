@@ -83,8 +83,14 @@ export interface AgentProfile {
 /** FOLLOWING_ROLES are the roles whose defaults follow the implementer: the page sets them together. */
 export const FOLLOWING_ROLES: AgentRoleName[] = ["reviewer", "resolver"];
 
+/**
+ * SET_ROLES are the roles the page sets beside the implementer: the ones that follow it, and the tester, which writes
+ * the tests of a change where the project has them written (review.jittest) and has defaults of its own.
+ */
+export const SET_ROLES: AgentRoleName[] = [...FOLLOWING_ROLES, "tester"];
+
 /** AGENT_ROLES are the roles the page sets. */
-export const AGENT_ROLES: AgentRoleName[] = ["implementer", ...FOLLOWING_ROLES];
+export const AGENT_ROLES: AgentRoleName[] = ["implementer", ...SET_ROLES];
 
 /**
  * implementerOf is the implementer as the form has it, as the roles that follow it read it (config.Implementer): its
@@ -99,13 +105,17 @@ export function implementerOf(set: AgentRole, d: Defaults["config"]): { backend:
  * agentDefaults are a role's settings before the project's, by the rules of
  * agent.Defaults: the implementer is the default backend; the reviewer is
  * Claude Code's opus, or sonnet when the implementer is opus; the resolver
- * works as the implementer does.
+ * works as the implementer does; the tester is Claude Code's sonnet.
  * internal/agent/testdata/defaults.json holds the cases both read.
  */
 export function agentDefaults(role: AgentRoleName, implementer: AgentRole, d: Defaults["config"]): AgentProfile {
   const minutes = d.agents.minutes[role];
   if (role === "implementer") {
     return { ...implementerOf({ backend: "", model: "", effort: "", minutes: null, usd: null }, d), minutes, usd: 0 };
+  }
+  // The tester is Claude Code's sonnet, whoever writes the tickets.
+  if (role === "tester") {
+    return { backend: "claude-code", model: "sonnet", effort: "", minutes, usd: 0 };
   }
   const w = implementerOf(implementer, d);
   if (role === "reviewer") {

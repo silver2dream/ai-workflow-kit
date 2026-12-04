@@ -340,6 +340,34 @@ func TestApplyConfig_TheAgents(t *testing.T) {
 	if want := "agents:\n  implementer:\n    backend: claude-code\n    usd: 1.5\n  reviewer:\n    minutes: 30\n  resolver:\n    model: opus\n"; !strings.Contains(string(out), want) {
 		t.Errorf("the file has no %q:\n%s", want, out)
 	}
+	// The tester, which writes the tests of a change where the project has
+	// them written: read, written after the others, and taken out again
+	// when set back to its defaults.
+	set = readConfig(t, string(out))
+	if set.Agents.Tester != (AgentRole{}) {
+		t.Errorf("a tester no file names: %+v", set.Agents.Tester)
+	}
+	set.Agents.Tester = AgentRole{Backend: "codex", Effort: "low", Minutes: intOf(25), USD: floatOf(1)}
+	withTester, err := ApplyConfig(out, *set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "  resolver:\n    model: opus\n  tester:\n    backend: codex\n    effort: low\n    minutes: 25\n    usd: 1\n"; !strings.Contains(string(withTester), want) {
+		t.Errorf("the file has no %q:\n%s", want, withTester)
+	}
+	back = readConfig(t, string(withTester))
+	if got := back.Agents.Tester; got.Backend != "codex" || got.Effort != "low" || got.Minutes == nil || *got.Minutes != 25 || got.USD == nil || *got.USD != 1 {
+		t.Errorf("the tester read back: %+v", got)
+	}
+	back.Agents.Tester = AgentRole{}
+	if again, err := ApplyConfig(withTester, *back); err != nil || string(again) != string(out) {
+		t.Errorf("the tester set back to its defaults (err %v):\n%s", err, again)
+	}
+	// Past its limit, it is refused before the file is written.
+	back.Agents.Tester = AgentRole{Minutes: intOf(61)}
+	if _, err := ApplyConfig(withTester, *back); err == nil || !strings.Contains(err.Error(), "agents.tester") {
+		t.Errorf("a tester past its limit: %v", err)
+	}
 	// A role a file gains goes where the order of the roles puts it, beside
 	// the ones it has: the implementer before a resolver that was there, the
 	// reviewer between them.
@@ -400,6 +428,9 @@ func TestApplyConfig_RefusesAgentsTheEngineWouldNot(t *testing.T) {
 // their limits and codex's efforts, from the roles themselves.
 func TestDefaultsOfConfig_TheAgents(t *testing.T) {
 	a := DefaultsOfConfig().Agents
+	if a.Minutes["tester"] != 15 || a.MaxMinutes["tester"] != 60 || len(a.Minutes) != 4 {
+		t.Errorf("the tester's minutes = %v, max %v", a.Minutes, a.MaxMinutes)
+	}
 	if a.Minutes["implementer"] != 30 || a.MaxMinutes["implementer"] != 240 || a.Minutes["reviewer"] != 20 || a.Minutes["resolver"] != 20 || a.MaxMinutes["reviewer"] != 120 || a.MaxMinutes["resolver"] != 120 {
 		t.Errorf("minutes = %v, max %v", a.Minutes, a.MaxMinutes)
 	}

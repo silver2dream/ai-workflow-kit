@@ -21,9 +21,11 @@ type defaultsCase struct {
 	ImplementerSet *shown `json:"implementer_set"`
 	ReviewerSet    *shown `json:"reviewer_set"`
 	ResolverSet    *shown `json:"resolver_set"`
+	TesterSet      *shown `json:"tester_set"`
 	Implementer    shown  `json:"implementer"`
 	Reviewer       shown  `json:"reviewer"`
 	Resolver       shown  `json:"resolver"`
+	Tester         shown  `json:"tester"`
 }
 
 // shown is a role's settings: as a case sets them, or as it gets them.
@@ -58,6 +60,9 @@ func configOf(t *testing.T, c defaultsCase) *config.Config {
 	if c.ResolverSet != nil {
 		cfg.Agents.Resolver = c.ResolverSet.role()
 	}
+	if c.TesterSet != nil {
+		cfg.Agents.Tester = c.TesterSet.role()
+	}
 	return cfg
 }
 
@@ -85,7 +90,7 @@ func TestFromConfig_TheDefaultsCases(t *testing.T) {
 			role string
 			p    Profile
 			want shown
-		}{{"implementer", a.Implementer, c.Implementer}, {"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}} {
+		}{{"implementer", a.Implementer, c.Implementer}, {"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}, {"tester", a.Tester, c.Tester}} {
 			if have := (shown{got.p.Backend, got.p.Model, got.p.Effort, got.p.Minutes, got.p.USD}); have != got.want {
 				t.Errorf("%s, the %s: %+v, want %+v", c.Name, got.role, have, got.want)
 			}

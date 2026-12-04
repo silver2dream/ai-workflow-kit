@@ -157,6 +157,7 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 		Implementer: pickRole(was.Agents.Implementer, mine.Agents.Implementer, theirs.Agents.Implementer),
 		Reviewer:    pickRole(was.Agents.Reviewer, mine.Agents.Reviewer, theirs.Agents.Reviewer),
 		Resolver:    pickRole(was.Agents.Resolver, mine.Agents.Resolver, theirs.Agents.Resolver),
+		Tester:      pickRole(was.Agents.Tester, mine.Agents.Tester, theirs.Agents.Tester),
 	}
 	merged.Review = Review{
 		ScoreThreshold: pickInt(was.Review.ScoreThreshold, mine.Review.ScoreThreshold, theirs.Review.ScoreThreshold),

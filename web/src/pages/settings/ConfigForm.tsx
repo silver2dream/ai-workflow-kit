@@ -2,7 +2,7 @@ import { GitBranch, TriangleAlert } from "lucide-react";
 import { Panel, PanelHead, Tag } from "@/components/bits";
 import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults } from "@/lib/settings";
 import { DecimalField, EffortSelect, Field, ModelSelect, MoneyField, NumberField, SelectField, TextField } from "./fields";
-import { agentDefaults, agentProfile, BACKENDS, effortLabel, FOLLOWING_ROLES, implementerOf, modelLabel, STRATEGIES, withLimit } from "./model";
+import { agentDefaults, agentProfile, BACKENDS, effortLabel, implementerOf, modelLabel, SET_ROLES, STRATEGIES, withLimit } from "./model";
 
 /** EXAMPLES are the commands a repo of a language is usually built and tested with, shown as examples in its empty fields. */
 const EXAMPLES: Record<string, { setup: string; build: string; test: string }> = {
@@ -22,6 +22,7 @@ const AGENT_WORDS: Record<AgentRoleName, { title: string; sub: string }> = {
   implementer: { title: "執行者", sub: "照工單寫程式、跑檢查；寫好之後 engine 檢查改動、開 PR。" },
   reviewer: { title: "審查者", sub: "讀 PR 的改動和測試結果，打分數、寫意見。它只能讀，不能改檔或跑指令。" },
   resolver: { title: "解衝突者", sub: "PR 和整合分支衝突時，只改衝突的檔案；engine 檢查過才推上去。" },
+  tester: { title: "測試者", sub: "審查前替這次的改動另寫一批測試，當第二道檢查。設定檔的 review.jittest.enabled 打開才會出場。" },
 };
 
 interface AgentProps {
@@ -460,9 +461,9 @@ export function ConfigForm({
       </Panel>
 
       <Panel data-settings="agents">
-        <PanelHead title="審查與解衝突" sub="engine 用它們審 PR，以及解 PR 和整合分支的衝突。空著就用預設，預設跟著上面的執行者。" />
+        <PanelHead title="審查、解衝突與另寫測試" sub="engine 用它們審 PR、解 PR 和整合分支的衝突，以及在審查前另寫一批測試。空著就用預設；審查者與解衝突者的預設跟著上面的執行者。" />
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-5 pb-5 xl:grid-cols-2">
-          {FOLLOWING_ROLES.map((role) => (
+          {SET_ROLES.map((role) => (
             <AgentFields key={role} role={role} config={config} onChange={onChange} defaults={d} problems={problems} />
           ))}
         </div>

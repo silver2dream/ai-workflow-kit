@@ -71,6 +71,14 @@ func TestMergeConfig_TheAgents(t *testing.T) {
 	if r.Model != "opus" || r.Minutes == nil || *r.Minutes != 30 || s.Backend != "claude-code" || s.USD == nil || *s.USD != 3 {
 		t.Errorf("merged = %+v %+v", r, s)
 	}
+	// The tester's are merged as the others'.
+	mine.Agents.Tester.Model = "opus"
+	theirs.Agents.Tester.Minutes = intOf(40)
+	merged, err = mergeConfig(was, mine, theirs)
+	if got := merged.Agents.Tester; err != nil || got.Model != "opus" || got.Minutes == nil || *got.Minutes != 40 {
+		t.Errorf("the tester merged = %+v, %v", got, err)
+	}
+	mine.Agents.Tester, theirs.Agents.Tester = AgentRole{}, AgentRole{}
 	// Taking a limit out is a change too.
 	was.Agents.Reviewer.USD = &usd
 	mine = readConfig(t, configFile)

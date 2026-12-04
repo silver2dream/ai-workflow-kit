@@ -428,6 +428,7 @@ export const COMMANDS: Record<string, string> = {
 export const ROLES: Record<string, string> = {
   reviewer: "審查",
   resolver: "解衝突",
+  tester: "測試者",
   implementer: "執行者",
 };
 
