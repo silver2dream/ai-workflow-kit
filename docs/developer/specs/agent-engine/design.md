@@ -1261,6 +1261,24 @@
 - 產生的測試不進 PR：`block` 退回時，執行者是從留言裡的原始碼重現，不是從 repo 裡的檔。
 - `AWKIT_ENGINE=principal` 那條路照舊在主機上產生並執行（下一版移除）。
 
+**驗證（2026-12-04）：**
+- Windows 全套測試 50 個套件通過；WSL race 全套 50 個套件通過，沒有 race。
+- 突變測試 140 項（每一項是把一個判斷拿掉或放寬）全部被測試抓到，其中 1 項只有 Linux 抓得到（要符號連結）。第一輪有 21 項沒被抓到：20 項補了測試；1 項是沒有作用的判斷（刪一個已經不在的檔本來就不算錯），拿掉。順便把「`.` 開頭」的規則改成一條（資料夾與檔名本身都算）。
+- 設定頁（真的 `awkit ui` 與真的 `awkit settings apply`，本機的 bare origin 與替身 gh，瀏覽器自動操作，39 項檢查）：
+  - 測試者那張卡排在審查者、解衝突者後面，寫明什麼時候出場。
+  - 預設是它自己的（Claude Code、Sonnet、15 分鐘、最多 60），執行者改成 opus 或 Codex 都不跟著變。
+  - 每個控制項都操作過：換工具時模型與想多深跟著換成那個工具的；超出上限在欄位旁說明並擋住存檔。
+  - 存檔經 PR 上到 develop 的 `agents.tester`，重新載入讀得回來；伺服器拒絕超限的值並指出是哪個鍵；設回預設後從設定檔消失。
+  - 「同時做幾件事」把測試者列在它用的工具下面。
+  - 寬度 1366、820、390 都操作過，沒有超出視窗。
+- 真的 Docker、不用登入（`TestRealWrittenTestsInAContainer`，`AWKIT_REAL_CONTAINERS=written`；Windows 上的 Docker Desktop 29.4.2）：
+  - 容器裡寫出兩個測試檔與兩個不該收的檔。主機的 git 看到四個新檔，收兩個，另外兩個說明原因後刪掉。
+  - 驗證容器跑專案的測試：一個通過、一個失敗，失敗的那個附上容器裡 `go test` 的輸出。
+  - 跑完檔案刪掉、副本留在執行紀錄、worktree 回到 PR 的版本；審查者拿到結果與測試的原始碼。
+  - 下一個版本的測試者改了 `score.go`、刪了 `score_test.go`：兩個都還原，它的測試一個都不收，guard 記一筆。
+  - 前後 Claude 與 Codex 的登入檔 sha256 沒變，沒有留下容器、網路或 volume。
+- 還沒做的：用真的登入跑一張票（測試專案打開 `review.jittest`）。要先問使用者。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。
