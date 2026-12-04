@@ -346,7 +346,7 @@
     - 3.3c 實作者改走 agent runtime（容器模式）：engine 自己的實作步驟（worktree、context builder、容器、engine 驗證、檢查、commit、push、開 PR），`isolation: container` 時用；主機模式與主控照舊用 Worker
     - 3.3d 分兩個 PR（2026-12-03 動工時拆，細節在 `design.md` §5.8 的「設計（3.3d）」）：
       - 3.3d-a 主機模式也改用它，engine 路上不再有 Worker（主控模式照舊用 Worker）；補 3.3c 漏的 `verify.setup`、答案與 diff 不一致的處理、Codex 登入存放方式的帶入
-      - 3.3d-b `agents.implementer` 從 `worker.*` 遷移（`awkit upgrade`、舊鍵照讀並記 deprecation）、設定頁、`awkit init` 的範本
+      - 3.3d 其餘（原本叫 3.3d-b，一個 PR 做完）：`agents.implementer` 從 `worker.*` 遷移（設定檔 1.2 → 1.3、`awkit upgrade`、舊鍵照讀並在 `awkit validate` 與開工前檢查說是舊名）、主控模式的 Worker 也讀新鍵、設定頁、`awkit init` 的範本、使用者文件與 CLI 的用字
     - 3.3e 加固與預設：`docker inspect` 核對、Docker 版本、主機讀 worktree 不跟符號連結、engine 啟動時清殘留、專案來源與模組網域的設定鍵、容器裡 Python 的使用者安裝導到這條線的 `/cache`（PEP 668）、預設翻成 `container`、host 模式提醒、完整實跑
   - 3.3a：細節在 `design.md` §5.8 的「實作（3.3a）」。原本沒寫清楚、這次定下的：
     - Codex 自己的沙箱在容器裡起不來（實測 0.171：`workspace-write` 連 shell 都開不了），在容器裡給 `danger-full-access`，由容器當沙箱；容器裡也不讀主機的 Windows 沙箱設定

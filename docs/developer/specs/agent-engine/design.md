@@ -982,6 +982,35 @@
   - `troubleshooting.md`、`faq.md`：紀錄在哪裡的指引改成 engine 的位置。
   - README、`getting-started.md`、`faq.md` 其他地方「Worker」的用字，跟 3.3d-b 改設定鍵時一起改。
 
+設計（3.3d 其餘，原本叫 3.3d-b；2026-12-04 寫，動工前。一個 PR 做完，不再往下拆）：
+
+- **新鍵 `agents.implementer`**：`backend`、`model`、`effort`、`minutes`、`usd`，與 `agents.reviewer`、`agents.resolver` 同形、同一套上限檢查（後端、effort 是後端認得的、1 到 240 分鐘、金額不為負）。
+- **讀法：每一項各自回退到舊鍵**（不是「有新的整段就不看舊的」：手動只加一個 `minutes` 時，後端不該變回預設）：
+  - `backend`：新鍵，沒寫讀 `worker.backend`，再沒有是 `codex`。
+  - `model`、`effort`：新鍵；沒寫、而且後端是 Claude Code 時才讀 `worker.claude_code.model`／`effort`（那是 Claude Code 的名稱，不能交給 Codex）。Claude Code 沒寫 model 是 `sonnet`，同現在。
+  - `minutes`：新鍵，沒寫讀 `timeouts.codex_minutes`，再沒有是 30。
+  - `usd`：只有新鍵。
+  - 新舊都寫時新的算數。
+  - 只有一個地方算：`config.Config.Implementer()`。engine、`agent.FromConfig`、主控模式的 Worker、開工前檢查、設定頁都讀它。
+- **新鍵多出來的能力**：Codex 也能設 model 與 effort（agent runtime 本來就會帶 `-m` 與 `model_reasoning_effort`）。主控模式的 Worker 跑 Codex 時也帶這兩項。
+- **行為變了的一處**：實作者的時間以前沒有上限檢查，現在和其他角色一樣是 1 到 240 分鐘。舊檔的 `timeouts.codex_minutes` 超過 240 會在開工前被拒絕，訊息說是哪個鍵。
+- **舊鍵**：
+  - `worker.backend`、`worker.claude_code.model`、`worker.claude_code.effort`、`timeouts.codex_minutes`：照讀（上面的回退），算舊名。`awkit validate` 逐個列出舊名與新名；`awkit run` 的開工前檢查說有幾個、要跑 `awkit upgrade`。不在每次讀設定時印（一次 run 會讀很多次）。
+  - `worker.codex.full_auto`、`worker.claude_code.max_turns`、`worker.claude_code.dangerously_skip_permissions`：留在原地，只有主控模式用，跟主控模式一起退場。
+  - `worker.knowledge_graph`：留在原地、不算舊名。它管的是 prompt 裡放不放程式碼地圖，不是誰來寫；兩種模式都讀。
+- **`awkit upgrade`**：設定檔版本 1.2 → 1.3，一個遷移：
+  - 把四個舊鍵搬到 `agents.implementer`（註解跟著搬）；新鍵已經有那一項時留新的、拿掉舊的。
+  - 後端是 Codex 時，`worker.claude_code.model`／`effort` 本來就沒人讀，直接拿掉（不搬：搬過去會變成交給 Codex 的 model）。
+  - 搬完變空的 `worker`、`claude_code`、`timeouts` 段拿掉。
+  - 照舊留 `.bak`。`awkit doctor` 原本就會說 1.2 的檔要 upgrade。
+- **`awkit init`**：範本寫 `agents.implementer.backend`、版本 1.3。旗標改叫 `--implementer`，`--worker` 照收。
+- **設定頁**：「誰來寫程式」改寫 `agents.implementer`，和審查者、解衝突者用同一個元件：後端、model、effort（Codex 也能設）、一次最多幾分鐘、一次最多花多少。存檔時寫新鍵、拿掉那四個舊鍵（版本號不動，之後 `awkit upgrade` 只需要改版本）。
+- **用字**：
+  - 使用者文件（README 兩份、`docs/user/`）：engine 那條路上寫程式的角色一律叫執行者（英文 implementer）；講主控模式的地方照舊叫 Worker。
+  - CLI 給人看的字：`awkit` 的總說明、`awkit status` 依標籤的階段（back to a Worker）、`awkit init` 的問答與摘要、開工前檢查的名稱。
+  - 不改：標籤名（`worker-failed`）、analyzer 的動作名、主控模式專用指令（`dispatch-worker`、`run-issue`、`check-result`）的說明、產生的 `CLAUDE.md`／`AGENTS.md`（那是給 agent 讀的 prompt，兩種模式共用，跟主控模式退場時一起改）。
+- **驗證**：單元測試（讀法的每種組合、遷移、舊名清單、設定頁的讀寫與三方合併）、突變測試、Windows 與 WSL race 全套、前端測試；設定頁用真的 `awkit ui` 把每個控制項點過（兩種視窗大小）；`awkit upgrade`、`awkit init`、`awkit validate` 在 scratch 專案實跑。engine 派工的行為沒變，測試專案的設定檔 upgrade 之後跑一張票確認（要先問）。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。
