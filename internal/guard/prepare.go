@@ -1,8 +1,8 @@
 package guard
 
 import (
+	"context"
 	"fmt"
-	"strings"
 )
 
 // Prepared is the context of a prompt once it went through the input checks.
@@ -17,45 +17,21 @@ type Prepared struct {
 // Blocked reports whether a check blocked the prompt.
 func (p *Prepared) Blocked() bool { return Blocks(p.Verdicts) }
 
-// Prepare runs the input checks over the pieces of a prompt, in order: every
-// piece must say where it came from and how far it is trusted (a piece that
-// does not is a fault of the caller, and blocks); every piece is sanitized;
-// the untrusted ones are screened for injection. Pieces get the ids c1, c2,
-// … in order.
+// Prepare runs the input checks (InputChecks) over the pieces of a prompt,
+// in order: every piece must say where it came from and how far it is
+// trusted (a piece that does not is a fault of the caller, blocks, and is no
+// piece of the prompt); every piece is sanitized; the untrusted ones are
+// screened for injection. Pieces get the ids c1, c2, … in order.
 func Prepare(pieces []Piece) *Prepared {
 	out := &Prepared{}
+	checks := InputChecks()
 	for i, p := range pieces {
 		p.ID = fmt.Sprintf("c%d", i+1)
-		if p.Source == "" || !KnownTrust(p.Trust) {
-			out.Verdicts = append(out.Verdicts, Verdict{
-				Result: Block, Class: Security, Stage: StageInput,
-				Rule: "provenance", Piece: p.ID, Source: p.Source,
-				Reason: fmt.Sprintf("a piece of context without a source or a known trust level (%q): it is not given to an agent", p.Trust),
-			})
+		found := checks.Run(context.Background(), &Subject{Stage: StageInput, Piece: &p})
+		out.Verdicts = append(out.Verdicts, found...)
+		if len(found) > 0 && found[len(found)-1].Rule == (provenance{}).Name() {
 			continue
 		}
-		max := MaxPieceChars
-		if p.Max > 0 {
-			max = p.Max
-		}
-		text, changes := Sanitize(p.Text, max)
-		if len(changes) > 0 {
-			result, class := Flag, Info
-			for _, change := range changes {
-				// Characters no one sees, in text an agent wrote or a stranger
-				// did, are how a hidden instruction is smuggled in.
-				if strings.Contains(change, "hidden character") && Untrusted(p.Trust) {
-					class = Security
-				}
-			}
-			out.Verdicts = append(out.Verdicts, Verdict{
-				Result: result, Class: class, Stage: StageInput,
-				Rule: "sanitize", Piece: p.ID, Source: p.Source,
-				Reason: strings.Join(changes, "; "),
-			})
-		}
-		p.Text = text
-		out.Verdicts = append(out.Verdicts, Screen(p)...)
 		out.Pieces = append(out.Pieces, p)
 	}
 	return out

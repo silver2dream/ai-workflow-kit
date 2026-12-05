@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
@@ -213,8 +214,15 @@ func (c *Config) Validate() []ValidationError {
 			}
 		}
 	}
-	// The claude CLI takes an effort it does not know with a warning and goes
-	// on with its default: a misspelt one would change nothing, unnoticed.
+	// A classifier that is misspelt would be none at all, and a threshold of 0
+	// would stop every text: both are said, not guessed at.
+	injection := c.Guardrails.Injection
+	if !oneOf(injection.Classifier, append([]string{""}, Classifiers...)) {
+		errors = append(errors, ValidationError{Field: "guardrails.injection.classifier", Message: fmt.Sprintf("invalid value: %s", injection.Classifier), Expected: strings.Join(Classifiers, ", ")})
+	}
+	if t := injection.Threshold; t != nil && !(*t > 0 && *t <= 1) {
+		errors = append(errors, ValidationError{Field: "guardrails.injection.threshold", Message: fmt.Sprintf("invalid value: %v", *t), Expected: "a score above 0 and at most 1 (0.8 when it is left out)"})
+	}
 	if !claudecli.ValidEffort(c.Worker.ClaudeCode.Effort) {
 		errors = append(errors, ValidationError{Field: "worker.claude_code.effort", Message: fmt.Sprintf("invalid effort: %s", c.Worker.ClaudeCode.Effort),
 			Expected: claudecli.EffortHint})

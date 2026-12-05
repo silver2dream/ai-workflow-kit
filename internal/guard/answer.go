@@ -1,6 +1,9 @@
 package guard
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
 
 // HookInput is what Claude Code gives a PreToolUse hook on standard input.
 type HookInput struct {
@@ -17,7 +20,16 @@ func (p Policy) Answer(input []byte) Verdict {
 		return Verdict{Result: Block, Class: Security, Stage: StageTool, Rule: PolicyVersion + "#unreadable", Source: p.Role,
 			Reason: "the call cannot be read, so it is not allowed"}
 	}
-	return p.Check(ToolCall{Tool: in.ToolName, Input: in.ToolInput, Cwd: in.Cwd})
+	call := ToolCall{Tool: in.ToolName, Input: in.ToolInput, Cwd: in.Cwd}
+	// The checks of a call (ToolChecks): the first that does not pass is
+	// the answer.
+	found := ToolChecks(p).Run(context.Background(), &Subject{Stage: StageTool, Call: &call})
+	for _, v := range found {
+		if v.Result != Pass {
+			return v
+		}
+	}
+	return allow()
 }
 
 // RemoteHookScript is the hook a container's Claude Code runs (Hook.Remote):

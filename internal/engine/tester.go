@@ -141,7 +141,9 @@ type testerRound struct {
 // when there are none this round (a language tests are not written for, a
 // tester that failed or broke its rule): the review goes on without them,
 // and its comment says why. How often the version's tests were sent back is
-// the caller's to set. An error is the engine stopping.
+// the caller's to set. An error is the engine stopping, or (an unchecked
+// one) what the tester was to read could not be checked: the review is made
+// again, and nothing is kept for the version.
 func (s *ReviewStep) written(ctx context.Context, lane Lane, rc *reviewer.ReviewContext, diff string, run *reviewer.TestRun,
 	settings reviewer.ReviewSettings, dir string, w testerRound) (*jittest.Result, error) {
 	start := s.now()
@@ -178,6 +180,10 @@ func (s *ReviewStep) written(ctx context.Context, lane Lane, rc *reviewer.Review
 	if err != nil {
 		return nil, err
 	}
+	unanswered, err := s.Screen.Context(ctx, s.Root, lane.Issue, c)
+	if err != nil {
+		return nil, err
+	}
 	schema := json.RawMessage(testerSchema)
 	if c.Untrusted {
 		if schema, err = agent.SuspiciousSchema(schema); err != nil {
@@ -193,6 +199,11 @@ func (s *ReviewStep) written(ctx context.Context, lane Lane, rc *reviewer.Review
 		return none("what the tester is given could not be kept: %v", err)
 	}
 	guard.Record(s.Root, c.Verdicts, lane.Issue)
+	if unanswered != "" {
+		// Not "no tests this round": the version is to be tested once the
+		// classifier answers again, so the review is made again.
+		return nil, unchecked(uncheckedNote("tester", unanswered))
+	}
 	if c.Blocked() {
 		return none("the guard stopped what the tester was to read: %s", guard.Summary(guard.Blocking(c.Verdicts)))
 	}

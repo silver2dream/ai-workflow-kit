@@ -128,6 +128,9 @@ type Engine struct {
 	}
 	// sandbox is the containers of the agents, with isolation: container.
 	sandbox *sandbox.Sandbox
+	// screen is the project's classifier, which the steps ask about what
+	// their agents are to read; nil where the project turned it off.
+	screen *Screen
 }
 
 // newSandbox makes the containers of a project's agents; a test makes its
@@ -146,14 +149,14 @@ func containerModeError(err error) error {
 	return fmt.Errorf("the agents run in containers, which cannot start: %w. Or, %s", err, config.HostHint)
 }
 
-// Close closes the engine's journal, and the files of its agents'
-// containers' proxy.
+// Close closes the engine's journal, the files of its agents' containers'
+// proxy, and its classifier's container.
 func (e *Engine) Close() error {
 	err := e.Journal.Close()
 	if e.sandbox != nil {
 		err = errors.Join(err, e.sandbox.Close())
 	}
-	return err
+	return errors.Join(err, e.screen.Close())
 }
 
 // Options are what `awkit run` gives the engine.
@@ -277,6 +280,18 @@ func New(opts Options) (*Engine, error) {
 	// What each run of an agent uses is told to the engine as it ends.
 	implement.Spent, review.Spent, resolve.Spent = e.spend, e.spend, e.spend
 	e.made.implement, e.made.review, e.made.resolve, e.made.merge = implement, review, resolve, merge
+	// The project's classifier (guardrails.injection): the steps ask it
+	// about what their agents are to read. One that cannot be asked is said
+	// before any ticket is touched.
+	sctx, cancel := context.WithTimeout(context.Background(), screenTimeout)
+	e.screen, err = NewScreen(sctx, ScreenOptions{Root: opts.Root, Cfg: cfg, Runner: runner, Implementer: implementer, Reviewer: reviewer,
+		Swept: box != nil, Spent: e.spend, Logf: e.logf})
+	cancel()
+	if err != nil {
+		e.Close()
+		return nil, err
+	}
+	implement.Screen, review.Screen, resolve.Screen = e.screen, e.screen, e.screen
 	if opts.Shadow {
 		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}

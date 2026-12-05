@@ -111,6 +111,8 @@ group("the activity's filters", () => {
     event({ component: "agent", type: "agent_run", data: { role: "implementer" } }),
     event({ component: "reviewer", type: "review_start" }),
     event({ component: "guard", type: "guardrail_verdict", level: "error" }),
+    event({ component: "agent", type: "agent_run", data: { role: "judge" } }),
+    event({ component: "guard", type: "guardrail_classified" }),
   ];
   const keep = (key: string, e: TraceEvent, by?: "engine" | "principal") => FILTERS.find((f) => f.key === key)!.keep(e, by);
 
@@ -128,6 +130,9 @@ group("the activity's filters", () => {
     // The resolver's run, the tester's (it writes its tests for the review), and the review itself.
     expect(run.filter((e) => keep("reviewer", e)).map((e) => e.data?.role ?? e.type)).toEqual(["resolver", "tester", "review_start"]);
     expect(run.filter((e) => keep("worker", e)).map((e) => e.data?.role)).toEqual(["implementer"]);
+    // The guard's own, and the runs of the judge that reads for it: no other role's.
+    expect(run.filter((e) => keep("guard", e)).map((e) => e.data?.role ?? e.type)).toEqual(["guardrail_verdict", "judge", "guardrail_classified"]);
+    expect(whoOf(event({ component: "agent", type: "agent_run", data: { role: "judge" } }))).toBe("判讀者");
     expect(run.filter((e) => keep("attention", e)).map((e) => e.type)).toEqual(["guardrail_verdict"]);
   });
 });

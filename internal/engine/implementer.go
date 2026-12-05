@@ -86,6 +86,10 @@ type ImplementStep struct {
 	Staged func(ctx context.Context, issue int, worktree string) error
 	// Spent, when set, is told what each run of the implementer used.
 	Spent func(Spend)
+	// Screen, when set, is the project's classifier: it is asked about what
+	// the implementer is to read once the injection rules let it through
+	// (screen.go).
+	Screen *Screen
 	// Log is where what the step says goes.
 	Log io.Writer
 
@@ -248,6 +252,14 @@ func (w *writing) failed(note, feedback string) Transition {
 		feedback = note
 	}
 	keepFeedback(w.step.Root, w.lane.Issue, feedback)
+	return w.unchecked(note)
+}
+
+// unchecked is an attempt that did not start, for a reason that is none of
+// the implementer's: it is counted and made again as one that failed is,
+// and what the engine's checks found of the attempt before it stays for the
+// next one to be told.
+func (w *writing) unchecked(note string) Transition {
 	if w.lane.Attempts.Failures+1 >= worker.DefaultMaxRetries {
 		t := w.move(NeedsYou, CauseEscalated, fmt.Sprintf("the implementer failed %d times: %s", worker.DefaultMaxRetries, note))
 		t.Why = WhyWorkerFailed
@@ -349,6 +361,10 @@ func (w *writing) implement(ctx context.Context) (answer implementAnswer, t Tran
 	if err != nil {
 		return answer, w.failed("the implementer's context could not be built: "+err.Error(), ""), false
 	}
+	unanswered, err := s.Screen.Context(ctx, s.Root, w.lane.Issue, c)
+	if err != nil {
+		return answer, Transition{}, false
+	}
 	schema := json.RawMessage(implementSchema)
 	if c.Untrusted {
 		if schema, err = agent.SuspiciousSchema(schema); err != nil {
@@ -370,6 +386,9 @@ func (w *writing) implement(ctx context.Context) (answer implementAnswer, t Tran
 		return answer, w.failed("what the implementer is given could not be kept: "+err.Error(), ""), false
 	}
 	guard.Record(s.Root, c.Verdicts, w.lane.Issue)
+	if unanswered != "" {
+		return answer, w.unchecked(uncheckedNote("implementer", unanswered)), false
+	}
 	if c.Blocked() {
 		return answer, w.needsYou(WhyGuardBlocked, "the guard stopped what the implementer was to read: "+guard.Summary(guard.Blocking(c.Verdicts))), false
 	}

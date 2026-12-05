@@ -890,8 +890,9 @@ func TestNew_TheAgentsSettings(t *testing.T) {
 	}
 	start := func(agents string) (*Engine, string, error) { return startOn(hostConfig, agents) }
 	// Nothing is said of the defaults but where the agents run, which is
-	// said at every start of a run on this computer.
-	if _, log, err := start(""); err != nil || strings.TrimSpace(log) != "[engine] "+config.HostReminder {
+	// said at every start of a run on this computer, and what reads what
+	// they are given before they are (screen_test.go).
+	if _, log, err := start(""); err != nil || !strings.HasPrefix(log, "[engine] "+config.HostReminder+"\n[engine] what the agents read from other agents and from strangers is read by a judge first") || strings.Count(log, "\n") != 2 {
 		t.Errorf("the defaults: %v, %q", err, log)
 	}
 	if _, _, err := start("agents:\n  reviewer: {minutes: 500}\n"); err == nil || !strings.Contains(err.Error(), "agents.reviewer") {
