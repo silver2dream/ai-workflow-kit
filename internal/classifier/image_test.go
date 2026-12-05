@@ -63,8 +63,11 @@ func TestDockerfile(t *testing.T) {
 	was := serverScript
 	serverScript = append([]byte("# changed\n"), was...)
 	changed := Image(m)
+	// One character of it, with nothing added or taken away.
+	serverScript = append([]byte("?"), was[1:]...)
+	edited := Image(m)
 	serverScript = was
-	if changed == Image(m) {
+	if changed == Image(m) || edited == Image(m) || edited == changed {
 		t.Error("another server has the same image")
 	}
 	// The server the image runs is the one of this package, and speaks the

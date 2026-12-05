@@ -15,7 +15,9 @@ import {
   goOnWords,
   groupOf,
   minutesWords,
+  spendWords,
   spentWords,
+  usdWords,
   KNOWN,
   laneMeta,
   laneOf,
@@ -234,6 +236,20 @@ describe("what the agents used", () => {
     expect(spentWords({ runs: 1, duration_ms: 164_000, input_tokens: 742_835, output_tokens: 3_245, cost_usd: 0, unknown: 1 })).toBe("金額不明，3 分鐘，token 進 743k、出 3k");
     expect(spentWords({ runs: 1, duration_ms: 20_000, cost_usd: 0.2 })).toBe("$0.20，不到 1 分鐘");
     expect(minutesWords(0.4)).toBe("不到 1 分鐘");
+  });
+
+  it("says a cost under a cent as under a cent, not as nothing", () => {
+    // A run of the judge: a fraction of a cent.
+    expect(usdWords(0.0021)).toBe("不到 $0.01");
+    expect(usdWords(0.0049)).toBe("不到 $0.01");
+    // From half a cent it rounds to a cent; a cost of 0 that was reported is $0.00.
+    expect(usdWords(0.005)).toBe("$0.01");
+    expect(usdWords(0)).toBe("$0.00");
+    expect(usdWords(1.5)).toBe("$1.50");
+    expect(spendWords({ role: "judge", duration_ms: 4100, input_tokens: 2900, output_tokens: 41, cost_usd: 0.0021, cost_known: true })).toBe("不到 1 分鐘，token 進 3k、出 41，不到 $0.01");
+    expect(spendWords({ duration_ms: 4100, cost_usd: 0, cost_known: true })).toBe("不到 1 分鐘，$0.00");
+    expect(spendWords({ duration_ms: 4100, cost_usd: 0.0021 })).toBe("不到 1 分鐘，金額不明");
+    expect(spentWords({ runs: 2, duration_ms: 8000, cost_usd: 0.0042 })).toBe("不到 $0.01，不到 1 分鐘");
   });
 
   it("says each bound a budget sets, with what was used of it; none when it sets none", () => {

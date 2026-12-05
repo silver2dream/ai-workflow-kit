@@ -1,5 +1,5 @@
 import type { Decision, Dispatcher, LaneState, Stage, TraceEvent } from "./api";
-import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, spendWords, whyWords } from "./engine";
+import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, spendWords, usdWords, whyWords } from "./engine";
 import { isHighRisk, isMonitor, ruleWords, sourceWords } from "./guard";
 
 /** The words of AWK a newcomer meets, said plainly; shown where they appear, and in the glossary. */
@@ -174,7 +174,7 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
       const how = [
         [word(data, "backend"), word(data, "model")].filter(Boolean).join(" "),
         minutes >= 1 ? `${Math.round(minutes)} 分鐘` : minutes > 0 ? "不到 1 分鐘" : "",
-        cost > 0 ? `$${cost.toFixed(2)}` : "",
+        cost > 0 ? usdWords(cost) : "",
       ].filter(Boolean);
       const where = issue ? `工單 ${issue} ` : "";
       const status = word(data, "status");

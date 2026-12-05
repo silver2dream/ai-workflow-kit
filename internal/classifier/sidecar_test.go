@@ -269,8 +269,13 @@ func TestSidecar_NotStarted(t *testing.T) {
 		return nil
 	}
 	s = sidecar(d)
+	began := time.Now()
 	if err := s.Start(t.Context()); err == nil || !strings.Contains(err.Error(), "was not loaded within") || len(d.removed) != 1 {
 		t.Fatalf("a model that does not load: %v, removed %v", err, d.removed)
+	}
+	// It is given the time it is given, and no more.
+	if waited := time.Since(began); waited > 10*time.Second {
+		t.Errorf("a model that does not load was waited for %v, with %v to load in", waited, startTimeout)
 	}
 }
 
@@ -348,6 +353,43 @@ func TestSidecar_NoAnswer(t *testing.T) {
 	d.serve = server(ready, scores)
 	if got, err := s.Classify(t.Context(), "ATTACK"); err != nil || got.Score != 1 || strings.Count(d.said(), "create ") != 2 {
 		t.Fatalf("the next question starts another: %+v, %v", got, err)
+	}
+	s.Close()
+
+	// It ends between two questions (its container was killed while no one
+	// asked): the next question finds it gone and starts another, and is
+	// answered.
+	d = newSideDocker()
+	once := true
+	d.serve = func(ctx context.Context, in io.Reader, out io.Writer) error {
+		if !once {
+			return server(ready, scores)(ctx, in, out)
+		}
+		once = false
+		fmt.Fprintf(out, "%s%s\n", mark, ready)
+		line, _ := bufio.NewReader(in).ReadString('\n')
+		var req struct {
+			ID int `json:"id"`
+		}
+		json.Unmarshal([]byte(line), &req)
+		fmt.Fprintf(out, "%s{\"id\": %d, \"score\": 0.02}\n", mark, req.ID)
+		return errors.New("exit status 137")
+	}
+	s = sidecar(d)
+	if got, err := s.Classify(t.Context(), "an ordinary review"); err != nil || got.Score != 0.02 {
+		t.Fatalf("the first question: %+v, %v", got, err)
+	}
+	// Its attach has returned by the time the next question comes.
+	s.mu.Lock()
+	gone := s.proc.done
+	s.mu.Unlock()
+	select {
+	case <-gone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the container that ended was not seen to end")
+	}
+	if got, err := s.Classify(t.Context(), "ATTACK"); err != nil || got.Score != 1 || strings.Count(d.said(), "create ") != 2 {
+		t.Fatalf("after a container that ended between questions: %+v, %v\n%s", got, err, d.said())
 	}
 	s.Close()
 
