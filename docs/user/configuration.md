@@ -268,18 +268,29 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 
 **驗證容器。** 相依的安裝與測試在「驗證容器」裡跑：只連得到你專案語言的套件來源，沒有任何登入。每張工單有自己的快取（Docker volume `awkit-cache-…`），寫程式的容器與驗證容器共用，下載過的模組與建置結果留著給下一次用，工單結束就刪。寫與測都在同一種 Linux 環境裡，工作目錄裡裝的相依（`node_modules`、`.venv`）也是。Python 專案直接 `pip install -r requirements.txt` 也可以：裝的套件放在這張工單的快取裡（`/cache/python`），它帶的指令也找得到。
 
+**Windows 上的工作區。** 在 Windows 上，把你電腦的資料夾直接掛進 Linux 容器非常慢（量過：同樣的建置與測試慢 10 到 700 倍），容器裡看到的行尾也是 Windows 的。所以在 Windows 上，每張工單的容器用的是 Docker volume 裡的一份工作區（`awkit-work-…`），awkit 在每次容器執行的前後，把它和你電腦上的 worktree（`.worktrees/issue-N`）對齊：
+
+- **你電腦上的 worktree 照舊在。** commit、push 與上面說的檢查都在那裡做。容器執行的時候不要自己去改它：同一個檔兩邊都改了，awkit 不會蓋掉你改的，那一次執行算失敗。
+- **行尾。** volume 裡的檔案行尾和 repo 裡存的一樣（通常是 LF，和 CI 看到的一樣）；你電腦上的照你的 git 設定（Git for Windows 預設是 CRLF）。
+- **被 `.gitignore` 忽略的東西只留在 volume。** `node_modules`、建置輸出不會出現在你電腦的 worktree，這張工單後面的容器都還看得到。反過來，你電腦的 worktree 裡被忽略的檔案，容器看不到。
+- **可執行檔與符號連結。** 容器裡設成可執行的檔案（`chmod +x`）與建的符號連結，commit 進去就是可執行檔與連結；Windows 的檔案系統存不了這兩樣，你電腦上看到的是一般檔案（連結是一個內容為目標路徑的檔）。
+- **Windows 放不下的東西不收。** 容器寫了這些，這一次的改動整個不收，原因交給下一次派工：檔名是 Windows 的保留字（`aux`、`con`、`nul`、`com1`…）、含 `< > : " | ? * \`、結尾是點或空白；只差大小寫的兩個名字。
+- 工單結束，volume 跟著刪。
+
+Linux 與 macOS 照舊把 worktree 直接掛進容器。要自己指定，設環境變數 `AWKIT_WORKTREE_MOUNT`：`volume`（用 volume）或 `bind`（直接掛載）。專案有 submodule 的 worktree 一律直接掛載。
+
 **容器裡的東西出不來。** 代理寫的是它的工作區，awkit 在你的電腦上處理這個工作區時，不會被裡面的東西帶著走：
 
 - **連結**：工作區裡指到工作區外面的符號連結，awkit 不跟著讀。這次改動新增了這種連結（絕對路徑，或 `..` 走出去），改動不交出去，退回重做並說是哪一個。
 - **另一個 git repository**：代理在工作區裡 `git init` 或 `git clone` 出來的資料夾，不交出去（git 會把它當成 submodule），退回重做。專案本來就有的 submodule 不受影響。
 - **git hook**：容器模式下，awkit 在你的電腦上做的 commit 與 push **不跑專案的 git hook**（`core.hooksPath`、husky、pre-commit、`.git/hooks`）。hook 執行的是工作區裡的檔案，那是代理寫的。該擋的事放在 `verify` 的指令與 CI。主機模式照舊會跑。
-- **工作區的 `.git`**：容器裡改不到它。
+- **工作區的 `.git`**：容器裡改不到它。工作區在 volume 裡的時候（Windows），容器裡的 `.git` 是 awkit 每次重做的一份，容器寫進去的東西不會回到你的電腦。
 
 已知的限制：用 Git LFS 的專案，LFS 物件是靠 `pre-push` hook 上傳的，容器模式下不會上傳；這種專案目前請用 `isolation: host`。
 
 `codex.full_auto`、`claude_code.max_turns`、`claude_code.dangerously_skip_permissions` 在 `awkit run` 不適用（兩種模式都是）：執行者能做什麼由它的角色與指令檢查決定。
 
-容器模式下 Docker 沒開、或映像還沒建，`awkit run` 不會開工，並說缺什麼；`awkit doctor` 的「Agent image」也會說怎麼補，「Container runtime」會說 Docker 的 runc 是不是比已知容器逃逸漏洞的修正版本舊。你電腦上的 git 要 2.31 以上。Windows 上的 Docker Desktop 掛不了磁碟下超過 16 層的資料夾，所以專案資料夾最多只能在磁碟下 14 層（例如 `D:\projects\my-app` 是 2 層）；太深時 `awkit run` 會說要移到哪裡。容器裡的代理用的是你電腦上 Claude Code 與 Codex 現在的登入，由 awkit 代填，登入本身不會放進容器（`awkit login status` 看得到借用的是哪個）。Codex 把登入存在系統 keyring 的電腦（`cli_auth_credentials_store = "keyring"`）也可以：awkit 不去讀 keyring，而是在需要時啟動一次你電腦上的 Codex，請它把登入出示給 awkit，那一次請求不會送到 OpenAI、不花額度，登入只記在記憶體裡。
+容器模式下 Docker 沒開、或映像還沒建，`awkit run` 不會開工，並說缺什麼；`awkit doctor` 的「Agent image」也會說怎麼補，「Container runtime」會說 Docker 的 runc 是不是比已知容器逃逸漏洞的修正版本舊。你電腦上的 git 要 2.31 以上。Windows 上的 Docker Desktop 掛不了磁碟下超過 16 層的資料夾，所以專案資料夾最多只能在磁碟下 14 層（例如 `D:\projects\my-app` 是 2 層）；太深時 `awkit run` 會說要移到哪裡（工作區在 volume 裡時，掛進容器的還有專案的 `.git`，所以這個限制照舊）。容器裡的代理用的是你電腦上 Claude Code 與 Codex 現在的登入，由 awkit 代填，登入本身不會放進容器（`awkit login status` 看得到借用的是哪個）。Codex 把登入存在系統 keyring 的電腦（`cli_auth_credentials_store = "keyring"`）也可以：awkit 不去讀 keyring，而是在需要時啟動一次你電腦上的 Codex，請它把登入出示給 awkit，那一次請求不會送到 OpenAI、不花額度，登入只記在記憶體裡。
 
 ## `review`
 

@@ -92,6 +92,7 @@ func gitSettings(t *testing.T) *int {
 // containers, and a run does not start without the image.
 func TestNew_InContainers(t *testing.T) {
 	t.Setenv(egress.DirEnv, filepath.Join(t.TempDir(), "egress"))
+	t.Setenv(sandbox.MountEnv, "bind")
 	was := newSandbox
 	t.Cleanup(func() { newSandbox = was })
 	hardened := gitSettings(t)
@@ -157,6 +158,11 @@ func TestNew_InContainers(t *testing.T) {
 	}
 	if e.made.implement.Profile.Role != agent.Implementer || e.made.implement.Verify == nil || e.made.implement.Spent == nil {
 		t.Errorf("the implementer step: %+v", e.made.implement)
+	}
+	// What a lane's volume has of a file's mode is staged with the change
+	// and with a resolution (3.5).
+	if e.made.implement.Staged == nil || e.made.resolve.Staged == nil {
+		t.Error("the steps that stage a change do not ask the sandbox for the modes of its files")
 	}
 	if !strings.Contains(log.String(), "the implementer, the reviewer, the resolver and the engine's tests run in containers") {
 		t.Errorf("the log does not say what runs in containers: %s", log.String())
@@ -265,6 +271,7 @@ func TestNew_InContainers(t *testing.T) {
 // live lanes stay.
 func TestCaches_OfLanesThatEnd(t *testing.T) {
 	t.Setenv(egress.DirEnv, filepath.Join(t.TempDir(), "egress"))
+	t.Setenv(sandbox.MountEnv, "bind")
 	was := newSandbox
 	t.Cleanup(func() { newSandbox = was })
 	gitSettings(t)
@@ -305,7 +312,7 @@ func TestCaches_OfLanesThatEnd(t *testing.T) {
 			t.Errorf("the cache of #%d removed at the start: %v, want %v", issue, got, removed)
 		}
 	}
-	if !strings.Contains(log.String(), "removed 2 cache volume(s)") {
+	if !strings.Contains(log.String(), "removed 2 volume(s)") {
 		t.Errorf("the log: %s", log.String())
 	}
 

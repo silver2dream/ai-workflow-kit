@@ -79,6 +79,11 @@ type ImplementStep struct {
 	// worktree, dir relative to it: in its verify container, or on this
 	// computer.
 	Verify func(ctx context.Context, issue int, worktree, dir, command string) (string, error)
+	// Staged, when set, is called once the change is staged: where the
+	// lane's containers work in a volume, it gives the staged files the
+	// modes they have there and the worktree's file system cannot hold
+	// (design.md §5.8, "設計（3.5）").
+	Staged func(ctx context.Context, issue int, worktree string) error
 	// Spent, when set, is told what each run of the implementer used.
 	Spent func(Spend)
 	// Log is where what the step says goes.
@@ -459,6 +464,11 @@ func (w *writing) handIn(ctx context.Context, answer implementAnswer) (Transitio
 	wt, t := w.tree.wt, w.target
 	if err := worker.StageChanges(ctx, wt, t.Repo, s.GitTimeout); err != nil {
 		return w.failed("git add: "+err.Error(), ""), nil
+	}
+	if s.Staged != nil {
+		if err := s.Staged(ctx, w.lane.Issue, wt); err != nil {
+			return w.failed("the modes of the change's files could not be staged: "+err.Error(), ""), nil
+		}
 	}
 	// A link out of the worktree, or a git repository of the agent's own in
 	// it, is not handed in: it would have this computer, and whoever checks

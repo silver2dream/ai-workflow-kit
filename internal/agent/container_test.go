@@ -72,6 +72,26 @@ func TestContainerized(t *testing.T) {
 	if args := container.CreateArgs(spec, command...); !hasSeq(args, []string{"--mount", "type=bind,source=" + work + ",target=/work"}) {
 		t.Fatalf("a role that writes got a read-only worktree: %v", args)
 	}
+
+	// Where the sandbox keeps the worktree in a volume, the container has
+	// the volume at /work, and the folder of this computer nowhere: read
+	// only for a role that only reads, as the folder is.
+	env.Container.Work = "awkit-work-p-7"
+	for _, readOnly := range []bool{false, true} {
+		env.Container.ReadOnly = readOnly
+		spec, command = containerOf(env, invocation{program: "codex"}, run, "n")
+		args := container.CreateArgs(spec, command...)
+		want := "type=volume,source=awkit-work-p-7,target=/work"
+		if readOnly {
+			want += ",readonly"
+		}
+		if !hasSeq(args, []string{"--mount", want}) || !hasSeq(args, []string{"--mount", "type=bind,source=" + run + ",target=/awkit/run"}) {
+			t.Fatalf("a worktree in a volume (read only: %v): %v", readOnly, args)
+		}
+		if slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "source="+work) }) {
+			t.Fatalf("the worktree's folder is mounted beside its volume: %v", args)
+		}
+	}
 }
 
 func hasSeq(args, want []string) bool {

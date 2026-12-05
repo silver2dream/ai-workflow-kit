@@ -8,7 +8,8 @@ import (
 	"strings"
 )
 
-// LabelIssue is the label of a lane's cache volume that says its issue.
+// LabelIssue is the label of a lane's volumes (its cache, and its worktree's
+// where that is in a volume) that says its issue.
 const LabelIssue = "awkit.issue"
 
 // CacheVolume is the name of a lane's cache volume (design.md §5.8, 3.3b):
@@ -23,10 +24,7 @@ func CacheVolume(project string, issue int) string {
 // first time a container mounts it: the agent user writes in it.
 func EnsureCache(ctx context.Context, d Docker, project string, issue int) (string, error) {
 	name := CacheVolume(project, issue)
-	if _, err := d.Output(ctx, "volume", "create",
-		"--label", LabelProject+"="+project,
-		"--label", LabelIssue+"="+strconv.Itoa(issue),
-		name); err != nil {
+	if err := ensureVolume(ctx, d, name, project, issue); err != nil {
 		return "", fmt.Errorf("the cache volume %s could not be made: %w", name, err)
 	}
 	return name, nil
@@ -42,9 +40,10 @@ func RemoveCache(ctx context.Context, d Docker, project string, issue int) error
 	return nil
 }
 
-// SweepCaches removes the project's cache volumes of the lanes keep does not
-// keep (ended, or not in the engine's hands), and says which it removed.
-// One whose issue cannot be read is removed: no lane is its.
+// SweepCaches removes the project's volumes of the lanes keep does not keep
+// (ended, or not in the engine's hands), their caches and their worktrees'
+// volumes alike, and says which it removed. One whose issue cannot be read is
+// removed: no lane is its.
 func SweepCaches(ctx context.Context, d Docker, project string, keep func(issue int) bool) ([]string, error) {
 	out, err := d.Output(ctx, "volume", "ls", "--filter", "label="+LabelProject+"="+project, "--format", "{{.Name}}\t{{.Label \""+LabelIssue+"\"}}")
 	if err != nil {
