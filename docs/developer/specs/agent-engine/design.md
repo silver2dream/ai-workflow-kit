@@ -1363,7 +1363,14 @@
   - 關掉並設回預設後，設定檔裡不留任何一行。
 - 真的 Docker、不用登入（`TestRealWrittenTestsInAContainer`）：故意讓測試者把會失敗的那個測試名稱報錯。engine 比對兩次真實的 `go test` 輸出後照樣抓到，放回正確的檔，留言寫「failed, and not named by the tester: TestScoreOrder」，並註記測試者報的名稱不在執行裡。
 - CI 會跑的其他檢查：`awkit evaluate --offline` 與 `--strict`、前端 typecheck、測試（117 個）、build、`TestAssets`。
-- 還沒做的：用真的登入跑一張票，看真的測試者在新指示（測到位、不限檔數）下寫出什麼。要先問使用者。
+- 完整實跑（2026-12-05，使用者同意；測試專案 `awk-engine-test`，設定檔拿掉 `max_tests: 2`，也就是不限；容器模式，執行者 Codex、審查者與測試者 Claude Code）：票 #66（依發球速度分級，四個邊界）→ PR #67，從派工到合併 2 分 42 秒。
+  - 開工時那句話列出了測試者（3.3f 實跑時補的那一處）。
+  - 測試者（Claude Code `sonnet`，容器裡 13 秒、0.15 美元）拿到的是新指示。它寫了一個檔、兩個測試：整數的最小值與最大值、每個邊界的下一個值（1、141、181、221）；以及從 -50 到 400 每一個速度逐一對工單的範圍。
+  - 它的說明：改動自己的測試已經涵蓋每一級與邊界的兩側，它補的是極端值與全範圍；沒有留下沒測到的。
+  - engine 比對兩次執行：兩個測試都是新的、都通過，名稱與測試者報的一致，沒有註記。審查留言有「JiT Test Results：Generated 1、Passed 1」。
+  - 寫的測試沒有進 PR（PR 只有 `serve_speed.go` 與它的測試）。
+  - 前後比對：Claude 的 credentials、Codex 的加密登入檔與設定檔的 sha256 都沒變；沒有留下容器、網路、快取 volume 或 worktree。
+  - 這次沒有走到的：另寫的測試失敗、測試者少報或報錯名稱（真的模型這次報對了）、打回與不採計。這幾條由單元測試與上面真的 Docker 檢查驗。
 
 ### 5.9 指令通道
 
