@@ -446,6 +446,7 @@
   - 相依：3.3
   - worktree 掛載的效能與行尾；必要時改由 engine 同步（訂閱帳號需要的網域與路徑改在 3.2b 定）
   - 需求：R10.5
+  - 量測結果與設計在 `design.md` §5.8 的「設計（3.5）」（2026-12-05）：從 Windows 掛進容器的 worktree 比 Docker volume 慢 10 到 700 倍，而且容器裡看到的是 CRLF。所以「改由 engine 同步」要做：容器用的工作區放在每條線自己的 volume，每次容器執行的前後用 git 物件和主機的 worktree 同步；只在 Windows 主機用
 
 ## P4 完整 guardrail pipeline
 
