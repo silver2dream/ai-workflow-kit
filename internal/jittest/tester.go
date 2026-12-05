@@ -193,11 +193,13 @@ func Clean(ctx context.Context, git Git, workDir string) (bool, error) {
 
 // TestRun is the engine's run of the project's tests with the written tests
 // in the worktree: what it printed, how it ended, and the tests it names as
-// passed and as failed.
+// passed and as failed. Before is its run of them before the tester wrote
+// anything; nil where there was none.
 type TestRun struct {
 	Output         string
 	Err            error
 	Passed, Failed map[string]bool
+	Before         *TestRun
 }
 
 // The states of a written test.
@@ -207,63 +209,6 @@ const (
 	StateSkipped   = "skipped"
 	StateDismissed = "dismissed"
 )
-
-// Judge says how each written test did in the engine's run of the project's
-// tests, by the names the tester gave of the tests in it: a file with a
-// test that failed has failed; one whose tests all passed has passed; one
-// with a test the run does not name was not run, and counts for nothing. A
-// run that did not build counts for nothing at all: the written tests are
-// what broke it, or the change is, and the project's own tests say which.
-func Judge(tests []GeneratedTest, run TestRun) *Result {
-	r := &Result{Generated: len(tests)}
-	if len(tests) == 0 {
-		return r
-	}
-	if isCompileError(run.Output) {
-		r.Skipped = len(tests)
-		r.Error = "the tests did not build with the written tests in the worktree: none of them counts"
-		for _, t := range tests {
-			r.Tests = append(r.Tests, TestOutcome{Test: t, State: StateSkipped, Error: "the run did not build"})
-		}
-		return r
-	}
-	for _, t := range tests {
-		o := TestOutcome{Test: t}
-		var failed, missing []string
-		for _, name := range t.Names {
-			switch {
-			case named(run.Failed, name):
-				failed = append(failed, name)
-			case !named(run.Passed, name):
-				missing = append(missing, name)
-			}
-		}
-		switch {
-		case len(t.Names) == 0:
-			o.State, o.Error = StateSkipped, "the tester named no test in it"
-		case len(failed) > 0:
-			o.State = StateFailed
-			o.Error = "failed: " + strings.Join(failed, ", ")
-			if detail := failureOf(run.Output, t.Filename, failed); detail != "" {
-				o.Error += "\n" + detail
-			}
-		case len(missing) > 0:
-			o.State, o.Error = StateSkipped, "not in the run: "+strings.Join(missing, ", ")
-		default:
-			o.State, o.Passed = StatePassed, true
-		}
-		switch o.State {
-		case StatePassed:
-			r.Passed++
-		case StateFailed:
-			r.Failed++
-		default:
-			r.Skipped++
-		}
-		r.Tests = append(r.Tests, o)
-	}
-	return r
-}
 
 // How much of a run's output is given for one written test that failed.
 const (
@@ -275,7 +220,7 @@ const (
 // that name the file, and what follows each line that names one of the
 // tests that failed, up to the next test's.
 func failureOf(output, filename string, failed []string) string {
-	base := path.Base(filename)
+	base := baseOf(filename)
 	lines := strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
 	keep := make([]bool, len(lines))
 	names := func(line string) bool {
@@ -288,7 +233,7 @@ func failureOf(output, filename string, failed []string) string {
 		return false
 	}
 	for i, line := range lines {
-		if strings.Contains(line, base) {
+		if base != "" && strings.Contains(line, base) {
 			keep[i] = true
 		}
 		if !names(line) {
@@ -349,24 +294,27 @@ func named(set map[string]bool, name string) bool {
 
 // Discount leaves the named written tests out of the count, for the reason
 // the reviewer gave: a test that failed is no failure then. A name is a
-// file, or a test in it. It says which of the names matched nothing.
+// file, or a test in it; a failure that is in no file is named by its test.
+// It says which of the names matched nothing.
 func (r *Result) Discount(names []string, why string) (unknown []string) {
 	for _, name := range names {
 		name = strings.TrimSpace(name)
 		found := false
 		for i := range r.Tests {
 			o := &r.Tests[i]
-			if o.Test.Filename != name && path.Base(o.Test.Filename) != name && !slices.Contains(o.Test.Names, name) {
+			if o.Test.Filename != name && baseOf(o.Test.Filename) != name && !slices.Contains(o.Test.Names, name) {
 				continue
 			}
 			found = true
 			if o.State == StateDismissed {
 				continue
 			}
-			switch o.State {
-			case StatePassed:
+			switch {
+			case o.Unplaced:
+				r.Unplaced--
+			case o.State == StatePassed:
 				r.Passed--
-			case StateFailed:
+			case o.State == StateFailed:
 				r.Failed--
 			default:
 				r.Skipped--

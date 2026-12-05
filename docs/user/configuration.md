@@ -291,7 +291,7 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 | `human_feedback` | `true` | 有寫入權限的人在 pull request 上留下、還沒解決的審查意見，會擋住合併並把票退回給執行者；合併之後才留下的意見會在下一次派工前被讀進來，變成教訓。合併本身不等人 |
 | `multi_model` | `false` | 除了主要的審查者，再請其他模型各看一次，分數合併：主要審查者占 0.7，其餘平分 0.3；任何一位回報 `[ERROR]` 等級的問題時，最後分數不超過 6 |
 | `secondary_reviewers` | 一位著重架構的 `opus` | `multi_model` 打開時的其他審查者。每一項有 `model`、`focus_area`（例如 `architecture`、`security`），以及只用來顯示的 `backend` |
-| `jittest.enabled` | `false` | 審查前由另一個角色（測試者，設定在 [`agents.tester`](#agents)）替這次的改動另寫一批測試、跑一次、然後丟掉，當第二道檢查。說明見下面的「另寫的測試」 |
+| `jittest.enabled` | `false` | 審查前由另一個角色（測試者，設定在 [`agents.tester`](#agents)）替這次的改動另寫一批測試、跑一次、然後丟掉，當第二道檢查。通過與否由 engine 自己判定：它比對測試者上場前後兩次執行，多出來的測試只要失敗就算失敗，不管測試者有沒有報 |
 | `jittest.max_tests` | 不限 | 最多寫幾個測試檔。不寫就不限：測試者把這次的改動測到位，需要幾個檔就寫幾個，受它的時間（`agents.tester.minutes`）、金額（`agents.tester.usd`）與工單預算（[`engine.budget`](#engine)）限制。`AWKIT_ENGINE=principal` 沒寫時是 5 個測試 |
 | `jittest.failure_policy` | `warn` | `warn`：失敗的測試寫進審查留言，交給審查者判斷。`block`：有失敗、而且審查者沒有說那個測試本身寫錯，就退回給執行者。只接受這兩個值 |
 | `jittest.max_redo` | `1` | 同一個版本，審查者最多把這批測試打回給測試者重寫幾次。`0` 是不打回，最多 `5` |

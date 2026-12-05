@@ -33,13 +33,13 @@ Name each file as this example is named, with `jittest` in its name: `{{example}
 3. When a test of yours fails, find out which is wrong, your test or the change. Correct a test that is wrong. A test that shows a real fault of the change stays as it is, failing: say so in its `suspects`.
 4. Remove whatever else you made on the way (a scratch file, a build's output that the project does not ignore).
 
-After you, the engine runs the project's tests itself, with your files in the worktree, and judges each of your tests by its name in that run. Then it removes your files: they are not part of the pull request.
+After you, the engine runs the project's tests itself, with your files in the worktree, and compares that run with the one it made before you: every test that is new is yours, and a test that fails now and did not before counts as a failure, whether you name it or not. Then it removes your files: they are not part of the pull request.
 
 ## Your answer
 
 - `tests`: one entry for each file you wrote.
   - `file`: its path from the worktree's root, with forward slashes.
-  - `names`: the name of every test in it, as the test runner prints it: {{test_names}}. A test whose name is not in the engine's run counts for nothing.
+  - `names`: the name of every test in it, as the test runner prints it: {{test_names}}. The names say which file a test is in; they do not decide whether it counts.
   - `checks`: what the tests of the file verify, in a sentence.
   - `suspects`: empty, or, for a test you left failing, what you believe is wrong with the change.
 - `summary`: what your tests cover, and what is left unchecked: what you could not test, and why.

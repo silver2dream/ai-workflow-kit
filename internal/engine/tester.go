@@ -272,7 +272,14 @@ func (s *ReviewStep) written(ctx context.Context, lane Lane, rc *reviewer.Review
 		result.Error = "the project's tests ran out of time with the written tests in the worktree: none of them counts"
 	} else {
 		passed, failed := reviewer.ParseTestResults(r.Output)
-		result = jittest.Judge(tests, jittest.TestRun{Output: r.Output, Err: r.Err, Passed: passed, Failed: failed})
+		judged := jittest.TestRun{Output: r.Output, Err: r.Err, Passed: passed, Failed: failed}
+		// The run made before the tester wrote: what this run has more is
+		// the tester's, whatever it said of it.
+		if run != nil {
+			was, wasFailed := reviewer.ParseTestResults(run.Output)
+			judged.Before = &jittest.TestRun{Output: run.Output, Err: run.Err, Passed: was, Failed: wasFailed}
+		}
+		result = jittest.Judge(tests, judged)
 	}
 	result.Summary = strings.TrimSpace(answer.Summary)
 	result.Duration = s.now().Sub(start)
@@ -359,6 +366,9 @@ func howMany(max int) string {
 func writtenAccount(r *jittest.Result, source int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d test file(s): %d passed, %d failed, %d did not count", r.Generated, r.Passed, r.Failed, r.Skipped)
+	if r.Unplaced > 0 {
+		fmt.Fprintf(&b, "; %d more failure(s) with them in the worktree, in no file the engine can tell", r.Unplaced)
+	}
 	if r.Dismissed > 0 {
 		fmt.Fprintf(&b, ", %d left out by the reviewer", r.Dismissed)
 	}
@@ -374,8 +384,8 @@ func writtenAccount(r *jittest.Result, source int) string {
 		if state == jittest.StateSkipped {
 			state = "did not count"
 		}
-		fmt.Fprintf(&b, "\n### `%s`: %s\n", o.Test.Filename, state)
-		if len(o.Test.Names) > 0 {
+		fmt.Fprintf(&b, "\n### `%s`: %s\n", o.Label(), state)
+		if len(o.Test.Names) > 0 && !o.Unplaced {
 			b.WriteString("Tests: " + strings.Join(o.Test.Names, ", ") + "\n")
 		}
 		if o.Test.Checks != "" {
@@ -386,6 +396,9 @@ func writtenAccount(r *jittest.Result, source int) string {
 		}
 		if o.Error != "" {
 			b.WriteString("What the engine's run said:\n" + o.Error + "\n")
+		}
+		if o.Note != "" {
+			b.WriteString("The engine's note: " + o.Note + "\n")
 		}
 		if source > 0 && o.Test.Content != "" {
 			content := o.Test.Content

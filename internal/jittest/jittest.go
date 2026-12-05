@@ -46,6 +46,13 @@ type TestOutcome struct {
 	// count. Both are empty for the tests of the Principal's workflow.
 	State string `json:"state,omitempty"`
 	Why   string `json:"why,omitempty"`
+	// Note is what the engine found of a file that the tester did not say,
+	// or said and the run does not bear out; it changes no count.
+	Note string `json:"note,omitempty"`
+	// Unplaced marks a failure that is in no written file the engine can
+	// tell: a test that failed with the written tests in the worktree and
+	// not before. It has no file; its test is in Test.Names.
+	Unplaced bool `json:"unplaced,omitempty"`
 }
 
 // Result holds the outcome of a complete JiTTest run.
@@ -63,7 +70,15 @@ type Result struct {
 	Dismissed int    `json:"dismissed,omitempty"`
 	Redone    int    `json:"redone,omitempty"`
 	Summary   string `json:"summary,omitempty"`
+	// Unplaced counts the failures that are in no written file the engine
+	// can tell (TestOutcome.Unplaced). They count as failures, beside the
+	// files: Generated, Passed, Failed and Skipped are of the files.
+	Unplaced int `json:"unplaced,omitempty"`
 }
+
+// Failing says whether a written test failed and counts: in a file, or in
+// none the engine can tell.
+func (r *Result) Failing() bool { return r.Failed > 0 || r.Unplaced > 0 }
 
 // TestsToGenerate is how many tests the Principal's one call of a model is
 // asked for: the configuration's number, or five when it sets none. The
