@@ -251,7 +251,7 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 
 `injection.classifier` 可以寫的四個值：
 
-- **`judge`（預設）**：透過這台電腦的 agent CLI 問一個小模型，不給它任何工具。用審查者的那個工具：Claude Code 就用 `haiku`，Codex 就用它預設的模型。不用準備什麼。每判讀一段是一次很短的 AI 執行，算在那張工單的用量與預算裡（角色是「判讀者」）。
+- **`judge`（預設）**：透過這台電腦的 agent CLI 問一個小模型，不給它任何工具。用審查者的那個工具：Claude Code 就用 `haiku`，Codex 就用它預設的模型。不用準備什麼。每判讀一段是一次很短的 AI 執行，算在那張工單的用量與預算裡（角色是「判讀者」）。實測一張小工單（2026-12-05）：問了 6 次，每次 3 到 5 秒，合計約 20 秒、$0.009。
 - **`qwen3guard-0.6b`**：Qwen3Guard-Gen 0.6B（Apache-2.0），跑在一個沒有網路的容器裡，只用 CPU。要有 Docker，並先跑一次 `awkit classifier build`（映像約 3 GB）。
 - **`prompt-guard-2-86m`**：Llama Prompt Guard 2 86M，同樣跑在沒有網路的容器裡，同樣要先建映像。另外它的檔案只給 Meta 核准的帳號：要你自己到它在 Hugging Face 的頁面申請，核准後把那個帳號的 token 放在環境變數 `HF_TOKEN` 再 `awkit classifier build`。awkit 不讀也不存這個 token。
 - **`off`**：不判讀，只有注入規則。每次 `awkit run` 開工會提醒一次。
