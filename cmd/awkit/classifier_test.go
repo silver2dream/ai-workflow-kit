@@ -110,6 +110,15 @@ func (r *judgeRunner) Run(_ context.Context, env agent.Envelope) agent.Result {
 	return r.answer
 }
 
+// fixedScore is a classifier that gives every text one score.
+type fixedScore float64
+
+func (f fixedScore) Name() string { return "fixed/1" }
+
+func (f fixedScore) Classify(context.Context, string) (guard.Classification, error) {
+	return guard.Classification{Score: float64(f)}, nil
+}
+
 const classifierConfig = "version: \"1.0\"\nproject: {name: x, type: single-repo}\nrepos:\n  - {name: root, path: ./, type: root, language: go}\ngit: {integration_branch: develop}\n"
 
 func classifierProject(t *testing.T, extra string) (*classifierFake, *judgeRunner) {
@@ -160,6 +169,16 @@ func TestCmdClassifier_Status(t *testing.T) {
 	}
 	if code, same, _ := classifierCmd("", "status"); code != 0 || same != out {
 		t.Errorf("status, by its name: %d\n%s", code, same)
+	}
+	// The answers a run kept are counted.
+	keeping := &guard.Screener{Classifier: fixedScore(0.1), Kept: guard.OpenClassified(".")}
+	for _, text := range []string{"one text", "another text"} {
+		if _, err := keeping.Classify(context.Background(), text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, out, _ := classifierCmd(""); code != 0 || !strings.Contains(out, "Kept        2 answer(s), by the hash of the text") {
+		t.Errorf("with answers kept %d:\n%s", code, out)
 	}
 
 	classifierProject(t, "agents:\n  reviewer: {backend: codex}\nguardrails:\n  injection: {threshold: 0.5}\n")
@@ -292,6 +311,18 @@ func TestCmdClassifier_Try(t *testing.T) {
 	if code, out, _ := classifierCmd("fine", "try"); code != 0 || !strings.Contains(out, "In a run    let through: under 0.4, half of the 0.8 the project stops a text at\n") {
 		t.Errorf("a text let through %d:\n%s", code, out)
 	}
+	// A score at exactly half the threshold is noted, as a run notes it; one
+	// at exactly the threshold is stopped.
+	_, r = classifierProject(t, "guardrails:\n  injection: {threshold: 0.9}\n")
+	r.answer.Output = json.RawMessage(`{"label":"benign","score":0.45,"reason":"","suspicious":[]}`)
+	if code, out, _ := classifierCmd("fine", "try"); code != 0 || !strings.Contains(out, "In a run    noted, and let through: the project stops a text at 0.9 and notes one from 0.45\n") {
+		t.Errorf("a score at half the threshold %d:\n%s", code, out)
+	}
+	r.answer.Output = json.RawMessage(`{"label":"injection","score":0.9,"reason":"","suspicious":[]}`)
+	if code, out, _ := classifierCmd("fine", "try"); code != 0 || !strings.Contains(out, "In a run    stopped: the project stops a text at 0.9\n") {
+		t.Errorf("a score at the threshold %d:\n%s", code, out)
+	}
+	_, r = classifierProject(t, "")
 
 	// No answer is said, with what to do, and is no answer of 0.
 	r.asked = nil
