@@ -822,6 +822,26 @@ func TestTesterInstructionsAndWrittenInputs(t *testing.T) {
 	if writtenInputs(nil) != nil {
 		t.Error("no written tests are something to give the reviewer")
 	}
+
+	// A failure that is in no written file is in what the reviewer reads,
+	// by its test's name, with the count of such failures.
+	loose := jittest.Judge([]jittest.GeneratedTest{{Filename: "score_jittest_test.go", Names: []string{"TestScoreEdges"}, Content: edgeTest}}, jittest.TestRun{
+		Output: "--- PASS: TestScoreEdges\n--- FAIL: TestSet (0.00s)\n", Passed: map[string]bool{"TestScoreEdges": true}, Failed: map[string]bool{"TestSet": true},
+		Before: &jittest.TestRun{Passed: map[string]bool{"TestSet": true}, Failed: map[string]bool{}},
+	})
+	account := writtenAccount(loose, 0)
+	for _, want := range []string{
+		"1 test file(s): 1 passed, 0 failed, 0 did not count; 1 more failure(s) with them in the worktree, in no file the engine can tell.",
+		"### `TestSet (in no written file the engine can tell)`: failed",
+		"a test the project already had: it passed before the written tests were in the worktree",
+	} {
+		if !strings.Contains(account, want) {
+			t.Errorf("the account has no %q:\n%s", want, account)
+		}
+	}
+	if strings.Contains(account, "Tests: TestSet") || strings.Contains(writtenAccount(r, 0), "more failure(s)") {
+		t.Errorf("the account of a failure in no file, and of none:\n%s", account)
+	}
 }
 
 // The engine judges the written tests itself: it compares its run with the

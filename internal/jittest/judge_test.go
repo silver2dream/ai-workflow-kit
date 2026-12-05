@@ -164,7 +164,7 @@ func TestJudge_AFailureInNoFile(t *testing.T) {
 		{Filename: "a/shared_jittest_test.go", Names: []string{"TestA"}, Content: "package a\n\nfunc TestA(t *testing.T) {}\nfunc TestShared(t *testing.T) {}\n"},
 		{Filename: "b/shared_jittest_test.go", Names: []string{"TestB"}, Content: "package b\n\nfunc TestB(t *testing.T) {}\nfunc TestShared(t *testing.T) {}\n"},
 	}
-	r := Judge(two, with([]string{"TestA", "TestB"}, []string{"TestShared"}, "--- FAIL: TestShared (0.00s)\n    shared_jittest_test.go:4: no\n"))
+	r := Judge(two, with([]string{"TestA", "TestB"}, []string{"TestShared"}, "ok  \texample.com/other\t0.01s\n\n--- FAIL: TestShared (0.00s)\n    shared_jittest_test.go:4: no\n"))
 	if r.Generated != 2 || r.Passed != 2 || r.Failed != 0 || r.Unplaced != 1 || !r.Failing() || !r.IsBlocking("block") || r.IsBlocking("warn") {
 		t.Fatalf("a failing test in two files: %+v", r)
 	}
@@ -174,6 +174,9 @@ func TestJudge_AFailureInNoFile(t *testing.T) {
 	}
 	if got := r.Failures(); len(got) != 1 || !got[0].Unplaced {
 		t.Errorf("the failures: %+v", got)
+	}
+	if strings.Contains(loose[0].Error, "example.com/other") || !strings.Contains(loose[0].Error, "shared_jittest_test.go:4: no") {
+		t.Errorf("what the run said of it is not the test's own lines: %q", loose[0].Error)
 	}
 
 	// A test of the project's own that passed before, and fails with the
@@ -218,7 +221,7 @@ func TestJudge_SubtestsAndWholeWords(t *testing.T) {
 	if got := outcomeOf(t, r, "edges_jittest_test.go"); got.State != StateFailed || !strings.HasPrefix(got.Error, "failed, and not named by the tester: TestEdges\n") {
 		t.Errorf("the file of the failing subtest: %+v", got)
 	}
-	for name, want := range map[string]bool{"TestEdges": true, "TestEdgesOf": false, "Edges": false, "TestEdges/zero_all": true, "pkg.TestEdges": true, "rally::TestEdges": true, "suite > TestEdges": true, "ab": false} {
+	for name, want := range map[string]bool{"TestEdges": true, "TestEdgesOf": false, "Edges": false, "TestEdges/zero_all": true, "pkg.TestEdges": true, "rally::TestEdges": true, "suite > TestEdges": true, "t": false, "T": false} {
 		if got := holds(tests[0].Content, name); got != want {
 			t.Errorf("holds(%q) = %v", name, got)
 		}
