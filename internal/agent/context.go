@@ -96,6 +96,10 @@ var roleKinds = map[Role][]Kind{
 	Implementer: {KindInstructions, KindTicket, KindOwnerNote, KindRules, KindCodeMap, KindReview, KindPRComment, KindLesson, KindStatistics},
 	Reviewer:    {KindInstructions, KindTicket, KindOwnerNote, KindRules, KindDiff, KindTestResult, KindPRComment, KindLesson},
 	Resolver:    {KindInstructions, KindConflict, KindTicketSummary, KindRules},
+	// The tester reads the change it is to test and what the engine's run
+	// of the project's tests said; a review is the reviewer's reason for
+	// sending its tests back.
+	Tester:      {KindInstructions, KindTicket, KindOwnerNote, KindRules, KindDiff, KindTestResult, KindReview},
 	Triage:      {KindInstructions, KindLog, KindActions},
 	Interpreter: {KindInstructions, KindRequest, KindActions},
 	Judge:       {KindInstructions, KindJudged},

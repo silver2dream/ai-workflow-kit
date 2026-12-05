@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AgentRole, Config, Defaults, Roster } from "@/lib/settings";
-import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, decimalOf, editable, FOLLOWING_ROLES, freeID, globProblem, implementerOf, numberOf, riskPaths, rosterProblems, same, sendable, withLimit } from "./model";
+import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, decimalOf, editable, FOLLOWING_ROLES, freeID, globProblem, implementerOf, numberOf, riskPaths, rosterProblems, same, sendable, SET_ROLES, withLimit } from "./model";
 
 const roster = (): Roster => ({
   language: "",
@@ -21,7 +21,7 @@ const config = (): Config => ({
   integration_branch: "develop",
   release_branch: "main",
   repos: [{ name: "root", path: "./", language: "go", setup: "", build: "", test: "" }],
-  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role() },
+  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role() },
   review: { score_threshold: 7, merge_strategy: "squash" },
   retries: { review_attempts: null, worker: null },
   verify_minutes: null,
@@ -49,8 +49,8 @@ const defaults: Defaults["config"] = {
   strategies: ["squash", "merge", "rebase"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
   agents: {
-    minutes: { implementer: 30, reviewer: 20, resolver: 20 },
-    max_minutes: { implementer: 240, reviewer: 120, resolver: 120 },
+    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15 },
+    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60 },
     codex_efforts: ["minimal", "low", "medium", "high", "xhigh"],
   },
 };
@@ -76,9 +76,11 @@ interface DefaultsCase {
   implementer_set?: Partial<Shown>;
   reviewer_set?: Partial<Shown>;
   resolver_set?: Partial<Shown>;
+  tester_set?: Partial<Shown>;
   implementer: Shown;
   reviewer: Shown;
   resolver: Shown;
+  tester: Shown;
 }
 
 describe("the agents' defaults", () => {
@@ -89,8 +91,9 @@ describe("the agents' defaults", () => {
 
   it("are the engine's, for every case", () => {
     expect(cases.length).toBeGreaterThanOrEqual(5);
-    expect(AGENT_ROLES).toEqual(["implementer", "reviewer", "resolver"]);
+    expect(AGENT_ROLES).toEqual(["implementer", "reviewer", "resolver", "tester"]);
     expect(FOLLOWING_ROLES).toEqual(["reviewer", "resolver"]);
+    expect(SET_ROLES).toEqual(["reviewer", "resolver", "tester"]);
     for (const c of cases) {
       const implementer = asSet(c.implementer_set);
       for (const name of AGENT_ROLES) {
@@ -108,6 +111,11 @@ describe("the agents' defaults", () => {
     // Claude Code with no model named is the default one; Codex's model and effort are its own.
     expect(implementerOf(role({ backend: "claude-code" }), defaults)).toEqual({ backend: "claude-code", model: "sonnet", effort: "" });
     expect(implementerOf(role({ model: "gpt-5-codex", effort: "high" }), defaults)).toEqual({ backend: "codex", model: "gpt-5-codex", effort: "high" });
+    // The tester is Claude Code's sonnet, whoever writes the tickets and whatever they run on.
+    expect(agentDefaults("tester", implementer, defaults)).toEqual({ backend: "claude-code", model: "sonnet", effort: "", minutes: 15, usd: 0 });
+    expect(agentDefaults("tester", role({ backend: "codex", model: "gpt-5-codex", effort: "high" }), defaults).model).toBe("sonnet");
+    // On another backend it starts from that backend's own model.
+    expect(agentProfile("tester", role({ backend: "codex" }), implementer, defaults)).toEqual({ backend: "codex", model: "", effort: "", minutes: 15, usd: 0 });
     // The implementer's own defaults do not follow what the form sets of it.
     expect(agentDefaults("implementer", implementer, defaults)).toEqual({ backend: "codex", model: "", effort: "", minutes: 30, usd: 0 });
   });

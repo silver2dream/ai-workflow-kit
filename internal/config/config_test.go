@@ -105,12 +105,13 @@ agents:
   implementer: {backend: codex, model: gpt-5-codex, effort: medium, minutes: 50, usd: 3}
   reviewer: {backend: codex, model: gpt-5, effort: high, minutes: 30, usd: 2.5}
   resolver: {backend: claude-code, model: sonnet, effort: low, minutes: 15, usd: 1}
+  tester: {backend: codex, model: gpt-5, effort: low, minutes: 12, usd: 0.5}
 review:
   score_threshold: 9
   merge_strategy: rebase
   multi_model: true
   secondary_reviewers: [{backend: codex, model: o3, focus_area: security}]
-  jittest: {enabled: true, max_tests: 2, timeout_seconds: 30, failure_policy: block, model: haiku}
+  jittest: {enabled: true, max_tests: 2, timeout_seconds: 30, failure_policy: block, model: haiku, max_redo: 2}
   severity_consistency: false
   human_feedback: false
 escalation: {max_review_attempts: 5, retry_count: 4, retry_delay_seconds: 9}
@@ -148,7 +149,7 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	no, yes := false, true
+	no, yes, two := false, true, 2
 	five, twoAndAHalf, zero := 5, 2.5, 0
 	want := &Config{
 		Version: "1.2",
@@ -165,10 +166,11 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		Agents: Agents{Builtin: []string{"pr-reviewer"}, Custom: []CustomAgent{{Name: "sec", Description: "Security", Tools: "Read", Model: "haiku", Trigger: "review_pr", Condition: "always"}},
 			Implementer: AgentRole{Backend: "codex", Model: "gpt-5-codex", Effort: "medium", Minutes: 50, USD: 3},
 			Reviewer:    AgentRole{Backend: "codex", Model: "gpt-5", Effort: "high", Minutes: 30, USD: 2.5},
-			Resolver:    AgentRole{Backend: "claude-code", Model: "sonnet", Effort: "low", Minutes: 15, USD: 1}},
+			Resolver:    AgentRole{Backend: "claude-code", Model: "sonnet", Effort: "low", Minutes: 15, USD: 1},
+			Tester:      AgentRole{Backend: "codex", Model: "gpt-5", Effort: "low", Minutes: 12, USD: 0.5}},
 		Review: Review{ScoreThreshold: 9, MergeStrategy: "rebase", MultiModel: true,
 			SecondaryReviewers:  []SecondaryReviewer{{Backend: "codex", Model: "o3", FocusArea: "security"}},
-			JiTTest:             JiTTest{Enabled: &yes, MaxTests: 2, TimeoutSeconds: 30, FailurePolicy: "block", Model: "haiku"},
+			JiTTest:             JiTTest{Enabled: &yes, MaxTests: 2, TimeoutSeconds: 30, FailurePolicy: "block", Model: "haiku", MaxRedo: &two},
 			SeverityConsistency: &no, HumanFeedback: &no},
 		Escalation: Escalation{MaxReviewAttempts: 5, RetryCount: 4, RetryDelaySeconds: 9},
 		Timeouts:   Timeouts{GitSeconds: 11, GHSeconds: 12, CodexMinutes: 13, VerifyMinutes: 16, GHRetryCount: 14, GHRetryBaseDelay: 15},
@@ -189,6 +191,17 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("the configuration =\n%+v\nwant\n%+v", cfg, want)
+	}
+	// The written tests are sent back to the tester once, unless the file
+	// says how often; never a negative number of times.
+	none, minus := 0, -3
+	for want, redo := range map[int]*int{1: nil, 0: &none, 2: &two} {
+		if got := (&JiTTest{MaxRedo: redo}).Redos(); got != want {
+			t.Errorf("max_redo %v: %d redos, want %d", redo, got, want)
+		}
+	}
+	if got := (&JiTTest{MaxRedo: &minus}).Redos(); got != 0 {
+		t.Errorf("a negative max_redo: %d redos", got)
 	}
 	// In containers, unless the file says host: a file that says nothing
 	// has them (3.3e).

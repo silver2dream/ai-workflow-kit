@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -27,6 +28,37 @@ func TestDefaults(t *testing.T) {
 		if p := Defaults(role, impl); p.Tools != NoTools || p.Backend != ClaudeCode || p.SchemaRetries != 1 {
 			t.Errorf("%s: %+v", role, p)
 		}
+	}
+	// The tester writes tests and runs them: it has what the implementer
+	// has, on Claude Code's sonnet whoever writes the tickets.
+	if p := Defaults(Tester, impl); p != (Profile{Role: Tester, Backend: ClaudeCode, Model: "sonnet", Tools: ShellTools, Minutes: 15, SchemaRetries: 1}) {
+		t.Errorf("tester: %+v", p)
+	}
+	if p := Defaults(Tester, Profile{Backend: Codex, Model: "gpt-5-codex"}); p.Backend != ClaudeCode || p.Model != "sonnet" {
+		t.Errorf("the tester of a Codex implementer: %+v", p)
+	}
+}
+
+// The tester is a role of the runtime's, held to its own limits.
+func TestTester_Limits(t *testing.T) {
+	if !slices.Contains(Roles, Tester) || MaxMinutes(Tester) != 60 {
+		t.Fatalf("the tester among the roles: %v, at most %d minutes", Roles, MaxMinutes(Tester))
+	}
+	impl := Profile{Backend: Codex}
+	if p, err := Resolve(Tester, impl, Override{Backend: Codex, Effort: "low", Minutes: 60, USD: 1.5}); err != nil || p.Backend != Codex || p.Model != "" || p.Effort != "low" || p.Minutes != 60 || p.USD != 1.5 || p.Tools != ShellTools {
+		t.Errorf("a tester on Codex: %+v, %v", p, err)
+	}
+	for name, o := range map[string]Override{
+		"more time than it may have": {Minutes: 61},
+		"a backend that is none":     {Backend: "gemini"},
+	} {
+		if _, err := Resolve(Tester, impl, o); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+	// It may be given less than its tools, and no more than a shell.
+	if p, err := Resolve(Tester, impl, Override{Tools: EditTools}); err != nil || p.Tools != EditTools {
+		t.Errorf("a tester that only writes: %+v, %v", p, err)
 	}
 }
 

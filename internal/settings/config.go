@@ -88,9 +88,10 @@ type RepoCommands struct {
 }
 
 // Agents are the settings of the agents that write a ticket, review its
-// pull request and resolve its conflict (agents.implementer, agents.reviewer,
-// agents.resolver): what is left empty keeps the role's default, and the
-// reviewer's and the resolver's defaults follow the implementer.
+// pull request, resolve its conflict and write tests of its change
+// (agents.implementer, agents.reviewer, agents.resolver, agents.tester):
+// what is left empty keeps the role's default, and the reviewer's and the
+// resolver's defaults follow the implementer.
 //
 // The implementer's are read from the keys they had before too
 // (config.Config.ImplementerAsWritten), and written under agents.implementer
@@ -99,6 +100,7 @@ type Agents struct {
 	Implementer AgentRole `json:"implementer"`
 	Reviewer    AgentRole `json:"reviewer"`
 	Resolver    AgentRole `json:"resolver"`
+	Tester      AgentRole `json:"tester"`
 }
 
 // AgentRole is one of them: the backend, its model and effort, and how long
@@ -194,7 +196,7 @@ func DefaultsOfConfig() ConfigDefaults {
 func agentLimits(defaults *config.Config) AgentLimits {
 	limits := AgentLimits{Minutes: map[string]int{}, MaxMinutes: map[string]int{}, CodexEfforts: agent.CodexEfforts()}
 	implementer := agent.ImplementerOf(defaults)
-	for _, role := range []agent.Role{agent.Implementer, agent.Reviewer, agent.Resolver} {
+	for _, role := range []agent.Role{agent.Implementer, agent.Reviewer, agent.Resolver, agent.Tester} {
 		limits.Minutes[string(role)] = agent.Defaults(role, implementer).Minutes
 		limits.MaxMinutes[string(role)] = agent.MaxMinutes(role)
 	}
@@ -222,7 +224,7 @@ func ReadConfig(data []byte) (*Config, error) {
 		Name: file.Project.Name, Description: file.Project.Description,
 		Integration: file.Git.IntegrationBranch, Release: release,
 		Repos:         []RepoCommands{},
-		Agents:        Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver)},
+		Agents:        Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester)},
 		Review:        Review{ScoreThreshold: positive(file.Review.ScoreThreshold), MergeStrategy: file.Review.MergeStrategy},
 		Retries:       Retries{ReviewAttempts: positive(file.Escalation.MaxReviewAttempts)},
 		VerifyMinutes: positive(file.Timeouts.VerifyMinutes),
@@ -367,7 +369,7 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		for _, r := range []struct {
 			key  string
 			role AgentRole
-		}{{"implementer", cfg.Agents.Implementer}, {"reviewer", cfg.Agents.Reviewer}, {"resolver", cfg.Agents.Resolver}} {
+		}{{"implementer", cfg.Agents.Implementer}, {"reviewer", cfg.Agents.Reviewer}, {"resolver", cfg.Agents.Resolver}, {"tester", cfg.Agents.Tester}} {
 			section(agents, r.key, func(role *yaml.Node) {
 				had := keysOf(role)
 				setOptional(role, "backend", strings.TrimSpace(r.role.Backend))
@@ -388,7 +390,7 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 				arrange(role, []string{"backend", "model", "effort", "minutes", "usd"}, had)
 			})
 		}
-		arrange(agents, []string{"implementer", "reviewer", "resolver"}, hadRoles)
+		arrange(agents, []string{"implementer", "reviewer", "resolver", "tester"}, hadRoles)
 	})
 	section(top, "review", func(review *yaml.Node) {
 		setOptionalInt(review, "score_threshold", positiveOrNil(cfg.Review.ScoreThreshold))

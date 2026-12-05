@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -17,7 +18,9 @@ import (
 // every step that can start now:
 //
 //   - no more than engine.max_parallel at once, and no more of an agent
-//     backend than engine.max_per_backend gives it;
+//     backend than engine.max_per_backend gives it. A review whose tests
+//     another agent writes (review.jittest; design.md §5.8, 3.3f) is a step
+//     of the tester's backend as well as the reviewer's;
 //   - one merge at a time, of the pull request at the head of the merge
 //     queue (merge.go, task 2.3). The merge takes no slot and no backend: it
 //     runs no agent, and mostly waits for CI. A review approves, and the
@@ -34,15 +37,17 @@ import (
 // names is moved, nothing new starts, and the run waits for them. With one step at a time a round is a
 // step, and the run is what it was.
 
-// Backends are the agent backends of the roles that do the steps.
+// Backends are the agent backends of the roles that do the steps. Tester
+// is the backend of the agent that writes the tests of a change before its
+// review; "" where the project has none written.
 type Backends struct {
-	Implementer, Reviewer, Resolver string
+	Implementer, Reviewer, Resolver, Tester string
 }
 
-// step is a step that runs: what it does, on which backend, since when.
+// step is a step that runs: what it does, on which backends, since when.
 type step struct {
 	decision analyzer.Decision
-	backend  string
+	backends []string
 	since    time.Time
 	// stop ends the step at once (its own context).
 	stop context.CancelFunc
@@ -82,18 +87,21 @@ func (e *Engine) maxParallel() int {
 	return e.MaxParallel
 }
 
-// backendOf is the backend of the agent that does a decision's step; "" for
-// one that runs none (a Worker's result read, a merge).
-func (e *Engine) backendOf(d *analyzer.Decision) string {
+// backendsOf are the backends of the agents that do a decision's step; none
+// for one that runs no agent (a Worker's result read, a merge). A review is
+// the reviewer's, and the tester's where tests are written for it: the two
+// run one after the other, and the step is counted for both while it runs,
+// so that neither backend is asked for more than its limit.
+func (e *Engine) backendsOf(d *analyzer.Decision) []string {
 	switch {
 	case d.NextAction == analyzer.ActionReviewPR:
-		return e.Backends.Reviewer
+		return []string{e.Backends.Reviewer, e.Backends.Tester}
 	case d.NextAction == analyzer.ActionDispatchWorker && d.MergeIssue != "":
-		return e.Backends.Resolver
+		return []string{e.Backends.Resolver}
 	case d.NextAction == analyzer.ActionDispatchWorker:
-		return e.Backends.Implementer
+		return []string{e.Backends.Implementer}
 	}
-	return ""
+	return nil
 }
 
 // busy counts the steps that run; runs says whether a lane's does. Only the
@@ -127,14 +135,20 @@ func (e *Engine) merging() bool {
 	return false
 }
 
-// room is how many more steps of a backend may start now: what
-// max_parallel leaves, and what max_per_backend leaves of the backend.
-func (e *Engine) room(backend string) int {
+// room is how many more steps of these backends may start now: what
+// max_parallel leaves, and what max_per_backend leaves of each of them. A
+// step that runs is counted once for a backend, however many of its agents
+// are that backend's.
+func (e *Engine) room(backends ...string) int {
 	n := e.maxParallel() - e.taken()
-	if limit, ok := e.MaxPerBackend[backend]; ok && backend != "" {
+	for _, backend := range backends {
+		limit, ok := e.MaxPerBackend[backend]
+		if !ok || backend == "" {
+			continue
+		}
 		on := 0
 		for _, s := range e.running {
-			if s.backend == backend {
+			if slices.Contains(s.backends, backend) {
 				on++
 			}
 		}
@@ -152,7 +166,7 @@ func (e *Engine) canStart(d *analyzer.Decision) bool {
 	if d.NextAction == ActionMerge {
 		return !e.merging()
 	}
-	return e.room(e.backendOf(d)) > 0
+	return e.room(e.backendsOf(d)...) > 0
 }
 
 // Steps are the steps that run, the oldest first.
@@ -400,7 +414,7 @@ func (e *Engine) start(ctx context.Context, d *analyzer.Decision, ended chan<- s
 	// Each step can be stopped on its own: a person pauses or cancels its
 	// lane, or holds its merge.
 	stepCtx, stop := context.WithCancel(ctx)
-	e.running[lane.Issue] = step{decision: *d, backend: e.backendOf(d), since: e.clock(), stop: stop}
+	e.running[lane.Issue] = step{decision: *d, backends: e.backendsOf(d), since: e.clock(), stop: stop}
 	e.stepsChanged()
 	go func() {
 		err := work(stepCtx, *lane)

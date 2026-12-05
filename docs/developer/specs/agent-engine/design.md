@@ -1170,6 +1170,123 @@
   - 前後比對：Claude 的 credentials、Codex 的加密登入檔與設定檔的 sha256 都沒變，前後都沒有 `auth.json`，`codex login status` 仍是已登入；沒有留下 codex 行程、容器、網路或快取 volume。
   - 這次沒有驗到的：登入快過期或被拒時的重新出示（權杖還沒到期），只有單元測試。
 
+設計（3.3f 獨立的測試者；2026-12-04 寫，動工前。使用者同日看過，加了「審查者把測試打回給測試者」那一段，定案）：
+
+**要解決的事：**
+- `review.jittest`（審查時依這次的改動另寫一批測試，當第二道檢查；預設關）現在是 awkit 在主機上叫一次模型產生測試檔、在主機上跑測試指令。容器模式下這等於在容器外面執行 agent 寫的程式，所以 3.3e 先讓容器模式不跑它。
+- 使用者 2026-12-04 定的方向：讓它變成一個獨立的角色，在容器裡做。
+- 順便補現在這個做法的兩個弱點：
+  - 模型只看得到 diff 與被改到的檔，看不到專案其他地方（測試輔助函式、既有的寫法），寫出來的測試常常編譯不過，整批被略過。
+  - 判定很粗：測試指令失敗就算整批都失敗，分不出是哪一個。
+
+**新的角色：測試者（`tester`）**
+- 和執行者、審查者、解衝突者並列的第四個有工具的角色。只在 `review.jittest.enabled` 打開時出場。
+- 它做的事：讀這次的改動與專案，替「改到的行為」寫幾個新的測試檔，自己跑、修到能編譯、能執行，然後回報寫了哪些測試、每個在驗證什麼、有沒有哪個失敗是它認為程式有 bug。
+- 它不做的事：不改任何既有的檔（產品程式、既有的測試、設定都不行），不 commit，不碰 git。
+- 工具：能讀、能寫、能跑指令（和執行者同一級），受同一套指令檢查。
+- 在哪裡跑：容器模式在它自己的容器裡（掛那張工單的 worktree、那條線的快取，網路只到模型 API 與套件來源）；主機模式和其他角色一樣在主機上。
+- 預設設定：Claude Code、`sonnet`、最多 15 分鐘。可以用 `agents.tester` 調（`backend`、`model`、`effort`、`minutes`、`usd`），和另外三個角色同一種寫法。上限：最多 60 分鐘。
+- 和執行者同一個模型時，開工時說一句（審查者已經有這個提醒）：第二道檢查由同一個模型寫，獨立性比較差。
+
+**流程（在審查這一步裡，審查者之前）：**
+1. engine 照常跑專案自己的測試（3.3b 就有）。
+2. 測試者上場：拿到工單、diff、這個 repo 的規則、要寫幾個（`max_tests`）、檔名怎麼取。
+3. 測試者結束後，engine 檢查 worktree，只收符合這三條的檔，其他一律不算：
+   - 是新的檔（git 沒追蹤的），不是改既有的檔。
+   - 檔名是這個語言的測試檔，而且帶 `jittest`（例如 `score_jittest_test.go`），清理時認得出來。
+   - 不是連結、在 worktree 裡面、數量不超過 `max_tests`、單檔不超過 64 KB。
+   - 測試者改了既有的檔、或放了別的東西：engine 把 worktree 還原到 PR 的版本，這一輪當作「沒有產生測試」，記一筆 guard 判定。不會因此退回 PR。
+4. engine 自己再跑一次測試指令（容器模式在驗證容器，沒有任何登入），結果以這一次為準，不看測試者自己說的。
+   - 逐個測試判定：測試者回報每個檔裡的測試名稱，engine 在這次執行的輸出裡找那個名稱是通過、失敗、還是沒出現（沒出現算略過）。用的是審查證據那一套解析（Go、TypeScript、Python、C# 都有）。
+   - 編譯不過：整批算略過，和現在一樣。
+5. engine 把產生的測試檔刪掉（副本留在這次審查的執行紀錄裡），確認 worktree 回到 PR 的版本。產生的測試不進 PR，和現在一樣。
+6. 結果交給審查者當證據（「另寫的測試：幾個通過、哪個失敗、失敗的輸出、測試的原始碼」），也照現在的方式寫進審查留言。
+7. 審查者對這批測試有三種說法（使用者 2026-12-04 加的第二條路）：
+   - **照用**：不用特別說。
+   - **打回給測試者**（`redo`，附原因）：它認為測試本身寫錯了，或沒測到這次改動的重點。程式不動；測試者拿到原因重寫一批，engine 重跑，審查者再審一次。每個版本最多打回 `review.jittest.max_redo` 次（預設 1）。
+   - **不採計**（`discount`，列出哪幾個測試、附原因）：只有已經不能再打回時才有這個選項。被列出的測試不算失敗，留言裡寫明是審查者不採計、原因是什麼。
+   - 答案的格式由 engine 依「還能不能打回」決定給哪個選項，審查者選不到不該有的那一個。
+8. `failure_policy` 的判定移到審查者之後：`warn` 只寫進留言；`block` 是「有失敗、而且沒被審查者不採計」就退回給執行者，退回的說明附上失敗的測試原始碼與輸出，執行者才重現得出來。
+- **程式有問題時**（審查者要求修改，或上面的 `block`）：退回執行者，改完是新的版本，測試者對新版本重新寫、重新跑、重新出結果，再審。次數由現有的 `engine.anomalies.rounds` 管（預設最多退回 3 次，所以一張工單測試者最多對 4 個版本各做一輪）。
+- 測試者自己出事（逾時、被拒、答案讀不懂）：這一輪沒有另寫的測試，審查照常進行，留言寫一句原因。它是第二道檢查，自己壞了不擋 PR。
+- 同一個版本的結果會沿用：程式沒變而審查這一步要重來時（審查者逾時、答案不合格式），不重跑測試者，連同已經用掉的打回次數一起沿用。結果存在這條線的執行紀錄裡。
+- 花費：測試者每次執行都記進這張工單的用量（`engine.budget.lane_usd`、token 暴增的異常規則都看得到它）。一個版本最壞是測試者 2 次、審查者 2 次。
+
+**設定：**
+- `review.jittest.enabled`、`max_tests`、`failure_policy` 照舊。
+- 新增 `review.jittest.max_redo`（預設 `1`）：每個版本審查者最多把測試打回給測試者幾次。`0` 是不打回（審查者一開始就只能照用或不採計）。
+- `review.jittest.model` 改叫 `agents.tester.model`；`review.jittest.timeout_seconds` 改成 `agents.tester.minutes`（測試者的時間）加上原本就有的 `timeouts.verify_minutes`（engine 跑測試的時間）。舊鍵照讀（`model` 逐項回退；`timeout_seconds` 不再用，`awkit validate` 說它現在叫什麼），和 3.3d 的做法一樣。不升設定檔版本。
+- 工作台設定頁的角色清單加上測試者。
+
+**拿掉的：**
+- 3.3e 加的「容器模式下不跑」那一段（`NoGeneratedTests`）：容器模式現在跑得了。
+- engine 路上不再呼叫主機上的一次性生成（`jittest.GenerateTests`、主機上寫檔與執行）。`AWKIT_ENGINE=principal` 那條路照舊用舊的（它本來就整個在主機上，下一版移除）。
+
+**安全上要守住的：**
+- 測試者寫的東西只在容器裡被執行（它自己的容器、驗證容器）。主機上只做三件事：用 git 看 worktree 多了什麼、經 `internal/confined` 讀那幾個檔留副本、刪掉它們。
+- 3.3e 的保護它都吃得到：`.git` 遮蓋與核對、主機 git 不跑 hook、連結讀不出去。
+- 測試者拿到的 diff、工單都是「別人寫的內容」，照現有的信任等級標示，答案過可疑內容的檢查。
+
+**不做的：**
+- 產生的測試不留進 PR（要不要「好的測試留下來」是另一個題目，沒有人提過）。
+- 不讓測試者看不到執行者寫的測試：它在同一個 worktree 裡，擋不住；指示裡要求它寫自己的、不要抄。
+
+**驗證（做的時候）：**
+- 單元測試、突變測試、Windows 與 WSL race 全套。
+- 真的 Docker：測試者容器裡寫的檔，engine 收得到、驗證容器跑得到、跑完刪乾淨；測試者改了既有檔時被還原。
+- 實跑（要先問）：測試專案打開 `review.jittest`，一張票跑到合併，看留言裡的另寫測試結果。
+
+實作（3.3f；2026-12-04）：
+
+**程式在哪裡：**
+- `internal/agent/role.go`、`context.go`、`config.go`：角色 `tester`（預設 Claude Code、`sonnet`、15 分鐘、最多 60；工具和執行者同一級）、它拿得到的內容種類、`agents.tester` 的解析（`TesterOverride`：沒寫 `model` 而且是 Claude Code 時回退到 `review.jittest.model`）。
+- `internal/engine/tester.go` 與 `tester_instructions.md`：測試者的那一輪（`ReviewStep.written`）：派工、收檔、engine 自己再跑、判定、刪掉並確認 worktree 回到 PR 的版本、把檔留一份在 `<run 資料夾>/tester-N/written/`、同一個版本沿用結果（`.ai/state/engine/runs/<issue>/written-tests.json`，以 PR 的 head SHA 對）。
+- `internal/engine/review.go`：審查這一步的迴圈（測試者 → 審查者；審查者說 `redo` 就再一輪，到 `max_redo` 為止）、依「還能不能打回」給審查者不同的答案格式（`reviewSchemaFor`：只會出現 `accept` + `redo`，或 `accept` + `discount`）。
+- `internal/jittest/tester.go`：`Collect`（只收沒追蹤的新檔、檔名帶 `jittest`、是這個語言的測試檔、路徑裡沒有 `.` 開頭的名稱、單檔 64 KB 內、不超過 `max_tests`；.NET 還要在測試專案裡）、`Judge`（用測試者回報的測試名稱去對 engine 那一次執行的輸出）、`Remove`、`Restore`、`Clean`、`Discount`。`result.go`：留言與失敗明細（`FormatComment`、`FormatFailures`）。
+- `internal/reviewer/submit.go`：`sendBackForWrittenTests`（`failure_policy: block` 而且有沒被不採計的失敗時退回執行者，留言附失敗測試的原始碼與輸出）。
+- `internal/engine/parallel.go`：審查這一步同時算在測試者的 backend 上（`backendsOf`）。
+- 設定頁：`internal/settings`（讀、寫、合併 `agents.tester`）、`web/src/pages/settings`（測試者那張卡）；`internal/kickoff/preflight.go`（`review.jittest.enabled` 打開時才把測試者的 backend 算進這一輪需要的登入）。
+
+**和動工前的設計不同的地方：**
+- 設計寫「`review.jittest.timeout_seconds` 不再用，`awkit validate` 說它現在叫什麼」。沒有這樣做：`awkit validate` 與開工前檢查對改名的鍵說的是「`awkit upgrade` 會搬」，這裡不升設定檔版本、`upgrade` 不會搬；而且 `AWKIT_ENGINE=principal` 那條路還在讀這兩個鍵。所以兩個舊鍵都不列進改名清單：`model` 照設計逐項回退，`timeout_seconds` 只在設定文件裡寫明它是主控那條路的。主控那條路移除時再一起清。
+- 設計沒寫到 `engine.max_per_backend`：測試者是在審查這一步裡跑的，原本這一步只算審查者的 backend，測試者用另一個 backend 時就不受那個 backend 的上限管。改成審查這一步在另寫測試打開時同時算兩個 backend（同一個 backend 只算一件）。代價是測試者與審查者是不同 backend 時，這一步從頭到尾占著兩邊各一個名額，雖然兩個是先後跑的。
+- 檔名的規則比設計多一條：路徑裡有 `.` 開頭的名稱就不收（`.github`、`.ai` 這類資料夾，或檔名本身）。
+- 測試者改了既有的檔時，記的 guard 判定是 `tester/1#only-new-tests`。
+
+**已知的限制：**
+- 打開與關掉 `review.jittest`、`max_tests`、`failure_policy`、`max_redo` 只能在設定檔改，設定頁沒有這幾個欄位（設定頁只有測試者用哪個工具與模型）。設定頁因此不知道有沒有打開：「同時做幾件事」那一段把測試者寫成「測試者（另寫測試打開時）」。
+- 逐個測試的判定靠測試者回報的測試名稱。報錯名稱：engine 那一次執行裡找不到，那個檔算略過。少報：沒報的那個測試不在判定裡，它失敗也不會讓那個檔算失敗（執行的輸出與測試的原始碼審查者都看得到）。要補就是 engine 自己從檔裡讀出測試名稱，每個語言各寫一套，這次沒做。
+- 測試者看得到執行者寫的測試（同一個 worktree），只靠指示要求它寫自己的。
+- 測試者寫在被 `.gitignore` 忽略的路徑裡的檔，engine 看不到（不收、不算違規），還原時也不清（清掉被忽略的檔會連建置快取一起清）。它留在這條線的 worktree 裡，不會進 PR；執行者留下的被忽略的檔本來也是這樣。
+- 產生的測試不進 PR：`block` 退回時，執行者是從留言裡的原始碼重現，不是從 repo 裡的檔。
+- `AWKIT_ENGINE=principal` 那條路照舊在主機上產生並執行（下一版移除）。
+
+**驗證（2026-12-04）：**
+- Windows 全套測試 50 個套件通過；WSL race 全套 50 個套件通過，沒有 race。
+- 突變測試 142 項（每一項是把一個判斷拿掉或放寬）全部被測試抓到，其中 1 項只有 Linux 抓得到（要符號連結）。第一輪有 21 項沒被抓到：20 項補了測試；1 項是沒有作用的判斷（刪一個已經不在的檔本來就不算錯），拿掉。順便把「`.` 開頭」的規則改成一條（資料夾與檔名本身都算）。
+- 設定頁（真的 `awkit ui` 與真的 `awkit settings apply`，本機的 bare origin 與替身 gh，瀏覽器自動操作，39 項檢查）：
+  - 測試者那張卡排在審查者、解衝突者後面，寫明什麼時候出場。
+  - 預設是它自己的（Claude Code、Sonnet、15 分鐘、最多 60），執行者改成 opus 或 Codex 都不跟著變。
+  - 每個控制項都操作過：換工具時模型與想多深跟著換成那個工具的；超出上限在欄位旁說明並擋住存檔。
+  - 存檔經 PR 上到 develop 的 `agents.tester`，重新載入讀得回來；伺服器拒絕超限的值並指出是哪個鍵；設回預設後從設定檔消失。
+  - 「同時做幾件事」把測試者列在它用的工具下面。
+  - 寬度 1366、820、390 都操作過，沒有超出視窗。
+- 真的 Docker、不用登入（`TestRealWrittenTestsInAContainer`，`AWKIT_REAL_CONTAINERS=written`；Windows 上的 Docker Desktop 29.4.2）：
+  - 容器裡寫出兩個測試檔與兩個不該收的檔。主機的 git 看到四個新檔，收兩個，另外兩個說明原因後刪掉。
+  - 驗證容器跑專案的測試：一個通過、一個失敗，失敗的那個附上容器裡 `go test` 的輸出。
+  - 跑完檔案刪掉、副本留在執行紀錄、worktree 回到 PR 的版本；審查者拿到結果與測試的原始碼。
+  - 下一個版本的測試者改了 `score.go`、刪了 `score_test.go`：兩個都還原，它的測試一個都不收，guard 記一筆。
+  - 前後 Claude 與 Codex 的登入檔 sha256 沒變，沒有留下容器、網路或 volume。
+- 完整實跑（2026-12-05，使用者同意；測試專案 `awk-engine-test`，設定檔加 `review.jittest: {enabled: true, max_tests: 2}`，容器模式；執行者是 Codex、審查者與測試者是 Claude Code；映像 `awkit-agent:c01a8997d18e`）：票 #64 → PR #65，從派工到合併 2 分 36 秒。
+  - 測試者（Claude Code `sonnet`）在它自己的容器裡跑了 13 秒、0.15 美元，登入由 proxy 代填。
+  - 它寫了一個檔 `service_winner_jittest_test.go`，兩個測試：`ServiceWinner` 與既有的 `Ace` 不會同時為真；八種輸入裡只有一種是 service winner。
+  - engine 在驗證容器重跑，兩個名稱都在輸出裡、都通過（1 個檔通過）。
+  - 審查者拿到結果與原始碼，回答 `accept`，9 分；PR 的審查留言裡有「JiT Test Results：Generated 1、Passed 1」。
+  - 寫的測試沒有進 PR（PR 只有 `service_winner.go` 與它的測試），副本在執行紀錄裡。
+  - 前後比對：Claude 的 credentials、Codex 的加密登入檔與設定檔的 sha256 都沒變，前後都沒有 `auth.json`；沒有留下容器、網路、快取 volume 或 worktree。
+  - 實跑看到並改掉的：開工時那句「誰在容器裡跑」沒有提到測試者，現在另寫測試打開時會列出來。
+  - 這次沒有走到的：另寫的測試失敗、審查者打回（`redo`）或不採計（`discount`）、`block` 退回。這幾條只有單元測試，以及上面真的 Docker 檢查裡「一個測試失敗」那一段。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。

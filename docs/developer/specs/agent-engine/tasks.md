@@ -348,7 +348,7 @@
       - 3.3d-a 主機模式也改用它，engine 路上不再有 Worker（主控模式照舊用 Worker）；補 3.3c 漏的 `verify.setup`、答案與 diff 不一致的處理、Codex 登入存放方式的帶入
       - 3.3d 其餘（原本叫 3.3d-b，一個 PR 做完）：`agents.implementer` 從 `worker.*` 遷移（設定檔 1.2 → 1.3、`awkit upgrade`、舊鍵照讀並在 `awkit validate` 與開工前檢查說是舊名）、主控模式的 Worker 也讀新鍵、設定頁、`awkit init` 的範本、使用者文件與 CLI 的用字
     - 3.3e 加固與預設（一個 PR；細節在 `design.md` §5.8 的「設計（3.3e）」）：容器改成 create → `docker inspect` 核對 → start、`awkit doctor` 看 runc 版本（帶查核日期的表）、主機讀 worktree 不跟符號連結（`os.Root`）與交出時拒絕指到外面的連結、`guardrails.egress.sources`／`module_hosts` 設定鍵、容器裡 Python 的使用者安裝導到這條線的 `/cache`（PEP 668）、預設翻成 `container`、host 模式每次提醒、容器模式用得到存在 keyring 的 Codex 登入（使用者 2026-12-04 定：一起做）、完整實跑。「engine 啟動時清殘留」3.3a 已經做了
-    - 3.3f 獨立的 JiT agent（使用者 2026-12-04 定：3.3e 之後做，先寫設計給他看）：審查時「依 diff 另寫一批測試」改成一個獨立的角色，生成由這個角色做、測試在驗證容器裡跑；容器模式下現在不跑（3.3e 擋住的那個在主機上執行的版本）
+    - 3.3f 獨立的測試者（一個 PR；設計在 `design.md` §5.8 的「設計（3.3f）」，2026-12-04 寫，使用者同日看過、加了「審查者把測試打回給測試者」，定案）：`review.jittest` 的「依改動另寫一批測試」改成第四個有工具的角色 `tester`，容器模式在它自己的容器裡寫與試跑；engine 只收新的 `jittest` 測試檔、在驗證容器重跑並逐個判定、跑完刪掉；結果交給審查者並寫進留言；`agents.tester` 設定鍵；審查者可以把測試打回給測試者重寫（`review.jittest.max_redo`，預設每個版本 1 次），不能再打回時可以列出不採計的測試；`failure_policy: block` 的判定移到審查者之後；拿掉 3.3e 的「容器模式下不跑」
   - 3.3a：細節在 `design.md` §5.8 的「實作（3.3a）」。原本沒寫清楚、這次定下的：
     - Codex 自己的沙箱在容器裡起不來（實測 0.171：`workspace-write` 連 shell 都開不了），在容器裡給 `danger-full-access`，由容器當沙箱；容器裡也不讀主機的 Windows 沙箱設定
     - 容器裡的 CLI 是映像裡的 `claude`、`codex`；它們支援什麼在 engine 啟動時於映像裡問一次，不問主機上的
@@ -412,6 +412,15 @@
     - 沒排的：submodule 自己 repo 裡的連結不檢查；submodule 裡再包 submodule 的指標沒有遮蓋；`internal/gitlock` 仍直接讀 `.git` 指標（靠上面三道保護）
     - 實測到的原有限制：Windows 主機上，容器建的符號連結主機讀不到（不外洩），主機的 `git add` 也因此失敗，要提交符號連結的工單在 Windows 的容器模式做不了
     - 實跑（2026-12-04，測試專案拿掉 `isolation`、Codex 的登入在 keyring）：票 #62 → PR #63 合併，全程在容器裡，Codex 的登入由它自己出示一次；登入檔前後沒變
+  - 3.3f：細節在 `design.md` §5.8 的「設計（3.3f）」與「實作（3.3f）」。原本沒寫清楚、這次定下的：
+    - 舊鍵 `review.jittest.model`、`timeout_seconds` 不列進改名清單（`awkit validate` 對改名的鍵說的是「`awkit upgrade` 會搬」，這裡不升設定檔版本，而且主控那條路還在讀）：`model` 逐項回退，`timeout_seconds` 在設定文件寫明是主控那條路的
+    - 審查這一步在另寫測試打開時也算在測試者的 backend 上（`engine.max_per_backend`），同一個 backend 只算一件
+    - 開工前檢查只在 `review.jittest.enabled` 打開時把測試者的 backend 算進需要的登入
+    - 只收新檔之外多一條：路徑裡有 `.` 開頭的名稱（資料夾或檔名本身）不收；.NET 要在測試專案裡
+    - 同一個版本的結果存在 `.ai/state/engine/runs/<issue>/written-tests.json`（以 head SHA 對），連同已經用掉的打回次數
+    - 設定頁加了測試者的卡（工具、模型、想多深、上限）；`review.jittest` 的開關與 `max_tests`、`failure_policy`、`max_redo` 沒有進設定頁，要在設定檔改
+    - 沒排的：engine 自己從測試檔讀出測試名稱（現在靠測試者回報，少報的測試不在判定裡）；把好的測試留進 PR
+    - 實跑（2026-12-05，測試專案打開 `review.jittest`、容器模式）：票 #64 → PR #65 合併，測試者在容器裡寫了一個檔兩個測試，engine 重跑都通過，審查者照用；登入檔前後沒變，沒有殘留。沒走到失敗、打回與不採計那幾條
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

@@ -583,7 +583,12 @@ func (p *PreflightChecker) CheckAgentLogins() CheckResult {
 		return CheckResult{Name: name, Passed: true, Warning: true, Message: "the configuration cannot be read: " + err.Error()}
 	}
 	used := map[string]bool{egress.BackendClaude: true}
-	for _, backend := range []string{cfg.Implementer().Backend, cfg.Agents.Reviewer.Backend, cfg.Agents.Resolver.Backend} {
+	backends := []string{cfg.Implementer().Backend, cfg.Agents.Reviewer.Backend, cfg.Agents.Resolver.Backend}
+	// The tester runs only where the project has tests written of a change.
+	if cfg.Review.JiTTest.IsEnabled() {
+		backends = append(backends, cfg.Agents.Tester.Backend)
+	}
+	for _, backend := range backends {
 		if backend == egress.BackendCodex {
 			used[egress.BackendCodex] = true
 		}

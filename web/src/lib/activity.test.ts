@@ -74,6 +74,8 @@ group("the engine's events", () => {
       tone: "caution",
     });
     expect(whoOf(event({ component: "agent", type: "agent_run", data: { role: "planner" } }))).toBe("agent");
+    // The tester, which writes tests of a change before its review.
+    expect(whoOf(event({ component: "agent", type: "agent_run", data: { role: "tester" } }))).toBe("測試者");
   });
 
   it("says a run's own start and end as the run's, not the Principal's", () => {
@@ -105,6 +107,7 @@ group("the activity's filters", () => {
     event({ component: "principal", type: "dispatch_start" }),
     event({ component: "engine", type: "lane_transition" }),
     event({ component: "agent", type: "agent_run", data: { role: "resolver" } }),
+    event({ component: "agent", type: "agent_run", data: { role: "tester" } }),
     event({ component: "agent", type: "agent_run", data: { role: "implementer" } }),
     event({ component: "reviewer", type: "review_start" }),
     event({ component: "guard", type: "guardrail_verdict", level: "error" }),
@@ -122,7 +125,8 @@ group("the activity's filters", () => {
     expect(run.filter((e) => keep("engine", e, "principal")).map((e) => e.type)).toEqual(["lane_transition"]);
     expect(run.filter((e) => keep("principal", e, "principal")).map((e) => e.type)).toEqual(["dispatch_start"]);
     expect(run.filter((e) => keep("principal", e, "engine"))).toEqual([]);
-    expect(run.filter((e) => keep("reviewer", e)).map((e) => e.type)).toEqual(["agent_run", "review_start"]);
+    // The resolver's run, the tester's (it writes its tests for the review), and the review itself.
+    expect(run.filter((e) => keep("reviewer", e)).map((e) => e.data?.role ?? e.type)).toEqual(["resolver", "tester", "review_start"]);
     expect(run.filter((e) => keep("worker", e)).map((e) => e.data?.role)).toEqual(["implementer"]);
     expect(run.filter((e) => keep("attention", e)).map((e) => e.type)).toEqual(["guardrail_verdict"]);
   });

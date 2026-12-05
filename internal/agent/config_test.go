@@ -21,9 +21,11 @@ type defaultsCase struct {
 	ImplementerSet *shown `json:"implementer_set"`
 	ReviewerSet    *shown `json:"reviewer_set"`
 	ResolverSet    *shown `json:"resolver_set"`
+	TesterSet      *shown `json:"tester_set"`
 	Implementer    shown  `json:"implementer"`
 	Reviewer       shown  `json:"reviewer"`
 	Resolver       shown  `json:"resolver"`
+	Tester         shown  `json:"tester"`
 }
 
 // shown is a role's settings: as a case sets them, or as it gets them.
@@ -58,6 +60,9 @@ func configOf(t *testing.T, c defaultsCase) *config.Config {
 	if c.ResolverSet != nil {
 		cfg.Agents.Resolver = c.ResolverSet.role()
 	}
+	if c.TesterSet != nil {
+		cfg.Agents.Tester = c.TesterSet.role()
+	}
 	return cfg
 }
 
@@ -85,7 +90,7 @@ func TestFromConfig_TheDefaultsCases(t *testing.T) {
 			role string
 			p    Profile
 			want shown
-		}{{"implementer", a.Implementer, c.Implementer}, {"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}} {
+		}{{"implementer", a.Implementer, c.Implementer}, {"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}, {"tester", a.Tester, c.Tester}} {
 			if have := (shown{got.p.Backend, got.p.Model, got.p.Effort, got.p.Minutes, got.p.USD}); have != got.want {
 				t.Errorf("%s, the %s: %+v, want %+v", c.Name, got.role, have, got.want)
 			}
@@ -119,6 +124,29 @@ func TestFromConfig(t *testing.T) {
 	if a.Resolver.Backend != Codex || a.Resolver.Model != "gpt-5-codex" || a.Resolver.Effort != "low" || a.Resolver.Minutes != 20 {
 		t.Errorf("the resolver of a Codex implementer with a model: %+v", a.Resolver)
 	}
+	// The tester: its defaults, the project's settings of it, and the
+	// model the tests had before (review.jittest.model, a model of Claude
+	// Code's) where agents.tester names none.
+	if want := (Profile{Role: Tester, Backend: ClaudeCode, Model: "sonnet", Tools: ShellTools, Minutes: 15, SchemaRetries: 1}); a.Tester != want {
+		t.Errorf("the default tester: %+v", a.Tester)
+	}
+	cfg.Review.JiTTest.Model = "haiku"
+	if a, err := FromConfig(cfg); err != nil || a.Tester.Model != "haiku" {
+		t.Errorf("the model of review.jittest.model: %+v, %v", a.Tester, err)
+	}
+	cfg.Agents.Tester = config.AgentRole{Model: "opus", Minutes: 40, USD: 1}
+	if a, err := FromConfig(cfg); err != nil || a.Tester.Model != "opus" || a.Tester.Minutes != 40 || a.Tester.USD != 1 {
+		t.Errorf("the tester of agents.tester: %+v, %v", a.Tester, err)
+	}
+	cfg.Agents.Tester = config.AgentRole{Backend: Codex}
+	if a, err := FromConfig(cfg); err != nil || a.Tester.Backend != Codex || a.Tester.Model != "" {
+		t.Errorf("a tester on Codex is given Claude Code's model: %+v, %v", a.Tester, err)
+	}
+	cfg.Agents.Tester = config.AgentRole{Minutes: 90}
+	if _, err := FromConfig(cfg); err == nil || !strings.Contains(err.Error(), "agents.tester: the tester's time limit is 90 minutes: it must be 1 to 60") {
+		t.Errorf("a tester past its limit: %v", err)
+	}
+	cfg.Agents.Tester, cfg.Review.JiTTest.Model = config.AgentRole{}, "sonnet"
 	const before = " (what it leaves out is read from "
 	for _, c := range []struct {
 		set  func(*config.Config)

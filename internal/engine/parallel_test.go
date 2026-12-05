@@ -304,6 +304,61 @@ func TestEngine_MaxPerBackend(t *testing.T) {
 	}
 }
 
+// Where the project has tests written of a change, a review runs the tester
+// before the reviewer: the step is counted for the tester's backend as well,
+// so that backend is not asked for more than its limit.
+func TestEngine_AReviewHoldsTheTestersBackend(t *testing.T) {
+	p := newParallelFixture(t, 3, apart(1, 2)...)
+	p.e.Backends = Backends{Implementer: "codex", Reviewer: "claude-code", Resolver: "claude-code", Tester: "codex"}
+	p.e.MaxPerBackend = map[string]int{"codex": 1}
+	done := p.runAsync(t.Context())
+
+	p.expect("implement #1")
+	p.quiet()
+	p.let("implement #1")
+	// The review takes codex's one slot for its tester: #2 waits for it,
+	// though the reviewer is claude-code's.
+	p.expect("review #1")
+	p.quiet()
+	p.let("review #1")
+	p.expect("implement #2")
+	p.let("implement #2")
+	p.expect("review #2")
+	p.let("review #2")
+
+	if r := p.wait(done); r.end != EndComplete || r.err != nil {
+		t.Fatalf("ended %q, %v\n%s", r.end, r.err, p.log.String())
+	}
+	if p.mostOf("all") != 1 {
+		t.Errorf("at once: %v", p.most)
+	}
+}
+
+// A review whose tester and reviewer are one backend's is one step of it: a
+// limit of two lets two of them run, and no more.
+func TestEngine_AReviewIsOneStepOfABackend(t *testing.T) {
+	p := newParallelFixture(t, 3, withBody(task(1, "pr-ready"), body("part1/**")), withBody(task(2, "pr-ready"), body("part2/**")), withBody(task(3, "pr-ready"), body("part3/**")))
+	p.e.Shadow = nil
+	p.e.Backends = Backends{Implementer: "codex", Reviewer: "claude-code", Resolver: "codex", Tester: "claude-code"}
+	p.e.MaxPerBackend = map[string]int{"claude-code": 2}
+	p.an.prs = map[int]int{1: 101, 2: 102, 3: 103}
+	done := p.runAsync(t.Context())
+
+	p.expect("review #1", "review #2")
+	p.quiet()
+	p.let("review #1")
+	p.expect("review #3")
+	p.let("review #2")
+	p.let("review #3")
+
+	if r := p.wait(done); r.end != EndComplete || r.err != nil {
+		t.Fatalf("ended %q, %v\n%s", r.end, r.err, p.log.String())
+	}
+	if p.mostOf("review") != 2 {
+		t.Errorf("at once: %v", p.most)
+	}
+}
+
 // A lane in hand waits for its backend: the Worker and the reviewer share
 // one, which runs one step at a time. The resolver's backend is another.
 func TestEngine_ALaneInHandWaitsForItsBackend(t *testing.T) {

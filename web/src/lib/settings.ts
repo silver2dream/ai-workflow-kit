@@ -44,7 +44,7 @@ export interface Config {
    * default, and the reviewer's and the resolver's defaults follow the implementer. The implementer is read from the keys
    * it had before too (worker.backend and the others), and saved under agents.implementer.
    */
-  agents: { implementer: AgentRole; reviewer: AgentRole; resolver: AgentRole };
+  agents: { implementer: AgentRole; reviewer: AgentRole; resolver: AgentRole; tester: AgentRole };
   review: { score_threshold: number | null; merge_strategy: string };
   retries: { review_attempts: number | null; worker: number | null };
   verify_minutes: number | null;
@@ -75,7 +75,7 @@ export interface HighRisk {
   delete_threshold: number | null;
 }
 
-export type AgentRoleName = "implementer" | "reviewer" | "resolver";
+export type AgentRoleName = "implementer" | "reviewer" | "resolver" | "tester";
 
 /** One of the engine's agents as the file sets it. */
 export interface AgentRole {

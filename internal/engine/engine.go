@@ -228,7 +228,11 @@ func New(opts Options) (*Engine, error) {
 		} else if len(swept) > 0 {
 			fmt.Fprintf(log, "[engine] removed %d cache volume(s) of lanes that ended\n", len(swept))
 		}
-		fmt.Fprintf(log, "[engine] the implementer, the reviewer, the resolver and the engine's tests run in containers of %s\n", box.Image())
+		who := "the implementer, the reviewer, the resolver"
+		if cfg.Review.JiTTest.IsEnabled() {
+			who += ", the tester"
+		}
+		fmt.Fprintf(log, "[engine] %s and the engine's tests run in containers of %s\n", who, box.Image())
 	} else {
 		// Said at every start: what the project chose, and what it gave up.
 		fmt.Fprintln(log, "[engine] "+config.HostReminder)
@@ -238,7 +242,12 @@ func New(opts Options) (*Engine, error) {
 	// gh (timeouts); the Worker is the Principal's.
 	implement := &ImplementStep{Root: opts.Root, GitHub: gh, Agents: runner, Profile: implementer, Log: log, Verify: hostVerify,
 		GitTimeout: time.Duration(cfg.Timeouts.GitSeconds) * time.Second, GHTimeout: time.Duration(cfg.Timeouts.GHSeconds) * time.Second}
-	review := &ReviewStep{Root: opts.Root, Agents: runner, Profile: reviewer}
+	// The review, and the tests another agent writes for it where the
+	// project turns them on (review.jittest; design.md §5.8, 3.3f).
+	review := &ReviewStep{Root: opts.Root, Agents: runner, Profile: reviewer, Log: log,
+		Tester:    agents.Tester,
+		Written:   WrittenTests{Enabled: cfg.Review.JiTTest.IsEnabled(), Max: cfg.Review.JiTTest.MaxTests, Redos: cfg.Review.JiTTest.Redos()},
+		Protected: []string{cfg.BaseBranch(), cfg.Git.ReleaseBranch}}
 	resolve := &ResolveStep{Root: opts.Root, Agents: runner, Profile: resolver}
 	merge := &MergeStep{Root: opts.Root, Log: log}
 	if box != nil {
@@ -246,13 +255,6 @@ func New(opts Options) (*Engine, error) {
 		// in the lane's verify container.
 		review.test, merge.test = containerTests(box), containerTests(box)
 		implement.Verify = containerVerify(box)
-		// The tests generated from a diff (review.jittest) are generated
-		// and run on this computer: not where the agents are in containers.
-		// A tester of its own, in a container, is the task after 3.3e.
-		review.NoGeneratedTests = config.NoGeneratedTests
-		if cfg.Review.JiTTest.IsEnabled() {
-			fmt.Fprintln(log, "[engine] review.jittest is on, and its tests are not run: "+config.NoGeneratedTests)
-		}
 	}
 	e := &Engine{
 		Root: opts.Root, Journal: journal,
@@ -264,6 +266,10 @@ func New(opts Options) (*Engine, error) {
 		Backends: Backends{Implementer: implementer.Backend, Reviewer: reviewer.Backend, Resolver: resolver.Backend},
 		sandbox:  box,
 	}
+	if review.Written.Enabled {
+		// A review runs the tester first: it is a step of its backend too.
+		e.Backends.Tester = agents.Tester.Backend
+	}
 	// What each run of an agent uses is told to the engine as it ends.
 	implement.Spent, review.Spent, resolve.Spent = e.spend, e.spend, e.spend
 	e.made.implement, e.made.review, e.made.resolve, e.made.merge = implement, review, resolve, merge
@@ -273,6 +279,10 @@ func New(opts Options) (*Engine, error) {
 	// A review is independent when another model makes it (design.md §9.4).
 	if reviewer.Backend == implementer.Backend && reviewer.Model != "" && reviewer.Model == implementer.Model {
 		e.logf("the reviewer is the same model as the implementer (%s %s): its review is less independent; agents.reviewer sets another", reviewer.Backend, reviewer.Model)
+	}
+	// So are the tests written of a change as a second check.
+	if tester := agents.Tester; review.Written.Enabled && tester.Backend == implementer.Backend && tester.Model != "" && tester.Model == implementer.Model {
+		e.logf("the tester is the same model as the implementer (%s %s): its tests are a weaker second check; agents.tester sets another", tester.Backend, tester.Model)
 	}
 	return e, nil
 }

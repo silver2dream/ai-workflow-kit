@@ -25,6 +25,14 @@ type GeneratedTest struct {
 	Filename string // e.g. "config_jittest_test.go"
 	Content  string // complete test file content
 	Target   string // target function name being tested
+	// Names are the tests in the file as the test runner names them, and
+	// Checks what they verify: what the tester said of a file it wrote
+	// (tester.go). The engine judges the file by its names.
+	Names  []string `json:"names,omitempty"`
+	Checks string   `json:"checks,omitempty"`
+	// Suspects is, for a test the tester left failing, what it believes is
+	// wrong with the change.
+	Suspects string `json:"suspects,omitempty"`
 }
 
 // TestOutcome represents the result of executing a single generated test.
@@ -33,6 +41,11 @@ type TestOutcome struct {
 	Passed bool
 	Output string // stdout+stderr from test execution
 	Error  string // error message if failed
+	// State is how a test the tester wrote did (StatePassed and the
+	// others); Why is the reviewer's reason for a test left out of the
+	// count. Both are empty for the tests of the Principal's workflow.
+	State string `json:"state,omitempty"`
+	Why   string `json:"why,omitempty"`
 }
 
 // Result holds the outcome of a complete JiTTest run.
@@ -44,6 +57,12 @@ type Result struct {
 	Tests     []TestOutcome `json:"tests,omitempty"`
 	Error     string        `json:"error,omitempty"`
 	Duration  time.Duration `json:"duration"`
+	// Dismissed are the tests the reviewer left out of the count; Redone is
+	// how often the reviewer sent this version's tests back to the tester;
+	// Summary is what the tester said of its tests.
+	Dismissed int    `json:"dismissed,omitempty"`
+	Redone    int    `json:"redone,omitempty"`
+	Summary   string `json:"summary,omitempty"`
 }
 
 // Run executes the full JiTTest pipeline: generate → execute → cleanup → report.

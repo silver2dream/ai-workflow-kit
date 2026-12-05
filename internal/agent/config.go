@@ -13,6 +13,8 @@ type Agents struct {
 	Implementer Profile
 	Reviewer    Profile
 	Resolver    Profile
+	// Tester writes the tests review.jittest turns on.
+	Tester Profile
 }
 
 // FromConfig gives the engine's agents their settings: the implementer's
@@ -34,7 +36,22 @@ func FromConfig(cfg *config.Config) (Agents, error) {
 	if a.Resolver, err = Resolve(Resolver, a.Implementer, OverrideOf(cfg.Agents.Resolver)); err != nil {
 		return Agents{}, fmt.Errorf("agents.resolver: %w", err)
 	}
+	if a.Tester, err = Resolve(Tester, a.Implementer, TesterOverride(cfg)); err != nil {
+		return Agents{}, fmt.Errorf("agents.tester: %w", err)
+	}
 	return a, nil
+}
+
+// TesterOverride is the tester's settings as the configuration gives them.
+// The model of the tests' earlier setting, review.jittest.model (a model of
+// Claude Code's), is read where agents.tester names none and the tester
+// runs on Claude Code.
+func TesterOverride(cfg *config.Config) Override {
+	o := OverrideOf(cfg.Agents.Tester)
+	if o.Model == "" && (o.Backend == "" || o.Backend == ClaudeCode) {
+		o.Model = cfg.Review.JiTTest.Model
+	}
+	return o
 }
 
 // ImplementerOf is the implementer's settings as the configuration gives

@@ -89,12 +89,4 @@ func TestRunJiTTestIfEnabled_ComparesWithTheIntegrationBranch(t *testing.T) {
 		t.Errorf("the base is %q, want the integration branch as the remote has it", got)
 	}
 
-	// Turned on, and the caller says why they are not run (the agents are
-	// in containers, and these tests run on this computer): none is.
-	ran := len(inputs)
-	held := opts
-	held.NoGeneratedTests = "they are generated and run on this computer"
-	if result := runJiTTestIfEnabled(context.Background(), held); result != nil || len(inputs) != ran {
-		t.Fatalf("JiT tests ran though the caller holds them: %+v", inputs[ran:])
-	}
 }

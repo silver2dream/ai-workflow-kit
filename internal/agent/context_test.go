@@ -46,6 +46,8 @@ func TestBuild_TheLeastContext(t *testing.T) {
 		"the triage, a ticket":                        {Triage, KindTicket},
 		"the judge, the rules":                        {Judge, KindRules},
 		"the resolver, a review":                      {Resolver, KindReview},
+		"the tester, the lessons of past reviews":     {Tester, KindLesson},
+		"the tester, a comment on the pull request":   {Tester, KindPRComment},
 	} {
 		_, err := Build(c.role, []Input{{Kind: KindInstructions, Source: "awkit", Text: "do it"}, {Kind: c.kind, Source: "x", Text: "y"}}, false)
 		if err == nil || !strings.Contains(err.Error(), "is not given") {
@@ -54,6 +56,11 @@ func TestBuild_TheLeastContext(t *testing.T) {
 	}
 	if _, err := Build("principal", nil, false); err == nil {
 		t.Error("an unknown role")
+	}
+	// The tester is given the reviewer's reason, when its tests are sent
+	// back to it.
+	if _, err := Build(Tester, []Input{{Kind: KindInstructions, Source: "awkit", Text: "do it"}, {Kind: KindReview, Source: "the reviewer", Text: "they test what the change did not touch"}}, false); err != nil {
+		t.Errorf("the tester, the reviewer's reason: %v", err)
 	}
 	for role, kinds := range roleKinds {
 		for _, kind := range kinds {

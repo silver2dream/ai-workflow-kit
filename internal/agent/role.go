@@ -29,6 +29,10 @@ const (
 	Reviewer Role = "reviewer"
 	// Resolver resolves a rebase's conflicts in the lane's worktree.
 	Resolver Role = "resolver"
+	// Tester writes tests of a pull request's change, in the lane's
+	// worktree, for the review to have a second check: new test files and
+	// nothing else (design.md §5.8, 3.3f).
+	Tester Role = "tester"
 	// The helpers turn text into text and have no tools: triage of an
 	// error the engine has not seen, a person's words into an instruction,
 	// a guardrail's second opinion, a review case into a lesson.
@@ -39,7 +43,7 @@ const (
 )
 
 // Roles lists the roles the runtime knows.
-var Roles = []Role{Implementer, Reviewer, Resolver, Triage, Interpreter, Judge, Distiller}
+var Roles = []Role{Implementer, Reviewer, Resolver, Tester, Triage, Interpreter, Judge, Distiller}
 
 // The backends: the coding agent CLIs the runtime drives.
 const (
@@ -96,6 +100,7 @@ var limits = map[Role]limit{
 	Implementer: {ShellTools, []string{ClaudeCode, Codex}, 240},
 	Reviewer:    {ReadTools, []string{ClaudeCode, Codex}, 120},
 	Resolver:    {ShellTools, []string{ClaudeCode, Codex}, 120},
+	Tester:      {ShellTools, []string{ClaudeCode, Codex}, 60},
 	Triage:      {NoTools, []string{ClaudeCode, Codex}, 15},
 	Interpreter: {NoTools, []string{ClaudeCode, Codex}, 15},
 	Judge:       {NoTools, []string{ClaudeCode, Codex}, 15},
@@ -141,6 +146,10 @@ func Defaults(role Role, implementer Profile) Profile {
 			backend = Codex
 		}
 		return Profile{Role: Resolver, Backend: backend, Model: implementer.Model, Effort: implementer.Effort, Tools: ShellTools, Minutes: 20, SchemaRetries: 1}
+	case Tester:
+		// Another pair of eyes than the implementer's where it can be: it
+		// runs what it writes, to hand in tests that build.
+		return Profile{Role: Tester, Backend: ClaudeCode, Model: "sonnet", Tools: ShellTools, Minutes: 15, SchemaRetries: 1}
 	case Distiller:
 		return Profile{Role: Distiller, Backend: ClaudeCode, Model: "sonnet", Tools: NoTools, Minutes: 2, SchemaRetries: 1}
 	default:

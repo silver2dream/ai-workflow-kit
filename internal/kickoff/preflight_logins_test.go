@@ -52,6 +52,24 @@ func TestCheckAgentLogins(t *testing.T) {
 	if !r.Passed || !r.Warning || !strings.Contains(r.Message, "Codex: Codex is not signed in on this computer") || !strings.Contains(r.Message, "borrows the CLIs' logins") {
 		t.Errorf("codex not signed in: %+v", r)
 	}
+	// A tester on Codex needs Codex's login only where the project has
+	// tests written of a change (review.jittest).
+	withTester := func(enabled string) string {
+		root := project("claude-code")
+		data, _ := os.ReadFile(layout.Config(root))
+		text := strings.Replace(string(data), "agents: {implementer: {backend: claude-code}}", "agents: {implementer: {backend: claude-code}, tester: {backend: codex}}\nreview: {jittest: {enabled: "+enabled+"}}", 1)
+		if text == string(data) {
+			t.Fatal("the project's configuration is not what the test takes it to be")
+		}
+		os.WriteFile(layout.Config(root), []byte(text), 0o644)
+		return root
+	}
+	if r := check(withTester("false")); !r.Passed || r.Warning || strings.Contains(r.Message, "Codex") {
+		t.Errorf("a tester on Codex that is not used: %+v", r)
+	}
+	if r := check(withTester("true")); !r.Passed || !r.Warning || !strings.Contains(r.Message, "Codex: Codex is not signed in on this computer") {
+		t.Errorf("a tester on Codex that is used, with Codex not signed in: %+v", r)
+	}
 	write(filepath.Join(home, ".codex", "auth.json"), map[string]any{
 		"auth_mode": "chatgpt", "tokens": map[string]any{"access_token": "secret-access", "account_id": "secret-account"},
 	})

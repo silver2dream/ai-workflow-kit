@@ -3,49 +3,56 @@
     "name": "nothing set",
     "implementer": { "backend": "codex", "model": "", "effort": "", "minutes": 30 },
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
-    "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 }
+    "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 }
   },
   {
     "name": "a Codex implementer",
     "implementer_set": { "backend": "codex" },
     "implementer": { "backend": "codex", "model": "", "effort": "", "minutes": 30 },
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
-    "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 }
+    "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 }
   },
   {
     "name": "a Codex implementer with a model, an effort and limits of its own: the resolver works as it does",
     "implementer_set": { "backend": "codex", "model": "gpt-5-codex", "effort": "low", "minutes": 45, "usd": 2 },
     "implementer": { "backend": "codex", "model": "gpt-5-codex", "effort": "low", "minutes": 45, "usd": 2 },
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
-    "resolver": { "backend": "codex", "model": "gpt-5-codex", "effort": "low", "minutes": 20 }
+    "resolver": { "backend": "codex", "model": "gpt-5-codex", "effort": "low", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 }
   },
   {
     "name": "a model named with no backend is the default backend's",
     "implementer_set": { "model": "gpt-5-codex" },
     "implementer": { "backend": "codex", "model": "gpt-5-codex", "effort": "", "minutes": 30 },
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
-    "resolver": { "backend": "codex", "model": "gpt-5-codex", "effort": "", "minutes": 20 }
+    "resolver": { "backend": "codex", "model": "gpt-5-codex", "effort": "", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 }
   },
   {
     "name": "a Claude Code implementer on the default model",
     "implementer_set": { "backend": "claude-code" },
     "implementer": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 30 },
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
-    "resolver": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 20 }
+    "resolver": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 }
   },
   {
     "name": "a Claude Code implementer on sonnet, thinking hard",
     "implementer_set": { "backend": "claude-code", "model": "sonnet", "effort": "high" },
     "implementer": { "backend": "claude-code", "model": "sonnet", "effort": "high", "minutes": 30 },
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
-    "resolver": { "backend": "claude-code", "model": "sonnet", "effort": "high", "minutes": 20 }
+    "resolver": { "backend": "claude-code", "model": "sonnet", "effort": "high", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 }
   },
   {
     "name": "a Claude Code implementer on opus: the reviewer is another model",
     "implementer_set": { "backend": "claude-code", "model": "opus" },
     "implementer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 30 },
     "reviewer": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 20 },
-    "resolver": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 }
+    "resolver": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 }
   },
   {
     "name": "a reviewer on another backend starts from that backend's defaults",
@@ -53,7 +60,8 @@
     "reviewer_set": { "backend": "codex" },
     "implementer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 30 },
     "reviewer": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
-    "resolver": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 }
+    "resolver": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 }
   },
   {
     "name": "a backend named that is the default's keeps the default's model",
@@ -61,7 +69,8 @@
     "resolver_set": { "backend": "claude-code", "minutes": 45 },
     "implementer": { "backend": "claude-code", "model": "opus", "effort": "high", "minutes": 30 },
     "reviewer": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 20 },
-    "resolver": { "backend": "claude-code", "model": "opus", "effort": "high", "minutes": 45 }
+    "resolver": { "backend": "claude-code", "model": "opus", "effort": "high", "minutes": 45 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 }
   },
   {
     "name": "what is set is taken over the defaults",
@@ -70,6 +79,16 @@
     "resolver_set": { "backend": "claude-code", "model": "sonnet", "effort": "medium" },
     "implementer": { "backend": "codex", "model": "", "effort": "", "minutes": 90 },
     "reviewer": { "backend": "claude-code", "model": "haiku", "effort": "low", "minutes": 10, "usd": 1.5 },
-    "resolver": { "backend": "claude-code", "model": "sonnet", "effort": "medium", "minutes": 20 }
+    "resolver": { "backend": "claude-code", "model": "sonnet", "effort": "medium", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 }
+  },
+  {
+    "name": "a tester on Codex, thinking little, with limits of its own: it does not follow the implementer",
+    "implementer_set": { "backend": "claude-code", "model": "opus" },
+    "tester_set": { "backend": "codex", "effort": "low", "minutes": 25, "usd": 1 },
+    "implementer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 30 },
+    "reviewer": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 20 },
+    "resolver": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
+    "tester": { "backend": "codex", "model": "", "effort": "low", "minutes": 25, "usd": 1 }
   }
 ]
