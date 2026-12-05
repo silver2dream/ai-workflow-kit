@@ -1350,6 +1350,21 @@
 **順手修掉的既有缺陷（不是這次造成的）：**
 - 工作台查「套用設定的程序還在不在」是先讀進度檔、再看程序。程序在這兩步之間寫完「完成」並結束時，會被誤判成「程序不見了」，頁面顯示沒有套用成功，其實 PR 已經合併。瀏覽器檢查時撞到一次。改成程序不見時再讀一次進度檔；核可計畫、會議那兩處是同一種寫法，一起改（`internal/workbench` 的 `applyOf`、`approvalOf`、`meetingOf`）。
 
+**驗證（2026-12-05）：**
+- Windows 全套測試 50 個套件通過，`go vet` 乾淨；WSL race 全套 50 個套件通過，沒有 race。
+- 突變測試 111 項（每一項是把一個判斷拿掉或放寬）全部被測試抓到。過程中有 3 項一開始沒被抓到，都是測試不夠緊，補上了：一個測試用了被測的清單本身、一個繞過了要測的那條路、一個邊角情況（同一個測試既有通過又有失敗的子測試）沒有測試。表單的 8 項用瀏覽器檢查當測試。
+- 設定頁（真的 `awkit ui` 與真的 `awkit settings apply`，本機的 bare origin 與替身 gh，瀏覽器自動操作，49 項檢查）：
+  - 「另寫測試」那一段排在「審查與解衝突」後面，測試者那張卡在這一段裡；預設關著，寫明關著。
+  - 最多寫幾個測試檔：空著顯示「不限」，填 200 可以存，填 0 會擋。打回次數超過 5 或小於 0 會擋。
+  - 打開後「同時做幾件事」把測試者列在它用的工具下面，換工具跟著換；測試者和執行者同一個模型時提醒，關掉就不提醒。
+  - 兩種做法各自說明自己會怎樣；每個控制項在 1366、820、390 三種寬度都操作過，沒有超出視窗。
+  - 存檔經 PR 上到 develop 的 `review.jittest` 與 `agents.tester`，`awkit validate` 通過，重新載入讀得回來。
+  - 伺服器拒絕寫錯的做法與超限的打回次數，並指出是哪個鍵。
+  - 關掉並設回預設後，設定檔裡不留任何一行。
+- 真的 Docker、不用登入（`TestRealWrittenTestsInAContainer`）：故意讓測試者把會失敗的那個測試名稱報錯。engine 比對兩次真實的 `go test` 輸出後照樣抓到，放回正確的檔，留言寫「failed, and not named by the tester: TestScoreOrder」，並註記測試者報的名稱不在執行裡。
+- CI 會跑的其他檢查：`awkit evaluate --offline` 與 `--strict`、前端 typecheck、測試（117 個）、build、`TestAssets`。
+- 還沒做的：用真的登入跑一張票，看真的測試者在新指示（測到位、不限檔數）下寫出什麼。要先問使用者。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。
