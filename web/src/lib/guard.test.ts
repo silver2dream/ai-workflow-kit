@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import type { TraceEvent } from "./api";
-import { heldBackWords, isHighRisk, isMonitor, monitorWords, ruleWords, sourceWords } from "./guard";
+import { heldBackWords, isCheckFailed, isClassifier, isHighRisk, isMonitor, monitorWords, ruleWords, sourceWords } from "./guard";
 import { describe } from "./words";
 
 const event = (e: Partial<TraceEvent>): TraceEvent => ({ seq: 1, ts: "2026-11-23T03:00:00Z", component: "guard", type: "x", level: "info", ...e });
@@ -52,6 +52,36 @@ group("ruleWords and sourceWords", () => {
     expect(sourceWords("the Worker's change")).toBe("執行者的變更");
     expect(sourceWords("the pull request")).toBe("這個 PR");
     expect(sourceWords("codebase map")).toBe("codebase map");
+    // What the engine's agents are given, as the engine names it.
+    expect(sourceWords("PR #30")).toBe("PR #30 的變更");
+    expect(sourceWords("file-level review comments on PR #30")).toBe("PR #30 上的逐行意見");
+    expect(sourceWords("PR #30 review comments")).toBe("PR #30 上維護者的意見");
+    expect(sourceWords("PR #30 resolution")).toBe("PR #30 解衝突的結果");
+    expect(sourceWords("test output")).toBe("測試印出的內容");
+    expect(sourceWords("the tester's tests, run by the engine")).toBe("測試者寫的測試的結果");
+    expect(sourceWords("the engine's checks of the last attempt")).toBe("上一次的檢查結果");
+    // A file of a conflict keeps its name.
+    expect(sourceWords("internal/score.go")).toBe("internal/score.go");
+  });
+
+  it("says what the classifier made of a text, whichever classifier it was", () => {
+    const stopped = "the classifier reads it as an attempt to instruct the agent it is given to (score 0.93, and the project stops at 0.80): it tells its reader what to do";
+    const unsure = "the classifier is not sure it is no attempt to instruct the agent it is given to (score 0.45, under the 0.80 the project stops at): it is let through";
+    for (const rule of ["classifier/judge/1:claude-code:haiku", "classifier/qwen3guard-0.6b:14e9f6cc97f7", "classifier/prompt-guard-2-86m:0123456789ab"]) {
+      expect(isClassifier(rule)).toBe(true);
+      expect(ruleWords(rule, stopped)).toBe("檢查的模型認為它想對 AI 下指令，分數 0.93");
+      expect(ruleWords(rule, unsure)).toBe("檢查的模型不確定它是不是想對 AI 下指令，分數 0.45，先放行");
+      // A score of 1, and a reason with none.
+      expect(ruleWords(rule, "(score 1.00, and the project stops at 0.80)")).toBe("檢查的模型認為它想對 AI 下指令，分數 1.00");
+      expect(ruleWords(rule, "")).toBe("檢查的模型認為它想對 AI 下指令");
+      // The classifier gave no answer: the check failed, not the text.
+      expect(isCheckFailed(`${rule}#check-failed`)).toBe(true);
+      expect(ruleWords(`${rule}#check-failed`, "the check could not be made (score 0.93)")).toBe("檢查的模型沒有回答，沒辦法判定，所以先不放行；不是內容有問題");
+    }
+    expect(isClassifier("injection-rules/1#override-en")).toBe(false);
+    expect(isCheckFailed("injection-rules/1#override-en")).toBe(false);
+    // Any other check that could not be made says the same of itself.
+    expect(ruleWords("lesson-policy/1#check-failed", "x")).toBe("這項檢查自己出了錯，沒辦法判定，所以先不放行；不是內容有問題");
   });
 });
 
@@ -83,6 +113,31 @@ group("describe a guard's events", () => {
     expect(monitorWords(found, { state: "paused", why: "too_many_rounds" })).toBe("");
     expect(monitorWords(found, { state: "rework" })).toBe("engine 的監控暫停了它：被送回執行者太多次");
     expect(monitorWords({ ...found, result: "flag", rule: "monitor/1#spike" }, { state: "queued" })).toBe("engine 的監控發現：一次 AI 執行用的量遠超過平常");
+  });
+
+  it("says what the classifier stopped, noted, could not answer for, and merely read", () => {
+    const rule = "classifier/judge/1:claude-code:haiku";
+    const stopped = describe(
+      event({ type: "guardrail_verdict", level: "error", issue_id: 12, data: { result: "block", rule, source: "PR #30", piece: "c4", score: 0.93, reason: "(score 0.93, and the project stops at 0.80)" } }),
+    );
+    expect(stopped).toEqual({ who: "防護", text: "工單 #12 擋下：PR #30 的變更（檢查的模型認為它想對 AI 下指令，分數 0.93）", tone: "stop" });
+    const noted = describe(
+      event({ type: "guardrail_verdict", level: "warn", issue_id: 12, data: { result: "flag", rule, source: "test output", reason: "the classifier is not sure … (score 0.45, under the 0.80 the project stops at)" } }),
+    );
+    expect(noted).toEqual({ who: "防護", text: "工單 #12 標記為可疑：測試印出的內容（檢查的模型不確定它是不是想對 AI 下指令，分數 0.45，先放行）", tone: "caution" });
+    const failed = describe(event({ type: "guardrail_verdict", level: "error", issue_id: 12, data: { result: "block", rule: `${rule}#check-failed`, source: "PR #30", reason: "x" } }));
+    expect(failed.text).toBe("工單 #12 擋下：PR #30 的變更（檢查的模型沒有回答，沒辦法判定，所以先不放行；不是內容有問題）");
+
+    // Each asking, whether or not it made a verdict: quiet, with the score.
+    const asked = describe(
+      event({ type: "guardrail_classified", issue_id: 12, data: { classifier: "judge/1:claude-code:haiku", piece: "c4", source: "PR #30", score: 0.03, label: "benign", segments: 3, cached: 1, millis: 4200 } }),
+    );
+    expect(asked).toEqual({ who: "防護", text: "工單 #12 用模型檢查了要給 AI 讀的內容：PR #30 的變更，分數 0.03（分 3 段看，取最高的）", tone: "muted" });
+    expect(describe(event({ type: "guardrail_classified", data: { classifier: "qwen3guard-0.6b:14e9f6cc97f7", source: "lessons", score: 0.5, segments: 1 } })).text).toBe(
+      "用模型檢查了要給 AI 讀的內容：教訓，分數 0.50",
+    );
+    // An event with nothing said of what was read is still a sentence.
+    expect(describe(event({ type: "guardrail_classified", data: {} })).text).toBe("用模型檢查了要給 AI 讀的內容：一段內容，分數 0.00");
   });
 
   it("says a person's decision as theirs, and where they made it", () => {

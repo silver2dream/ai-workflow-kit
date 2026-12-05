@@ -253,6 +253,14 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
       const text = `${blocked ? "擋下" : "標記為可疑"}${what ? `：${what}` : ""}${why ? `（${why}）` : ""}`;
       return say(issue ? `工單 ${issue} ${text}` : text, blocked ? "stop" : "caution");
     }
+    case "guardrail_classified": {
+      // The injection classifier read a piece: said whether or not it made a verdict of it.
+      const what = sourceWords(word(data, "source", "piece")) || "一段內容";
+      const score = Number(data?.score ?? 0).toFixed(2);
+      const parts = Number(data?.segments ?? 1);
+      const text = `用模型檢查了要給 AI 讀的內容：${what}，分數 ${score}${parts > 1 ? `（分 ${parts} 段看，取最高的）` : ""}`;
+      return say(issue ? `工單 ${issue} ${text}` : text, "muted");
+    }
     case "guardrail_decision": {
       const piece = word(data, "piece");
       const approved = word(data, "decision") === "approve";

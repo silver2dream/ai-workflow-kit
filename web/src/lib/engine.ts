@@ -430,6 +430,8 @@ export const ROLES: Record<string, string> = {
   resolver: "解衝突",
   tester: "測試者",
   implementer: "執行者",
+  // The judge of guardrails.injection: it reads what the others are about to be given.
+  judge: "判讀者",
 };
 
 /** The differences between the two the comparison knows the reason of. */

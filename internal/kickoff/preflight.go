@@ -9,10 +9,12 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
+	"github.com/silver2dream/ai-workflow-kit/internal/classifier"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
@@ -569,6 +571,55 @@ func (p *PreflightChecker) CheckContainerRuntime() CheckResult {
 // agentLogins is where the logins' check reads them; a test gives its own.
 var agentLogins = func() *egress.HostLogins {
 	return &egress.HostLogins{Presenter: &egress.CodexPresenter{Settings: agent.CodexLoginSettings}}
+}
+
+// CheckClassifier says what reads what the agents are given once the
+// injection rules let it through (guardrails.injection; design.md §9.7), and
+// whether it can be asked. A model in a container needs docker and its
+// image: no run starts without them, so what is missing is an error that
+// says how to get it and how to go on without. It starts no container, and
+// asks no model.
+func (p *PreflightChecker) CheckClassifier() CheckResult {
+	const name = "Injection classifier"
+	warn := func(message string) CheckResult {
+		return CheckResult{Name: name, Passed: true, Warning: true, Message: message}
+	}
+	cfg, err := config.Load(layout.ProjectOf(p.configPath))
+	if err != nil {
+		return warn("the configuration cannot be read: " + err.Error())
+	}
+	in := cfg.Guardrails.Injection
+	stops := fmt.Sprintf("a text it scores %s or more is stopped", strconv.FormatFloat(in.BlockAt(), 'f', -1, 64))
+	switch kind := in.Classifier; {
+	case kind == config.ClassifierOff:
+		return warn("off (guardrails.injection.classifier): what the agents read from other agents and from strangers is checked by the injection rules alone")
+	case classifier.InContainer(kind):
+		model := classifier.Models[kind]
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		const other = ". Or set guardrails.injection.classifier: judge in " + layout.ConfigFile + ", which asks a model through the agent CLI"
+		built, err := classifier.Built(ctx, agentImageDocker, model)
+		if err != nil {
+			return CheckResult{Name: name, Message: fmt.Sprintf("%s runs in a container, and docker does not answer (%v)%s", kind, err, other)}
+		}
+		if !built {
+			return CheckResult{Name: name, Message: fmt.Sprintf("the image of %s is not built: awkit classifier build builds it%s", kind, other)}
+		}
+		return CheckResult{Name: name, Passed: true, Message: fmt.Sprintf("%s, in a container on no network (%s); %s", kind, classifier.Image(model), stops)}
+	}
+	agents, err := agent.FromConfig(cfg)
+	if err != nil {
+		return warn("the agents' settings cannot be read: " + err.Error())
+	}
+	judge, err := classifier.JudgeProfile(agents.Implementer, agents.Reviewer)
+	if err != nil {
+		return warn(err.Error())
+	}
+	on := judge.Backend
+	if judge.Model != "" {
+		on += " " + judge.Model
+	}
+	return CheckResult{Name: name, Passed: true, Message: fmt.Sprintf("a judge on %s, with no tools; %s", on, stops)}
 }
 
 // CheckAgentLogins says which logins of this computer's agent CLIs the

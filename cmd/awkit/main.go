@@ -193,6 +193,8 @@ func run() int {
 		return cmdLessons(os.Args[2:])
 	case "image":
 		return cmdImage(os.Args[2:])
+	case "classifier":
+		return cmdClassifier(os.Args[2:])
 	case "login":
 		return cmdLogin(os.Args[2:])
 	case "context-snapshot":
@@ -294,6 +296,8 @@ Run the workflow:
   next          Suggest what to do next from local files only
   reset         Clear what earlier runs left behind
   image         The image the agents run in, in container mode: show, build
+  classifier    What reads the text the agents are given, after the injection
+                rules: show, build its image, try it on a text
   login         Which logins of this computer's agent CLIs container mode borrows
 
 Look into what happened:
@@ -408,6 +412,8 @@ func cmdHelp(command string) int {
 		usageLessons()
 	case "image":
 		usageImage()
+	case "classifier":
+		usageClassifier()
 	case "login":
 		usageLogin()
 	case "generate":

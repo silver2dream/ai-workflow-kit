@@ -44,6 +44,8 @@ type ResolveStep struct {
 	Profile agent.Profile
 	// Spent, when set, is told what each run of the resolver used.
 	Spent func(Spend)
+	// Screen, when set, is the project's classifier (screen.go).
+	Screen *Screen
 	// Staged, when set, is called once a resolution is staged, as the
 	// implementer's is (ImplementStep.Staged).
 	Staged func(ctx context.Context, issue int, worktree string) error
@@ -336,6 +338,10 @@ func (r *resolution) round(ctx context.Context, round int, conflicted []string, 
 	if err != nil {
 		return r.failed("the resolver's context could not be built: " + err.Error()), false
 	}
+	unanswered, err := r.step.Screen.Context(ctx, r.step.Root, r.lane.Issue, c)
+	if err != nil {
+		return Transition{}, false
+	}
 	schema := json.RawMessage(resolveSchema)
 	if c.Untrusted {
 		if schema, err = agent.SuspiciousSchema(schema); err != nil {
@@ -353,6 +359,9 @@ func (r *resolution) round(ctx context.Context, round int, conflicted []string, 
 		return r.failed("what the resolver is given could not be kept: " + err.Error()), false
 	}
 	guard.Record(r.step.Root, c.Verdicts, r.lane.Issue)
+	if unanswered != "" {
+		return r.failed(uncheckedNote("resolver", unanswered)), false
+	}
 	if c.Blocked() {
 		return r.needsYou(WhyGuardBlocked, "the guard stopped what the resolver was to read: "+guard.Summary(guard.Blocking(c.Verdicts))), false
 	}

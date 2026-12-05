@@ -61,6 +61,9 @@ type ReviewStep struct {
 	Profile agent.Profile
 	// Spent, when set, is told what each run of the reviewer used.
 	Spent func(Spend)
+	// Screen, when set, is the project's classifier: it is asked about what
+	// the reviewer, and the tester, are to read (screen.go).
+	Screen *Screen
 	// Publisher does what the review does on GitHub; nil is the engine's.
 	Publisher reviewer.Publisher
 	// GHTimeout bounds each call to GitHub; 0 is a minute.
@@ -245,6 +248,9 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 		head = s.headOf(ctx, rc.WorktreePath)
 		if written = writtenOf(s.Root, lane.Issue, head); written == nil {
 			if written, err = s.written(ctx, lane, rc, diff, run, settings, dir, testerRound{round: 1}); err != nil {
+				if note, ok := err.(unchecked); ok {
+					return retry(string(note)), nil
+				}
 				return Transition{}, err
 			}
 			keepWritten(s.Root, lane.Issue, head, written)
@@ -258,6 +264,10 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 	for round := 1; ; round++ {
 		canRedo := hasTests(written) && written.Redone < s.Written.Redos
 		c, err := agent.Build(agent.Reviewer, s.inputs(lane, rc, run, diff, settings, written, canRedo), true)
+		if err != nil {
+			return Transition{}, err
+		}
+		unanswered, err := s.Screen.Context(ctx, s.Root, lane.Issue, c)
 		if err != nil {
 			return Transition{}, err
 		}
@@ -279,6 +289,9 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 			return retry("what the reviewer is given could not be kept: " + err.Error()), nil
 		}
 		guard.Record(s.Root, c.Verdicts, lane.Issue)
+		if unanswered != "" {
+			return retry(uncheckedNote("reviewer", unanswered)), nil
+		}
 		if c.Blocked() {
 			t := move(NeedsYou, CauseEscalated, "the guard stopped what the reviewer was to read: "+guard.Summary(guard.Blocking(c.Verdicts)))
 			t.Why = WhyGuardBlocked
@@ -300,6 +313,9 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 			before.Redone++
 			s.logf("#%d: the reviewer sent the written tests back to the tester (%d of %d): %s", lane.Issue, before.Redone, s.Written.Redos, clipTo(onTests.Why, 200))
 			if written, err = s.written(ctx, lane, rc, diff, run, settings, dir, testerRound{round: before.Redone + 1, why: onTests.Why, before: &before}); err != nil {
+				if note, ok := err.(unchecked); ok {
+					return retry(string(note)), nil
+				}
 				return Transition{}, err
 			}
 			written.Redone = before.Redone

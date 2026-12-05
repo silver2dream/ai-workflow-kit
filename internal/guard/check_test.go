@@ -87,6 +87,21 @@ func TestPipeline_ACheckThatCouldNotBeMade(t *testing.T) {
 	if !Blocks(got) {
 		t.Error("a check that could not be made let its subject through")
 	}
+	// Try says the same, and the error itself: a caller tells a check that
+	// failed from one that found something. A block that is a finding is no
+	// error.
+	asked = nil
+	tried, err := p.Try(t.Context(), &Subject{Stage: StageInput, Piece: &piece})
+	if err == nil || err.Error() != "the model\n  did not answer" || len(tried) != 2 || tried[1] != v || strings.Join(asked, ",") != "first,model/1" {
+		t.Errorf("Try: %s, %v, made %v", rulesOf(tried), err, asked)
+	}
+	found := Pipeline{said{name: "rules", verdicts: []Verdict{{Result: Block, Rule: "rules#x"}}, asked: &asked}, said{name: "never", err: errors.New("e"), asked: &asked}}
+	if tried, err := found.Try(t.Context(), &Subject{}); err != nil || !Blocks(tried) || len(tried) != 1 {
+		t.Errorf("Try, with a finding that blocks: %s, %v", rulesOf(tried), err)
+	}
+	if tried, err := (Pipeline{}).Try(t.Context(), &Subject{}); tried != nil || err != nil {
+		t.Errorf("Try, with no check: %v, %v", tried, err)
+	}
 
 	// What it names of a call, and of a text about to be written out.
 	call := ToolCall{Tool: "Bash"}

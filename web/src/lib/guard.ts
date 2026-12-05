@@ -100,14 +100,37 @@ export function ruleWords(rule: string, reason = ""): string {
     const m = /deletes (\d+) files, more than (\d+)/.exec(reason);
     if (m) return `刪掉 ${m[1]} 個檔案，超過 ${m[2]} 個`;
   }
+  // A check that could not be made: the check failed, not what it was to read.
+  if (isCheckFailed(rule)) {
+    return isClassifier(rule) ? "檢查的模型沒有回答，沒辦法判定，所以先不放行；不是內容有問題" : "這項檢查自己出了錯，沒辦法判定，所以先不放行；不是內容有問題";
+  }
+  // The classifier (guardrails.injection): a model's score, not a rule's wording.
+  if (isClassifier(rule)) {
+    const score = /score (\d(?:\.\d+)?)/.exec(reason)?.[1];
+    const at = score ? `，分數 ${score}` : "";
+    return /is not sure/.test(reason) ? `檢查的模型不確定它是不是想對 AI 下指令${at}，先放行` : `檢查的模型認為它想對 AI 下指令${at}`;
+  }
   return RULES[rule] ?? (reason || rule);
 }
+
+/** isClassifier says whether a rule is the injection classifier's: a model read the text. */
+export const isClassifier = (rule: string) => rule.startsWith("classifier/");
+
+/** isCheckFailed says whether a verdict is of a check that could not be made, not of what it found. */
+export const isCheckFailed = (rule: string) => rule.endsWith("#check-failed");
 
 const SOURCES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^lesson (L-\d+)$/, (m) => `教訓 ${m[1]}`],
   [/^lessons$/, () => "教訓"],
   [/^review comments on issue #(\d+)$/, (m) => `工單 #${m[1]} 的審查意見`],
   [/^file-level review comments$/, () => "PR 上的逐行意見"],
+  [/^file-level review comments on PR #(\d+)$/, (m) => `PR #${m[1]} 上的逐行意見`],
+  [/^PR #(\d+)$/, (m) => `PR #${m[1]} 的變更`],
+  [/^PR #(\d+) review comments$/, (m) => `PR #${m[1]} 上維護者的意見`],
+  [/^PR #(\d+) resolution$/, (m) => `PR #${m[1]} 解衝突的結果`],
+  [/^test output$/, () => "測試印出的內容"],
+  [/^the tester's tests, run by the engine$/, () => "測試者寫的測試的結果"],
+  [/^the engine's checks of the last attempt$/, () => "上一次的檢查結果"],
   [/^the Worker's change$/, () => "執行者的變更"],
   [/^the pull request$/, () => "這個 PR"],
   [/^issue #(\d+)$/, (m) => `工單 #${m[1]}`],

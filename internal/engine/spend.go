@@ -34,6 +34,9 @@ const (
 	SpendReviewer    = "reviewer"
 	SpendResolver    = "resolver"
 	SpendTester      = "tester"
+	// The judge of guardrails.injection: a run of it reads one part of what
+	// another agent of the lane is about to be given.
+	SpendJudge = "judge"
 )
 
 // Spend is what one run of an agent used.
@@ -139,7 +142,12 @@ func (e *Engine) spend(sp Spend) {
 		e.logf("#%d: what its agents used could not be kept: %v", sp.Issue, err)
 	}
 	e.runSpent.Add(sp)
-	e.checkSpike(sp)
+	if sp.Role != SpendJudge {
+		// A run of the judge reads one part of a text, from a line to the
+		// most it is given at once: how much it used says how long the part
+		// was, and nothing about how the lane's work goes.
+		e.checkSpike(sp)
+	}
 	if e.OnSpent != nil {
 		e.OnSpent(e.runSpent)
 	}

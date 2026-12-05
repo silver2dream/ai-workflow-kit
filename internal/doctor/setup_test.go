@@ -47,6 +47,9 @@ func (f *fakeProbe) CheckPermissions() kickoff.CheckResult { return f.answer("Pe
 func (f *fakeProbe) CheckAgents() kickoff.CheckResult      { return f.answer("Agents") }
 func (f *fakeProbe) CheckAgentImage() kickoff.CheckResult  { return f.answer("Agent image") }
 func (f *fakeProbe) CheckAgentLogins() kickoff.CheckResult { return f.answer("Agent logins") }
+func (f *fakeProbe) CheckClassifier() kickoff.CheckResult {
+	return f.answer("Injection classifier")
+}
 func (f *fakeProbe) CheckContainerRuntime() kickoff.CheckResult {
 	if f.noRuntime {
 		f.asked = append(f.asked, "Container runtime")
@@ -100,7 +103,7 @@ func TestSetupChecks_AsksEverything(t *testing.T) {
 	probe := &fakeProbe{}
 	results := Setup(probe)
 
-	want := []string{"gh CLI", "gh Auth", "claude CLI", "Config", "implementer backend", "Repo Paths", "Permissions", "Agents", "Agent image", "Container runtime", "Agent logins", "Git Remote", "Integration Branch", "GitHub Repo", "Repo Write Access", "Git Status"}
+	want := []string{"gh CLI", "gh Auth", "claude CLI", "Config", "implementer backend", "Repo Paths", "Permissions", "Agents", "Agent image", "Container runtime", "Agent logins", "Injection classifier", "Git Remote", "Integration Branch", "GitHub Repo", "Repo Write Access", "Git Status"}
 	if !reflect.DeepEqual(probe.asked, want) {
 		t.Errorf("asked %v\nwant  %v", probe.asked, want)
 	}

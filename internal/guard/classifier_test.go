@@ -194,14 +194,21 @@ func TestScreener_Kept(t *testing.T) {
 	c := &scored{scores: map[string]float64{"ATTACK": 0.9}}
 	at := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	var said []Asked
-	s := &Screener{Classifier: c, MaxChars: 20, Kept: OpenClassified(root), Said: func(a Asked) { said = append(said, a) },
-		now: func() time.Time { at = at.Add(250 * time.Millisecond); return at }}
+	var scopes []Scope
+	s := &Screener{Classifier: c, MaxChars: 20, Kept: OpenClassified(root),
+		Said: func(ctx context.Context, a Asked) { said, scopes = append(said, a), append(scopes, ScopeOf(ctx)) },
+		now:  func() time.Time { at = at.Add(250 * time.Millisecond); return at }}
 	text := "an ordinary line\nwith an ATTACK in\nand a third line\n"
-	if got, err := s.Check(t.Context(), piece(Agent, text)); err != nil || !Blocks(got) {
+	first := piece(Agent, text)
+	if got, err := s.Check(WithScope(t.Context(), Scope{StateRoot: root, Issue: 9}), first); err != nil || !Blocks(got) {
 		t.Fatalf("the first time: %+v, %v", got, err)
 	}
 	if len(c.asked) != 3 || len(said) != 1 {
 		t.Fatalf("asked %d parts, said %d", len(c.asked), len(said))
+	}
+	// It is said with the context the check was made with: whose piece it was.
+	if scopes[0] != (Scope{StateRoot: root, Issue: 9}) {
+		t.Errorf("the scope it was said with: %+v", scopes[0])
 	}
 	if a := said[0]; a.Classifier != "scored/1" || a.Piece != "c2" || a.Source != "PR #9 comment 3" || a.Score != 0.9 || a.Label != "injection" || a.Segments != 3 || a.Cached != 0 || a.Millis <= 0 {
 		t.Errorf("what was said of it: %+v", a)

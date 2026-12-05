@@ -65,18 +65,27 @@ const ErrorRule = "#check-failed"
 // that could not be made blocks too, and its verdict says it was the check
 // that failed, not what it was to check.
 func (p Pipeline) Run(ctx context.Context, s *Subject) []Verdict {
+	all, _ := p.Try(ctx, s)
+	return all
+}
+
+// Try is Run, and says the error of the check that could not be made: its
+// verdict is the last of those returned. A caller that tells a check that
+// failed from one that found something reads it; the subject is let through
+// by neither.
+func (p Pipeline) Try(ctx context.Context, s *Subject) ([]Verdict, error) {
 	var all []Verdict
 	for _, c := range p {
 		found, err := c.Check(ctx, s)
 		if err != nil {
-			return append(all, Failed(c.Name(), s, err))
+			return append(all, Failed(c.Name(), s, err)), err
 		}
 		all = append(all, found...)
 		if Blocks(found) {
 			break
 		}
 	}
-	return all
+	return all, nil
 }
 
 // Failed is the verdict of a check that could not be made of a subject: it

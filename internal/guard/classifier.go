@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -95,8 +94,10 @@ type Screener struct {
 	// have no answer; 0 is 2.
 	Tries int
 	// Said, when set, is told of each piece the classifier was asked
-	// about, unless every part of it was answered from what was kept.
-	Said func(Asked)
+	// about, unless every part of it was answered from what was kept. It is
+	// given the context the check was made with: its scope says whose piece
+	// it was.
+	Said func(context.Context, Asked)
 	// Advice is added to the error of a classifier that gave no answer:
 	// what a person can do about it.
 	Advice string
@@ -192,7 +193,7 @@ func (s *Screener) classify(ctx context.Context, text, piece, source string) (Cl
 		// nothing is let through by that.
 		_ = s.Kept.Save()
 		if s.Said != nil {
-			s.Said(asked)
+			s.Said(ctx, asked)
 		}
 	}
 	return best, worst, nil
@@ -389,7 +390,3 @@ func (c *Classified) Save() error {
 	c.dirty = false
 	return nil
 }
-
-// ErrNoClassifier is the error of a classifier that is not there to ask:
-// its container is not running, its image is not built.
-var ErrNoClassifier = errors.New("the classifier is not there to ask")
