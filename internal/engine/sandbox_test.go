@@ -221,11 +221,16 @@ func TestNew_InContainers(t *testing.T) {
 	generated := t.TempDir()
 	writeFile(t, generated+"/.ai/config.yaml", strings.Replace(reviewConfig, "  human_feedback: false\n", "  human_feedback: false\n  jittest: {enabled: true, max_tests: 3, max_redo: 2}\n", 1)+"agents:\n  tester: {model: opus, minutes: 25}\n")
 	os.WriteFile(filepath.Join(generated, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644)
-	e3, err := New(Options{Root: generated})
+	var startLog strings.Builder
+	e3, err := New(Options{Root: generated, Log: &startLog})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer e3.Close()
+	// The start names the tester among those that run in containers.
+	if !strings.Contains(startLog.String(), "the implementer, the reviewer, the resolver, the tester and the engine's tests run in containers") {
+		t.Errorf("the log does not name the tester: %s", startLog.String())
+	}
 	step := e3.made.review
 	if step.Written != (WrittenTests{Enabled: true, Max: 3, Redos: 2}) {
 		t.Errorf("the written tests' settings: %+v", step.Written)

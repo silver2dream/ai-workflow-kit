@@ -420,6 +420,7 @@
     - 同一個版本的結果存在 `.ai/state/engine/runs/<issue>/written-tests.json`（以 head SHA 對），連同已經用掉的打回次數
     - 設定頁加了測試者的卡（工具、模型、想多深、上限）；`review.jittest` 的開關與 `max_tests`、`failure_policy`、`max_redo` 沒有進設定頁，要在設定檔改
     - 沒排的：engine 自己從測試檔讀出測試名稱（現在靠測試者回報，少報的測試不在判定裡）；把好的測試留進 PR
+    - 實跑（2026-12-05，測試專案打開 `review.jittest`、容器模式）：票 #64 → PR #65 合併，測試者在容器裡寫了一個檔兩個測試，engine 重跑都通過，審查者照用；登入檔前後沒變，沒有殘留。沒走到失敗、打回與不採計那幾條
 - [ ] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8

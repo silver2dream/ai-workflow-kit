@@ -228,7 +228,11 @@ func New(opts Options) (*Engine, error) {
 		} else if len(swept) > 0 {
 			fmt.Fprintf(log, "[engine] removed %d cache volume(s) of lanes that ended\n", len(swept))
 		}
-		fmt.Fprintf(log, "[engine] the implementer, the reviewer, the resolver and the engine's tests run in containers of %s\n", box.Image())
+		who := "the implementer, the reviewer, the resolver"
+		if cfg.Review.JiTTest.IsEnabled() {
+			who += ", the tester"
+		}
+		fmt.Fprintf(log, "[engine] %s and the engine's tests run in containers of %s\n", who, box.Image())
 	} else {
 		// Said at every start: what the project chose, and what it gave up.
 		fmt.Fprintln(log, "[engine] "+config.HostReminder)
