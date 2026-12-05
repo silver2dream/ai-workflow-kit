@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"context"
 	"path"
 	"regexp"
 	"sort"
@@ -71,9 +72,13 @@ func proseFile(file string) bool {
 }
 
 // ScanDiff reads a change (git diff of it, and its --numstat) for the
-// signals above. It flags; it never blocks. A verdict names the files, not
-// the lines.
+// signals above (DiffChecks). It flags; it never blocks. A verdict names the
+// files, not the lines.
 func ScanDiff(diff, numstat string) []Verdict {
+	return DiffChecks().Run(context.Background(), &Subject{Stage: StageOutput, Diff: diff, Numstat: numstat})
+}
+
+func scanDiff(diff, numstat string) []Verdict {
 	found := map[string]map[string]bool{} // signal → files
 	reasons := map[string]string{}
 	note := func(id, reason, file string) {

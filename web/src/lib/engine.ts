@@ -196,13 +196,22 @@ export function goOnWords(lane: Pick<Lane, "why">): string {
 }
 
 /**
+ * usdWords says a cost. One too small to show as a cent (a run of the judge
+ * costs a fraction of one) is said to be under a cent, not $0.00: it is not
+ * free.
+ */
+export function usdWords(usd: number): string {
+  return usd > 0 && usd < 0.005 ? "不到 $0.01" : `$${usd.toFixed(2)}`;
+}
+
+/**
  * spentWords says what runs of agents used in all: the cost reported, the
  * minutes, the tokens, and the runs whose cost is not known. None reported
  * is no $0.00: it is not known.
  */
 export function spentWords(s: Spent): string {
   const unknown = s.unknown ?? 0;
-  const parts = [unknown > 0 && unknown === s.runs ? "金額不明" : `$${s.cost_usd.toFixed(2)}`, minutesWords(s.duration_ms / 60000)];
+  const parts = [unknown > 0 && unknown === s.runs ? "金額不明" : usdWords(s.cost_usd), minutesWords(s.duration_ms / 60000)];
   const tokensIn = s.input_tokens ?? 0;
   const tokensOut = s.output_tokens ?? 0;
   if (tokensIn > 0 || tokensOut > 0) parts.push(`token 進 ${tokenWords(tokensIn)}、出 ${tokenWords(tokensOut)}`);
@@ -256,7 +265,7 @@ export function spendWords(s: Record<string, unknown> | undefined): string {
   const tokensIn = Number(s?.input_tokens ?? 0);
   const tokensOut = Number(s?.output_tokens ?? 0);
   if (tokensIn > 0 || tokensOut > 0) parts.push(`token 進 ${tokenWords(tokensIn)}、出 ${tokenWords(tokensOut)}`);
-  parts.push(s?.cost_known === true ? `$${Number(s?.cost_usd ?? 0).toFixed(2)}` : "金額不明");
+  parts.push(s?.cost_known === true ? usdWords(Number(s?.cost_usd ?? 0)) : "金額不明");
   return parts.join("，");
 }
 
@@ -430,6 +439,8 @@ export const ROLES: Record<string, string> = {
   resolver: "解衝突",
   tester: "測試者",
   implementer: "執行者",
+  // The judge of guardrails.injection: it reads what the others are about to be given.
+  judge: "判讀者",
 };
 
 /** The differences between the two the comparison knows the reason of. */

@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -50,7 +51,7 @@ func TestLoad_Defaults(t *testing.T) {
 		Worker:     Worker{Backend: "codex", ClaudeCode: ClaudeCode{Model: "sonnet", MaxTurns: 50}},
 		Lessons:    Lessons{MaxActive: 30, InjectTopK: 3, InjectMaxChars: 800, Distiller: LessonsDistiller{Model: "sonnet", TimeoutSeconds: 60}},
 		Engine:     Engine{MaxParallel: 1},
-		Guardrails: Guardrails{HighRisk: HighRisk{DeleteThreshold: 20}},
+		Guardrails: Guardrails{HighRisk: HighRisk{DeleteThreshold: 20}, Injection: Injection{Classifier: "judge"}},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("the configuration of an empty file =\n%+v\nwant\n%+v", cfg, want)
@@ -139,6 +140,7 @@ engine: {max_parallel: 3, max_per_backend: {codex: 2, claude-code: 1}, budget: {
 guardrails:
   high_risk: {paths: ["billing/**", "internal/payments/*.go"], delete_threshold: 8}
   egress: {sources: [packages.example.com], module_hosts: [git.example.com, go.example.org]}
+  injection: {classifier: off, threshold: 0.65}
 isolation: container
 `
 
@@ -151,6 +153,7 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 	}
 	no, yes, two := false, true, 2
 	five, twoAndAHalf, zero := 5, 2.5, 0
+	stopAt := 0.65
 	want := &Config{
 		Version: "1.2",
 		Project: Project{Name: "demo", Description: "A demo", Type: "monorepo"},
@@ -186,7 +189,8 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		Engine: Engine{MaxParallel: 3, MaxPerBackend: map[string]int{"codex": 2, "claude-code": 1}, Budget: Budget{RunUSD: 20, RunMinutes: 180, LaneUSD: 2.5, LaneMinutes: 45},
 			Anomalies: Anomalies{Rounds: &five, Spike: &twoAndAHalf, Repeated: &zero}},
 		Guardrails: Guardrails{HighRisk: HighRisk{Paths: []string{"billing/**", "internal/payments/*.go"}, DeleteThreshold: 8},
-			Egress: Egress{Sources: []string{"packages.example.com"}, ModuleHosts: []string{"git.example.com", "go.example.org"}}},
+			Egress:    Egress{Sources: []string{"packages.example.com"}, ModuleHosts: []string{"git.example.com", "go.example.org"}},
+			Injection: Injection{Classifier: "off", Threshold: &stopAt}},
 		Isolation: "container",
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -509,6 +513,16 @@ func TestValidate(t *testing.T) {
 			"guardrails.egress.module_hosts[0]: not a host name: \"git.example.com:8443\" (expected: the name of a host, such as packages.example.com (no https://, no port, no path, no *))"},
 		{"a package source that is nothing", func(c *Config) { c.Guardrails.Egress.Sources = []string{""} },
 			"guardrails.egress.sources[0]: not a host name: \"\" (expected: the name of a host, such as packages.example.com (no https://, no port, no path, no *))"},
+		{"a classifier that is none", func(c *Config) { c.Guardrails.Injection.Classifier = "prompt-guard" },
+			"guardrails.injection.classifier: invalid value: prompt-guard (expected: judge, prompt-guard-2-86m, qwen3guard-0.6b, off)"},
+		{"a threshold of nothing", func(c *Config) { c.Guardrails.Injection.Threshold = score(0) },
+			"guardrails.injection.threshold: invalid value: 0 (expected: a score above 0 and at most 1 (0.8 when it is left out))"},
+		{"a threshold under nothing", func(c *Config) { c.Guardrails.Injection.Threshold = score(-0.5) },
+			"guardrails.injection.threshold: invalid value: -0.5 (expected: a score above 0 and at most 1 (0.8 when it is left out))"},
+		{"a threshold no score reaches", func(c *Config) { c.Guardrails.Injection.Threshold = score(1.01) },
+			"guardrails.injection.threshold: invalid value: 1.01 (expected: a score above 0 and at most 1 (0.8 when it is left out))"},
+		{"a threshold that is no number", func(c *Config) { c.Guardrails.Injection.Threshold = score(math.NaN()) },
+			"guardrails.injection.threshold: invalid value: NaN (expected: a score above 0 and at most 1 (0.8 when it is left out))"},
 	}
 	for _, tt := range tests {
 		cfg := valid()
@@ -517,6 +531,26 @@ func TestValidate(t *testing.T) {
 		if len(errs) != 1 || errs[0].Error() != tt.want {
 			t.Errorf("%s: problems = %v, want exactly %q", tt.name, errs, tt.want)
 		}
+	}
+	// Every classifier, and none named; a threshold from just above nothing
+	// to 1, and none named.
+	for _, name := range append([]string{""}, Classifiers...) {
+		for _, at := range []*float64{nil, score(0.01), score(0.8), score(1)} {
+			cfg := valid()
+			cfg.Guardrails.Injection = Injection{Classifier: name, Threshold: at}
+			if errs := cfg.Validate(); len(errs) != 0 {
+				t.Errorf("the classifier %q at %v: problems = %v", name, at, errs)
+			}
+		}
+	}
+	if strings.Join(Classifiers, ",") != "judge,prompt-guard-2-86m,qwen3guard-0.6b,off" {
+		t.Errorf("the classifiers: %v", Classifiers)
+	}
+	if at := (Injection{}).BlockAt(); at != 0.8 || DefaultInjectionThreshold != 0.8 {
+		t.Errorf("a threshold that is not named is %v", at)
+	}
+	if at := (Injection{Threshold: score(0.3)}).BlockAt(); at != 0.3 {
+		t.Errorf("a threshold of 0.3 is %v", at)
 	}
 	// Every level the claude CLI takes, and none at all, passes.
 	for _, effort := range []string{"", "low", "medium", "high", "xhigh", "max"} {

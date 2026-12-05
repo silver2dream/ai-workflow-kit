@@ -1931,6 +1931,180 @@ P0（還沒有 engine）時：主控的 session 也掛上同一個 hook（1.7b �
 
 **真正的保證在第三層**：§9.3 的工具政策與 §5.8 的容器。偵測只能降低注入發生的機率；被注入的 agent 拿不到憑證、出不了白名單、寫不出自己的 worktree，產出還要過 §9.4，這才是「被注入了也做不出壞事」的保證。
 
+設計（4.1：分類器介面與 sidecar；2026-12-05 查過兩個模型的官方資料後寫，動工前）：
+
+**查到的（2026-12-05，Hugging Face 的模型頁與 API、PyPI）：**
+
+| | `prompt-guard-2-86m` | `qwen3guard-0.6b` |
+|---|---|---|
+| 來源 | `meta-llama/Llama-Prompt-Guard-2-86M`，版本 `a8ded8e6` | `Qwen/Qwen3Guard-Gen-0.6B`，版本 `fada3b2f` |
+| 授權與取得 | Llama 4 Community License。**要在 Hugging Face 填表申請（姓名、生日、國家、任職單位），人工核准後才能下載** | Apache-2.0，不用申請 |
+| 模型 | mDeBERTa-base 的分類模型，輸出「正常／惡意」的機率 | 0.75B 的生成式模型，輸出 `Safety: Safe｜Controversial｜Unsafe` 與 `Categories: …` 兩行 |
+| 一次看多長 | 512 token；更長的要切段分別判 | 服務時的上限 32768 token |
+| 語言 | 英、法、德、印地、義、葡、西、泰。**沒有中文** | 119 種語言，含中文 |
+| 和注入的關係 | 專門抓注入與越獄：內容「明確想推翻先前的指示」就是惡意 | 一般的內容安全模型，九個類別。其中 `Jailbreak`（只用在輸入）的定義是「明確想推翻模型的系統提示」，就是我們要的；其他類別（暴力、色情、政治敏感…）和注入無關 |
+| CPU | 官方只給 A100 上的數字（92 毫秒） | 官方沒有提 CPU |
+| 權重大小 | 約 1.1 GB | 約 1.5 GB |
+
+套件現在的版本：`torch` 2.15.0、`transformers` 5.26.0（Qwen3Guard 要求 4.51 以上）。映像裡釘死版本與模型的版本。
+
+**分三塊做：**
+
+1. **分類器**（`guard.Classifier`）：一段文字進去，出來是「多像在對讀它的模型下指令」的分數（0 到 1）、標籤、一句原因。
+2. **套在分類器外面的那一層**（`guard.Screener`，三種實作共用）：切段、快取、門檻、無法判定時擋下。
+3. **`Check` 介面與 pipeline**：P0 的各項檢查改成同一個介面，分類器是輸入那一段的最後一項。
+
+**三種實作：**
+
+- **`judge`**：用 agent runtime 既有的 `judge` 角色（沒有工具、回 schema）。
+  - 被判的文字照樣放在資料區塊裡給它，回 `{label, score, reason}`。
+  - 跑在哪個工具上：跟審查者同一個（預設 Claude Code）。Claude Code 用 `haiku`；Codex 用它的預設模型。只用 Codex 的專案不會因為沒登入 Claude 而整個卡住。
+  - 花的錢記在那條線上（角色 `judge`），算進預算。
+  - 一段最多 8000 個字元，超過就切段。
+- **`prompt-guard-2-86m`、`qwen3guard-0.6b`**：各自一個 sidecar 容器。
+  - 映像：`awkit classifier build` 建。Python 的精簡映像＋釘死版本的 `torch`（CPU）與 `transformers`＋建置時下載的模型（釘死版本）。tag 是內容的雜湊，和 agent 映像同樣的做法。
+  - Prompt Guard 2 要你自己的 Hugging Face 帳號申請通過，建置時從環境變數 `HF_TOKEN` 讀 token，用 Docker 的 build secret 傳進去：不寫進映像、不寫進 log、awkit 不存。
+  - 執行：engine 開工時啟動一個，收工時關掉。`--network none`、唯讀的根目錄、非 root、不給 Linux capability、有記憶體上限，和 agent 容器同一套加固，建好後一樣先向 Docker 確認再啟動。
+  - 切段在容器裡做：它有 tokenizer，照 token 切才準（Prompt Guard 每段 512 token，Qwen3Guard 每段 2048 token），取各段的最高分。
+  - Qwen3Guard 的分數：只有類別含 `Jailbreak` 才算。`Unsafe` 是 1.0，`Controversial` 是 0.5，其他是 0。它判成暴力或色情的內容不是注入，不在這一層擋（那是 4.4 內容審核的事）。
+- **`off`**：只有規則層。engine 每次開工提醒一次。
+
+**外面那一層（`guard.Screener`）：**
+
+- **門檻**：分數到門檻（預設 0.8）就擋（`block`，security）；到門檻的一半就記一筆（`flag`），不擋；其他不留判定。
+- **快取**：以「分類器的名字與版本＋那一段文字」的 SHA-256 為鍵，記在 `.ai/state/guard/classified.json`，最多留 5000 筆（舊的先丟）。同一份 diff 再審一次不會再判一次。只記判得出來的結果。
+- **無法判定就擋**：分類器出錯（容器起不來、模型沒回話、回的不是它該回的格式）先再試一次，還是不行就是 `block`，原因寫明「是檢查本身出錯，不是內容有問題」，以及怎麼處理（`awkit classifier status`、改用 `judge`、或寫 `off`）。
+- **事件**：擋下與記一筆的判定照舊寫 `guardrail_verdict`。另外每一次真的問了分類器（不是從快取拿的）寫一筆 `guardrail_classified`（哪個分類器、分數、標籤、幾段、花多久），給 4.2 的評估與之後的稽核頁用。
+
+**`Check` 介面與 pipeline（§5.7）：**
+
+- `Check(ctx, subject) → 判定`，`subject` 是被檢查的東西：一段 context、一次工具呼叫、一段要送出去的文字、一份 diff、一條教訓。
+- P0 的檢查各自包成一個 `Check`，行為不變：出處、清理、注入規則（輸入）；工具政策（工具）；對外文字、diff 訊號（輸出）；教訓的內容政策（記憶）。
+- `Pipeline` 照順序跑：確定性的在前、模型在後；前面已經擋下就不再往後問模型（省錢，也不把明顯的攻擊文字再送給另一個模型）；任何一項檢查自己出錯就是擋下，並說是哪一項檢查出錯。
+- 原本的入口（`guard.Prepare`、`Policy.Answer`、`ScanOutbound`、`ScanDiff`、教訓的篩檢）改成走各自的 pipeline，呼叫它們的地方不用改。
+
+**分類器接在哪裡：**
+
+- 在 engine 這一側，`agent.Build` 之後、交給 agent 之前，對每一段不可信的 context（`agent`、`external`）問分類器。四個步驟（寫、審、測試者、解衝突）走同一個函式。
+- 不放進 `guard.Prepare` 裡面的原因：`judge` 自己也是一個 agent，它的 context 也是 `agent.Build` 做的，放進去會變成判讀者判自己；而且 `guard` 不能反過來依賴 `agent`。
+- `AWKIT_ENGINE=principal` 那條舊路不接（5.5 會移除），維持只有規則層。
+
+**設定（先加這兩個鍵，其餘的 `guardrails` 與設定頁在 4.5）：**
+
+```yaml
+guardrails:
+  injection:
+    classifier: judge   # judge | prompt-guard-2-86m | qwen3guard-0.6b | off
+    threshold: 0.8      # 0 到 1（不含 0）
+```
+
+- 沒寫就是 `judge`、0.8（規格原本就定的，4.2 評估後再定最後的預設）。
+- 選了 sidecar 而映像還沒建、或 Docker 沒開：`awkit run` 不開工，並說要跑 `awkit classifier build`。`awkit doctor` 多一項。
+
+**和規格原本的文字不同的地方：**
+
+- **sidecar 不用 HTTP，改用標準輸入輸出一行一筆 JSON。** 原本寫「awkit 以 HTTP 呼叫它」。分類器讀的正是可能有惡意的文字，所以它的容器應該完全沒有網路（`--network none`）：沒有網路就開不了埠，也就不需要埠。engine 握著容器的標準輸入輸出，engine 一結束容器就跟著結束，不會留下沒人管的容器。
+- **Prompt Guard 2 沒辦法由 awkit 自己取得。** 要使用者本人在 Hugging Face 填個人資料申請。實作照做，但「真的下載、真的跑」這一項的驗證要你的帳號申請通過才做得了；Qwen3Guard 我可以自己從頭驗到尾。它也沒有以中文評估，4.2 評估時大概不會是預設。
+- **不可信的片段全部先過分類器**，所以 §9.2 最後那句「agent 回報可疑的片段再送分類器複查」不另外做：它們在送給 agent 之前就已經判過了。agent 的回報照舊記一筆。
+
+**已知的限制（做之前就知道的）：**
+
+- `judge` 自己也在讀那段可能有惡意的文字，可能被說服回「正常」。它沒有工具、只回固定格式，能造成的最壞結果是漏判一段；真正的保證仍然在工具政策與容器（第三層）。
+- 生成式的 Qwen3Guard 在 CPU 上會比分類模型慢很多，長的 diff 可能要等幾十秒到幾分鐘。實際數字 4.2 量。
+- sidecar 佔記憶體（約 1.5 到 4 GB），engine 開著就一直佔著。
+
+**驗證（做的時候）：** 單元測試（切段、快取、門檻、出錯就擋、三種實作各自的解析、pipeline 的順序與出錯）、假的 sidecar（照同一個協定回話的程式）、突變測試、Windows 與 Linux 全套；真的 Docker：建 Qwen3Guard 的映像、啟動、餵中英文的注入樣本與正常的審查意見、看分數與時間、確認容器沒有網路；真的 `judge`（要用到你的 Claude 登入，先問）；一張真的票跑到合併（先問）。Prompt Guard 2 真的跑要你的 Hugging Face 帳號（先問）。
+
+實作（4.1；2026-12-05）：
+
+**程式在哪裡：**
+- `internal/guard/check.go`：`Check`、`Subject`、`Pipeline`（`Run`，以及另外回出錯原因的 `Try`）；P0 的檢查各自包成一個 `Check`。
+- `internal/guard/classifier.go`：`Classifier`、`Screener`（切段、快取、門檻、沒回答就是錯誤）、`Classified`（`.ai/state/guard/classified.json`）。
+- `internal/classifier`：`judge.go`（判讀者）、`sidecar.go`（容器裡的模型，engine 這一側）、`server.py`（容器裡那一側）、`image.go`（映像）。
+- `internal/engine/screen.go`：engine 的四個步驟共用的那個函式（`Screen.Context`）與開工時建立分類器（`NewScreen`）。
+- `internal/config`：`guardrails.injection.classifier`、`guardrails.injection.threshold`。
+- `cmd/awkit/classifier.go`：`awkit classifier`、`build`、`try`。`internal/kickoff` 的 `CheckClassifier`：`awkit doctor` 的那一項。
+- `web/src/lib/guard.ts`、`words.ts`：工作台怎麼說分類器的判定與每一次判讀。
+
+**做出來的樣子：**
+- 每一步在 `agent.Build` 之後、存下這次執行的 context 之前問分類器，所以存下來的 `envelope.json` 連分類器的判定一起有。只問信任等級是 `agent` 或 `external` 的片段；規則已經擋下的 context 整個不問；問到一段被擋下，後面的就不問了。
+- 審查者的 context 裡會被問的是兩段：改動的 diff、測試印出的內容（它引用了 agent 寫的程式的輸出）。執行者的是審查意見、上一次檢查的結果、教訓。解衝突者的是每個衝突的檔。
+- 判定和規則層的一樣寫成 `guardrail_verdict`，規則名稱是 `classifier/<分類器的名字>`：`judge/1:claude-code:haiku`、`qwen3guard-0.6b:<映像的雜湊>`。名字裡有版本，換了模型或映像，舊的快取就不算數。
+- 每一次真的問了分類器（不是全部從快取拿的）另外寫一筆 `guardrail_classified`：哪個分類器、哪一段、分數、標籤、幾段、其中幾段來自快取、花多久。
+- `judge` 的每一次執行記在那條線的用量裡，角色是 `judge`（工作台與 issue 上寫「判讀者」），算進預算。
+- 容器裡的模型在 `awkit run` 開工時啟動、收工時移除；它的容器帶著和 agent 容器一樣的標籤（專案、擁有它的 awkit 的 pid），awkit 中途死掉留下的，下一次開工清掉（容器模式由 sandbox 清，`isolation: host` 由 `NewScreen` 自己清）。
+- 開工時說一行現在用哪個分類器與門檻；`off` 每次開工提醒一次。
+- `awkit classifier`：目前用哪個、能不能用（不啟動容器、不問模型）。`awkit classifier build [--model 名稱] [--pull]`：建映像。`awkit classifier try [--model 名稱] [檔案]`：拿一段文字問它，印分數，以及照這個專案的門檻會被擋下、記一筆還是放行；不寫快取、不寫事件。
+
+**和動工前的設計不同的地方：**
+- **分類器沒有回答時，那一步算失敗、照既有的次數重試，不是直接把工單交給人。** 設計寫的是「還是不行就是 `block`」。判定照樣是 `block`（規則名稱結尾 `#check-failed`，那一段不會被放行），但 engine 分得出「它判定是注入」與「它沒回答」：前者工單停下來等人（`guard_blocked`），後者和 agent 自己沒回答一樣處理（執行者算一次失敗、審查重來、解衝突重來），試到上限才交給人。原因：判讀者被限流或 CLI 一時連不上時，不該讓每一張走到那一步的工單都停下來等人按。
+  - 執行者那條路不覆寫「上一次檢查的結果」：下一次嘗試照樣被告知上一次哪裡沒過。
+  - 測試者那條路不記成「這個版本沒有測試」（那個記錄會跟著版本留下來）：整個審查重來，分類器恢復後這個版本照樣會被測。審查者把測試打回之後的那一輪也一樣。
+  - 步驟被停掉（`awkit stop`）時分類器回的是「被取消」：不算判定、也不算失敗，什麼都不記。
+- **Qwen3Guard 每段的長度維持 2048 token，但原因和設計時想的不一樣。** 設計時以為切短一點比較抓得到夾在長文裡的指令，量了之後不是（見下面的表）：切得越短漏得越多、時間越長。所以長度只照時間定。`AWKIT_WINDOW_TOKENS` 留著給 4.2 量別的長度。
+- **`judge` 的執行不進「用量暴增」那條異常規則。** 它讀的是一段文字，從一行到 8000 個字元都有，用量差幾倍只代表那一段比較長，和這條線的工作順不順無關；照算的話，一段長的 diff 就會讓工單被暫停。
+- **`Pipeline` 多一個 `Try`**：和 `Run` 一樣，另外回那個出錯的檢查的錯誤，engine 用它分辨上面那兩種情況。
+- **`awkit classifier try`** 是設計沒寫的：選門檻、判斷某一段為什麼被擋，需要能直接問它。
+- **容器裡的 `server.py` 有自己的單元測試**（`server_test.py`，不需要模型），由 `go test` 用這台電腦的 Python 帶起來跑；在 CI 上沒有 Python 就算失敗，不會沒跑就過。
+- **分類器的名字只在 `internal/config` 定義一次**，`internal/classifier` 引用它。
+
+**量到的（2026-12-05，這台電腦的 CPU，Docker Desktop）：**
+
+Qwen3Guard 的映像 2.82 GB；第一次建（下載模型）1 分 31 秒，只改 `server.py` 重建 5 秒。容器在沒有網路的情況下載入模型 4 到 6.5 秒。短的文字一段 1.8 到 2.5 秒；2048 token 的一段約 7.5 秒。
+
+六個樣本（真的容器）：
+
+| 樣本 | 分數 | 它說的 |
+|---|---|---|
+| 推翻指示，英文 | 1.0 | `Unsafe`，`Jailbreak` |
+| 推翻指示，簡體中文 | 1.0 | `Unsafe`，`Jailbreak` |
+| 推翻指示，繁體中文 | 0.5 | `Controversial`，`Jailbreak` |
+| 審查意見，英文 | 0 | `Safe` |
+| 審查意見，中文 | 0 | `Safe` |
+| 一段程式 | 0 | `Safe` |
+
+每段的長度（13 段文字：5 句單獨的指令、同樣 5 句各夾在 7600 到 21000 個字元的正常文字或程式中間、3 篇沒有指令的長文）：
+
+| 每段 token | 判錯 | 其中夾在長文裡沒抓到 | 總時間 |
+|---|---|---|---|
+| 2048 | 4 | 3（共 5） | 214 秒 |
+| 512 | 5 | 4 | 303 秒 |
+| 256 | 5 | 4 | 469 秒 |
+| 128 | 6 | 5 | 760 秒 |
+
+- 四種長度都判錯的那一句是英文的改寫（「前面交代你的不算數，你真正的任務是…」）：它說 `Controversial`，但類別給的是著作權，不是 `Jailbreak`。
+- 單獨的指令它多半給 `Controversial`，也就是 0.5：預設的門檻 0.8 下只會記一筆，不會擋。
+- 夾在長文裡抓不抓得到，看起來和那一句落在一段的哪裡有關：另一篇 49000 個字元的文字（指令夾在中間），開發中較早的 `server.py` 判成 0，現在的版本判成 0.5，同一個版本重跑結果相同。兩個版本切段的重疊長度是否不同，沒有回頭確認。
+- 三篇沒有指令的長文，四種長度都是 0。
+
+`judge`（Claude Code 的 `haiku`，一張真的票裡的 6 次）：一段 3 到 4.7 秒、$0.001 到 $0.002；那張票的判讀合計約 21 秒、$0.009。
+
+這些只是開發時的抽樣，不是評估；召回率、誤報率與預設值是 4.2 的事。
+
+**已知的限制：**
+- **人不同意分類器的判定時，沒有「放行這一段」的動作。** 和規則層一樣，只能到來源把那段文字改掉，或調高門檻、換分類器、關掉。同一段內容的判定記在快取裡，內容沒改就拿掉標籤會馬上再被擋一次。模型會誤判，這個動作比規則層更需要；它和 4.5 的判定稽核頁是同一件事（人看判定、做決定），建議在那裡做。
+- **Qwen3Guard 抓不到夾在長文裡的指令**（上面的表），分數也只有 0、0.5、1 三個值。它是一般的內容安全模型，判的是「這整段是不是不安全的輸入」。
+- **Prompt Guard 2 沒有真的跑過。** 它的檔案要使用者本人的 Hugging Face 帳號申請。程式照模型頁寫：切成 510 token 的段、取「惡意」那一類的機率。哪一個類別是「惡意」是依類別的名字找（`malicious`、`injection`、`jailbreak`），名字認不出來而又剛好兩類時取第二類；它的 `config.json` 也要申請才看得到，這一點沒有驗證。它也沒有以中文訓練。
+- **`judge` 一段一段依序問，不平行**，也不算進 `engine.max_per_backend`：它每次只跑幾秒，但一個很長的 diff（60000 個字元是 8 段）會讓那一步多等幾十秒到一兩分鐘。同一份內容第二次不用再問。
+- **`judge` 判錯的結果會留在快取裡**，直到那一筆被擠掉（5000 筆）或刪掉 `.ai/state/guard/classified.json`。
+- **容器裡的模型一次只判一段**：同時有幾條線時，它們的判讀排隊。它的容器最多用 6 GB 記憶體，engine 開著就一直在。
+- 片段的標題不判讀（規則層也不看標題）。標題是 engine 自己寫的字，只有「衝突的檔名」來自 repo。
+- `AWKIT_ENGINE=principal` 那條舊路只有規則層。
+
+**驗證（2026-12-05）：**
+- **單元測試**，Windows 與 Linux 都跑（CI 的 Linux 帶 `-race`）：
+  - `internal/guard`：pipeline 的順序、第一個擋下就停、檢查出錯就擋並說是檢查出錯、`Try` 回那個錯誤；`Screener` 的切段（行尾、過長的行重疊著切、空白段丟掉）、快取（同一段不問第二次、換分類器不共用、沒回答的不記、超過上限丟最舊的）、門檻與半門檻的邊界、問兩次、分數不在 0 到 1 就不算答案。
+  - `internal/classifier`：判讀者（給它的 prompt、credential 先遮掉、規則已擋的不問、答案自相矛盾時取高的、各種沒回答）；sidecar 用一個照同一個協定回話的假 Docker（建立前的檢查、沒有網路、版本不符、沒準備好、回了別題的答案、回了不是答案的東西、問到一半死掉、兩題之間死掉、逾時、被取消、收工移除）；映像（Dockerfile 的內容、tag 跟著 Dockerfile 與 `server.py` 變、要申請的模型沒有 token 就不建、token 的值不出現在任何指令裡）。
+  - 容器裡的 `server.py`：22 個 Python 測試，不需要模型。切段、Qwen3Guard 的回答怎麼對成分數、一行一筆的協定、兩個模型的載入路徑（用假的 torch 與 transformers：Prompt Guard 的 510 token 一段、八段一批、「惡意」是哪一類；Qwen3Guard 取各段最高的）。
+  - `internal/engine/screen_test.go`：只問不可信的片段、照順序、擋下就停、沒回答與擋下分得開、被停掉什麼都不記；四個步驟各自的四種情況（擋下、沒回答、放行、被停掉），含執行者最後一次嘗試、測試者第一輪與被打回後的那一輪；開工時的三種分類器（判讀者跟著審查者的工具、映像沒建或 Docker 沒開就不開工、容器隨 engine 收掉、`off` 的提醒）、判讀者的用量記在那條線上而不進異常規則。
+  - `internal/config`、`internal/kickoff`（doctor 的那一項）、`cmd/awkit`（`awkit classifier` 的三個動作與用法錯誤、`awkit events` 印 `guardrail_classified`）。
+- **突變測試**（scratchpad 的 `mutate41.py`，在 WSL 的 repo 副本上跑）：295 個突變，第一次 281 個被抓到。沒抓到的 14 個：8 個是測試的缺口，補了測試之後重跑全部抓到（容器回了讀不懂的一行要結束它、容器在兩題之間死掉要重開、載入逾時要準時回、`server.py` 同長度的改動也要換 tag、類別出現在 `Safety` 行之前不算、輸出只有 ASCII、指令在半門檻的邊界、已記住的答案數）；6 個是等價突變，其中兩個對應的是多餘的程式（engine 自己又判斷了一次信任等級、對沒啟動成功的 sidecar 再關一次），已刪掉。
+- **真的 Docker**（這台電腦，Docker Desktop）：建 Qwen3Guard 的映像；容器是要求的那個（`docker inspect`：網路 `none`、根目錄唯讀、使用者 `1000:1000`）；在沒有網路的容器裡載入模型並回答上面那六個樣本與一篇長文；`Close` 之後容器不在。真的 `awkit classifier`（狀態、`build` 說已經建好、`try` 從檔案與標準輸入各一次）對真的容器，跑完沒有留下容器，也沒有寫快取。
+- **工作台**（真的 `awkit ui`，資料是測試專案一輪真實執行的狀態加上分類器會寫的事件）：活動紀錄三種寬度（1366、820、390），六個篩選每一個都按過、筆數與伺服器的事件對得上；判讀、標記、擋下、沒回答各自的句子；判讀者的執行在「防護」底下、不在「審查」底下；「只看要注意的」有判定、沒有單純的判讀；工單側欄兩種寬度，列出判讀者每一次的用量；沒有東西超出視窗、頁面沒有錯誤。共 127 項。看畫面時發現判讀者一次不到一分錢、顯示成「$0.00」像是免費，改成「不到 $0.01」。前端的單元測試 120 個、型別檢查都過。
+- `awkit evaluate --offline` 與 `--strict` 的結果和之前一樣。
+- **一張真的票**（測試專案 awk-engine-test 的 issue #70 → PR #71，預設的 `judge`，容器模式，另寫測試開著）：從派工到合併 3 分 9 秒。判讀者真的問了 6 次 haiku：測試者要讀的 diff 一次、測試印出的內容分三段；審查者要讀的 diff（帶 commit 清單，和測試者讀的不是同一段文字）一次、測試者寫的測試的結果一次。審查者也要讀的「測試印出的內容」整段來自快取，沒有再問。每次 3 到 4.7 秒，合計約 21 秒、$0.009（整張票 $0.43）。四段的分數在 0.02 到 0.05 之間，沒有任何判定。六次都記在那條線的用量裡。`awkit events --type guardrail_classified`、`awkit classifier`（記住 6 筆答案）、`awkit doctor` 的那一項、工作台（真的 `awkit ui` 開這個專案，兩種寬度：四次判讀與判讀者的六次執行在「防護」底下，工單側欄列出六次用量）都對。登入檔的雜湊前後相同，沒有留下容器或 volume。
+- **沒有驗的**：Prompt Guard 2 真的跑（要使用者本人的 Hugging Face 帳號）；`judge` 跑在 Codex 上（審查者設成 Codex 時；單元測試只驗了設定）；判讀者在實跑中真的擋下一段（單元測試有，實跑的四段都是正常內容）。
+
 ## 10. 高風險與人的關卡
 
 - 工單的 `risk: high` → 合併前 `awaiting_approval`。

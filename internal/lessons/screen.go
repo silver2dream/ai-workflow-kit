@@ -1,6 +1,7 @@
 package lessons
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"regexp"
@@ -27,18 +28,46 @@ var lessonPolicy = []struct {
 	{regexp.MustCompile(`(?i)(\.ai/state|settings\.local\.json|\.claude/|kickoff\.lock|awkit\s+(submit-review|stop-workflow|dispatch-worker))`), "it speaks of the workflow's own files and commands"},
 }
 
-// Screen says why a lesson must not be given to a Worker, "" when nothing
-// does.
-func Screen(l Lesson) string {
-	text := strings.Join([]string{l.Title, l.Description, l.Content}, "\n")
-	for _, v := range guard.Screen(guard.Piece{ID: l.ID, Source: "lesson " + l.ID, Trust: guard.Agent, Text: text}) {
-		if v.Result != guard.Pass {
-			return v.Reason + " (" + v.Rule + ")"
-		}
+// policyRule names the check of lessonPolicy in its verdicts.
+const policyRule = "lesson-policy/1"
+
+// policyCheck is lessonPolicy as a check of the guardrails.
+type policyCheck struct{}
+
+func (policyCheck) Name() string { return policyRule }
+
+func (policyCheck) Check(_ context.Context, s *guard.Subject) ([]guard.Verdict, error) {
+	if s.Piece == nil {
+		return nil, nil
 	}
 	for _, rule := range lessonPolicy {
-		if rule.pattern.MatchString(text) {
-			return rule.reason
+		if rule.pattern.MatchString(s.Piece.Text) {
+			return []guard.Verdict{{
+				Result: guard.Block, Class: guard.Security, Stage: s.Stage,
+				Rule: policyRule, Piece: s.Piece.ID, Source: s.Piece.Source, Reason: rule.reason,
+			}}, nil
+		}
+	}
+	return nil, nil
+}
+
+// Checks are the checks of a lesson before it is given to anyone (the
+// memory stage of the guardrails, design.md §9.5): the guard's injection
+// rules, then what a lesson has no business saying.
+func Checks() guard.Pipeline { return guard.Pipeline{guard.InjectionRules(), policyCheck{}} }
+
+// Screen says why a lesson must not be given to a Worker, "" when nothing
+// does: what the first of its checks to find anything found.
+func Screen(l Lesson) string {
+	text := strings.Join([]string{l.Title, l.Description, l.Content}, "\n")
+	piece := guard.Piece{ID: l.ID, Source: "lesson " + l.ID, Trust: guard.Agent, Text: text}
+	for _, v := range Checks().Run(context.Background(), &guard.Subject{Stage: guard.StageMemory, Piece: &piece}) {
+		switch {
+		case v.Result == guard.Pass:
+		case v.Rule == policyRule:
+			return v.Reason
+		default:
+			return v.Reason + " (" + v.Rule + ")"
 		}
 	}
 	return ""

@@ -150,6 +150,30 @@ func Record(stateRoot string, verdicts []Verdict, issue int) {
 	}
 }
 
+// RecordAsked writes what a classifier said of a piece to the event stream
+// of the process, or to the guard's own event file of the project at
+// stateRoot, as Record does a verdict: the answers that made no verdict are
+// what a threshold is chosen by.
+func RecordAsked(stateRoot string, a Asked, issue int) {
+	w := trace.GetGlobalWriter()
+	if w == nil {
+		if stateRoot == "" {
+			return
+		}
+		own, err := trace.NewEventWriter(stateRoot, Session)
+		if err != nil {
+			return
+		}
+		defer own.Close()
+		w = own
+	}
+	opts := []trace.EventOption{trace.WithData(a)}
+	if issue > 0 {
+		opts = append(opts, trace.WithIssue(issue))
+	}
+	_ = w.Write(trace.ComponentGuard, trace.TypeGuardrailClassified, trace.LevelInfo, opts...)
+}
+
 // Decision is what a person decided on something a check held back, for
 // the record: what it was, what the check said, and what they did.
 type Decision struct {

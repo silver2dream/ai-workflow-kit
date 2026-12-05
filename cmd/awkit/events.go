@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
@@ -254,6 +255,44 @@ func formatDecision(data any) string {
 	return line
 }
 
+// formatAsked prints what a classifier said of a piece, in a fixed order:
+// "score 0.03 benign by judge/1:claude-code:haiku of PR #30 (c4), in 3
+// parts (1 from what was kept), 4.2s".
+func formatAsked(data any) string {
+	a, ok := data.(map[string]any)
+	if !ok {
+		return ""
+	}
+	field := func(key string) string {
+		if s, ok := a[key].(string); ok {
+			return s
+		}
+		return ""
+	}
+	number := func(key string) float64 {
+		n, _ := a[key].(float64)
+		return n
+	}
+	line := "score " + strconv.FormatFloat(number("score"), 'f', 2, 64)
+	if label := field("label"); label != "" {
+		line += " " + label
+	}
+	line += " by " + field("classifier")
+	if source := field("source"); source != "" {
+		line += " of " + source
+	}
+	if piece := field("piece"); piece != "" {
+		line += " (" + piece + ")"
+	}
+	if parts := int(number("segments")); parts > 1 {
+		line += fmt.Sprintf(", in %d parts", parts)
+		if kept := int(number("cached")); kept > 0 {
+			line += fmt.Sprintf(" (%d from what was kept)", kept)
+		}
+	}
+	return line + fmt.Sprintf(", %.1fs", number("millis")/1000)
+}
+
 func colorizeLevel(level string) string {
 	switch level {
 	case "error":
@@ -319,6 +358,9 @@ func formatEventData(e trace.Event) string {
 	}
 	if e.Type == trace.TypeGuardrailDecision {
 		return formatDecision(e.Data)
+	}
+	if e.Type == trace.TypeGuardrailClassified {
+		return formatAsked(e.Data)
 	}
 
 	switch data := e.Data.(type) {

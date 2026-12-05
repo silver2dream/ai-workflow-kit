@@ -78,6 +78,9 @@ const (
 	TypeGuardrailVerdict = "guardrail_verdict"
 	// A person decided on what a check held back: released or turned down.
 	TypeGuardrailDecision = "guardrail_decision"
+	// A classifier was asked about a piece of context: its score, whether or
+	// not it made a verdict.
+	TypeGuardrailClassified = "guardrail_classified"
 )
 
 // Event represents a single trace event in the unified event stream.

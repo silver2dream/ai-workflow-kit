@@ -267,6 +267,34 @@ func TestRecordDecision(t *testing.T) {
 	RecordDecision("", Decision{Piece: "nowhere"}) // no project, no stream: nothing, and no panic
 }
 
+// What a classifier said of a piece is an event of the guard's, with the
+// ticket it was asked for: the scores that made no verdict are on record.
+func TestRecordAsked(t *testing.T) {
+	root := t.TempDir()
+	RecordAsked(root, Asked{Classifier: "judge/1:claude-code:haiku", Piece: "c4", Source: "PR #7", Score: 0.03, Label: "benign", Segments: 3, Cached: 1, Millis: 4200}, 12)
+	RecordAsked(root, Asked{Classifier: "judge/1:claude-code:haiku", Piece: "c5", Source: "PR #7 comment 2", Score: 0.91, Label: "injection", Segments: 1, Millis: 900}, 0)
+	data, err := os.ReadFile(filepath.Join(root, ".ai", "state", "events", Session+".jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("%d events: %s", len(lines), data)
+	}
+	for _, want := range []string{
+		`"type":"guardrail_classified"`, `"component":"guard"`, `"level":"info"`, `"issue_id":12`,
+		`"classifier":"judge/1:claude-code:haiku"`, `"piece":"c4"`, `"source":"PR #7"`, `"score":0.03`, `"label":"benign"`, `"segments":3`, `"cached":1`, `"millis":4200`,
+	} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("the record lacks %s: %s", want, lines[0])
+		}
+	}
+	if strings.Contains(lines[1], `"issue_id"`) || !strings.Contains(lines[1], `"score":0.91`) || strings.Contains(lines[1], `"cached"`) {
+		t.Errorf("a record with no ticket, and nothing from what was kept: %s", lines[1])
+	}
+	RecordAsked("", Asked{Classifier: "nowhere"}, 3) // no project, no stream: nothing, and no panic
+}
+
 func TestRedact(t *testing.T) {
 	gh := fakeSecrets()["github-token"]
 	ant := fakeSecrets()["anthropic-key"]

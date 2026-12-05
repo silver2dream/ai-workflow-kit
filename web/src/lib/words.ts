@@ -1,5 +1,5 @@
 import type { Decision, Dispatcher, LaneState, Stage, TraceEvent } from "./api";
-import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, spendWords, whyWords } from "./engine";
+import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, spendWords, usdWords, whyWords } from "./engine";
 import { isHighRisk, isMonitor, ruleWords, sourceWords } from "./guard";
 
 /** The words of AWK a newcomer meets, said plainly; shown where they appear, and in the glossary. */
@@ -174,7 +174,7 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
       const how = [
         [word(data, "backend"), word(data, "model")].filter(Boolean).join(" "),
         minutes >= 1 ? `${Math.round(minutes)} 分鐘` : minutes > 0 ? "不到 1 分鐘" : "",
-        cost > 0 ? `$${cost.toFixed(2)}` : "",
+        cost > 0 ? usdWords(cost) : "",
       ].filter(Boolean);
       const where = issue ? `工單 ${issue} ` : "";
       const status = word(data, "status");
@@ -252,6 +252,14 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
       }
       const text = `${blocked ? "擋下" : "標記為可疑"}${what ? `：${what}` : ""}${why ? `（${why}）` : ""}`;
       return say(issue ? `工單 ${issue} ${text}` : text, blocked ? "stop" : "caution");
+    }
+    case "guardrail_classified": {
+      // The injection classifier read a piece: said whether or not it made a verdict of it.
+      const what = sourceWords(word(data, "source", "piece")) || "一段內容";
+      const score = Number(data?.score ?? 0).toFixed(2);
+      const parts = Number(data?.segments ?? 1);
+      const text = `用模型檢查了要給 AI 讀的內容：${what}，分數 ${score}${parts > 1 ? `（分 ${parts} 段看，取最高的）` : ""}`;
+      return say(issue ? `工單 ${issue} ${text}` : text, "muted");
     }
     case "guardrail_decision": {
       const piece = word(data, "piece");

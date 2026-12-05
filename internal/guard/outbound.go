@@ -48,9 +48,14 @@ var outboundPatterns = []outboundPattern{
 }
 
 // ScanOutbound looks for credentials and personal data in a text about to be
-// written to GitHub. Each one found blocks; one is named once, by the first
-// pattern that knows it (an Anthropic key is no OpenAI key too).
+// written to GitHub (OutboundChecks). Each one found blocks; one is named
+// once, by the first pattern that knows it (an Anthropic key is no OpenAI key
+// too).
 func ScanOutbound(text, source string) []Verdict {
+	return OutboundChecks().Run(context.Background(), &Subject{Stage: StageOutput, Text: text, Source: source})
+}
+
+func scanOutbound(text, source string) []Verdict {
 	var verdicts []Verdict
 	var taken [][]int
 	for _, p := range outboundPatterns {

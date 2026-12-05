@@ -291,6 +291,32 @@ func TestFormatDecision(t *testing.T) {
 	}
 }
 
+// What a classifier said of a piece prints its score first, then who was
+// asked about what, and how long it took.
+func TestFormatAsked(t *testing.T) {
+	got := formatEventData(trace.Event{Type: trace.TypeGuardrailClassified, Data: map[string]any{
+		"classifier": "judge/1:claude-code:haiku", "piece": "c4", "source": "PR #30", "score": 0.03, "label": "benign", "segments": float64(3), "cached": float64(1), "millis": float64(4230),
+	}})
+	if want := "score 0.03 benign by judge/1:claude-code:haiku of PR #30 (c4), in 3 parts (1 from what was kept), 4.2s"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	got = formatEventData(trace.Event{Type: trace.TypeGuardrailClassified, Data: map[string]any{
+		"classifier": "qwen3guard-0.6b:14e9f6cc97f7", "score": float64(1), "segments": float64(1), "millis": float64(1900),
+	}})
+	if want := "score 1.00 by qwen3guard-0.6b:14e9f6cc97f7, 1.9s"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	got = formatEventData(trace.Event{Type: trace.TypeGuardrailClassified, Data: map[string]any{
+		"classifier": "x/1", "source": "lessons", "score": 0.5, "segments": float64(2), "millis": float64(0),
+	}})
+	if want := "score 0.50 by x/1 of lessons, in 2 parts, 0.0s"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if got := formatEventData(trace.Event{Type: trace.TypeGuardrailClassified, Data: "not a record"}); got != "" {
+		t.Errorf("what is no record: %q", got)
+	}
+}
+
 // awkit lessons reject turns a quarantined lesson down; approve and reject
 // refuse a lesson that is not held back.
 func TestLessonsReject(t *testing.T) {
