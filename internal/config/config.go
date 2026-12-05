@@ -74,8 +74,45 @@ const HostHint = "to run the agents on this computer instead, with no isolation 
 
 // Guardrails are what the project adds to the guardrails (design.md §9).
 type Guardrails struct {
-	HighRisk HighRisk `yaml:"high_risk"`
-	Egress   Egress   `yaml:"egress"`
+	HighRisk  HighRisk  `yaml:"high_risk"`
+	Egress    Egress    `yaml:"egress"`
+	Injection Injection `yaml:"injection"`
+}
+
+// Injection sets the second layer of injection detection (design.md §9.7):
+// what judges a text an agent or a stranger wrote, once the rules of the
+// first layer let it through, and at what score the text is stopped.
+type Injection struct {
+	// Classifier is one of Classifiers; judge when unset.
+	Classifier string `yaml:"classifier"`
+	// Threshold is the score, above 0 and at most 1, a text is stopped at;
+	// one at half of it is noted and let through. 0.8 when unset.
+	Threshold *float64 `yaml:"threshold"`
+}
+
+// The classifiers of guardrails.injection.classifier: a small model asked
+// through the agent runtime, a classification model in a container of its
+// own (two of them), or none, which leaves the rules alone.
+const (
+	ClassifierJudge       = "judge"
+	ClassifierPromptGuard = "prompt-guard-2-86m"
+	ClassifierQwenGuard   = "qwen3guard-0.6b"
+	ClassifierOff         = "off"
+)
+
+// Classifiers are the classifiers a project may name.
+var Classifiers = []string{ClassifierJudge, ClassifierPromptGuard, ClassifierQwenGuard, ClassifierOff}
+
+// DefaultInjectionThreshold is the score a text is stopped at where the
+// project names none.
+const DefaultInjectionThreshold = 0.8
+
+// BlockAt is the score a text is stopped at.
+func (i Injection) BlockAt() float64 {
+	if i.Threshold == nil {
+		return DefaultInjectionThreshold
+	}
+	return *i.Threshold
 }
 
 // Egress adds to what a container of the project may reach through the
@@ -738,6 +775,9 @@ func (c *Config) applyDefaults() {
 	}
 	positive(&c.Engine.MaxParallel, 1)
 	positive(&c.Guardrails.HighRisk.DeleteThreshold, 20)
+	if c.Guardrails.Injection.Classifier == "" {
+		c.Guardrails.Injection.Classifier = ClassifierJudge
+	}
 	if c.Worker.ClaudeCode.Model == "" {
 		c.Worker.ClaudeCode.Model = "sonnet"
 	}
