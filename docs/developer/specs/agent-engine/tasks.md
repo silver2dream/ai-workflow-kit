@@ -334,7 +334,7 @@
     - Claude Code 直接走 proxy 時會自己查組織的設定與用量限制（`/api/claude_code/`），當背景請求擋下（別處來的設定會改變角色允許的事），它照樣繼續
     - 專案自己的套件來源與 Go 模組網域的設定鍵等 3.3 容器用到時再加
     - 實測（在主機上，沒有登入）：npm、PyPI、NuGet、Go 模組代理與 checksum 資料庫經 proxy 讀得到；`PUT`、別的網域、別的網域的 Go 模組被擋；不信任 CA 的連不上；真的 Claude Code 與 Codex 接受 CA，要登入的請求在 proxy 被擋（沒有送到 Anthropic 或 OpenAI）；Linux 上 Go 自己的 `go get` 經 proxy 下載成功
-- [ ] 3.3 Docker runtime
+- [x] 3.3 Docker runtime
   - 相依：3.1、3.2
   - 每次派工一個容器（非 root、只掛 worktree 與快取、資源上限、結束即刪）；驗證指令也在容器裡；`isolation: host` 的提醒
   - 3.2 定下、留給 3.3 的（`design.md` §5.8）：每條線自己一份工具鏈快取（共用的只唯讀、由 engine 照 lockfile 下載）；拿掉所有 Linux 權限、`no-new-privileges`、根目錄唯讀，開完以 `docker inspect` 核對；`awkit doctor` 檢查 Docker 是否低於修好已知逃逸漏洞的版本。認證已改由 proxy 代填，不再從憑證儲存區傳進容器
@@ -431,11 +431,17 @@
     - engine 自己判定另寫的測試（補 3.3f 的洞：測試者沒報的測試失敗了不算、冒認專案原有的測試會被當成通過）：比對測試者上場前後兩次執行，第二次才失敗的一律算失敗，用名稱對檔案內容放回所在的檔，放不進檔的自己算一筆；測試者報的名稱只用來說測試在哪個檔
     - 實跑（2026-12-05，測試專案拿掉 `max_tests`、容器模式）：票 #66 → PR #67 合併。測試者在新指示下寫了極端值、每個邊界的下一個值、全範圍逐一比對；engine 比對兩次執行判定通過；登入檔前後沒變，沒有殘留
     - 順手修掉的既有缺陷：工作台把剛好做完的程序誤判成「不見了」（套用設定、核可計畫、會議三處），改成程序不見時再讀一次進度
-- [ ] 3.4 `sbx` runtime 評估
+- [x] 3.4 `sbx` runtime 評估
   - 相依：3.3
   - 在 Windows 11 與 Linux 評估 Docker Sandboxes；可用就加為第二種實作；結果寫進 `design.md` §5.8
   - 只考慮 0.55.0 以上（2026 年的漏洞見 `design.md` §16）；`awkit doctor` 檢查版本
   - 需求：R10.5
+  - 結果（2026-12-05，細節在 `design.md` §5.8 的「評估（3.4）」）：**不加**，容器模式維持只有 `docker` 一種實作，所以 `awkit doctor` 也沒有 `sbx` 的版本要檢查。
+    - 決定性的原因：`sbx` 的網路政策預設組是整個使用者共用一套，而且任何 deny 都贏過 allow，沒辦法只對 awkit 開的沙盒設成「只能連到 awkit 的 proxy」（R10.5）。要做到只能要求使用者把自己整個 `sbx` 設成 deny-all
+    - 其他：要 Docker 帳號登入；Windows 要開 Windows Hypervisor Platform、Linux 只支援 Ubuntu 24.04 以上且要 KVM；CLI 每幾個版本就有不相容的改動；每次派工一台 microVM 加它自己的 Docker Engine
+    - 漏洞查證：規格列的五個裡三個在 Docker 的安全公告查得到，兩個只在 CVE 紀錄與研究者的報告；另外多查到兩個
+    - 依據是 Docker 的文件（0.55.0）與這台機器上只查詢得到的狀況（家用版有 Windows Hypervisor Platform 但沒開；Docker Desktop 內附的 `docker sandbox` 是 v0.12.0；WSL 是 Ubuntu 22.04）。沒有安裝 `sbx`、沒有實際開沙盒：那要系統管理員權限、Docker 帳號登入與另一套 Linux，而決定性的原因來自文件寫明的政策模型，實測不會改變結論
+    - 重新評估的條件：能對單一沙盒設「只放行這幾個目的地」而不動使用者其他沙盒；CLI 有穩定的版本承諾
 - [ ] 3.5 Windows 實測
   - 相依：3.3
   - worktree 掛載的效能與行尾；必要時改由 engine 同步（訂閱帳號需要的網域與路徑改在 3.2b 定）
