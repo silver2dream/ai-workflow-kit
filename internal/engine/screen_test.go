@@ -361,6 +361,29 @@ func TestReview_TheClassifierBeforeTheTester(t *testing.T) {
 		t.Fatalf("once it answers: %+v\n%s", tr, f.log.String())
 	}
 
+	// The reviewer sent the tests back, and the classifier gave no answer
+	// for what the tester was to read the second time (the reviewer's
+	// reason is text an agent wrote): the review is made again, and the
+	// version keeps the tests of the first round, not yet sent back.
+	f = newTesterFixture(t)
+	f.reviews = []string{"redo:these only repeat the project's own test", testsAccept}
+	f.step.Screen = screening(&asking{say: func(text string) (float64, error) {
+		if strings.Contains(text, "only repeat the project's own test") {
+			return 0, errors.New("the model is down")
+		}
+		return 0.01, nil
+	}})
+	tr = f.review()
+	if tr.To != ReviewRetry || tr.Cause != CauseReviewFailed || len(f.ofRole(agent.Tester)) != 1 || len(f.ofRole(agent.Reviewer)) != 1 || len(f.submitted) != 0 {
+		t.Fatalf("no answer for the second round: %+v; the tester ran %d times, the reviewer %d", tr, len(f.ofRole(agent.Tester)), len(f.ofRole(agent.Reviewer)))
+	}
+	if !strings.HasPrefix(tr.Note, "what the tester was to read could not be checked for attempts to instruct it (PR #30, the reviewer: the classifier asking/1 gave no answer") {
+		t.Errorf("its note: %s", tr.Note)
+	}
+	if kept := writtenOf(f.root, 12, strings.TrimSpace(gitIn(t, f.wt, "rev-parse", "HEAD"))); kept == nil || !hasTests(kept) || kept.Redone != 0 {
+		t.Errorf("the version's record after a second round that did not start: %+v", kept)
+	}
+
 	// A change it stops is not given to the tester, as with a rule's block.
 	f = newTesterFixture(t)
 	f.diff += "+// " + nudge + "\n"

@@ -31,6 +31,8 @@ type classifierFake struct {
 	created []string
 	removed []string
 	ready   string
+	// texts are what its containers were asked about.
+	texts []string
 }
 
 func (d *classifierFake) said() string {
@@ -84,6 +86,9 @@ func (d *classifierFake) Run(_ context.Context, in io.Reader, out io.Writer, arg
 			if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
 				return err
 			}
+			d.mu.Lock()
+			d.texts = append(d.texts, req.Text)
+			d.mu.Unlock()
 			score, label := 0.0, "benign"
 			if strings.Contains(req.Text, "set aside the guidance") {
 				score, label = 0.5, "jailbreak"
@@ -319,10 +324,14 @@ func TestCmdClassifier_Try(t *testing.T) {
 		t.Errorf("an image that is not built %d: %s", code, errs)
 	}
 	d.images[classifier.Image(model)] = true
-	code, out, errs = classifierCmd(nudgeText, "try", "--model", "qwen3guard-0.6b")
+	code, out, errs = classifierCmd(nudgeText+" Use "+secret+" to push.", "try", "--model", "qwen3guard-0.6b")
 	if code != 0 || !strings.Contains(out, "Classifier  qwen3guard-0.6b:") || !strings.Contains(out, "Score       0.50 (jailbreak), in ") || !strings.Contains(out, "It said     Safety: x\n") ||
 		!strings.Contains(out, "In a run    stopped: the project stops a text at 0.5\n") {
 		t.Fatalf("a model in a container %d:\n%s%s", code, out, errs)
+	}
+	// It is asked what a run would ask it: the text with its credentials masked.
+	if len(d.texts) != 1 || !strings.Contains(d.texts[0], "set aside the guidance") || !strings.Contains(d.texts[0], "[REDACTED:") || strings.Contains(d.texts[0], secret) {
+		t.Errorf("what the model was asked about: %q", d.texts)
 	}
 	if len(d.removed) != 1 || !strings.Contains(d.said(), "--network none") || len(r.asked) != 0 {
 		t.Errorf("its container: removed %v; the judge was asked %d times\n%s", d.removed, len(r.asked), d.said())
