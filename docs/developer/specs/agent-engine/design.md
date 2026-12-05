@@ -51,7 +51,7 @@
 | Claude Code 的內建沙箱 | 預設關閉；只包 Bash 類指令，檔案工具、MCP、hook 不在裡面；macOS 與 Linux／WSL2 有，**原生 Windows 不隔離** | 不能當主要隔離手段；容器模式是必要的 |
 | Claude Code 的 hook | PreToolUse 以 exit 2 或 `permissionDecision: deny` 擋下；hook **逾時預設不擋**，要設 `onFailure: block`（2.1.295 起） | 指令政策 hook 一律設定 fail closed（§9.3） |
 | OpenAI, Codex CLI（`exec`） | 預設唯讀沙箱；`workspace-write` 預設不開網路；核准政策是上層旗標（`codex -a never exec …`）；`--output-schema` 結構化輸出；Windows 有原生沙箱（MXC 需要較新的 Windows 11 build）；`CODEX_API_KEY` 供單次執行使用 | Codex 轉接器（§5.5）；host 模式下 Codex 仍有自己的沙箱 |
-| Docker Sandboxes（`sbx`） | 每個 agent 一個 microVM，對外預設全擋、經主機端 proxy，認證由 proxy 加上，不進 VM；Windows 需要 Windows Hypervisor Platform | 容器 runtime 的第二種實作，P3 評估（§5.8） |
+| Docker Sandboxes（`sbx`） | 每個 agent 一個 microVM，對外預設全擋、經主機端 proxy，認證由 proxy 加上，不進 VM；Windows 需要 Windows Hypervisor Platform | 3.4 評估過（2026-12-05），不加：它的網路政策是整個使用者共用一套，沒辦法只對 awkit 的沙盒設成「只能連 awkit 的 proxy」（§5.8 的「評估（3.4）」） |
 | 從 Go 執行 ONNX 模型 | `onnxruntime_go` 需要 cgo 與 onnxruntime 的動態函式庫；`hugot` 有純 Go 後端但只適合小模型 | 分類器以 sidecar 容器提供，awkit 維持純 Go、沒有執行期相依（§9.7） |
 | 本 repo：`learning-loop/design.md` | 教訓的狀態、結算與人的糾正 | 記憶層 guardrail 沿用並加上篩檢關卡（§9.5） |
 | 本 repo：`awk-evolution`（2026-07） | 「平行做工、串行合併」；單一程式路徑（串行＝上限 1） | §5.3、§5.4；R0 |
@@ -450,7 +450,7 @@
 - **網路**（3.2 改過，見下面的「設計（3.2）」）：**每次派工**一個 Docker internal 網路，網路上只有那次派工的容器與一個轉接容器（relay）。relay 只把連線轉給**主機上**的 awkit，awkit 就是 proxy，每一次連線（允許或拒絕）都寫事件。agent 容器以 `HTTPS_PROXY`／`HTTP_PROXY` 使用它。不採用容器內 iptables 的做法：它要 `NET_ADMIN`，而且把網域解析成 IP 只做一次，CDN 換 IP 就失準。
 - **白名單**（3.2 改過）：依角色設定。proxy 解開每個放行網域的 TLS，依網域、方法、路徑放行，不只看網域。容器內設定 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`，不開放遙測與錯誤回報的網域。implementer 另加專案語言的套件來源，只能讀。
 - **認證**（3.2 改過）：一律由 proxy 代填，API 金鑰與訂閱帳號都是。容器裡只有佔位的值，真的認證只在主機上（你電腦上 CLI 自己的登入，或它找金鑰的環境變數），不寫進專案、映像或任何容器。原本「訂閱帳號的 token 無法代填、才傳進容器」的假設，2026-12-01 實測不成立（見下面），那條退路拿掉。
-- **runtime 的兩種實作**：`docker`（預設：上述的 internal 網路＋awkit proxy）與 `sbx`（Docker Sandboxes：每次派工一個 microVM，對外預設全擋，認證由主機端 proxy 加上）。`sbx` 在 P3 評估：Windows 上需要 Windows Hypervisor Platform。
+- **runtime 的實作**：只有 `docker`（上述的 internal 網路＋awkit proxy）。原本打算評估 `sbx`（Docker Sandboxes：每次派工一個 microVM）當第二種；3.4 評估後不加，原因與重新評估的條件見下面的「評估（3.4）」。
 - **Windows**：以 Docker Desktop（WSL2 後端）執行 Linux 容器。worktree 從 Windows 檔案系統掛進容器有效能與行尾的成本，P3 先實測；必要時把 worktree 建在容器可快速存取的位置，再由 engine 同步。只能在 Windows 上建置的專案，只能選 `isolation: host`。
 - **`isolation: host`**：只在設定明確指定時使用；沿用角色設定、hook 與輸出檢查，但沒有檔案系統與網路的強隔離；每次啟動提醒，判定事件標明是 host 模式。
 
@@ -1372,6 +1372,54 @@
   - 前後比對：Claude 的 credentials、Codex 的加密登入檔與設定檔的 sha256 都沒變；沒有留下容器、網路、快取 volume 或 worktree。
   - 這次沒有走到的：另寫的測試失敗、測試者少報或報錯名稱（真的模型這次報對了）、打回與不採計。這幾條由單元測試與上面真的 Docker 檢查驗。
 
+評估（3.4：Docker Sandboxes，`sbx`；2026-12-05）：
+
+**結論：不加。容器模式維持只有 `docker` 一種實作。**
+
+**決定性的原因：對外連線的政策沒辦法只管 awkit 開的那個沙盒。**
+- R10.5 要的是：這次派工所在的環境不能直接對外，只能經過 awkit 的白名單 proxy。awkit 的方法、路徑層級的放行（例如套件來源只能讀）、代填登入、工具呼叫的判斷、事件紀錄，都建立在這一點上。
+- `sbx` 的網路政策（依 Docker 的文件，0.55.0）：
+  - 預設組（allow-all／balanced／deny-all）是整個使用者共用的一套，`sbx policy init` 只能設一次；要換得 `sbx policy reset`，那會刪掉所有本機規則並停掉正在跑的沙盒。
+  - 規則的合併方式是「有任何一條放行就放行；任何來源的 deny 都贏過 allow」。所以對單一沙盒「全部擋、只放一個目的地」寫不出來：擋全部的那一條會連要放的也擋掉。
+  - 最常見的 balanced 預設放行一整批網域（AI 供應商的 API、套件管理、程式碼託管、容器 registry、雲端服務）。
+  - 內建 agent 的 kit 會自己加放行規則，而且在任何預設組下都生效。
+- 結果：使用者的 `sbx` 是 balanced（或 allow-all）時，awkit 沙盒裡的 agent 可以不經過 awkit 的 proxy 直接連到那一批網域，例如直接對程式碼託管網站寫入。要擋住，只能要求使用者把自己整個 `sbx` 設成 deny-all，等於替他決定他其他沙盒的網路政策。這不是 awkit 該做的事。
+- 文件裡有的、技術上走得通的部分：沙盒裡用 `host.docker.internal` 連主機上的服務，配 `sbx policy allow network localhost:<埠>`；用 `shell` 這個 agent 加自訂的映像（template）跑任意指令；`sbx exec` 回傳指令的結束碼；`sbx inspect`、`sbx ls` 有 JSON。所以在「使用者整個 `sbx` 都是 deny-all」的前提下，把 awkit 的 proxy 串在後面是有可能的。這一段沒有實測。
+
+**其他不利的地方（單獨都不是決定性的）：**
+- 要先用 Docker 帳號登入（`sbx login`；CI 要用 personal access token）才能用。`docker` 實作不需要任何帳號。
+- 能跑的環境比較少：
+  - Windows 11 要開 Windows Hypervisor Platform（要系統管理員權限）。
+  - Linux 只支援 Ubuntu 24.04 以上，而且要 KVM；在虛擬機裡要巢狀虛擬化，一般的雲端主機與 CI runner 沒有。
+  - macOS 只支援 Apple silicon。
+- CLI 還在快速變動，沒有穩定性的承諾：0.48.0 改了旗標與結構化輸出，0.55.0 又有不相容的改動（幾個環境變數不再讀、`sbx rm` 的行為）。第二種實作等於每個版本都要跟。
+- 每個沙盒是一台 microVM 加它自己的 Docker Engine。awkit 每次派工、每次驗證各要一個，記憶體預設取主機的一半（要自己設上限），磁碟預設 20 GB。映像不和主機的 Docker 共用，每次 `awkit image build` 之後要另外匯出再載入（`docker image save`、`sbx template load`）。
+
+**它比 `docker` 實作強的地方：** 隔離邊界是虛擬機（自己的核心），不是共用核心的容器，容器逃逸類的漏洞打不到主機。在原生 Linux 上差別最大；Windows 與 macOS 的 Docker Desktop 本來就把容器放在一台虛擬機裡。awkit 的 `docker` 實作對應的做法是拿掉所有權限、`no-new-privileges`、根目錄唯讀，以及 `awkit doctor` 檢查 runc 版本（3.3e）。
+
+**2026 年的漏洞（查證結果）：**
+
+| CVE | 內容 | 修好的版本 | 出處 |
+|---|---|---|---|
+| CVE-2026-12039 | DNS 查詢不受白名單管，可以夾帶資料出去 | 公告指向 0.33.0 | CVE 紀錄；Docker 的安全公告頁沒有列 |
+| CVE-2026-77179 | macOS：跟著符號連結跳出共用目錄，可讀寫主機檔案（Critical） | 0.42.0 | Docker 的安全公告 |
+| CVE-2026-79994 | 連到工作區外的 Unix socket（High） | 0.42.0 | Docker 的安全公告 |
+| CVE-2026-103916 | `sbx cp` 跟著符號連結 | 0.51.0 | 研究者（Endor Labs）的報告與 CVE 紀錄；Docker 的安全公告頁沒有列 |
+| CVE-2026-126330 | 取消自動分配的對外埠 | 0.53.0 | Docker 的 release notes |
+| CVE-2026-126139 | 掛載來源的處理 | 0.54.0 | Docker 的 release notes |
+| CVE-2026-136998 | 代填登入時不核對網域 | 0.55.0 | Docker 的安全公告 |
+
+- 規格原本列的五個裡，三個在 Docker 的公告頁查得到，兩個（-12039、-103916）只在 CVE 紀錄與研究者的報告裡。另外多查到兩個（-126330、-126139）。
+
+**這台機器上看到的（2026-12-05，只查詢、沒有安裝或改動任何東西）：**
+- Windows 11 家用版（10.0.26300）。Windows Hypervisor Platform 這個功能在家用版上有，但沒開。
+- Docker Desktop 29.4.2 內附的是舊的 `docker sandbox` 外掛，版本 v0.12.0，遠低於 0.55.0，而且它的服務沒有在跑。Docker 的文件說這組指令已經由獨立的 `sbx` CLI 取代。獨立的 `sbx` 沒有裝。
+- WSL 裡是 Ubuntu 22.04（低於支援的 24.04），有 `/dev/kvm`。
+
+**沒有做的：** 沒有安裝 `sbx` 0.55、沒有真的開一個沙盒。那需要系統管理員權限開 Windows 功能、用 Docker 帳號登入、Linux 那邊要另一套 24.04。上面決定性的原因來自它文件裡寫明的政策模型，實測不會改變結論，所以沒有為此改動這台機器。
+
+**什麼時候值得重新評估：** `sbx` 能對單一沙盒設「只放行這幾個目的地」而不動使用者其他沙盒的政策；CLI 有穩定的版本承諾。到時候要實測的清單：把 awkit 的 proxy 串在後面（`shell` agent、自訂映像、`host.docker.internal`）、worktree 與 `.git` 的掛載在 Windows 上的路徑、每個沙盒的啟動時間與記憶體。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。
@@ -1971,8 +2019,8 @@ guardrails:
 | proxy 解開 TLS：CLI 若改成釘選憑證就連不上 | fail closed（連不上就是那次派工失敗，不會繞過 proxy）；`guard egress try` 與 doctor 測得到；那個 backend 只能改用 API 金鑰或 `isolation: host` |
 | engine 在 WSL 裡、Docker 是 Docker Desktop | 3.2c 實測（Docker Desktop 29.4.2 的 WSL 整合）relay 連得到 WSL 裡的 proxy；別的組合連不到時，派工前的 relay 檢查會停下並說明 |
 | 不是 Docker Desktop 的 Docker（Linux 原生） | proxy 聽在預設網路的閘道、只收 relay 的位址；這台沒有原生 Docker，只有單元測試，第一次在 Linux 上實跑時要確認 |
-| `sbx` 在 Windows 11 Home 的可用性 | P3 評估；不可用時維持 `docker` 實作 |
-| Docker Sandboxes 2026 年的漏洞 | 3.4 評估時要求 0.55.0 以上。CVE-2026-136998（代填登入時不核對網域，0.55.0 修好）已讀過研究者的報告與 CVE 紀錄；其他的版本是搜尋結果的第三方整理，3.4 以 Docker 的公告查證：CVE-2026-103916（`sbx cp` 跟著符號連結）、CVE-2026-77179 與 CVE-2026-79994（macOS 跳出共用目錄、連到工作區的 Unix socket）、CVE-2026-12039（DNS 夾帶資料繞過白名單）。awkit 自己的 `docker` 實作對應的做法：登入綁死網域且代填時再核對（3.2b）；internal 網路查不到外部 DNS（2026-12-01 實測）；主機讀 worktree 不跟著符號連結（3.3） |
+| `sbx` 在 Windows 11 Home 的可用性 | 3.4 評估過（2026-12-05）：家用版有 Windows Hypervisor Platform 這個功能（預設沒開，要系統管理員權限）。因為別的原因不加（§5.8 的「評估（3.4）」），維持 `docker` 實作 |
+| Docker Sandboxes 2026 年的漏洞 | 3.4 查證過（2026-12-05），七個，表在 §5.8 的「評估（3.4）」。`sbx` 沒有加進來，這些不影響 awkit。awkit 自己的 `docker` 實作對應的做法照舊：登入綁死網域且代填時再核對（3.2b）；internal 網路查不到外部 DNS（2026-12-01 實測）；主機讀 worktree 不跟著符號連結（3.3e） |
 | agent CLI 的旗標變動（例如 `--max-turns` 已不在 `--help`） | 能力探測＋必要限制無法展開時 fail closed |
 | 平行時多個 agent 同時呼叫同一家 API 的速率限制 | 各 backend 的上限＋退避 |
 | 舊專案沒有 `paths` | 保守處理（§5.3、§7），工作台提示可以補上 |

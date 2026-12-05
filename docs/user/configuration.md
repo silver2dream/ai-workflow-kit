@@ -249,7 +249,7 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 
 代理在哪裡跑：`container` 或 `host`。
 
-- `container`：每次派工在自己的容器裡跑，掛進去的只有那張工單的工作區；網路只能經過你電腦上的 awkit，只連得到白名單（見[容器能連到哪裡](#容器能連到哪裡)）。要先裝 Docker、`awkit image build`。
+- `container`：每次派工在自己的容器裡跑，掛進去的只有那張工單的工作區；網路只能經過你電腦上的 awkit，只連得到白名單（見[容器能連到哪裡](#容器能連到哪裡)）。要先裝 Docker、`awkit image build`。容器用的是 Docker（Docker Desktop 或 Docker Engine）。Docker Sandboxes（`sbx`）評估過，目前不支援：它的網路規則是你所有沙盒共用一套，awkit 沒辦法只把自己的那一個限制成只能連白名單。
 - `host`：在你的電腦上直接跑，靠角色設定與指令檢查擋，沒有檔案與網路的隔離。
 
 沒寫就是 `container`。要在自己的電腦上直接跑，寫 `isolation: host`；這樣每次 `awkit run` 開始都會提醒一次：代理碰得到你的檔案與網路。
