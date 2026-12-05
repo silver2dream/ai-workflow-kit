@@ -760,7 +760,6 @@ func TestApplyConfig_TheWrittenTests(t *testing.T) {
 	// What a run could not use is refused, and the key is named.
 	for field, w := range map[string]WrittenTests{
 		"review.jittest.failure_policy": {Enabled: true, FailurePolicy: "stop"},
-		"review.jittest.max_tests":      {Enabled: true, MaxTests: intOf(21)},
 		"review.jittest.max_redo":       {Enabled: true, MaxRedo: intOf(6)},
 	} {
 		cfg = readConfig(t, configFile)
@@ -768,6 +767,13 @@ func TestApplyConfig_TheWrittenTests(t *testing.T) {
 		if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), field) {
 			t.Errorf("%+v: %v", w, err)
 		}
+	}
+	// The number of test files has no limit: a large one is the project's
+	// to set.
+	cfg = readConfig(t, configFile)
+	cfg.Review.Written = WrittenTests{Enabled: true, MaxTests: intOf(200)}
+	if many, err := ApplyConfig([]byte(configFile), *cfg); err != nil || !strings.HasSuffix(string(many), "  jittest:\n    enabled: true\n    max_tests: 200\n") {
+		t.Errorf("two hundred test files (err %v):\n%s", err, many)
 	}
 	cfg = readConfig(t, configFile)
 	cfg.Review.Written = WrittenTests{MaxRedo: intOf(-1)}
@@ -780,7 +786,7 @@ func TestApplyConfig_TheWrittenTests(t *testing.T) {
 // the policies.
 func TestDefaultsOfConfig_TheWrittenTests(t *testing.T) {
 	w := DefaultsOfConfig().Written
-	if w.MaxTests != 5 || w.FailurePolicy != "warn" || w.MaxRedo != 1 || w.MaxTestsLimit != 20 || w.MaxRedoLimit != 5 || len(w.Policies) != 2 || w.Policies[0] != "warn" || w.Policies[1] != "block" {
+	if w.FailurePolicy != "warn" || w.MaxRedo != 1 || w.MaxRedoLimit != 5 || len(w.Policies) != 2 || w.Policies[0] != "warn" || w.Policies[1] != "block" {
 		t.Errorf("the written tests' defaults = %+v", w)
 	}
 }

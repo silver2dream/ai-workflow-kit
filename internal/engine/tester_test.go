@@ -191,7 +191,8 @@ func TestReview_TheTesterWritesTests(t *testing.T) {
 	}
 	for _, want := range []string{
 		"You write tests of pull request #30, which implements ticket #12",
-		"Up to 2 new test files",
+		"New test files that test the behaviour this change adds or alters, all of it",
+		"The project takes 2 test files at most: write as many tests in them as that takes",
 		"`path/to/file_jittest_test.go`",
 		"`go test ./...`",
 		"the name after `func`",
@@ -750,27 +751,49 @@ func TestReview_TheSameVersionAgain(t *testing.T) {
 	}
 }
 
-// Five test files unless the project says how many.
-func TestReview_FiveTestsUnlessSaid(t *testing.T) {
-	f := newTesterFixture(t)
-	f.step.Written.Max = 0
-	files, names := map[string]string{}, []string{}
-	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
-		files[name+"_jittest_test.go"] = edgeTest
-		names = append(names, name+"_jittest_test.go")
+// The tester writes what the change needs: no number of files is set unless
+// the project sets one, and then that many are taken.
+func TestReview_AsManyTestsAsTheChangeNeeds(t *testing.T) {
+	six := func() *testerFixture {
+		f := newTesterFixture(t)
+		files, names := map[string]string{}, []string{}
+		for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+			files[name+"_jittest_test.go"] = edgeTest
+			names = append(names, name+"_jittest_test.go")
+		}
+		f.writes = []testerRun{{files: files, answer: wrote(names...)}}
+		return f
 	}
-	f.writes = []testerRun{{files: files, answer: wrote(names...)}}
+	f := six()
+	f.step.Written.Max = 0
 	if tr := f.review(); tr.To != Merged {
 		t.Fatalf("transition: %+v\n%s", tr, f.log.String())
 	}
-	if got := f.submitted[0].GeneratedTests; got == nil || got.Generated != 5 || got.Passed != 5 {
-		t.Fatalf("the written tests: %+v", got)
+	if got := f.submitted[0].GeneratedTests; got == nil || got.Generated != 6 || got.Passed != 6 {
+		t.Fatalf("the written tests of a project that sets no number: %+v", got)
 	}
-	if prompt := f.ofRole(agent.Tester)[0].Prompt; !strings.Contains(prompt, "Up to 5 new test files") {
+	prompt := f.ofRole(agent.Tester)[0].Prompt
+	if !strings.Contains(prompt, "Test it through.") || !strings.Contains(prompt, "Write as many files, and as many tests in each, as that takes.") || strings.Contains(prompt, "at most") {
+		t.Errorf("the tester is not told to write what the change needs:\n%s", prompt)
+	}
+	if strings.Contains(f.log.String(), "not taken") {
+		t.Errorf("a test was left out:\n%s", f.log.String())
+	}
+
+	// A project that sets a number has that many taken, and the tester told.
+	f = six()
+	f.step.Written.Max = 4
+	if tr := f.review(); tr.To != Merged {
+		t.Fatalf("transition: %+v\n%s", tr, f.log.String())
+	}
+	if got := f.submitted[0].GeneratedTests; got == nil || got.Generated != 4 {
+		t.Fatalf("the written tests of a project that sets four: %+v", got)
+	}
+	if prompt := f.ofRole(agent.Tester)[0].Prompt; !strings.Contains(prompt, "The project takes 4 test files at most") {
 		t.Errorf("the tester is not told how many:\n%s", prompt)
 	}
-	if !strings.Contains(f.log.String(), "f_jittest_test.go: more than the 5 that were asked for") {
-		t.Errorf("the sixth is not said to be left:\n%s", f.log.String())
+	if !strings.Contains(f.log.String(), "e_jittest_test.go: more than the 4 that were asked for") {
+		t.Errorf("the fifth is not said to be left:\n%s", f.log.String())
 	}
 }
 

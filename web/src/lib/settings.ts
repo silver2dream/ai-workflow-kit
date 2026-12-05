@@ -56,7 +56,8 @@ export interface Config {
 
 /**
  * review.jittest: the tests another agent, the tester, writes of a change before its review. They are written where
- * enabled; null and "" are the defaults; 0 redos is none.
+ * enabled; null and "" are the defaults: no number of test files is no limit, and the tester writes what the change
+ * needs; 0 redos is none.
  */
 export interface WrittenTests {
   enabled: boolean;
@@ -126,8 +127,8 @@ export interface Defaults {
     efforts: string[];
     /** What the agents' settings may be: their default and largest minutes by role, and codex's efforts (efforts are Claude Code's). */
     agents: { minutes: Record<AgentRoleName, number>; max_minutes: Record<AgentRoleName, number>; codex_efforts: string[] };
-    /** The written tests' defaults, the most a project may set, and the policies there are. */
-    jittest: { max_tests: number; failure_policy: string; max_redo: number; max_tests_limit: number; max_redo_limit: number; policies: string[] };
+    /** The written tests' defaults, the most redos a project may set, and the policies there are. The number of test files has neither. */
+    jittest: { failure_policy: string; max_redo: number; max_redo_limit: number; policies: string[] };
   };
 }
 

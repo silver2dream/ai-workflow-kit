@@ -325,7 +325,7 @@ function WrittenTestsFields({
         />
         <span className="min-w-0">
           <span className="block text-[15px] font-bold">打開另寫測試</span>
-          <span className="block text-[13px] text-muted-foreground">每張工單的每個版本會多跑一次測試者，多花它的時間與費用；算在那張工單的預算裡。</span>
+          <span className="block text-[13px] text-muted-foreground">每張工單的每個版本會多跑一次測試者，把那次的改動測到位；多花它的時間與費用，算在那張工單的預算裡。</span>
         </span>
       </label>
       {!written(config) && (
@@ -336,12 +336,11 @@ function WrittenTestsFields({
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <NumberField
           label="最多寫幾個測試檔"
-          hint={`最多 ${d.max_tests_limit} 個。寫得越多，測試者跑得越久。`}
+          hint="空著就是不限：測試者把這次的改動測到位，需要幾個檔就寫幾個，受的限制是下面它的時間與金額。填了數字，就最多寫這麼多檔。"
           unit="個"
           min={1}
-          max={d.max_tests_limit}
+          empty="不限"
           value={tests.max_tests}
-          fallback={d.max_tests}
           error={problems["jittest.max_tests"]}
           onChange={(max_tests) => set({ max_tests })}
         />

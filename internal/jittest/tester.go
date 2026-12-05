@@ -78,7 +78,8 @@ func NeedsTestProject(language string) bool {
 // Collect reads what a tester left in the worktree workDir: git says which
 // files are new and which of the pull request's were changed, and each new
 // file is read under the worktree. At most max files are taken, in the order
-// of their names. With .NET, a test is taken only from a test project.
+// of their names; a max of 0 takes them all. With .NET, a test is taken only
+// from a test project.
 func Collect(ctx context.Context, git Git, workDir, language string, max int) (Collected, error) {
 	var c Collected
 	out, err := git(ctx, workDir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
@@ -121,7 +122,7 @@ func Collect(ctx context.Context, git Git, workDir, language string, max int) (C
 		case !repo.IsTestFile(name):
 			refuse("it is no test file")
 			continue
-		case len(c.Tests) >= max:
+		case max > 0 && len(c.Tests) >= max:
 			refuse(fmt.Sprintf("more than the %d that were asked for", max))
 			continue
 		}

@@ -133,7 +133,7 @@ func cmdJiTTest(args []string) int {
 		fmt.Printf("JiTTest dry-run:\n")
 		fmt.Printf("  PR: #%d\n", *pr)
 		fmt.Printf("  Issue: #%d\n", *issue)
-		fmt.Printf("  Max tests: %d\n", jitCfg.MaxTests)
+		fmt.Printf("  Max tests: %d\n", jittest.TestsToGenerate(jitCfg.MaxTests))
 		fmt.Printf("  Timeout: %ds\n", jitCfg.TimeoutSeconds)
 		fmt.Printf("  Failure policy: %s\n", jitCfg.FailurePolicy)
 		fmt.Printf("  Model: %s\n", jitCfg.Model)

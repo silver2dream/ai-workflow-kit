@@ -178,9 +178,6 @@ func (s *ReviewStep) defaults() {
 	if s.Tester.Role == "" {
 		s.Tester = agent.Defaults(agent.Tester, agent.Profile{})
 	}
-	if s.Written.Max <= 0 {
-		s.Written.Max = 5
-	}
 }
 
 // Review reviews the pull request of a lane that is in Reviewing, and says

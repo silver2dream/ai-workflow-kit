@@ -65,6 +65,17 @@ type Result struct {
 	Summary   string `json:"summary,omitempty"`
 }
 
+// TestsToGenerate is how many tests the Principal's one call of a model is
+// asked for: the configuration's number, or five when it sets none. The
+// engine's tester is given no number then (tester.go): it writes what the
+// change needs.
+func TestsToGenerate(max int) int {
+	if max > 0 {
+		return max
+	}
+	return 5
+}
+
 // Run executes the full JiTTest pipeline: generate → execute → cleanup → report.
 // This is the top-level entry point called from the review pipeline.
 // Returns a Result even on partial failure (e.g. LLM timeout returns skipped tests).
@@ -107,7 +118,7 @@ func Run(ctx context.Context, input Input, cfg analyzer.JiTTestConfig) (*Result,
 		Diff:         diff,
 		SourceFiles:  sourceFiles,
 		Language:     input.Language,
-		MaxTests:     cfg.MaxTests,
+		MaxTests:     TestsToGenerate(cfg.MaxTests),
 		Model:        cfg.Model,
 		WorkDir:      input.WorkDir,
 		TestProjects: testProjects,

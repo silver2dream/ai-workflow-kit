@@ -1293,7 +1293,7 @@
 
 **設定頁多一段「另寫測試」**，放在「審查與解衝突」後面：
 - 一個開關（`review.jittest.enabled`）。旁邊說它是什麼、代價是什麼：每張工單多跑一次測試者。
-- 最多寫幾個測試檔（`max_tests`，預設 5，1 到 20）。
+- 最多寫幾個測試檔（`max_tests`）。動工前寫的是「預設 5，1 到 20」，使用者看到後改掉了：預設不限、沒有上限（見下面「使用者改掉的一項」）。
 - 另寫的測試失敗時怎麼辦（`failure_policy`）：寫進審查留言、由審查者判斷（預設），或退回給執行者修改。
 - 審查者最多把測試打回幾次（`max_redo`，預設 1，0 是不打回，最多 5）。
 - 測試者那張卡從「審查、解衝突與另寫測試」搬到這一段；那一段的標題改回「審查與解衝突」。
@@ -1301,12 +1301,11 @@
 - 測試者和執行者是同一個模型時提醒（開著才提醒），和 engine 開工時說的是同一件事。
 - 「同時做幾件事」：開著才把測試者列在它用的工具下面（3.3f 因為頁面不知道有沒有開，寫的是「另寫測試打開時」）。
 
-**設定檔多三項檢查**（`awkit validate`、開工前、設定頁存檔前都會擋）：
+**設定檔多兩項檢查**（`awkit validate`、開工前、設定頁存檔前都會擋）：
 - `review.jittest.failure_policy` 只能是 `warn` 或 `block`。以前寫錯字會被當成 `warn`，沒有任何提示。
-- `review.jittest.max_tests` 最多 20。
-- `review.jittest.max_redo` 是 0 到 5。
-- 兩個上限是這次定的：每多一個測試檔、每多一次打回都是 AI 的用量，不設上限就等於沒有次數限制。
+- `review.jittest.max_redo` 是 0 到 5。上限 5 是這次定的：每多一次打回，就多跑一次測試者與一次審查者；重試要有次數限制是使用者要的。
 - **行為變化**：設定檔裡原本超出這些範圍的值，現在 `awkit validate` 會指出來，run 開不了。
+- 動工前還寫了第三項「`max_tests` 最多 20」，使用者改掉了，沒有這一項。
 
 **寫回設定檔：** 和其他項目一樣只動這幾個鍵、保留註解。關掉是把 `enabled` 拿掉（沒有這個鍵就是關）；空著的數字、選回預設的做法，也是把鍵拿掉。
 
@@ -1315,9 +1314,19 @@
 實作（3.3f 後續：設定頁的另寫測試；2026-12-05）：
 
 **程式在哪裡：**
-- `internal/config`：`MaxWrittenTests`（20）、`MaxRedos`（5）、`FailurePolicies`，以及 `Validate` 裡 `review.jittest` 的三項檢查。
-- `internal/settings`：`Review.Written`（讀、寫、合併），`ConfigDefaults.Written`（預設、上限、有哪些做法，給頁面用）。寫回時 `enabled` 用和其他開關一樣的做法：關掉就把鍵拿掉。
+- `internal/config`：`MaxRedos`（5）、`FailurePolicies`，以及 `Validate` 裡 `review.jittest` 的兩項檢查。
+- `internal/settings`：`Review.Written`（讀、寫、合併），`ConfigDefaults.Written`（預設的做法與打回次數、打回的上限、有哪些做法，給頁面用）。寫回時 `enabled` 用和其他開關一樣的做法：關掉就把鍵拿掉。
 - `web/src/pages/settings`：`ConfigForm.tsx` 的 `WrittenTestsFields`（那一段）；`model.ts` 的 `rolesOn`（哪個角色用哪個工具，測試者開著才算）、`sameAsImplementer`（和執行者同一個模型的提醒，審查者一直看、測試者開著才看）、`POLICIES`、`configProblems` 裡的兩個上限。
+
+**使用者改掉的一項（2026-12-05）：測試檔的數量不設上限，預設也不限。**
+- 他看到「測試檔最多 20」時說：「什麼叫測試檔最多 20？要寫就要測到位，測試又不是隨便敷衍了事。」
+- 改成這樣：
+  - `review.jittest.max_tests` 沒寫（或寫 0）就是不限。原本的預設是 5 個檔；上限 20 是這個 PR 動工時我加的，一起拿掉。
+  - 想限制的專案照樣可以寫一個數字，多大都可以。設定頁那一格空著就是不限。
+  - 給測試者的指示（`internal/engine/tester_instructions.md`）從「最多 N 個新測試檔」改成「把這次改動新增或改到的行為全部測到：工單要的每個行為、每個邊界，都要有測試檢查到（它寫的，或這次改動自己已經有、而且測得好的）；需要幾個檔、每個檔幾個測試，就寫幾個」。專案有設數字時，另外告訴它「最多 N 個檔，最要緊的先寫」。
+  - 用量由原本就有的東西管：測試者一次最多跑多久（`agents.tester.minutes`）、最多花多少（`agents.tester.usd`）、每張工單的預算（`engine.budget`）。
+  - `AWKIT_ENGINE=principal` 那條路是呼叫一次模型、要給它一個數字：設定檔沒寫時照舊是 5（`jittest.TestsToGenerate`）。
+- **行為變化**：已經合併的 3.3f 預設最多 5 個檔，這之後預設不限。改動大的工單，測試者會寫得比較多、跑得比較久。
 
 **和動工前的設計不同的地方：**
 - 「另寫的測試失敗時」選回預設（交給審查者判斷）時，不把 `failure_policy: warn` 寫進設定檔，而是把鍵拿掉：瀏覽器檢查時看到關掉並選回預設之後檔案裡還留著這一行。

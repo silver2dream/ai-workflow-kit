@@ -33,7 +33,8 @@ import (
 type WrittenTests struct {
 	// Enabled turns them on (review.jittest.enabled).
 	Enabled bool
-	// Max is how many test files the tester may write.
+	// Max is how many test files the tester may write; 0 is no limit: it
+	// writes what the change needs.
 	Max int
 	// Redos is how often, for one version of a pull request, the reviewer
 	// may send the tests back to the tester.
@@ -327,7 +328,7 @@ func (s *ReviewStep) testerInstructionsFor(lane Lane, rc *reviewer.ReviewContext
 	text := strings.NewReplacer(
 		"{{pr}}", strconv.Itoa(lane.PR),
 		"{{issue}}", strconv.Itoa(lane.Issue),
-		"{{max}}", strconv.Itoa(s.Written.Max),
+		"{{how_many}}", howMany(s.Written.Max),
 		"{{framework}}", framework,
 		"{{rules}}", rules,
 		"{{example}}", example,
@@ -339,6 +340,16 @@ func (s *ReviewStep) testerInstructionsFor(lane Lane, rc *reviewer.ReviewContext
 		text += "\n\n## The reviewer sent your tests back\n\nYou wrote tests of this version before, and the reviewer sent them back: its reason, and what came of those tests, are given below. Write the tests again with that in mind. The files you wrote before are gone."
 	}
 	return text
+}
+
+// howMany is what the tester is told of how much to write: what it takes to
+// test the change through, within the number of files the project sets when
+// it sets one.
+func howMany(max int) string {
+	if max > 0 {
+		return fmt.Sprintf("The project takes %d test files at most: write as many tests in them as that takes, the ones that matter most first.", max)
+	}
+	return "Write as many files, and as many tests in each, as that takes."
 }
 
 // writtenAccount is what a person, the reviewer or the tester is told of

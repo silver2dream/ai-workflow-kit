@@ -411,7 +411,10 @@ type SecondaryReviewer struct {
 // JiTTest configures the tests that are generated from a pull request's diff
 // at review time, run once and thrown away.
 type JiTTest struct {
-	Enabled        *bool  `yaml:"enabled"`
+	Enabled *bool `yaml:"enabled"`
+	// MaxTests is the most test files the tester may write of one change;
+	// 0, and no value, is no limit: it writes what the change needs, and its
+	// time, its spend and the ticket's budget bound it.
 	MaxTests       int    `yaml:"max_tests"`
 	TimeoutSeconds int    `yaml:"timeout_seconds"`
 	FailurePolicy  string `yaml:"failure_policy"`
@@ -421,13 +424,10 @@ type JiTTest struct {
 	MaxRedo *int `yaml:"max_redo"`
 }
 
-// The most a project may ask of the tests written of a change: each file,
-// and each time they are sent back to the tester, is an agent's time and
-// spend.
-const (
-	MaxWrittenTests = 20
-	MaxRedos        = 5
-)
+// MaxRedos is the most a project may let the reviewer send one version's
+// written tests back to the tester: each time is one more run of the tester
+// and of the reviewer.
+const MaxRedos = 5
 
 // FailurePolicies are what a written test that failed does: warn leaves it
 // to the reviewer, block sends the change back to the implementer.
@@ -704,7 +704,9 @@ func (c *Config) applyDefaults() {
 	if c.Review.MergeStrategy == "" {
 		c.Review.MergeStrategy = "squash"
 	}
-	positive(&c.Review.JiTTest.MaxTests, 5)
+	// No number of test files is no limit; one below 0 makes no sense, and
+	// is none either.
+	c.Review.JiTTest.MaxTests = max(c.Review.JiTTest.MaxTests, 0)
 	positive(&c.Review.JiTTest.TimeoutSeconds, 120)
 	if c.Review.JiTTest.FailurePolicy == "" {
 		c.Review.JiTTest.FailurePolicy = "warn"

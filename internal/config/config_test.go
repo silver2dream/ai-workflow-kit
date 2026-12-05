@@ -44,7 +44,7 @@ func TestLoad_Defaults(t *testing.T) {
 		GitHub:     GitHub{Labels: DefaultLabels()},
 		Rules:      Rules{Kit: []string{"git-workflow"}},
 		Agents:     Agents{Builtin: []string{"pr-reviewer", "conflict-resolver"}},
-		Review:     Review{ScoreThreshold: 7, MergeStrategy: "squash", JiTTest: JiTTest{MaxTests: 5, TimeoutSeconds: 120, FailurePolicy: "warn", Model: "sonnet"}},
+		Review:     Review{ScoreThreshold: 7, MergeStrategy: "squash", JiTTest: JiTTest{TimeoutSeconds: 120, FailurePolicy: "warn", Model: "sonnet"}},
 		Escalation: Escalation{MaxReviewAttempts: 3, RetryCount: 2, RetryDelaySeconds: 5},
 		Timeouts:   Timeouts{GitSeconds: 120, GHSeconds: 60, CodexMinutes: 30, VerifyMinutes: 10, GHRetryCount: 3, GHRetryBaseDelay: 2},
 		Worker:     Worker{Backend: "codex", ClaudeCode: ClaudeCode{Model: "sonnet", MaxTurns: 50}},
@@ -484,8 +484,6 @@ func TestValidate(t *testing.T) {
 			"engine.anomalies.spike: invalid value: 0.5 (expected: 0 (off), or 1 or more)"},
 		{"a policy of the written tests that is none", func(c *Config) { c.Review.JiTTest.FailurePolicy = "Block" },
 			"review.jittest.failure_policy: invalid value: Block (expected: warn or block)"},
-		{"more written tests than may be asked for", func(c *Config) { c.Review.JiTTest.MaxTests = 21 },
-			"review.jittest.max_tests: invalid value: 21 (expected: 1 to 20)"},
 		{"written tests sent back less than never", func(c *Config) { n := -1; c.Review.JiTTest.MaxRedo = &n },
 			"review.jittest.max_redo: invalid value: -1 (expected: 0 (never sent back) to 5)"},
 		{"written tests sent back too often", func(c *Config) { n := 6; c.Review.JiTTest.MaxRedo = &n },
@@ -592,11 +590,12 @@ func TestValidate(t *testing.T) {
 			t.Errorf("repo type %q: %v", kind, errs)
 		}
 	}
-	// The written tests at their limits, and with each policy.
+	// The written tests with the redos at their limits, and with each
+	// policy. The number of test files has no limit.
 	for _, policy := range []string{"warn", "block"} {
 		for _, redo := range []int{0, 5} {
 			cfg := valid()
-			cfg.Review.JiTTest = JiTTest{MaxTests: 20, FailurePolicy: policy, MaxRedo: &redo}
+			cfg.Review.JiTTest = JiTTest{MaxTests: 500, FailurePolicy: policy, MaxRedo: &redo}
 			if errs := cfg.Validate(); len(errs) != 0 {
 				t.Errorf("written tests with %s, %d redos: %v", policy, redo, errs)
 			}
@@ -639,5 +638,26 @@ func TestBudget_JSON(t *testing.T) {
 	data, err := json.Marshal(Budget{RunUSD: 1, RunMinutes: 30, LaneUSD: 0.5, LaneMinutes: 1})
 	if err != nil || string(data) != `{"run_usd":1,"run_minutes":30,"lane_usd":0.5,"lane_minutes":1}` {
 		t.Errorf("%s, %v", data, err)
+	}
+}
+
+// The number of test files the tester may write is the file's; none, 0 and
+// a number below 0 are no limit.
+func TestLoad_TheNumberOfWrittenTests(t *testing.T) {
+	for said, want := range map[string]int{"": 0, "max_tests: 0": 0, "max_tests: -3": 0, "max_tests: 1": 1, "max_tests: 40": 40} {
+		cfg, err := Load(writeConfig(t, "review: {jittest: {"+said+"}}\n"))
+		if err != nil {
+			t.Fatalf("%q: %v", said, err)
+		}
+		if got := cfg.Review.JiTTest.MaxTests; got != want {
+			t.Errorf("%q: at most %d test files, want %d", said, got, want)
+		}
+		if errs := cfg.Validate(); len(errs) != 0 {
+			for _, e := range errs {
+				if strings.Contains(e.Field, "jittest") {
+					t.Errorf("%q: %v", said, e)
+				}
+			}
+		}
 	}
 }

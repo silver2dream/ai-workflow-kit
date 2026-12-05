@@ -182,14 +182,14 @@ func (c *Config) Validate() []ValidationError {
 		errors = append(errors, ValidationError{Field: "engine.anomalies.spike", Message: fmt.Sprintf("invalid value: %v", spike), Expected: "0 (off), or 1 or more"})
 	}
 	// The tests written of a change (review.jittest). A policy that is
-	// neither would be taken for warn, unnoticed; and every file, and every
-	// time the tests are sent back, is an agent's time and spend.
+	// neither would be taken for warn, unnoticed; and every time the tests
+	// are sent back is one more run of the tester and of the reviewer. How
+	// many test files are written has no limit here: tests are written to
+	// test a change through, and the tester's time and the ticket's budget
+	// are what bound them.
 	written := c.Review.JiTTest
 	if written.FailurePolicy != "" && !oneOf(written.FailurePolicy, FailurePolicies) {
 		errors = append(errors, ValidationError{Field: "review.jittest.failure_policy", Message: fmt.Sprintf("invalid value: %s", written.FailurePolicy), Expected: "warn or block"})
-	}
-	if written.MaxTests > MaxWrittenTests {
-		errors = append(errors, ValidationError{Field: "review.jittest.max_tests", Message: fmt.Sprintf("invalid value: %d", written.MaxTests), Expected: fmt.Sprintf("1 to %d", MaxWrittenTests)})
 	}
 	if written.MaxRedo != nil && (*written.MaxRedo < 0 || *written.MaxRedo > MaxRedos) {
 		errors = append(errors, ValidationError{Field: "review.jittest.max_redo", Message: fmt.Sprintf("invalid value: %d", *written.MaxRedo), Expected: fmt.Sprintf("0 (never sent back) to %d", MaxRedos)})

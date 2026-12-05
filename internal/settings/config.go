@@ -127,7 +127,8 @@ type Review struct {
 // WrittenTests are the tests another agent, the tester, writes of a change
 // before its review: whether they are written, how many files at most, what
 // one that failed does, and how often the reviewer may send them back to
-// the tester. nil and "" are the defaults; 0 redos is none.
+// the tester. nil and "" are the defaults: no number of files is no limit;
+// 0 redos is none.
 type WrittenTests struct {
 	Enabled       bool   `json:"enabled"`
 	MaxTests      *int   `json:"max_tests"`
@@ -173,12 +174,11 @@ type ConfigDefaults struct {
 }
 
 // WrittenDefaults are what the tests written of a change get when the file
-// sets none, the most it may set, and the policies there are.
+// sets none, the most redos it may set, and the policies there are. The
+// number of test files has no default and no limit: none set is none.
 type WrittenDefaults struct {
-	MaxTests      int      `json:"max_tests"`
 	FailurePolicy string   `json:"failure_policy"`
 	MaxRedo       int      `json:"max_redo"`
-	MaxTestsLimit int      `json:"max_tests_limit"`
 	MaxRedoLimit  int      `json:"max_redo_limit"`
 	Policies      []string `json:"policies"`
 }
@@ -219,8 +219,8 @@ func DefaultsOfConfig() ConfigDefaults {
 		Efforts:         claudecli.Efforts,
 		Agents:          agentLimits(defaults),
 		Written: WrittenDefaults{
-			MaxTests: defaults.Review.JiTTest.MaxTests, FailurePolicy: defaults.Review.JiTTest.FailurePolicy, MaxRedo: defaults.Review.JiTTest.Redos(),
-			MaxTestsLimit: config.MaxWrittenTests, MaxRedoLimit: config.MaxRedos, Policies: config.FailurePolicies,
+			FailurePolicy: defaults.Review.JiTTest.FailurePolicy, MaxRedo: defaults.Review.JiTTest.Redos(),
+			MaxRedoLimit: config.MaxRedos, Policies: config.FailurePolicies,
 		},
 	}
 }

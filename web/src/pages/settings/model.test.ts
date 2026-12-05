@@ -53,7 +53,7 @@ const defaults: Defaults["config"] = {
     max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60 },
     codex_efforts: ["minimal", "low", "medium", "high", "xhigh"],
   },
-  jittest: { max_tests: 5, failure_policy: "warn", max_redo: 1, max_tests_limit: 20, max_redo_limit: 5, policies: ["warn", "block"] },
+  jittest: { failure_policy: "warn", max_redo: 1, max_redo_limit: 5, policies: ["warn", "block"] },
 };
 
 interface Shown {
@@ -327,19 +327,23 @@ describe("the written tests", () => {
     expect(written(on())).toBe(true);
   });
 
-  it("are held to their limits, on or off: empty is the default, and no redo is 0", () => {
-    expect(configProblems(on({ max_tests: 20, max_redo: 5 }), defaults).count).toBe(0);
-    expect(configProblems(on({ max_tests: 1, max_redo: 0 }), defaults).count).toBe(0);
+  it("take any number of test files, one or more, and none for no limit", () => {
     expect(configProblems(on(), defaults).count).toBe(0);
-    expect(configProblems(on({ max_tests: 21, max_redo: 6 }), defaults).fields).toEqual({
-      "jittest.max_tests": "是 1 到 20 個；用預設就空著。",
-      "jittest.max_redo": "是 0 到 5 次；0 是不打回，用預設就空著。",
-    });
-    expect(configProblems(on({ max_tests: 0, max_redo: -1 }), defaults).count).toBe(2);
+    expect(configProblems(on({ max_tests: 1 }), defaults).count).toBe(0);
+    expect(configProblems(on({ max_tests: 500 }), defaults).count).toBe(0);
+    expect(configProblems(on({ max_tests: 0 }), defaults).fields).toEqual({ "jittest.max_tests": "至少是 1；不限就空著。" });
+    expect(configProblems(on({ max_tests: -2 }), defaults).fields["jittest.max_tests"]).toBeDefined();
+  });
+
+  it("hold the redos to their limit, on or off: empty is the default, and no redo is 0", () => {
+    expect(configProblems(on({ max_redo: 5 }), defaults).count).toBe(0);
+    expect(configProblems(on({ max_redo: 0 }), defaults).count).toBe(0);
+    expect(configProblems(on({ max_redo: 6 }), defaults).fields).toEqual({ "jittest.max_redo": "是 0 到 5 次；0 是不打回，用預設就空著。" });
+    expect(configProblems(on({ max_redo: -1 }), defaults).count).toBe(1);
     // Off, a value out of range still keeps the save: the server refuses the file either way.
     const off = config();
-    off.review.jittest.max_tests = 99;
-    expect(configProblems(off, defaults).fields["jittest.max_tests"]).toBeDefined();
+    off.review.jittest.max_redo = 99;
+    expect(configProblems(off, defaults).fields["jittest.max_redo"]).toBeDefined();
   });
 
   it("have a word for each policy the server gives", () => {

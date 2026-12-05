@@ -245,11 +245,11 @@ export function configProblems(config: Config, d?: Defaults["config"]): { fields
   for (const [backend, limit] of Object.entries(config.engine?.max_per_backend ?? {})) {
     if (limit < 1) fields[`engine.${backend}`] = "至少是 1；不限就空著。";
   }
-  // The written tests: held to their limits whether they are on or not, as the server holds them.
+  // The written tests: held to what the server holds them to, whether they are on or not. The number of test files has
+  // no limit; a number that is set is one file or more.
   const tests = config.review.jittest;
   const limits = d?.jittest;
-  if (tests?.max_tests !== null && tests?.max_tests !== undefined && (tests.max_tests < 1 || (limits && tests.max_tests > limits.max_tests_limit)))
-    fields["jittest.max_tests"] = `是 1 到 ${limits?.max_tests_limit ?? "上限"} 個；用預設就空著。`;
+  if (tests?.max_tests !== null && tests?.max_tests !== undefined && tests.max_tests < 1) fields["jittest.max_tests"] = "至少是 1；不限就空著。";
   if (tests?.max_redo !== null && tests?.max_redo !== undefined && (tests.max_redo < 0 || (limits && tests.max_redo > limits.max_redo_limit)))
     fields["jittest.max_redo"] = `是 0 到 ${limits?.max_redo_limit ?? "上限"} 次；0 是不打回，用預設就空著。`;
   const lines = config.high_risk?.paths ?? [];
