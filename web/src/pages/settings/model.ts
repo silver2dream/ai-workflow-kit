@@ -85,7 +85,8 @@ export const FOLLOWING_ROLES: AgentRoleName[] = ["reviewer", "resolver"];
 
 /**
  * SET_ROLES are the roles the page sets beside the implementer: the ones that follow it, and the tester, which writes
- * the tests of a change where the project has them written (review.jittest) and has defaults of its own.
+ * the tests of a change where the project has them written (review.jittest), has defaults of its own, and is set with
+ * the written tests.
  */
 export const SET_ROLES: AgentRoleName[] = [...FOLLOWING_ROLES, "tester"];
 
@@ -186,6 +187,40 @@ export function riskPaths(lines: string[]): string[] {
   return out;
 }
 
+/** POLICIES are what a written test that failed does, in the page's words. */
+export const POLICIES: Record<string, { label: string; sub: string }> = {
+  warn: { label: "交給審查者判斷", sub: "失敗的測試寫進審查留言，由審查者判斷要不要因此要求修改。" },
+  block: { label: "退回給執行者修改", sub: "有測試失敗、而且審查者沒有說那個測試本身寫錯，就退回給執行者，附上失敗的測試。" },
+};
+
+/** written says whether the project has tests written of each change before its review. */
+export const written = (config: Config) => config.review.jittest?.enabled === true;
+
+/**
+ * rolesOn says which role runs on which backend, as the form has it: what the limit of a backend counts. The tester is
+ * one of them only where tests are written.
+ */
+export function rolesOn(config: Config, d: Defaults["config"]): [string, string][] {
+  const on: [string, string][] = [
+    ["執行者", implementerOf(config.agents.implementer, d).backend],
+    ["審查者", agentProfile("reviewer", config.agents.reviewer, config.agents.implementer, d).backend],
+    ["解衝突者", agentProfile("resolver", config.agents.resolver, config.agents.implementer, d).backend],
+  ];
+  if (written(config)) on.push(["測試者", agentProfile("tester", config.agents.tester, config.agents.implementer, d).backend]);
+  return on;
+}
+
+/**
+ * sameAsImplementer says whether a role that checks the implementer's work runs on the implementer's own model: its
+ * check is less independent then. The reviewer always checks it; the tester where tests are written.
+ */
+export function sameAsImplementer(role: AgentRoleName, config: Config, d: Defaults["config"]): boolean {
+  if (role !== "reviewer" && !(role === "tester" && written(config))) return false;
+  const runs = agentProfile(role, config.agents[role], config.agents.implementer, d);
+  const implementer = implementerOf(config.agents.implementer, d);
+  return runs.backend === implementer.backend && runs.model !== "" && runs.model === implementer.model;
+}
+
 /** What is wrong with the configuration, for the page, by field. */
 export function configProblems(config: Config, d?: Defaults["config"]): { fields: Record<string, string>; count: number } {
   const fields: Record<string, string> = {};
@@ -210,6 +245,13 @@ export function configProblems(config: Config, d?: Defaults["config"]): { fields
   for (const [backend, limit] of Object.entries(config.engine?.max_per_backend ?? {})) {
     if (limit < 1) fields[`engine.${backend}`] = "至少是 1；不限就空著。";
   }
+  // The written tests: held to what the server holds them to, whether they are on or not. The number of test files has
+  // no limit; a number that is set is one file or more.
+  const tests = config.review.jittest;
+  const limits = d?.jittest;
+  if (tests?.max_tests !== null && tests?.max_tests !== undefined && tests.max_tests < 1) fields["jittest.max_tests"] = "至少是 1；不限就空著。";
+  if (tests?.max_redo !== null && tests?.max_redo !== undefined && (tests.max_redo < 0 || (limits && tests.max_redo > limits.max_redo_limit)))
+    fields["jittest.max_redo"] = `是 0 到 ${limits?.max_redo_limit ?? "上限"} 次；0 是不打回，用預設就空著。`;
   const lines = config.high_risk?.paths ?? [];
   for (let i = 0; i < lines.length; i++) {
     const problem = lines[i].trim() === "" ? "" : globProblem(lines[i].trim());

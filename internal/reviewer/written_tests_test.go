@@ -55,7 +55,7 @@ func judged() *jittest.Result {
 func TestSubmitReview_AWrittenTestThatFailed(t *testing.T) {
 	pub := &recordingPublisher{}
 	res, err := SubmitReview(context.Background(), writtenCase(t, "block", pub, judged()))
-	if err != nil || res.Result != "changes_requested" || res.Next != NextRework || res.Reason != "1 of the 2 tests written from the change failed" {
+	if err != nil || res.Result != "changes_requested" || res.Next != NextRework || res.Reason != "1 of the 2 test files written from the change failed" {
 		t.Fatalf("result: %+v, %v\ncalls:\n%s", res, err, joined(pub))
 	}
 	want := []string{"comment-pr 30", "request-changes 30 9", "labels 12 +ai-task -pr-ready", "comment-issue 12 ## AWK Review 不通過：另寫的測試失敗"}
@@ -137,5 +137,59 @@ func TestSubmitReview_ThePrincipalsGeneratedTests(t *testing.T) {
 	res, err := SubmitReview(context.Background(), opts)
 	if err != nil || ran != 1 || res.Result != "review_blocked" || res.Next != NextReviewRetry {
 		t.Fatalf("result: %+v, %v, generated %d times\ncalls:\n%s", res, err, ran, joined(pub))
+	}
+}
+
+// A test that failed with the written tests in the worktree, and that is in
+// no file the engine can tell, sends the change back under the block policy
+// as a file's failure does: the implementer is given it, and the files that
+// were written.
+func TestSubmitReview_AFailureInNoWrittenFile(t *testing.T) {
+	loose := func() *jittest.Result {
+		return jittest.Judge([]jittest.GeneratedTest{
+			{Filename: "love_jittest_test.go", Names: []string{"TestLove"}, Content: "package main\n\nfunc TestLove(t *testing.T) { score = 0 }\n"},
+		}, jittest.TestRun{
+			Output: "--- PASS: TestLove\n--- FAIL: TestScore (0.00s)\n    score_test.go:5: got 0-0\n",
+			Passed: map[string]bool{"TestLove": true}, Failed: map[string]bool{"TestScore": true},
+			Before: &jittest.TestRun{Passed: map[string]bool{"TestScore": true}, Failed: map[string]bool{}},
+		})
+	}
+	if r := loose(); r.Failed != 0 || r.Unplaced != 1 || r.Passed != 1 {
+		t.Fatalf("the written tests: %+v", r)
+	}
+	pub := &recordingPublisher{}
+	res, err := SubmitReview(context.Background(), writtenCase(t, "block", pub, loose()))
+	if err != nil || res.Result != "changes_requested" || res.Next != NextRework ||
+		res.Reason != "0 of the 1 test files written from the change failed, and 1 test(s) failed with them in the worktree that are in no file the engine can tell" {
+		t.Fatalf("result: %+v, %v\ncalls:\n%s", res, err, joined(pub))
+	}
+	if len(pub.bodies) != 2 {
+		t.Fatalf("%d comments", len(pub.bodies))
+	}
+	if review := pub.bodies[0]; !strings.Contains(review, "Generated: 1 | Passed: 1 | Failed: 0 | Skipped: 0 | Failed, in no file: 1") {
+		t.Errorf("the review's comment:\n%s", review)
+	}
+	for _, said := range []string{
+		"<code>TestScore (in no written file the engine can tell)</code>: failed: TestScore (a test the project already had: it passed before the written tests were in the worktree)",
+		"score_test.go:5: got 0-0",
+		"The other files that were written, and were in the worktree when the tests ran:",
+		"func TestLove(t *testing.T) { score = 0 }",
+	} {
+		if !strings.Contains(pub.bodies[1], said) {
+			t.Errorf("what the implementer is told lacks %q:\n%s", said, pub.bodies[1])
+		}
+	}
+
+	// Under the warn policy it is said, and the review's verdict stands;
+	// left out by the reviewer under block, it sends nothing back.
+	pub = &recordingPublisher{}
+	if res, err := SubmitReview(context.Background(), writtenCase(t, "warn", pub, loose())); err != nil || res.Result != "merged" || !strings.Contains(pub.bodies[0], "Failed, in no file: 1") {
+		t.Errorf("under warn: %+v, %v", res, err)
+	}
+	leftOut := loose()
+	leftOut.Discount([]string{"TestScore"}, "the written test sets a variable the project's own test reads")
+	pub = &recordingPublisher{}
+	if res, err := SubmitReview(context.Background(), writtenCase(t, "block", pub, leftOut)); err != nil || res.Result != "merged" || strings.Contains(joined(pub), "request-changes") {
+		t.Errorf("left out by the reviewer: %+v, %v\ncalls:\n%s", res, err, joined(pub))
 	}
 }

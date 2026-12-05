@@ -2,6 +2,7 @@ package jittest
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
@@ -130,5 +131,34 @@ func TestJiTTestConfig_Defaults(t *testing.T) {
 	}
 	if cfg.FailurePolicy != "" {
 		t.Errorf("FailurePolicy should be empty before defaults, got %s", cfg.FailurePolicy)
+	}
+}
+
+// The Principal's one call of a model is asked for the number of tests the
+// file sets, and for five where it sets none: the engine's tester is the one
+// that is given no number.
+func TestRun_TheNumberTheModelIsAskedFor(t *testing.T) {
+	origClaude, origExec, origGetDiff := claudeRunner, executeTests, getDiffFunc
+	defer func() { claudeRunner, executeTests, getDiffFunc = origClaude, origExec, origGetDiff }()
+	var asked []string
+	claudeRunner = func(ctx context.Context, prompt, model, workDir string) (string, error) {
+		asked = append(asked, prompt)
+		return "```go filename: pkg/foo_jittest_test.go\npackage pkg\nfunc TestFoo(t *testing.T) {}\n```\n", nil
+	}
+	executeTests = func(ctx context.Context, workDir, testCommand string, testFiles []string) testExecOutcome {
+		return testExecOutcome{exitCode: 0}
+	}
+	getDiffFunc = func(ctx context.Context, workDir, base, head string) (string, error) {
+		return "+++ b/pkg/foo.go\n+func Foo() {}", nil
+	}
+	for max, want := range map[int]string{0: "Generate at most 5 test functions.", 3: "Generate at most 3 test functions."} {
+		asked = nil
+		cfg := analyzer.JiTTestConfig{Enabled: boolPtr(true), MaxTests: max, TimeoutSeconds: 60, FailurePolicy: "warn", Model: "test"}
+		if _, err := Run(context.Background(), Input{WorkDir: t.TempDir(), BaseBranch: "main", HeadBranch: "HEAD", Language: "go", TestCommand: "echo ok"}, cfg); err != nil {
+			t.Fatalf("max_tests %d: %v", max, err)
+		}
+		if len(asked) != 1 || !strings.Contains(asked[0], want) {
+			t.Errorf("max_tests %d: the model was not asked %q:\n%v", max, want, asked)
+		}
 	}
 }

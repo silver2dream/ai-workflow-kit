@@ -1,8 +1,8 @@
 import { GitBranch, TriangleAlert } from "lucide-react";
 import { Panel, PanelHead, Tag } from "@/components/bits";
-import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults } from "@/lib/settings";
+import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults, WrittenTests } from "@/lib/settings";
 import { DecimalField, EffortSelect, Field, ModelSelect, MoneyField, NumberField, SelectField, TextField } from "./fields";
-import { agentDefaults, agentProfile, BACKENDS, effortLabel, implementerOf, modelLabel, SET_ROLES, STRATEGIES, withLimit } from "./model";
+import { agentDefaults, agentProfile, BACKENDS, effortLabel, FOLLOWING_ROLES, modelLabel, POLICIES, rolesOn, sameAsImplementer, STRATEGIES, withLimit, written } from "./model";
 
 /** EXAMPLES are the commands a repo of a language is usually built and tested with, shown as examples in its empty fields. */
 const EXAMPLES: Record<string, { setup: string; build: string; test: string }> = {
@@ -22,7 +22,7 @@ const AGENT_WORDS: Record<AgentRoleName, { title: string; sub: string }> = {
   implementer: { title: "執行者", sub: "照工單寫程式、跑檢查；寫好之後 engine 檢查改動、開 PR。" },
   reviewer: { title: "審查者", sub: "讀 PR 的改動和測試結果，打分數、寫意見。它只能讀，不能改檔或跑指令。" },
   resolver: { title: "解衝突者", sub: "PR 和整合分支衝突時，只改衝突的檔案；engine 檢查過才推上去。" },
-  tester: { title: "測試者", sub: "審查前替這次的改動另寫一批測試，當第二道檢查。設定檔的 review.jittest.enabled 打開才會出場。" },
+  tester: { title: "測試者", sub: "寫這批測試的 AI。它能讀、能寫、能跑指令，但只能新增測試檔；改了別的檔，它的測試就一個都不算。" },
 };
 
 interface AgentProps {
@@ -94,8 +94,7 @@ function AgentFields({ role, config, onChange, defaults, problems }: AgentProps)
   const fallback = agentDefaults(role, config.agents.implementer, defaults);
   const runs = agentProfile(role, set, config.agents.implementer, defaults);
   const tool = BACKENDS[runs.backend]?.label ?? runs.backend;
-  const implementer = implementerOf(config.agents.implementer, defaults);
-  const sameModel = role === "reviewer" && runs.backend === implementer.backend && runs.model !== "" && runs.model === implementer.model;
+  const sameModel = sameAsImplementer(role, config, defaults);
   const words = AGENT_WORDS[role];
   return (
     <div className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-background p-4" data-agent={role}>
@@ -117,7 +116,9 @@ function AgentFields({ role, config, onChange, defaults, problems }: AgentProps)
       {sameModel && (
         <p className="flex gap-1.5 text-[13px] leading-snug text-caution-ink">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          審查者和執行者是同一個模型（{tool} 的 {modelLabel(runs.model)}），審查比較不獨立。換一個模型，審查比較看得出執行者的盲點。
+          {role === "tester"
+            ? `測試者和執行者是同一個模型（${tool} 的 ${modelLabel(runs.model)}），這道檢查比較不獨立。換一個模型，比較測得出執行者沒想到的地方。`
+            : `審查者和執行者是同一個模型（${tool} 的 ${modelLabel(runs.model)}），審查比較不獨立。換一個模型，審查比較看得出執行者的盲點。`}
         </p>
       )}
     </div>
@@ -139,13 +140,7 @@ function EngineFields({
   const engine = config.engine ?? { max_parallel: null, max_per_backend: {} };
   const set = (change: Partial<Config["engine"]>) => onChange({ ...config, engine: { ...engine, ...change } });
   // Which role runs on which backend, as the settings above have it now.
-  const runsOn: [string, string][] = [
-    ["執行者", implementerOf(config.agents.implementer, defaults).backend],
-    ["審查者", agentProfile("reviewer", config.agents.reviewer, config.agents.implementer, defaults).backend],
-    ["解衝突者", agentProfile("resolver", config.agents.resolver, config.agents.implementer, defaults).backend],
-    // The tester runs in the review's step, where the project has tests written; the page does not know whether it has.
-    ["測試者（另寫測試打開時）", agentProfile("tester", config.agents.tester, config.agents.implementer, defaults).backend],
-  ];
+  const runsOn = rolesOn(config, defaults);
   return (
     <div className="grid gap-4 px-5 pb-5">
       <NumberField
@@ -298,6 +293,81 @@ const BUILT_IN_RISKS = [
   "路徑裡有認證、授權或加密的字（auth、login、password、secret、crypto、jwt、permission…）",
   "一次刪掉太多檔案（下面設定幾個）",
 ];
+
+/**
+ * WrittenTestsFields edit the tests another agent writes of a change before its review: whether they are written, how
+ * many, what one that failed does, how often the reviewer may send them back, and who the tester is. The settings can
+ * be read and changed while the tests are off, which a line says: a value out of range is seen, and can be put right.
+ */
+function WrittenTestsFields({
+  config,
+  onChange,
+  defaults,
+  problems,
+}: {
+  config: Config;
+  onChange: (config: Config) => void;
+  defaults: Defaults["config"];
+  problems: Record<string, string>;
+}) {
+  const tests = config.review.jittest;
+  const set = (change: Partial<WrittenTests>) => onChange({ ...config, review: { ...config.review, jittest: { ...tests, ...change } } });
+  const d = defaults.jittest;
+  const policy = tests.failure_policy || d.failure_policy;
+  return (
+    <div className="grid gap-4 px-5 pb-5">
+      <label className="flex cursor-pointer gap-3 rounded-lg border border-border p-3 has-[:checked]:border-foreground/70 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50">
+        <input
+          type="checkbox"
+          checked={tests.enabled}
+          onChange={(e) => set({ enabled: e.target.checked })}
+          className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--foreground)]"
+        />
+        <span className="min-w-0">
+          <span className="block text-[15px] font-bold">打開另寫測試</span>
+          <span className="block text-[13px] text-muted-foreground">每張工單的每個版本會多跑一次測試者，把那次的改動測到位；多花它的時間與費用，算在那張工單的預算裡。</span>
+        </span>
+      </label>
+      {!written(config) && (
+        <p className="text-[13px] text-muted-foreground" data-written="off">
+          現在關著：下面的設定先留著，打開之後才用得到。
+        </p>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <NumberField
+          label="最多寫幾個測試檔"
+          hint="空著就是不限：測試者把這次的改動測到位，需要幾個檔就寫幾個，受的限制是下面它的時間與金額。填了數字，就最多寫這麼多檔。"
+          unit="個"
+          min={1}
+          empty="不限"
+          value={tests.max_tests}
+          error={problems["jittest.max_tests"]}
+          onChange={(max_tests) => set({ max_tests })}
+        />
+        <SelectField
+          label="另寫的測試失敗時"
+          hint={POLICIES[policy]?.sub}
+          value={policy}
+          options={d.policies.map((p) => ({ value: p, label: POLICIES[p]?.label ?? p }))}
+          // The default is not written down: picking it takes the key out of the file.
+          onChange={(failure_policy) => set({ failure_policy: failure_policy === d.failure_policy ? "" : failure_policy })}
+        />
+        <NumberField
+          label="審查者最多把測試打回幾次"
+          hint={`審查者認為測試本身寫錯時，可以請測試者重寫，每個版本最多這麼多次（上限 ${d.max_redo_limit}）。0 是不打回。`}
+          unit="次"
+          min={0}
+          max={d.max_redo_limit}
+          value={tests.max_redo}
+          fallback={d.max_redo}
+          error={problems["jittest.max_redo"]}
+          onChange={(max_redo) => set({ max_redo })}
+        />
+      </div>
+      <AgentFields role="tester" config={config} onChange={onChange} defaults={defaults} problems={problems} />
+    </div>
+  );
+}
 
 /** HighRiskFields edit what the project adds to the built-in high-risk rules: paths, a line each, and the number of deleted files. */
 function HighRiskFields({
@@ -463,12 +533,20 @@ export function ConfigForm({
       </Panel>
 
       <Panel data-settings="agents">
-        <PanelHead title="審查、解衝突與另寫測試" sub="engine 用它們審 PR、解 PR 和整合分支的衝突，以及在審查前另寫一批測試。空著就用預設；審查者與解衝突者的預設跟著上面的執行者。" />
+        <PanelHead title="審查與解衝突" sub="engine 用它們審 PR，以及解 PR 和整合分支的衝突。空著就用預設，預設跟著上面的執行者。" />
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-5 pb-5 xl:grid-cols-2">
-          {SET_ROLES.map((role) => (
+          {FOLLOWING_ROLES.map((role) => (
             <AgentFields key={role} role={role} config={config} onChange={onChange} defaults={d} problems={problems} />
           ))}
         </div>
+      </Panel>
+
+      <Panel data-settings="written-tests">
+        <PanelHead
+          title="另寫測試"
+          sub="審查前，讓另一個 AI（測試者）替這次的改動另寫幾個測試，engine 自己跑一次，結果交給審查者當第二道檢查。寫的測試不會進 PR。"
+        />
+        <WrittenTestsFields config={config} onChange={onChange} defaults={d} problems={problems} />
       </Panel>
 
       <Panel data-settings="engine">

@@ -347,7 +347,9 @@ func TestRealWrittenTestsInAContainer(t *testing.T) {
 		return data
 	}
 	answers := []json.RawMessage{
-		answer(map[string]string{"score_jittest_test.go": "TestScoreEdges", "order_jittest_test.go": "TestScoreOrder"}),
+		// The tester misnames the test that fails: the engine finds it all
+		// the same, by comparing its run with the one made before.
+		answer(map[string]string{"score_jittest_test.go": "TestScoreEdges", "order_jittest_test.go": "TestScoreOrdre"}),
 		answer(map[string]string{"score_jittest_test.go": "TestScoreEdges"}),
 	}
 	f.agents.answer = func(env agent.Envelope) agent.Result {
@@ -386,8 +388,11 @@ func TestRealWrittenTestsInAContainer(t *testing.T) {
 				t.Errorf("the test that holds: %+v", o)
 			}
 		case "order_jittest_test.go":
-			if o.State != jittest.StateFailed || !strings.Contains(o.Error, "TestScoreOrder") || !strings.Contains(o.Error, `Score(1, 2) = "1-2"`) {
+			if o.State != jittest.StateFailed || !strings.Contains(o.Error, "failed, and not named by the tester: TestScoreOrder") || !strings.Contains(o.Error, `Score(1, 2) = "1-2"`) {
 				t.Errorf("the test that fails, with what the container's run said of it: %+v", o)
+			}
+			if o.Note != "named by the tester, and not in the run: TestScoreOrdre" {
+				t.Errorf("the name the tester gave that the run does not have: %q", o.Note)
 			}
 		default:
 			t.Errorf("taken as a written test: %s", o.Test.Filename)

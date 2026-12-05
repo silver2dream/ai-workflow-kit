@@ -187,3 +187,38 @@ func TestMergeConfig_TheEngine(t *testing.T) {
 		t.Errorf("merged = %+v %v", merged.Engine, merged.Engine.MaxPerBackend)
 	}
 }
+
+// The written tests are merged key by key: what the person changed is
+// theirs, the rest is the branch's.
+func TestMergeConfig_TheWrittenTests(t *testing.T) {
+	base := func() *Config { return readConfig(t, configFile) }
+	was, mine, theirs := base(), base(), base()
+	mine.Review.Written.Enabled = true
+	mine.Review.Written.MaxRedo = intOf(0)
+	theirs.Review.Written.MaxTests = intOf(8)
+	theirs.Review.Written.FailurePolicy = "block"
+	merged, err := mergeConfig(was, mine, theirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := merged.Review.Written; !w.Enabled || w.MaxTests == nil || *w.MaxTests != 8 || w.FailurePolicy != "block" || w.MaxRedo == nil || *w.MaxRedo != 0 {
+		t.Errorf("merged = %+v", w)
+	}
+	// The other way: the branch turned them on, the person changed the rest.
+	was, mine, theirs = base(), base(), base()
+	theirs.Review.Written.Enabled = true
+	theirs.Review.Written.MaxRedo = intOf(3)
+	mine.Review.Written.MaxTests = intOf(2)
+	mine.Review.Written.FailurePolicy = "block"
+	if merged, err = mergeConfig(was, mine, theirs); err != nil {
+		t.Fatal(err)
+	}
+	if w := merged.Review.Written; !w.Enabled || *w.MaxTests != 2 || w.FailurePolicy != "block" || *w.MaxRedo != 3 {
+		t.Errorf("merged the other way = %+v", w)
+	}
+	// A person who turned them off, where the branch still has them on.
+	was.Review.Written.Enabled, theirs.Review.Written.Enabled, mine.Review.Written.Enabled = true, true, false
+	if merged, err = mergeConfig(was, mine, theirs); err != nil || merged.Review.Written.Enabled {
+		t.Errorf("turned off by the person = %+v, %v", merged.Review.Written, err)
+	}
+}

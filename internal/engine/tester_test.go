@@ -191,7 +191,8 @@ func TestReview_TheTesterWritesTests(t *testing.T) {
 	}
 	for _, want := range []string{
 		"You write tests of pull request #30, which implements ticket #12",
-		"Up to 2 new test files",
+		"New test files that test the behaviour this change adds or alters, all of it",
+		"The project takes 2 test files at most: write as many tests in them as that takes",
 		"`path/to/file_jittest_test.go`",
 		"`go test ./...`",
 		"the name after `func`",
@@ -750,27 +751,49 @@ func TestReview_TheSameVersionAgain(t *testing.T) {
 	}
 }
 
-// Five test files unless the project says how many.
-func TestReview_FiveTestsUnlessSaid(t *testing.T) {
-	f := newTesterFixture(t)
-	f.step.Written.Max = 0
-	files, names := map[string]string{}, []string{}
-	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
-		files[name+"_jittest_test.go"] = edgeTest
-		names = append(names, name+"_jittest_test.go")
+// The tester writes what the change needs: no number of files is set unless
+// the project sets one, and then that many are taken.
+func TestReview_AsManyTestsAsTheChangeNeeds(t *testing.T) {
+	six := func() *testerFixture {
+		f := newTesterFixture(t)
+		files, names := map[string]string{}, []string{}
+		for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+			files[name+"_jittest_test.go"] = edgeTest
+			names = append(names, name+"_jittest_test.go")
+		}
+		f.writes = []testerRun{{files: files, answer: wrote(names...)}}
+		return f
 	}
-	f.writes = []testerRun{{files: files, answer: wrote(names...)}}
+	f := six()
+	f.step.Written.Max = 0
 	if tr := f.review(); tr.To != Merged {
 		t.Fatalf("transition: %+v\n%s", tr, f.log.String())
 	}
-	if got := f.submitted[0].GeneratedTests; got == nil || got.Generated != 5 || got.Passed != 5 {
-		t.Fatalf("the written tests: %+v", got)
+	if got := f.submitted[0].GeneratedTests; got == nil || got.Generated != 6 || got.Passed != 6 {
+		t.Fatalf("the written tests of a project that sets no number: %+v", got)
 	}
-	if prompt := f.ofRole(agent.Tester)[0].Prompt; !strings.Contains(prompt, "Up to 5 new test files") {
+	prompt := f.ofRole(agent.Tester)[0].Prompt
+	if !strings.Contains(prompt, "Test it through.") || !strings.Contains(prompt, "Write as many files, and as many tests in each, as that takes.") || strings.Contains(prompt, "at most") {
+		t.Errorf("the tester is not told to write what the change needs:\n%s", prompt)
+	}
+	if strings.Contains(f.log.String(), "not taken") {
+		t.Errorf("a test was left out:\n%s", f.log.String())
+	}
+
+	// A project that sets a number has that many taken, and the tester told.
+	f = six()
+	f.step.Written.Max = 4
+	if tr := f.review(); tr.To != Merged {
+		t.Fatalf("transition: %+v\n%s", tr, f.log.String())
+	}
+	if got := f.submitted[0].GeneratedTests; got == nil || got.Generated != 4 {
+		t.Fatalf("the written tests of a project that sets four: %+v", got)
+	}
+	if prompt := f.ofRole(agent.Tester)[0].Prompt; !strings.Contains(prompt, "The project takes 4 test files at most") {
 		t.Errorf("the tester is not told how many:\n%s", prompt)
 	}
-	if !strings.Contains(f.log.String(), "f_jittest_test.go: more than the 5 that were asked for") {
-		t.Errorf("the sixth is not said to be left:\n%s", f.log.String())
+	if !strings.Contains(f.log.String(), "e_jittest_test.go: more than the 4 that were asked for") {
+		t.Errorf("the fifth is not said to be left:\n%s", f.log.String())
 	}
 }
 
@@ -798,5 +821,85 @@ func TestTesterInstructionsAndWrittenInputs(t *testing.T) {
 	}
 	if writtenInputs(nil) != nil {
 		t.Error("no written tests are something to give the reviewer")
+	}
+
+	// A failure that is in no written file is in what the reviewer reads,
+	// by its test's name, with the count of such failures.
+	loose := jittest.Judge([]jittest.GeneratedTest{{Filename: "score_jittest_test.go", Names: []string{"TestScoreEdges"}, Content: edgeTest}}, jittest.TestRun{
+		Output: "--- PASS: TestScoreEdges\n--- FAIL: TestSet (0.00s)\n", Passed: map[string]bool{"TestScoreEdges": true}, Failed: map[string]bool{"TestSet": true},
+		Before: &jittest.TestRun{Passed: map[string]bool{"TestSet": true}, Failed: map[string]bool{}},
+	})
+	account := writtenAccount(loose, 0)
+	for _, want := range []string{
+		"1 test file(s): 1 passed, 0 failed, 0 did not count; 1 more failure(s) with them in the worktree, in no file the engine can tell.",
+		"### `TestSet (in no written file the engine can tell)`: failed",
+		"a test the project already had: it passed before the written tests were in the worktree",
+	} {
+		if !strings.Contains(account, want) {
+			t.Errorf("the account has no %q:\n%s", want, account)
+		}
+	}
+	if strings.Contains(account, "Tests: TestSet") || strings.Contains(writtenAccount(r, 0), "more failure(s)") {
+		t.Errorf("the account of a failure in no file, and of none:\n%s", account)
+	}
+}
+
+// The engine judges the written tests itself: it compares its run with the
+// one made before the tester wrote. A test the tester wrote and did not name
+// counts when it fails, in the file whose text has it; what the tester says
+// of a file that the run does not bear out is noted, and decides nothing.
+func TestReview_ATestTheTesterDidNotName(t *testing.T) {
+	f := newTesterFixture(t)
+	// One file with two tests. The tester names a test that is not there,
+	// and leaves out the two that are; one of them fails in the engine's run.
+	const two = "package rally\n\nimport \"testing\"\n\nfunc Testscore(t *testing.T) {}\n\nfunc TestScoreAtDeuce(t *testing.T) {}\n"
+	answer, _ := json.Marshal(map[string]any{"summary": "the score", "tests": []map[string]any{
+		{"file": "score_jittest_test.go", "names": []string{"TestScoreOfASet"}, "checks": "the score", "suspects": ""},
+	}})
+	f.writes = []testerRun{{files: map[string]string{"score_jittest_test.go": two}, answer: string(answer)}}
+	f.fails = []string{"Testscore"}
+	f.reviews = []string{testsAccept}
+	if tr := f.review(); tr.To != Merged {
+		t.Fatalf("transition: %+v\n%s", tr, f.log.String())
+	}
+	got := f.submitted[0].GeneratedTests
+	if got == nil || got.Generated != 1 || got.Failed != 1 || got.Passed != 0 || got.Unplaced != 0 || !got.Failing() {
+		t.Fatalf("the written tests: %+v", got)
+	}
+	o := got.Tests[0]
+	if o.State != jittest.StateFailed || !strings.HasPrefix(o.Error, "failed, and not named by the tester: Testscore") || o.Note != "named by the tester, and not in the run: TestScoreOfASet" {
+		t.Errorf("the file: %+v", o)
+	}
+	// The reviewer is told, and so is the tester in what it reads of its task.
+	prompt := f.ofRole(agent.Reviewer)[0].Prompt
+	for _, want := range []string{"`score_jittest_test.go`: failed", "failed, and not named by the tester: Testscore", "The engine's note: named by the tester, and not in the run: TestScoreOfASet"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the reviewer is not told %q:\n%s", want, prompt)
+		}
+	}
+	if said := f.ofRole(agent.Tester)[0].Prompt; !strings.Contains(said, "a test that fails now and did not before counts as a failure, whether you name it or not") {
+		t.Errorf("the tester is not told how its tests are judged:\n%s", said)
+	}
+
+	// A tester that names the project's own test as its file's has nothing
+	// counted for it.
+	f = newTesterFixture(t)
+	answer, _ = json.Marshal(map[string]any{"summary": "the score", "tests": []map[string]any{
+		{"file": "notes_jittest_test.go", "names": []string{"TestScore"}, "checks": "the score", "suspects": ""},
+	}})
+	f.writes = []testerRun{{files: map[string]string{"notes_jittest_test.go": "package rally\n"}, answer: string(answer)}}
+	f.reviews = []string{testsAccept}
+	// The engine's run has no test of the file: only the project's own.
+	run := f.step.test
+	f.step.test = func(ctx context.Context, issue int, dir, command, language string, timeout time.Duration) reviewer.TestRun {
+		r := run(ctx, issue, dir, command, language, timeout)
+		r.Output = strings.ReplaceAll(r.Output, "--- PASS: Testnotes (0.00s)\n", "")
+		return r
+	}
+	if tr := f.review(); tr.To != Merged {
+		t.Fatalf("transition: %+v\n%s", tr, f.log.String())
+	}
+	if got := f.submitted[0].GeneratedTests; got == nil || got.Passed != 0 || got.Skipped != 1 || !strings.Contains(got.Tests[0].Error, "the tester named tests the project already had (TestScore)") {
+		t.Errorf("a file that names the project's own test: %+v", got)
 	}
 }

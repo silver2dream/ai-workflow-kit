@@ -121,6 +121,10 @@ func TestCollect(t *testing.T) {
 		t.Errorf("what the project ignores is not the tester's to answer for: %v", why)
 	}
 
+	// All of them, where no number is asked for.
+	if c, err := Collect(t.Context(), plainGit, dir, "go", 0); err != nil || len(c.Tests) != 2 || len(refused(c)) != 8 {
+		t.Fatalf("no number asked for: %v, %v, %v", names(c.Tests), refused(c), err)
+	}
 	// No more than were asked for, in the order of their names.
 	c, err = Collect(t.Context(), plainGit, dir, "go", 1)
 	if err != nil || !slices.Equal(names(c.Tests), []string{"pkg/deep/Clock_JitTest_test.go"}) || refused(c)["score_jittest_test.go"] != "more than the 1 that were asked for" {
@@ -467,5 +471,15 @@ func TestFailureOf(t *testing.T) {
 	long := failureOf(strings.Repeat("big_jittest_test.go:1: "+strings.Repeat("x", 500)+"\n", 10), "big_jittest_test.go", []string{"TestBig"})
 	if len(long) > maxFailureChars+len(more)+10 || !strings.HasSuffix(long, more) {
 		t.Errorf("a failure of long lines is %d characters", len(long))
+	}
+}
+
+// The Principal's one call of a model is asked for the number the file
+// sets, or five.
+func TestTestsToGenerate(t *testing.T) {
+	for max, want := range map[int]int{0: 5, -1: 5, 1: 1, 12: 12} {
+		if got := TestsToGenerate(max); got != want {
+			t.Errorf("TestsToGenerate(%d) = %d, want %d", max, got, want)
+		}
 	}
 }

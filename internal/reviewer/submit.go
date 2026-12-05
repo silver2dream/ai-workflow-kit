@@ -905,7 +905,10 @@ func sendBackForWrittenTests(ctx context.Context, opts SubmitReviewOptions, resu
 	if err := opts.publisher().Labels(ctx, opts.IssueNumber, []string{"ai-task"}, []string{"pr-ready"}); err != nil {
 		fmt.Fprintf(os.Stderr, "[REVIEW] warning: failed to edit issue labels: %v\n", err)
 	}
-	reason := fmt.Sprintf("%d of the %d tests written from the change failed", result.Failed, result.Generated)
+	reason := fmt.Sprintf("%d of the %d test files written from the change failed", result.Failed, result.Generated)
+	if result.Unplaced > 0 {
+		reason += fmt.Sprintf(", and %d test(s) failed with them in the worktree that are in no file the engine can tell", result.Unplaced)
+	}
 	comment := fmt.Sprintf("## AWK Review 不通過：另寫的測試失敗\n\n%s (review.jittest.failure_policy: block).\n\n%s\n---\n**Worker 請根據以上失敗的測試修改後重新提交。**\nPR: #%d",
 		reason, result.FormatFailures(), opts.PRNumber)
 	if err := opts.publisher().CommentIssue(ctx, opts.IssueNumber, comment); err != nil {

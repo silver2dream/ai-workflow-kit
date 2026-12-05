@@ -119,6 +119,21 @@ type Review struct {
 	// the default.
 	ScoreThreshold *int   `json:"score_threshold"`
 	MergeStrategy  string `json:"merge_strategy"`
+	// Written are the tests another agent writes of a change before its
+	// review (review.jittest).
+	Written WrittenTests `json:"jittest"`
+}
+
+// WrittenTests are the tests another agent, the tester, writes of a change
+// before its review: whether they are written, how many files at most, what
+// one that failed does, and how often the reviewer may send them back to
+// the tester. nil and "" are the defaults: no number of files is no limit;
+// 0 redos is none.
+type WrittenTests struct {
+	Enabled       bool   `json:"enabled"`
+	MaxTests      *int   `json:"max_tests"`
+	FailurePolicy string `json:"failure_policy"`
+	MaxRedo       *int   `json:"max_redo"`
 }
 
 // Retries are how often work is tried again; nil for the default.
@@ -153,6 +168,19 @@ type ConfigDefaults struct {
 	// their defaults follow the Worker, and the page works them out by the
 	// rules of agent.Defaults.
 	Agents AgentLimits `json:"agents"`
+	// Written are the defaults and the limits of the tests written of a
+	// change.
+	Written WrittenDefaults `json:"jittest"`
+}
+
+// WrittenDefaults are what the tests written of a change get when the file
+// sets none, the most redos it may set, and the policies there are. The
+// number of test files has no default and no limit: none set is none.
+type WrittenDefaults struct {
+	FailurePolicy string   `json:"failure_policy"`
+	MaxRedo       int      `json:"max_redo"`
+	MaxRedoLimit  int      `json:"max_redo_limit"`
+	Policies      []string `json:"policies"`
 }
 
 // AnomalyDefaults are the anomaly rules' thresholds when the file sets none.
@@ -190,6 +218,10 @@ func DefaultsOfConfig() ConfigDefaults {
 		Strategies:      []string{"squash", "merge", "rebase"},
 		Efforts:         claudecli.Efforts,
 		Agents:          agentLimits(defaults),
+		Written: WrittenDefaults{
+			FailurePolicy: defaults.Review.JiTTest.FailurePolicy, MaxRedo: defaults.Review.JiTTest.Redos(),
+			MaxRedoLimit: config.MaxRedos, Policies: config.FailurePolicies,
+		},
 	}
 }
 
@@ -223,9 +255,12 @@ func ReadConfig(data []byte) (*Config, error) {
 	cfg := &Config{
 		Name: file.Project.Name, Description: file.Project.Description,
 		Integration: file.Git.IntegrationBranch, Release: release,
-		Repos:         []RepoCommands{},
-		Agents:        Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester)},
-		Review:        Review{ScoreThreshold: positive(file.Review.ScoreThreshold), MergeStrategy: file.Review.MergeStrategy},
+		Repos:  []RepoCommands{},
+		Agents: Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester)},
+		Review: Review{ScoreThreshold: positive(file.Review.ScoreThreshold), MergeStrategy: file.Review.MergeStrategy, Written: WrittenTests{
+			Enabled: file.Review.JiTTest.IsEnabled(), MaxTests: positive(file.Review.JiTTest.MaxTests),
+			FailurePolicy: file.Review.JiTTest.FailurePolicy, MaxRedo: copyOf(file.Review.JiTTest.MaxRedo),
+		}},
 		Retries:       Retries{ReviewAttempts: positive(file.Escalation.MaxReviewAttempts)},
 		VerifyMinutes: positive(file.Timeouts.VerifyMinutes),
 		Engine:        Engine{MaxParallel: positive(file.Engine.MaxParallel), MaxPerBackend: map[string]int{}},
@@ -395,6 +430,19 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 	section(top, "review", func(review *yaml.Node) {
 		setOptionalInt(review, "score_threshold", positiveOrNil(cfg.Review.ScoreThreshold))
 		setOptional(review, "merge_strategy", strings.TrimSpace(cfg.Review.MergeStrategy))
+		// The tests another agent writes of a change. Off is the key left
+		// out, and a number left empty is its default: both are taken out.
+		// 0 redos is none, and is written. What is past a limit is written
+		// too, and the check below refuses it.
+		section(review, "jittest", func(tests *yaml.Node) {
+			had := keysOf(tests)
+			w := cfg.Review.Written
+			setFlag(tests, "enabled", w.Enabled)
+			setOptionalInt(tests, "max_tests", positiveOrNil(w.MaxTests))
+			setOptional(tests, "failure_policy", strings.TrimSpace(w.FailurePolicy))
+			setOptionalInt(tests, "max_redo", w.MaxRedo)
+			arrange(tests, []string{"enabled", "max_tests", "failure_policy", "max_redo"}, had)
+		})
 	})
 	section(top, "escalation", func(escalation *yaml.Node) {
 		setOptionalInt(escalation, "max_review_attempts", positiveOrNil(cfg.Retries.ReviewAttempts))

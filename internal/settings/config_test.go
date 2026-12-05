@@ -692,3 +692,101 @@ func renamedIn(t *testing.T, data []byte) ([]config.RenamedKey, error) {
 	}
 	return config.RenamedKeys(path)
 }
+
+// The tests written of a change: read as the file has them, written under
+// review.jittest with what else the file has there left alone, and taken
+// out again when set back to the defaults.
+func TestApplyConfig_TheWrittenTests(t *testing.T) {
+	cfg := readConfig(t, configFile)
+	if cfg.Review.Written != (WrittenTests{}) {
+		t.Errorf("the written tests of a file without them = %+v", cfg.Review.Written)
+	}
+	cfg.Review.Written = WrittenTests{Enabled: true, MaxTests: intOf(3), FailurePolicy: " block ", MaxRedo: intOf(0)}
+	out, err := ApplyConfig([]byte(configFile), *cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "review:\n  # The score out of 10 a review has to give.\n  score_threshold: 7\n  merge_strategy: squash\n  jittest:\n    enabled: true\n    max_tests: 3\n    failure_policy: block\n    max_redo: 0\n"; !strings.HasSuffix(string(out), want) {
+		t.Errorf("the file does not end in %q:\n%s", want, out)
+	}
+	back := readConfig(t, string(out))
+	if w := back.Review.Written; !w.Enabled || w.MaxTests == nil || *w.MaxTests != 3 || w.FailurePolicy != "block" || w.MaxRedo == nil || *w.MaxRedo != 0 {
+		t.Errorf("read back = %+v", w)
+	}
+	loaded, err := config.Parse("config.yaml", out)
+	if err != nil || !loaded.Review.JiTTest.IsEnabled() || loaded.Review.JiTTest.MaxTests != 3 || loaded.Review.JiTTest.FailurePolicy != "block" || loaded.Review.JiTTest.Redos() != 0 {
+		t.Errorf("the engine reads %+v, %v", loaded.Review.JiTTest, err)
+	}
+
+	// Turned on and nothing else: the one key.
+	cfg = readConfig(t, configFile)
+	cfg.Review.Written.Enabled = true
+	if on, err := ApplyConfig([]byte(configFile), *cfg); err != nil || !strings.HasSuffix(string(on), "  merge_strategy: squash\n  jittest:\n    enabled: true\n") {
+		t.Errorf("turned on alone (err %v):\n%s", err, on)
+	}
+
+	// What else the file has under jittest stays, with its comment: the
+	// keys the Principal's way still reads.
+	file := strings.Replace(string(out), "  jittest:\n    enabled: true\n", "  jittest:\n    # The Principal's.\n    model: haiku\n    enabled: true\n", 1)
+	back = readConfig(t, file)
+	back.Review.Written = WrittenTests{Enabled: true, MaxTests: intOf(0), FailurePolicy: "warn", MaxRedo: intOf(2)}
+	if out, err = ApplyConfig([]byte(file), *back); err != nil {
+		t.Fatal(err)
+	}
+	if want := "  jittest:\n    # The Principal's.\n    model: haiku\n    enabled: true\n    failure_policy: warn\n    max_redo: 2\n"; !strings.HasSuffix(string(out), want) {
+		t.Errorf("the rest kept:\n%s", out)
+	}
+
+	// Turned off: the key goes, and what else is there stays.
+	back = readConfig(t, string(out))
+	back.Review.Written = WrittenTests{}
+	if out, err = ApplyConfig(out, *back); err != nil {
+		t.Fatal(err)
+	}
+	if want := "  merge_strategy: squash\n  jittest:\n    # The Principal's.\n    model: haiku\n"; !strings.HasSuffix(string(out), want) {
+		t.Errorf("turned off:\n%s", out)
+	}
+	// Back to the defaults in a file that has nothing else there: the file
+	// is as it was.
+	cfg = readConfig(t, configFile)
+	cfg.Review.Written = WrittenTests{Enabled: true, MaxTests: intOf(3), FailurePolicy: "block", MaxRedo: intOf(1)}
+	out, _ = ApplyConfig([]byte(configFile), *cfg)
+	back = readConfig(t, string(out))
+	back.Review.Written = WrittenTests{}
+	if out, err = ApplyConfig(out, *back); err != nil || string(out) != configFile {
+		t.Errorf("back to the defaults (err %v):\n%s", err, out)
+	}
+
+	// What a run could not use is refused, and the key is named.
+	for field, w := range map[string]WrittenTests{
+		"review.jittest.failure_policy": {Enabled: true, FailurePolicy: "stop"},
+		"review.jittest.max_redo":       {Enabled: true, MaxRedo: intOf(6)},
+	} {
+		cfg = readConfig(t, configFile)
+		cfg.Review.Written = w
+		if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), field) {
+			t.Errorf("%+v: %v", w, err)
+		}
+	}
+	// The number of test files has no limit: a large one is the project's
+	// to set.
+	cfg = readConfig(t, configFile)
+	cfg.Review.Written = WrittenTests{Enabled: true, MaxTests: intOf(200)}
+	if many, err := ApplyConfig([]byte(configFile), *cfg); err != nil || !strings.HasSuffix(string(many), "  jittest:\n    enabled: true\n    max_tests: 200\n") {
+		t.Errorf("two hundred test files (err %v):\n%s", err, many)
+	}
+	cfg = readConfig(t, configFile)
+	cfg.Review.Written = WrittenTests{MaxRedo: intOf(-1)}
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "review.jittest.max_redo") {
+		t.Errorf("a negative number of redos: %v", err)
+	}
+}
+
+// What the page is told of the written tests: the defaults, the limits and
+// the policies.
+func TestDefaultsOfConfig_TheWrittenTests(t *testing.T) {
+	w := DefaultsOfConfig().Written
+	if w.FailurePolicy != "warn" || w.MaxRedo != 1 || w.MaxRedoLimit != 5 || len(w.Policies) != 2 || w.Policies[0] != "warn" || w.Policies[1] != "block" {
+		t.Errorf("the written tests' defaults = %+v", w)
+	}
+}

@@ -12,6 +12,9 @@ func (r *Result) FormatComment() string {
 	b.WriteString("### JiT Test Results\n")
 	b.WriteString(fmt.Sprintf("Generated: %d | Passed: %d | Failed: %d | Skipped: %d",
 		r.Generated, r.Passed, r.Failed, r.Skipped))
+	if r.Unplaced > 0 {
+		b.WriteString(fmt.Sprintf(" | Failed, in no file: %d", r.Unplaced))
+	}
 	if r.Dismissed > 0 {
 		b.WriteString(fmt.Sprintf(" | Not counted: %d", r.Dismissed))
 	}
@@ -24,11 +27,11 @@ func (r *Result) FormatComment() string {
 		b.WriteString(fmt.Sprintf("\n**Error:** %s\n", r.Error))
 	}
 
-	if r.Failed > 0 {
+	if r.Failing() {
 		b.WriteString("\n**Failed:**\n")
 		for _, t := range r.Tests {
 			if t.counts() && !t.Passed && t.Error != "" {
-				b.WriteString(fmt.Sprintf("- `%s`: %s\n", t.Test.Filename, firstLine(t.Error)))
+				b.WriteString(fmt.Sprintf("- `%s`: %s\n", t.label(), firstLine(t.Error)))
 			}
 		}
 	}
@@ -36,7 +39,7 @@ func (r *Result) FormatComment() string {
 		b.WriteString("\n**Not counted by the reviewer:**\n")
 		for _, t := range r.Tests {
 			if t.State == StateDismissed {
-				b.WriteString(fmt.Sprintf("- `%s`: %s\n", t.Test.Filename, firstLine(t.Why)))
+				b.WriteString(fmt.Sprintf("- `%s`: %s\n", t.label(), firstLine(t.Why)))
 			}
 		}
 	}
@@ -49,7 +52,7 @@ func (r *Result) FormatComment() string {
 // FormatFeedback formats JiT test failures for injection into Worker prompts.
 // This is used when failure_policy=block and the Worker needs to retry.
 func (r *Result) FormatFeedback() string {
-	if r.Failed == 0 {
+	if !r.Failing() {
 		return ""
 	}
 
@@ -57,7 +60,7 @@ func (r *Result) FormatFeedback() string {
 	b.WriteString("Previous JiT test failures:\n")
 	for _, t := range r.Tests {
 		if t.counts() && !t.Passed && t.Error != "" {
-			b.WriteString(fmt.Sprintf("- %s: %s\n", t.Test.Filename, t.Error))
+			b.WriteString(fmt.Sprintf("- %s: %s\n", t.label(), t.Error))
 		}
 	}
 	return b.String()
@@ -74,16 +77,39 @@ func (r *Result) FormatFailures() string {
 	}
 	var b strings.Builder
 	b.WriteString("These tests were written from your change by another agent, and failed when the engine ran them. They are not in the branch; each is given here as it was written.\n")
+	shown, unplaced := map[string]bool{}, false
 	for _, t := range failed {
-		b.WriteString(fmt.Sprintf("\n<details><summary><code>%s</code>: %s</summary>\n\n", t.Test.Filename, firstLine(t.Error)))
+		b.WriteString(fmt.Sprintf("\n<details><summary><code>%s</code>: %s</summary>\n\n", t.label(), firstLine(t.Error)))
 		if t.Test.Checks != "" {
 			b.WriteString("What it checks: " + t.Test.Checks + "\n\n")
 		}
-		b.WriteString("```\n" + strings.TrimRight(t.Test.Content, "\n") + "\n```\n\n")
+		if t.Unplaced {
+			unplaced = true
+		} else {
+			shown[t.Test.Filename] = true
+			b.WriteString("```\n" + strings.TrimRight(t.Test.Content, "\n") + "\n```\n\n")
+		}
 		if rest := strings.TrimSpace(strings.TrimPrefix(t.Error, firstLine(t.Error))); rest != "" {
 			b.WriteString("What the run said:\n\n```\n" + rest + "\n```\n\n")
 		}
 		b.WriteString("</details>\n")
+	}
+	// A failure that is in no file the engine can tell is in one of the
+	// written files all the same, or was brought about by them: the ones
+	// not given above are given here, so that it can be made to happen.
+	if unplaced {
+		var rest []TestOutcome
+		for _, t := range r.Tests {
+			if !t.Unplaced && !shown[t.Test.Filename] && t.Test.Content != "" {
+				rest = append(rest, t)
+			}
+		}
+		if len(rest) > 0 {
+			b.WriteString("\nThe other files that were written, and were in the worktree when the tests ran:\n")
+			for _, t := range rest {
+				b.WriteString(fmt.Sprintf("\n<details><summary><code>%s</code></summary>\n\n```\n%s\n```\n\n</details>\n", t.Test.Filename, strings.TrimRight(t.Test.Content, "\n")))
+			}
+		}
 	}
 	return b.String()
 }
@@ -99,5 +125,5 @@ func firstLine(s string) string {
 
 // IsBlocking returns true if the result should block merge based on the failure policy.
 func (r *Result) IsBlocking(failurePolicy string) bool {
-	return failurePolicy == "block" && r.Failed > 0
+	return failurePolicy == "block" && r.Failing()
 }
