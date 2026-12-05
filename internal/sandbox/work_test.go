@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
@@ -42,8 +43,22 @@ type volDocker struct {
 	breakTake error
 	takeSays  string
 	// silentPut has the next put's container end well, having done and
-	// said nothing.
+	// said nothing; breakPut is how it ends, in place of running it.
 	silentPut bool
+	breakPut  error
+}
+
+// executable makes a file of a lane's volume executable, as a container
+// does: by the file system where the volume's holds the bit, and by its
+// git's index where the test's volume is a folder of Windows.
+func (d *volDocker) executable(s *Sandbox, issue int, work, name string) error {
+	if runtime.GOOS != "windows" {
+		return os.Chmod(filepath.Join(work, filepath.FromSlash(name)), 0o755)
+	}
+	cmd := exec.Command("git", "update-index", "--add", "--chmod=+x", name)
+	cmd.Dir = work
+	cmd.Env = append(os.Environ(), "GIT_DIR="+filepath.Join(d.folder(container.SyncVolume(s.project, issue)), "awkit-sync"), "GIT_WORK_TREE="+work)
+	return cmd.Run()
 }
 
 // localBash is the bash the sync's scripts run in on this computer. On
@@ -157,6 +172,12 @@ func (d *volDocker) start(ctx context.Context, name string, in io.Reader, stdout
 		if d.silentPut {
 			d.silentPut = false
 			return nil
+		}
+		if d.breakPut != nil {
+			err := d.breakPut
+			d.breakPut = nil
+			io.WriteString(stderr, err.Error())
+			return errors.New("exit status 1")
 		}
 	}
 	if !slices.Contains(create, "none") || command[4] != container.Work || command[5] != syncStore {
@@ -752,6 +773,12 @@ func TestVolume_Lost(t *testing.T) {
 	// Its objects alone removed, with a file that was in them only (one
 	// not committed): its index names what is gone, and is made again.
 	write(t, wt, "draft.txt", "not committed\r\n")
+	// Written long before the index: git does not read again, to be sure,
+	// a file whose time is the index's own.
+	long := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(wt, "draft.txt"), long, long); err != nil {
+		t.Fatal(err)
+	}
 	run("with a file not committed")
 	if err := os.RemoveAll(filepath.Join(syncDir(s.root, 7), "objects")); err != nil {
 		t.Fatal(err)

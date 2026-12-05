@@ -15,6 +15,10 @@ import (
 // committed, and what is committed has what it was given.
 func TestImplement_TheStagedModes(t *testing.T) {
 	f := newImplementFixture(t)
+	// A file system that does not hold a file's mode, as Windows': only
+	// there has the sandbox a mode to give, and git one to take from its
+	// index alone.
+	gitIn(t, f.root, "config", "core.fileMode", "false")
 	f.writes(ImplementDone, map[string]string{"score.go": scoreFile, "score_test.go": "package rally\n"})
 	var asked []string
 	f.step.Staged = func(_ context.Context, issue int, wt string) error {
@@ -37,6 +41,7 @@ func TestImplement_TheStagedModes(t *testing.T) {
 	// Modes that cannot be staged: the change is not handed in without
 	// them.
 	f = newImplementFixture(t)
+	gitIn(t, f.root, "config", "core.fileMode", "false")
 	f.writes(ImplementDone, map[string]string{"score.go": scoreFile, "score_test.go": "package rally\n"})
 	f.step.Staged = func(context.Context, int, string) error { return errors.New("the index is locked") }
 	tr := f.implement()
@@ -51,6 +56,7 @@ func TestImplement_TheStagedModes(t *testing.T) {
 // A resolution's files likewise.
 func TestResolve_TheStagedModes(t *testing.T) {
 	f := newConflictFixture(t, true)
+	gitIn(t, f.root, "config", "core.fileMode", "false")
 	f.resolver(ResolverResolved, func(wt string) { write(filepath.Join(wt, "score.txt"), scoreResolved) })
 	var asked []string
 	f.step.Staged = func(_ context.Context, issue int, wt string) error {
@@ -70,6 +76,7 @@ func TestResolve_TheStagedModes(t *testing.T) {
 	}
 
 	f = newConflictFixture(t, true)
+	gitIn(t, f.root, "config", "core.fileMode", "false")
 	f.resolver(ResolverResolved, func(wt string) { write(filepath.Join(wt, "score.txt"), scoreResolved) })
 	f.step.Staged = func(context.Context, int, string) error { return errors.New("the index is locked") }
 	tr := f.resolve()

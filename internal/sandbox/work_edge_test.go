@@ -137,6 +137,10 @@ func TestVolume_OneModeTheWorktreeCannotHold(t *testing.T) {
 // says anything but what it found brings nothing.
 func TestVolume_WhatASyncContainerSays(t *testing.T) {
 	s, d, _, wt := volumeBox(t)
+	d.breakPut = errors.New("fatal: early EOF")
+	if _, err := s.Verify(t.Context(), 7, wt, "make"); err == nil || !strings.Contains(err.Error(), "could not be brought to the worktree's tree") || !strings.Contains(err.Error(), "early EOF") {
+		t.Fatalf("a put whose container failed: %v", err)
+	}
 	d.silentPut = true
 	if _, err := s.Verify(t.Context(), 7, wt, "make"); err == nil || !strings.Contains(err.Error(), "was not brought to the worktree's tree") {
 		t.Fatalf("a put that said nothing: %v", err)
@@ -432,15 +436,7 @@ func TestVolume_AModeOfAFileWithOtherLineEndings(t *testing.T) {
 	git(t, root, "config", "core.fileMode", "false")
 	d.ran = func(work string, command []string, out io.Writer) error {
 		write(t, work, "win.sh", "#!/bin/sh\r\necho x\r\n")
-		if runtime.GOOS != "windows" {
-			return os.Chmod(filepath.Join(work, "win.sh"), 0o755)
-		}
-		// The test's volume is a folder of Windows: its git's index holds
-		// the bit.
-		cmd := exec.Command("git", "update-index", "--add", "--chmod=+x", "win.sh")
-		cmd.Dir = work
-		cmd.Env = append(os.Environ(), "GIT_DIR="+filepath.Join(d.folder(container.SyncVolume(s.project, 7)), "awkit-sync"), "GIT_WORK_TREE="+work)
-		return cmd.Run()
+		return d.executable(s, 7, work, "win.sh")
 	}
 	if _, err := s.Verify(t.Context(), 7, wt, "make"); err != nil {
 		t.Fatal(err)
@@ -470,13 +466,7 @@ func TestVolume_ALockLeftBehind(t *testing.T) {
 	git(t, root, "config", "core.fileMode", "false")
 	d.ran = func(work string, command []string, out io.Writer) error {
 		write(t, work, "tool.sh", "#!/bin/sh\n")
-		if runtime.GOOS != "windows" {
-			return os.Chmod(filepath.Join(work, "tool.sh"), 0o755)
-		}
-		cmd := exec.Command("git", "update-index", "--add", "--chmod=+x", "tool.sh")
-		cmd.Dir = work
-		cmd.Env = append(os.Environ(), "GIT_DIR="+filepath.Join(d.folder(container.SyncVolume(s.project, 7)), "awkit-sync"), "GIT_WORK_TREE="+work)
-		return cmd.Run()
+		return d.executable(s, 7, work, "tool.sh")
 	}
 	if _, err := s.Verify(t.Context(), 7, wt, "make"); err != nil {
 		t.Fatal(err)
@@ -513,5 +503,44 @@ func TestVolume_ALockLeftBehind(t *testing.T) {
 	}
 	if got := entries(git(t, wt, "ls-files", "--stage", "-z"))["tool.sh"].mode; got != modeExec {
 		t.Errorf("tool.sh is staged as %s", got)
+	}
+}
+
+// A mode a container gave a file is of what the file held then: written
+// anew on this computer, the file is an ordinary one in the volume again,
+// and its mode is kept no more.
+func TestVolume_AModeOfOtherContent(t *testing.T) {
+	s, d, root, wt := volumeBox(t)
+	git(t, root, "config", "core.fileMode", "false")
+	d.ran = func(work string, command []string, out io.Writer) error {
+		write(t, work, "gen.sh", "#!/bin/sh\necho generated\n")
+		write(t, work, "keep.sh", "#!/bin/sh\necho kept\n")
+		if err := d.executable(s, 7, work, "gen.sh"); err != nil {
+			return err
+		}
+		return d.executable(s, 7, work, "keep.sh")
+	}
+	if _, err := s.Verify(t.Context(), 7, wt, "make"); err != nil {
+		t.Fatal(err)
+	}
+	if kept := stateOf(s, 7).Kept; kept["gen.sh"].Mode != modeExec || kept["keep.sh"].Mode != modeExec {
+		t.Fatalf("the modes kept: %+v", kept)
+	}
+	write(t, wt, "gen.sh", "#!/bin/sh\r\necho written anew here\r\n")
+	d.ran = nil
+	if _, err := s.Verify(t.Context(), 7, wt, "make"); err != nil {
+		t.Fatal(err)
+	}
+	st := stateOf(s, 7)
+	got := map[string]string{}
+	for _, line := range strings.Split(syncGit(t, s, 7, wt, "ls-tree", "-r", st.Have), "\n") {
+		meta, path, _ := strings.Cut(line, "\t")
+		got[path] = strings.Fields(meta)[0]
+	}
+	if got["gen.sh"] != modeFile || got["keep.sh"] != modeExec {
+		t.Errorf("in the volume, gen.sh (written anew here) is %s and keep.sh %s", got["gen.sh"], got["keep.sh"])
+	}
+	if _, still := st.Kept["gen.sh"]; still || st.Kept["keep.sh"].Mode != modeExec {
+		t.Errorf("the modes kept after one file was written anew: %+v", st.Kept)
 	}
 }
