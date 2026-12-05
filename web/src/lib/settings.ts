@@ -45,13 +45,24 @@ export interface Config {
    * it had before too (worker.backend and the others), and saved under agents.implementer.
    */
   agents: { implementer: AgentRole; reviewer: AgentRole; resolver: AgentRole; tester: AgentRole };
-  review: { score_threshold: number | null; merge_strategy: string };
+  review: { score_threshold: number | null; merge_strategy: string; jittest: WrittenTests };
   retries: { review_attempts: number | null; worker: number | null };
   verify_minutes: number | null;
   /** How much the engine does at once: null is one step at a time; a backend left out has no limit of its own. And what its agents may spend, and the anomaly rules. */
   engine: { max_parallel: number | null; max_per_backend: Record<string, number>; budget?: BudgetSettings; anomalies?: AnomalySettings };
   /** What the project adds to the built-in high-risk rules: paths (globs, as a ticket's), and how many deleted files make a change high risk (null is the default). */
   high_risk: HighRisk;
+}
+
+/**
+ * review.jittest: the tests another agent, the tester, writes of a change before its review. They are written where
+ * enabled; null and "" are the defaults; 0 redos is none.
+ */
+export interface WrittenTests {
+  enabled: boolean;
+  max_tests: number | null;
+  failure_policy: string;
+  max_redo: number | null;
 }
 
 /** engine.budget: what a lane's ticket and a run may spend, in dollars of the costs reported and in minutes; null is no bound. */
@@ -115,6 +126,8 @@ export interface Defaults {
     efforts: string[];
     /** What the agents' settings may be: their default and largest minutes by role, and codex's efforts (efforts are Claude Code's). */
     agents: { minutes: Record<AgentRoleName, number>; max_minutes: Record<AgentRoleName, number>; codex_efforts: string[] };
+    /** The written tests' defaults, the most a project may set, and the policies there are. */
+    jittest: { max_tests: number; failure_policy: string; max_redo: number; max_tests_limit: number; max_redo_limit: number; policies: string[] };
   };
 }
 

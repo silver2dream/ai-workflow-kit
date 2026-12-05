@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AgentRole, Config, Defaults, Roster } from "@/lib/settings";
-import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, decimalOf, editable, FOLLOWING_ROLES, freeID, globProblem, implementerOf, numberOf, riskPaths, rosterProblems, same, sendable, SET_ROLES, withLimit } from "./model";
+import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, POLICIES, rolesOn, sameAsImplementer, written, decimalOf, editable, FOLLOWING_ROLES, freeID, globProblem, implementerOf, numberOf, riskPaths, rosterProblems, same, sendable, SET_ROLES, withLimit } from "./model";
 
 const roster = (): Roster => ({
   language: "",
@@ -22,7 +22,7 @@ const config = (): Config => ({
   release_branch: "main",
   repos: [{ name: "root", path: "./", language: "go", setup: "", build: "", test: "" }],
   agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role() },
-  review: { score_threshold: 7, merge_strategy: "squash" },
+  review: { score_threshold: 7, merge_strategy: "squash", jittest: { enabled: false, max_tests: null, failure_policy: "", max_redo: null } },
   retries: { review_attempts: null, worker: null },
   verify_minutes: null,
   engine: { max_parallel: null, max_per_backend: {} },
@@ -53,6 +53,7 @@ const defaults: Defaults["config"] = {
     max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60 },
     codex_efforts: ["minimal", "low", "medium", "high", "xhigh"],
   },
+  jittest: { max_tests: 5, failure_policy: "warn", max_redo: 1, max_tests_limit: 20, max_redo_limit: 5, policies: ["warn", "block"] },
 };
 
 interface Shown {
@@ -311,5 +312,73 @@ describe("drafts", () => {
     expect(numberOf("")).toBeNull();
     expect(numberOf(" 12 ")).toBe(12);
     expect(numberOf("7.8")).toBe(7);
+  });
+});
+
+describe("the written tests", () => {
+  const on = (set: Partial<Config["review"]["jittest"]> = {}): Config => {
+    const c = config();
+    c.review.jittest = { ...c.review.jittest, enabled: true, ...set };
+    return c;
+  };
+
+  it("are off unless the file turns them on", () => {
+    expect(written(config())).toBe(false);
+    expect(written(on())).toBe(true);
+  });
+
+  it("are held to their limits, on or off: empty is the default, and no redo is 0", () => {
+    expect(configProblems(on({ max_tests: 20, max_redo: 5 }), defaults).count).toBe(0);
+    expect(configProblems(on({ max_tests: 1, max_redo: 0 }), defaults).count).toBe(0);
+    expect(configProblems(on(), defaults).count).toBe(0);
+    expect(configProblems(on({ max_tests: 21, max_redo: 6 }), defaults).fields).toEqual({
+      "jittest.max_tests": "是 1 到 20 個；用預設就空著。",
+      "jittest.max_redo": "是 0 到 5 次；0 是不打回，用預設就空著。",
+    });
+    expect(configProblems(on({ max_tests: 0, max_redo: -1 }), defaults).count).toBe(2);
+    // Off, a value out of range still keeps the save: the server refuses the file either way.
+    const off = config();
+    off.review.jittest.max_tests = 99;
+    expect(configProblems(off, defaults).fields["jittest.max_tests"]).toBeDefined();
+  });
+
+  it("have a word for each policy the server gives", () => {
+    for (const policy of defaults.jittest.policies) {
+      expect(POLICIES[policy]?.label, policy).toBeTruthy();
+      expect(POLICIES[policy]?.sub, policy).toBeTruthy();
+    }
+  });
+
+  it("count the tester for its backend only while they are on", () => {
+    const names = (c: Config, backend: string) =>
+      rolesOn(c, defaults)
+        .filter(([, b]) => b === backend)
+        .map(([role]) => role);
+    expect(names(config(), "claude-code")).toEqual(["審查者"]);
+    expect(names(config(), "codex")).toEqual(["執行者", "解衝突者"]);
+    expect(names(on(), "claude-code")).toEqual(["審查者", "測試者"]);
+    const codex = on();
+    codex.agents.tester = role({ backend: "codex" });
+    expect(names(codex, "codex")).toEqual(["執行者", "解衝突者", "測試者"]);
+    expect(names(codex, "claude-code")).toEqual(["審查者"]);
+  });
+
+  it("say when the tester is the implementer's own model, while they are on", () => {
+    const c = on();
+    c.agents.implementer = role({ backend: "claude-code", model: "sonnet" });
+    expect(sameAsImplementer("tester", c, defaults)).toBe(true);
+    c.review.jittest.enabled = false;
+    expect(sameAsImplementer("tester", c, defaults)).toBe(false);
+    c.review.jittest.enabled = true;
+    c.agents.tester = role({ model: "opus" });
+    expect(sameAsImplementer("tester", c, defaults)).toBe(false);
+    // The reviewer is said of whether tests are written or not; the resolver never.
+    const r = config();
+    r.agents.implementer = role({ backend: "claude-code", model: "opus" });
+    r.agents.reviewer = role({ model: "opus" });
+    expect(sameAsImplementer("reviewer", r, defaults)).toBe(true);
+    expect(sameAsImplementer("resolver", r, defaults)).toBe(false);
+    // Codex's model is its own to pick: two roles on it are not known to be one model.
+    expect(sameAsImplementer("reviewer", { ...config(), agents: { ...config().agents, reviewer: role({ backend: "codex" }) } }, defaults)).toBe(false);
   });
 });

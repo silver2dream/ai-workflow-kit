@@ -68,6 +68,12 @@ func (s *Server) applyOf(root string) *projectsettings.Record {
 		return nil
 	}
 	if record.State == projectsettings.Working && !s.opts.Alive(record.PID) {
+		// A process that ends writes how it ended, and goes: it may have
+		// done both between the read above and the look at it. What it
+		// wrote last is read once more before it is said to have stopped.
+		if last, err := projectsettings.ReadRecord(root); err == nil && last.State != projectsettings.Working {
+			return last
+		}
 		record.State, record.Why = applyStopped, "stopped"
 		record.Error = "the process that changed the settings is gone (it was stopped, or the computer was): save again to go on"
 	}

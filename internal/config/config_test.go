@@ -482,6 +482,14 @@ func TestValidate(t *testing.T) {
 			"engine.anomalies.spike: invalid value: -1.5 (expected: 0 (off) or more)"},
 		{"a spike below the usual", func(c *Config) { spike := 0.5; c.Engine.Anomalies.Spike = &spike },
 			"engine.anomalies.spike: invalid value: 0.5 (expected: 0 (off), or 1 or more)"},
+		{"a policy of the written tests that is none", func(c *Config) { c.Review.JiTTest.FailurePolicy = "Block" },
+			"review.jittest.failure_policy: invalid value: Block (expected: warn or block)"},
+		{"more written tests than may be asked for", func(c *Config) { c.Review.JiTTest.MaxTests = 21 },
+			"review.jittest.max_tests: invalid value: 21 (expected: 1 to 20)"},
+		{"written tests sent back less than never", func(c *Config) { n := -1; c.Review.JiTTest.MaxRedo = &n },
+			"review.jittest.max_redo: invalid value: -1 (expected: 0 (never sent back) to 5)"},
+		{"written tests sent back too often", func(c *Config) { n := 6; c.Review.JiTTest.MaxRedo = &n },
+			"review.jittest.max_redo: invalid value: 6 (expected: 0 (never sent back) to 5)"},
 		{"an isolation awkit has none of", func(c *Config) { c.Isolation = "vm" },
 			"isolation: invalid value: vm (expected: container or host)"},
 		{"an isolation in capitals", func(c *Config) { c.Isolation = "Container" },
@@ -582,6 +590,16 @@ func TestValidate(t *testing.T) {
 		cfg.Repos[0].Type = kind
 		if errs := cfg.Validate(); len(errs) != 0 {
 			t.Errorf("repo type %q: %v", kind, errs)
+		}
+	}
+	// The written tests at their limits, and with each policy.
+	for _, policy := range FailurePolicies {
+		for _, redo := range []int{0, MaxRedos} {
+			cfg := valid()
+			cfg.Review.JiTTest = JiTTest{MaxTests: MaxWrittenTests, FailurePolicy: policy, MaxRedo: &redo}
+			if errs := cfg.Validate(); len(errs) != 0 {
+				t.Errorf("written tests with %s, %d redos: %v", policy, redo, errs)
+			}
 		}
 	}
 	// Every backend may be bounded, to one step or more; two problems are

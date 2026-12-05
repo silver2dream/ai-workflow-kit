@@ -185,3 +185,62 @@ func TestSettings_Retry(t *testing.T) {
 		t.Errorf("retry while a run goes: %d", w.Code)
 	}
 }
+
+// A process that ends writes how it ended and goes. One that did both
+// between the workbench's read of its record and its look at the process is
+// not said to be gone: what it wrote last is what is shown. A change of the
+// settings, an approval and a meeting are read the same way.
+func TestAProcessThatEndedWhileItWasLookedAt(t *testing.T) {
+	s, root, base, _, _ := meetingProject(t, council.LiveMeeting)
+
+	// A change of the settings.
+	if err := projectsettings.WriteRecord(root, &projectsettings.Record{PID: 4242, State: projectsettings.Working, Step: "sync"}); err != nil {
+		t.Fatal(err)
+	}
+	s.opts.Alive = func(int) bool {
+		if err := projectsettings.WriteRecord(root, &projectsettings.Record{PID: 4242, State: projectsettings.Done, Step: "done", PR: 7}); err != nil {
+			t.Error(err)
+		}
+		return false
+	}
+	view := decode[SettingsView](t, do(t, s, http.MethodGet, base+"/settings", ""))
+	if view.Apply == nil || view.Apply.State != projectsettings.Done || view.Apply.PR != 7 || view.Apply.Error != "" {
+		t.Errorf("a change that ended as it was looked at: %+v", view.Apply)
+	}
+
+	// An approval.
+	if err := council.WriteApproval(root, "p1", &council.ApprovalRecord{PID: 4242, State: council.ApprovalWorking, Step: "checks"}); err != nil {
+		t.Fatal(err)
+	}
+	s.opts.Alive = func(int) bool {
+		if err := council.WriteApproval(root, "p1", &council.ApprovalRecord{PID: 4242, State: council.ApprovalDone, Step: "done", PR: 9}); err != nil {
+			t.Error(err)
+		}
+		return false
+	}
+	if got := s.approvalOf(root, "p1"); got == nil || got.State != council.ApprovalDone || got.PR != 9 || got.Error != "" {
+		t.Errorf("an approval that ended as it was looked at: %+v", got)
+	}
+
+	// A meeting.
+	s.opts.Alive = func(int) bool {
+		setLive(t, root, "p1", council.LiveFinished)
+		return false
+	}
+	if got := s.meetingOf(root, "p1"); got == nil || got.State != council.LiveFinished || got.Note != "" {
+		t.Errorf("a meeting that ended as it was looked at: %+v", got)
+	}
+
+	// One that is gone and wrote nothing more has stopped, as before.
+	setLive(t, root, "p1", council.LiveMeeting)
+	s.opts.Alive = func(int) bool { return false }
+	if got := s.meetingOf(root, "p1"); got == nil || got.State != meetingStopped {
+		t.Errorf("a meeting whose process is gone: %+v", got)
+	}
+	if err := council.WriteApproval(root, "p1", &council.ApprovalRecord{PID: 4242, State: council.ApprovalWorking}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.approvalOf(root, "p1"); got == nil || got.State != approvalStopped {
+		t.Errorf("an approval whose process is gone: %+v", got)
+	}
+}

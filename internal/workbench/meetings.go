@@ -51,9 +51,20 @@ func (s *Server) meetingOf(root, id string) *MeetingState {
 	if err != nil {
 		return nil
 	}
+	gone := false
+	if live.State == council.LiveMeeting && !s.opts.Alive(live.PID) {
+		// A process that ends writes how it ended, and goes: it may have
+		// done both between the read above and the look at it. What it
+		// wrote last is read once more before it is said to have stopped.
+		if last, err := council.ReadLive(root, id); err == nil && last.State != council.LiveMeeting {
+			live = last
+		} else {
+			gone = true
+		}
+	}
 	state := &MeetingState{State: live.State, Note: live.Note, Topic: live.Topic, Topics: live.Topics, Step: live.Step,
 		Speaker: live.Speaker, Calls: live.Calls, Limit: live.Limit, Updated: live.Updated}
-	if live.State == council.LiveMeeting && !s.opts.Alive(live.PID) {
+	if gone {
 		state.State = meetingStopped
 		state.Note = "the process that held the meeting is gone (it was stopped, or the computer was): go on with it"
 	}
@@ -455,6 +466,10 @@ func (s *Server) approvalOf(root, id string) *council.ApprovalRecord {
 		return nil
 	}
 	if record.State == council.ApprovalWorking && !s.opts.Alive(record.PID) {
+		// As with a meeting: what the process wrote last is read once more.
+		if last, err := council.ReadApproval(root, id); err == nil && last.State != council.ApprovalWorking {
+			return last
+		}
 		record.State, record.Why = approvalStopped, "stopped"
 		record.Error = "the process that approved the plan is gone (it was stopped, or the computer was): approve again to go on"
 	}

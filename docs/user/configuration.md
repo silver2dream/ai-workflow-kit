@@ -292,9 +292,9 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 | `multi_model` | `false` | 除了主要的審查者，再請其他模型各看一次，分數合併：主要審查者占 0.7，其餘平分 0.3；任何一位回報 `[ERROR]` 等級的問題時，最後分數不超過 6 |
 | `secondary_reviewers` | 一位著重架構的 `opus` | `multi_model` 打開時的其他審查者。每一項有 `model`、`focus_area`（例如 `architecture`、`security`），以及只用來顯示的 `backend` |
 | `jittest.enabled` | `false` | 審查前由另一個角色（測試者，設定在 [`agents.tester`](#agents)）替這次的改動另寫一批測試、跑一次、然後丟掉，當第二道檢查。說明見下面的「另寫的測試」 |
-| `jittest.max_tests` | `5` | 最多寫幾個測試檔 |
-| `jittest.failure_policy` | `warn` | `warn`：失敗的測試寫進審查留言，交給審查者判斷。`block`：有失敗、而且審查者沒有說那個測試本身寫錯，就退回給執行者 |
-| `jittest.max_redo` | `1` | 同一個版本，審查者最多把這批測試打回給測試者重寫幾次。`0` 是不打回 |
+| `jittest.max_tests` | `5` | 最多寫幾個測試檔，`1` 到 `20` |
+| `jittest.failure_policy` | `warn` | `warn`：失敗的測試寫進審查留言，交給審查者判斷。`block`：有失敗、而且審查者沒有說那個測試本身寫錯，就退回給執行者。只接受這兩個值 |
+| `jittest.max_redo` | `1` | 同一個版本，審查者最多把這批測試打回給測試者重寫幾次。`0` 是不打回，最多 `5` |
 | `jittest.timeout_seconds` | `120` | 只有 `AWKIT_ENGINE=principal` 用：產生與執行的時間上限。`awkit run` 的測試者時間是 `agents.tester.minutes`，跑測試的時間是 `timeouts.verify_minutes` |
 | `jittest.model` | `sonnet` | 以前設定模型的地方：`AWKIT_ENGINE=principal` 還在讀；`awkit run` 在 `agents.tester.model` 沒寫時才讀它 |
 

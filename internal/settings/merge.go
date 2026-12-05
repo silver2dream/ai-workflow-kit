@@ -162,6 +162,12 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 	merged.Review = Review{
 		ScoreThreshold: pickInt(was.Review.ScoreThreshold, mine.Review.ScoreThreshold, theirs.Review.ScoreThreshold),
 		MergeStrategy:  pick(was.Review.MergeStrategy, mine.Review.MergeStrategy, theirs.Review.MergeStrategy),
+		Written: WrittenTests{
+			Enabled:       pick(was.Review.Written.Enabled, mine.Review.Written.Enabled, theirs.Review.Written.Enabled),
+			MaxTests:      pickInt(was.Review.Written.MaxTests, mine.Review.Written.MaxTests, theirs.Review.Written.MaxTests),
+			FailurePolicy: pick(was.Review.Written.FailurePolicy, mine.Review.Written.FailurePolicy, theirs.Review.Written.FailurePolicy),
+			MaxRedo:       pickSet(was.Review.Written.MaxRedo, mine.Review.Written.MaxRedo, theirs.Review.Written.MaxRedo),
+		},
 	}
 	merged.Retries = Retries{
 		ReviewAttempts: pickInt(was.Retries.ReviewAttempts, mine.Retries.ReviewAttempts, theirs.Retries.ReviewAttempts),

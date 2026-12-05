@@ -421,6 +421,18 @@ type JiTTest struct {
 	MaxRedo *int `yaml:"max_redo"`
 }
 
+// The most a project may ask of the tests written of a change: each file,
+// and each time they are sent back to the tester, is an agent's time and
+// spend.
+const (
+	MaxWrittenTests = 20
+	MaxRedos        = 5
+)
+
+// FailurePolicies are what a written test that failed does: warn leaves it
+// to the reviewer, block sends the change back to the implementer.
+var FailurePolicies = []string{"warn", "block"}
+
 // Redos is how often the reviewer may send one version's written tests back
 // to the tester: once unless the file says, and never below zero.
 func (c *JiTTest) Redos() int {
