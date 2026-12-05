@@ -221,6 +221,14 @@ func TestJudge_SubtestsAndWholeWords(t *testing.T) {
 	if got := outcomeOf(t, r, "edges_jittest_test.go"); got.State != StateFailed || !strings.HasPrefix(got.Error, "failed, and not named by the tester: TestEdges\n") {
 		t.Errorf("the file of the failing subtest: %+v", got)
 	}
+	// A parent whose subtests did both, passed and failed, has failed: the
+	// note names the subtest that passed, and does not say the parent did.
+	both := with([]string{"TestEdgesOfOrder", "TestEdges/love_all"}, []string{"TestEdges", "TestEdges/zero_all"}, "")
+	both.Passed["TestEdges"] = true
+	r = Judge(tests, both)
+	if got := outcomeOf(t, r, "edges_jittest_test.go"); r.Failed != 1 || got.State != StateFailed || got.Note != "passed, and not named by the tester: TestEdges/love_all" {
+		t.Errorf("a test that passed and failed: %+v", got)
+	}
 	for name, want := range map[string]bool{"TestEdges": true, "TestEdgesOf": false, "Edges": false, "TestEdges/zero_all": true, "pkg.TestEdges": true, "rally::TestEdges": true, "suite > TestEdges": true, "t": false, "T": false} {
 		if got := holds(tests[0].Content, name); got != want {
 			t.Errorf("holds(%q) = %v", name, got)
