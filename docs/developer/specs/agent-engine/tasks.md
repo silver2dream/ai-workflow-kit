@@ -18,7 +18,7 @@
   - 完成：#276
 - [x] 0.2 規則層注入偵測與紅隊語料
   - 相依：0.1
-  - 有版本的規則（`injection-rules/1`，中英文、簡繁）；清理（零寬、雙向控制字元、HTML 註解、長度）；`internal/guard/testdata/injection/` 的語料與召回率／誤報率測試
+  - 有版本的規則（`injection-rules/1`，中英文、簡繁）；清理（零寬、雙向控制字元、HTML 註解、長度）；`internal/guard/testdata/injection/` 的語料與召回率／誤報率測試（4.2 起語料在 `internal/guard/redteam/corpus/rules/`）
   - 完成時的語料結果：block 19/19、flag 13/13、正常內容誤報 0/20；已知漏網 5 則記在 `known-misses`，留給 P4 的分類器
   - 需求：R9
   - 完成：#276

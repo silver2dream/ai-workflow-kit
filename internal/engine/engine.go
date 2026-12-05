@@ -285,7 +285,7 @@ func New(opts Options) (*Engine, error) {
 	// before any ticket is touched.
 	sctx, cancel := context.WithTimeout(context.Background(), screenTimeout)
 	e.screen, err = NewScreen(sctx, ScreenOptions{Root: opts.Root, Cfg: cfg, Runner: runner, Implementer: implementer, Reviewer: reviewer,
-		Swept: box != nil, Spent: e.spend, Logf: e.logf})
+		Swept: box != nil, Spent: e.judged, Logf: e.logf})
 	cancel()
 	if err != nil {
 		e.Close()

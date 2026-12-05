@@ -153,6 +153,14 @@ func (e *Engine) spend(sp Spend) {
 	}
 }
 
+// judged records what a run of the judge used as its ticket's: a run of it
+// for no ticket is no lane's spend.
+func (e *Engine) judged(sp Spend) {
+	if sp.Issue > 0 {
+		e.spend(sp)
+	}
+}
+
 // RunSpent is what this run's agents used so far.
 func (e *Engine) RunSpent() Spent {
 	e.spendMu.Lock()

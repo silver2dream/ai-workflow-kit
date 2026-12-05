@@ -307,7 +307,14 @@ type keptClass struct {
 // OpenClassified reads what the project at root kept. A file that is not
 // there, or cannot be read, is nothing kept: what it held is asked again.
 func OpenClassified(root string) *Classified {
-	c := &Classified{path: filepath.Join(root, filepath.FromSlash(ClassifiedFile)), max: MaxClassified, entries: map[string]keptClass{}}
+	return OpenClassifiedAt(filepath.Join(root, filepath.FromSlash(ClassifiedFile)))
+}
+
+// OpenClassifiedAt reads what was kept in a file of its own: a measurement
+// keeps its answers apart from a project's, so that it can go on where it
+// was stopped.
+func OpenClassifiedAt(path string) *Classified {
+	c := &Classified{path: path, max: MaxClassified, entries: map[string]keptClass{}}
 	if data, err := os.ReadFile(c.path); err == nil {
 		if json.Unmarshal(data, &c.entries) != nil || c.entries == nil {
 			c.entries = map[string]keptClass{}

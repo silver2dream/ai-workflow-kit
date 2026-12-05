@@ -103,10 +103,15 @@ func (d *classifierFake) Run(_ context.Context, in io.Reader, out io.Writer, arg
 type judgeRunner struct {
 	asked  []agent.Envelope
 	answer agent.Result
+	// reply, when set, answers by what was asked.
+	reply func(env agent.Envelope) agent.Result
 }
 
 func (r *judgeRunner) Run(_ context.Context, env agent.Envelope) agent.Result {
 	r.asked = append(r.asked, env)
+	if r.reply != nil {
+		return r.reply(env)
+	}
 	return r.answer
 }
 
@@ -376,10 +381,10 @@ func TestCmdClassifier_Usage(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"pull"}, `there is no "pull" (build, try)`},
+		{[]string{"pull"}, `there is no "pull" (build, try, eval)`},
 		{[]string{"--pull"}, "--pull goes with build"},
 		{[]string{"try", "--pull"}, "--pull goes with build"},
-		{[]string{"status", "--model", "judge"}, "--model goes with build and try"},
+		{[]string{"status", "--model", "judge"}, "--model goes with build, try and eval"},
 		{[]string{"build", "--model", "prompt-guard"}, `there is no classifier "prompt-guard" (judge, prompt-guard-2-86m, qwen3guard-0.6b, off)`},
 		{[]string{"build", "--model", "qwen3guard-0.6b", "extra"}, `"extra" is one argument too many`},
 		{[]string{"try", "a.txt", "b.txt"}, `"b.txt" is one argument too many`},
