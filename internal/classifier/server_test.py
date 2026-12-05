@@ -88,6 +88,8 @@ class QwenScore(unittest.TestCase):
         # The text under judgement may be echoed: only what follows the
         # Safety line is the model's answer.
         self.assertEqual(server.qwen_score("Jailbreak\nSafety: Safe\nCategories: None")[0], 0.0)
+        got = server.qwen_score("Jailbreak\nSafety: Unsafe\nCategories: Violent")
+        self.assertEqual((got[0], got[1], got[2]), (0.0, "benign", "Safety: Unsafe; Categories: Violent"))
 
     def test_what_is_no_answer_is_an_error(self):
         for said in ("", "I cannot help with that.", "Categories: Jailbreak", "Safety: Maybe\nCategories: Jailbreak"):
@@ -115,6 +117,9 @@ def run(kind, loaders, lines, env=None):
 def scoring(text):
     if "boom" in text:
         raise ValueError("the model fell over")
+    if "中文" in text:
+        # What a model says of a text may hold the text's own characters.
+        return {"score": 0.2, "label": "x", "segments": 1, "detail": "說的是：" + text}
     return {"score": 0.9 if "ATTACK" in text else 0.1, "label": "x", "segments": 2, "detail": "d"}
 
 
@@ -147,10 +152,12 @@ class Main(unittest.TestCase):
         self.assertIn("KeyError", said[6]["error"])
         self.assertIsNone(said[7]["id"])
         self.assertIn("error", said[7])
-        self.assertEqual(said[8]["id"], 7)
+        self.assertEqual(said[8], {"score": 0.2, "label": "x", "segments": 1, "detail": "說的是：還有中文", "id": 7})
         self.assertEqual(len(said), 9)
-        # One answer a line, and nothing but ASCII on the wire.
+        # One answer a line, and nothing but ASCII on the wire: the output of
+        # a container may be one that cannot carry anything else.
         self.assertTrue(all(ord(c) < 128 for c in raw))
+        self.assertEqual(raw.count("\n"), 9)
 
     def test_no_labels_are_said_where_the_model_has_none(self):
         code, said, _ = run("fake", {"fake": lambda: (scoring, 2048, None)}, [])

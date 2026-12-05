@@ -54,9 +54,9 @@ func (s *Screen) Context(ctx context.Context, root string, issue int, c *agent.C
 	ctx = guard.WithScope(ctx, guard.Scope{StateRoot: root, Issue: issue})
 	checks := guard.Pipeline{s.Check}
 	for _, p := range c.Pieces {
-		if !guard.Untrusted(p.Trust) {
-			continue
-		}
+		// Which pieces are a classifier's to judge is the check's own to say
+		// (guard.Screener): what AWK, the owner and the repository wrote
+		// leaves it with nothing found and nothing asked.
 		piece := guard.Piece{ID: p.ID, Source: p.Source, Author: p.Author, Trust: p.Trust, Title: p.Title, Text: p.Text}
 		found, failed := checks.Try(ctx, &guard.Subject{Stage: guard.StageInput, Piece: &piece})
 		if err := ctx.Err(); err != nil {
@@ -190,8 +190,8 @@ func NewScreen(ctx context.Context, o ScreenOptions) (*Screen, error) {
 		}
 		side := &classifier.Sidecar{Model: model, Docker: docker, Log: o.Logf,
 			Labels: []string{container.LabelProject + "=" + project, container.LabelOwner + "=" + strconv.Itoa(os.Getpid())}}
+		// A sidecar that did not start has ended its own container.
 		if err := side.Start(ctx); err != nil {
-			side.Close()
 			return nil, fmt.Errorf("the classifier %s could not be started: %w. %s", kind, err, sidecarAdvice)
 		}
 		check.Classifier = side
