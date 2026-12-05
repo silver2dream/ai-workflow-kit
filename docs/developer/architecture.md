@@ -158,6 +158,7 @@ engine 當掉重開，線從事件重建，接著做手上那一步。主控模�
 | `selfheal` | 修復結構性的壞狀態（integration branch 遺失骨架時補回去） |
 | `audit`、`evaluate` | `awkit evaluate`：給 CI 用的檢查 |
 | `repo` | 語言與工具鏈的對照 |
+| `sandbox` | 容器模式下每次執行的容器：它的網路與 relay、egress proxy 的 session、掛載與環境變數、指令檢查 hook 的回答；驗證容器（`Verify`）；每條線的快取 volume。在 Windows 上，容器用的工作區在 Docker volume 裡，由 `work.go` 在每次容器執行的前後用 git 物件和主機的 worktree 對齊（送進去、收回來、檔案系統存不了的檔案模式），見 [Agent Engine 設計](specs/agent-engine/design.md) §5.8 的「設計（3.5）」 |
 | `container` | 容器模式的代理映像（[Agent Engine](specs/agent-engine/README.md) P3）：依各 repo 的語言與它們自己的版本檔（`go.mod`、`global.json`、`.nvmrc`）產生 Dockerfile、讀專案的擴充（`.ai/agent/`）、以兩者的雜湊為 tag、建置並在不連網路的容器試跑各工具，結果記在 `.ai/state/agent-image.json`；`awkit image` 與 `awkit doctor` 用它。也做每次派工的 internal 網路與 relay（`socat`，把 `egress:3128` 轉到主機上的 proxy）、容器裡的 proxy 與 CA 變數、依 label 清掉死掉的 awkit 留下的容器與網路 |
 | `egress` | 容器的每條對外連線都經過的 proxy（Agent Engine P3，design §5.8「設計（3.2）」）：跑在主機上的 awkit 裡，每次派工一個監聽埠；只接受 `CONNECT`，以自己的 CA（私鑰在使用者設定資料夾，只有容器信任它）解開 TLS，依角色的規則（網域、方法、路徑、Go 模組路徑的網域）放行或回 403，拿掉容器帶的任何登入、換上真的；每條連線寫一筆 `egress` 事件，agent 自己做的違規另記工具層的防護判定。登入借用你電腦上 Claude Code 與 Codex 現在的登入（只讀，快過期時叫 CLI 自己換新），容器只拿到佔位；`awkit guard egress serve` 單獨跑它，`awkit guard egress try` 在派工一樣的容器裡跑一個指令，`awkit login status` 說借的是什麼 |
 | `ghutil`、`claudecli` | 帶重試的 `gh` 呼叫；單輪 `claude` 呼叫的參數 |

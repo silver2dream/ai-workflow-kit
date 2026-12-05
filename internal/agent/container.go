@@ -19,7 +19,8 @@ import (
 )
 
 // Container runs an agent in its dispatch's container instead of on this
-// computer (design.md §5.8, "設計（3.3）"): the worktree mounted at /work,
+// computer (design.md §5.8, "設計（3.3）"): the worktree at /work (the
+// folder of this computer, or the volume the sandbox keeps in step with it),
 // the run's files at /awkit/run, on a network that reaches nothing but the
 // egress proxy, as the agent user with no Linux capability and a read-only
 // root. What else it mounts and is told (the repository's .git read only,
@@ -34,6 +35,10 @@ type Container struct {
 	Labels []string
 	// ReadOnly mounts the worktree read only (a role that only reads).
 	ReadOnly bool
+	// Work is the docker volume the container has at /work in place of the
+	// envelope's folder, where the sandbox keeps the worktree in a volume
+	// (design.md §5.8, "設計（3.5）"); empty binds the folder.
+	Work string
 	// Mounts are the other mounts.
 	Mounts []Mount
 	// Env is everything the agent is told: the proxy, the authority, the
@@ -118,10 +123,11 @@ func containerPath(runDir, path string) string {
 // the container sees them.
 func containerOf(env Envelope, inv invocation, runDir string, name string) (container.RunSpec, []string) {
 	c := env.Container
-	mounts := append([]Mount{
-		{Source: env.Dir, Target: ContainerWork, ReadOnly: c.ReadOnly},
-		{Source: runDir, Target: ContainerRun},
-	}, c.Mounts...)
+	work := Mount{Source: env.Dir, Target: ContainerWork, ReadOnly: c.ReadOnly}
+	if c.Work != "" {
+		work.Source, work.Volume = c.Work, true
+	}
+	mounts := append([]Mount{work, {Source: runDir, Target: ContainerRun}}, c.Mounts...)
 	// The CLI is the image's, by its name there, whatever runs it here.
 	program := inv.program
 	switch env.Profile.Backend {

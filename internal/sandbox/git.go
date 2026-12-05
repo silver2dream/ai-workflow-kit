@@ -34,6 +34,12 @@ const pointerRule = "worktree/1#git-pointer"
 type gitView struct {
 	mounts []agent.Mount
 	env    []string
+	// common is the repository's git folder on this computer; gitDir the
+	// worktree's git folder as the container has it.
+	common, gitDir string
+	// volume says the container has the worktree in a volume that awkit
+	// keeps in step with it (work.go), not the folder of this computer.
+	volume bool
 	// dir is the worktree; pointers are its .git files as they were found,
 	// by their path from it; absent are the submodules that had none.
 	dir      string
@@ -62,6 +68,14 @@ func (s *Sandbox) repoGit(ctx context.Context) (string, error) {
 // which a Windows checkout's every line reads as changed. The worktree's
 // .git, and that of each submodule in it, is covered by a read-only file of
 // shields, a folder of the caller's. A folder with no .git has no view.
+//
+// Where the sandbox keeps worktrees in volumes (s.volume), a lane's worktree
+// with no submodule is seen in one: the folder of this computer is not
+// mounted, so its .git needs no shield (nothing a container writes reaches
+// it), the volume's files have the line endings of the repository, not of
+// this computer, and git there has an index of the volume's own. A worktree
+// with submodules stays the folder: its submodules' files are in no tree of
+// the repository's.
 func (s *Sandbox) gitOf(ctx context.Context, dir string, shields func() (string, error)) (*gitView, error) {
 	dotGit := filepath.Join(dir, ".git")
 	info, err := os.Lstat(dotGit)
@@ -75,7 +89,7 @@ func (s *Sandbox) gitOf(ctx context.Context, dir string, shields func() (string,
 	if err != nil {
 		return nil, err
 	}
-	v := &gitView{dir: dir, pointers: map[string][]byte{}}
+	v := &gitView{dir: dir, common: common, pointers: map[string][]byte{}}
 	gitDir, modules := containerGit, "modules"
 	switch {
 	case info.IsDir():
@@ -83,7 +97,6 @@ func (s *Sandbox) gitOf(ctx context.Context, dir string, shields func() (string,
 		if !sameFile(dotGit, common) {
 			return nil, fmt.Errorf("%s is a git repository of its own, not the project's (%s)", dir, common)
 		}
-		v.mounts = append(v.mounts, agent.Mount{Source: common, Target: agent.ContainerWork + "/.git", ReadOnly: true})
 	case info.Mode().IsRegular():
 		data, name, err := worktreePointer(dir, common)
 		if err != nil {
@@ -92,15 +105,10 @@ func (s *Sandbox) gitOf(ctx context.Context, dir string, shields func() (string,
 		v.pointers[".git"] = data
 		gitDir = containerGit + "/worktrees/" + name
 		modules = "worktrees/" + name + "/modules"
-		shield, err := shieldOf(shields, len(v.pointers), gitDir)
-		if err != nil {
-			return nil, err
-		}
-		v.mounts = append(v.mounts, agent.Mount{Source: shield, Target: agent.ContainerWork + "/.git", ReadOnly: true})
 	default:
 		return nil, fmt.Errorf("the worktree's .git (%s) is neither a file nor a folder: a link is not followed", dotGit)
 	}
-	v.mounts = append(v.mounts, agent.Mount{Source: common, Target: containerGit, ReadOnly: true})
+	v.gitDir = gitDir
 
 	// The submodules the repository has in this worktree, by its index:
 	// nothing an agent wrote says which they are.
@@ -108,7 +116,21 @@ func (s *Sandbox) gitOf(ctx context.Context, dir string, shields func() (string,
 	if err != nil {
 		return nil, fmt.Errorf("the worktree's files could not be listed: %w", err)
 	}
-	for _, sub := range gitlinks(listed) {
+	subs := gitlinks(listed)
+	v.volume = s.volume && info.Mode().IsRegular() && len(subs) == 0
+	switch {
+	case info.IsDir():
+		v.mounts = append(v.mounts, agent.Mount{Source: common, Target: agent.ContainerWork + "/.git", ReadOnly: true})
+	case !v.volume:
+		shield, err := shieldOf(shields, len(v.pointers), gitDir)
+		if err != nil {
+			return nil, err
+		}
+		v.mounts = append(v.mounts, agent.Mount{Source: shield, Target: agent.ContainerWork + "/.git", ReadOnly: true})
+	}
+	v.mounts = append(v.mounts, agent.Mount{Source: common, Target: containerGit, ReadOnly: true})
+
+	for _, sub := range subs {
 		at := sub + "/.git"
 		data, rel, err := modulePointer(dir, sub, common, modules)
 		if err != nil {
@@ -127,12 +149,24 @@ func (s *Sandbox) gitOf(ctx context.Context, dir string, shields func() (string,
 	}
 
 	settings := []string{"safe.directory=*"}
-	for _, key := range []string{"core.autocrlf", "core.eol"} {
-		if val, err := s.git(ctx, dir, "config", "--get", key); err == nil && strings.TrimSpace(val) != "" {
-			settings = append(settings, key+"="+strings.TrimSpace(val))
+	if v.volume {
+		// The volume is a file system of Linux, whatever this computer's
+		// is: its files end their lines as the repository has them, and
+		// say themselves whether they are executable or links.
+		settings = append(settings, "core.autocrlf=false", "core.eol=lf", "core.fileMode=true", "core.symlinks=true", "core.ignoreCase=false")
+	} else {
+		for _, key := range []string{"core.autocrlf", "core.eol"} {
+			if val, err := s.git(ctx, dir, "config", "--get", key); err == nil && strings.TrimSpace(val) != "" {
+				settings = append(settings, key+"="+strings.TrimSpace(val))
+			}
 		}
 	}
 	v.env = []string{"GIT_DIR=" + gitDir, "GIT_WORK_TREE=" + agent.ContainerWork, "GIT_OPTIONAL_LOCKS=0", fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(settings))}
+	if v.volume {
+		// The index of the volume's own (work.go): this computer's says
+		// the sizes of this computer's files.
+		v.env = append(v.env, "GIT_INDEX_FILE="+volumeIndex)
+	}
 	for i, kv := range settings {
 		k, val, _ := strings.Cut(kv, "=")
 		v.env = append(v.env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, k), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, val))

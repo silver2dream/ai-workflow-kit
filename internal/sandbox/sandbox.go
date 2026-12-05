@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -69,7 +70,13 @@ type Sandbox struct {
 	// goos is the system awkit runs on: on Windows, Docker Desktop mounts
 	// no folder deeper than container.DesktopMountDepth.
 	goos string
-	log  func(format string, args ...any)
+	// volume says the lanes' containers have their worktrees in volumes,
+	// kept in step with the folders of this computer (work.go); lanes are
+	// what the runs of each lane share of that.
+	volume  bool
+	lanesMu sync.Mutex
+	lanes   map[int]*syncLane
+	log     func(format string, args ...any)
 
 	// Replaced in tests.
 	git func(ctx context.Context, dir string, args ...string) (string, error)
@@ -105,6 +112,10 @@ func New(ctx context.Context, o Options) (*Sandbox, error) {
 		if err := container.CheckProjectDepth(o.Root); err != nil {
 			return nil, err
 		}
+	}
+	var err error
+	if s.volume, err = worksInVolume(s.goos, os.Getenv(MountEnv)); err != nil {
+		return nil, err
 	}
 	plan, err := container.PlanOf(o.Root, o.Cfg)
 	if err != nil {
@@ -230,6 +241,17 @@ func (r *Runner) Run(ctx context.Context, env agent.Envelope) agent.Result {
 	defer box.close()
 	env.Container = box.container
 	res := r.Inner.Run(ctx, env)
+	// What the agent wrote in the lane's volume is brought to the worktree,
+	// however the run ended; what cannot be is the run's failure, and says
+	// why to whoever makes the change again.
+	if err := box.take(ctx); err != nil {
+		r.Sandbox.log("#%d: %v", env.Issue, err)
+		said := err.Error()
+		if res.Status != agent.StatusOK && res.Error != "" {
+			said += " (the " + string(env.Profile.Role) + " itself ended " + string(res.Status) + ": " + res.Error + ")"
+		}
+		return agent.Result{Status: agent.StatusFailed, Error: said, Usage: res.Usage}
+	}
 	// The worktree's git pointers are as they were, or the run is not kept:
 	// the git of this computer is not run on what an agent made of them.
 	if err := box.git.check(); err != nil {
@@ -259,6 +281,42 @@ type box struct {
 	// folder of the files that cover the worktree's git pointers in it.
 	git     *gitView
 	shields string
+	// work is the lane's worktree in a volume, where the container has it
+	// there; writes says the container may write in it, and taken that
+	// what it wrote was asked for.
+	work          *work
+	writes, taken bool
+}
+
+// volumeOf puts the worktree dir in the lane's volume, where view says the
+// container has it there, and says the volume: none where the container has
+// the folder itself.
+func (b *box) volumeOf(ctx context.Context, s *Sandbox, issue int, dir string, view *gitView, writes bool) (string, error) {
+	if view == nil || !view.volume {
+		return "", nil
+	}
+	w, err := s.workOf(ctx, issue, dir, view)
+	if err != nil {
+		return "", err
+	}
+	if err := w.put(ctx, writes); err != nil {
+		return "", fmt.Errorf("the worktree could not be put in the lane's volume: %w", err)
+	}
+	b.work, b.writes = w, writes
+	return w.volume, nil
+}
+
+// take brings what the container wrote in the lane's volume to the
+// worktree, once: also when the run was stopped, as a folder of this
+// computer would have kept it.
+func (b *box) take(ctx context.Context) error {
+	if b.work == nil || !b.writes || b.taken {
+		return nil
+	}
+	b.taken = true
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), syncTimeout)
+	defer cancel()
+	return b.work.take(ctx)
 }
 
 // shieldDir is the folder of the box's shields, made when the first is
@@ -277,6 +335,13 @@ func (b *box) shieldDir() (string, error) {
 func (b *box) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	// A container that may write and was not taken (it was not made, or
+	// its run did not come to the take) writes no more: nothing is taken
+	// of it after, and the next put brings the volume back.
+	if b.work != nil && b.writes && !b.taken {
+		b.taken = true
+		b.work.leave()
+	}
 	if b.egress != nil {
 		b.egress.Close(ctx)
 	}
@@ -333,6 +398,9 @@ func (s *Sandbox) open(ctx context.Context, env agent.Envelope) (_ *box, err err
 		c.Mounts = append(c.Mounts, b.git.mounts...)
 		c.Env = append(c.Env, b.git.env...)
 	}
+	if c.Work, err = b.volumeOf(ctx, s, env.Issue, env.Dir, b.git, !c.ReadOnly); err != nil {
+		return nil, err
+	}
 	switch p.Backend {
 	case agent.ClaudeCode:
 		c.Env = append(c.Env, egress.ClaudePlaceholderEnv())
@@ -355,7 +423,14 @@ func (s *Sandbox) open(ctx context.Context, env agent.Envelope) (_ *box, err err
 		c.Env = append(c.Env, "CODEX_HOME="+containerCodex)
 	}
 	if s.goos == "windows" {
-		for _, m := range append([]agent.Mount{{Source: env.Dir, Target: agent.ContainerWork}}, c.Mounts...) {
+		bound := c.Mounts
+		if c.Work == "" {
+			bound = append([]agent.Mount{{Source: env.Dir, Target: agent.ContainerWork}}, c.Mounts...)
+		}
+		for _, m := range bound {
+			if m.Volume {
+				continue
+			}
 			if err := container.CheckMountDepth("the folder for "+m.Target, m.Source); err != nil {
 				return nil, err
 			}

@@ -16,16 +16,20 @@ func (s *Sandbox) cache(ctx context.Context, issue int) (string, error) {
 	return container.EnsureCache(ctx, s.docker, s.project, issue)
 }
 
-// DropCache removes a lane's cache volume: the lane ended. A volume a
-// container still mounts is not removed; the next engine's sweep is.
+// DropCache removes a lane's volumes, its cache and what its worktree had
+// in one (work.go), with what this computer kept of that: the lane ended. A
+// volume a container still mounts is not removed; the next engine's sweep
+// is.
 func (s *Sandbox) DropCache(ctx context.Context, issue int) error {
-	return container.RemoveCache(ctx, s.docker, s.project, issue)
+	return errors.Join(container.RemoveCache(ctx, s.docker, s.project, issue), s.dropWork(ctx, issue))
 }
 
-// SweepCaches removes the cache volumes of the lanes keep does not keep:
-// those that ended while no engine was there to remove theirs.
+// SweepCaches removes the volumes of the lanes keep does not keep, and what
+// this computer kept of their worktrees' volumes: those that ended while no
+// engine was there to remove theirs. It says the volumes it removed.
 func (s *Sandbox) SweepCaches(ctx context.Context, keep func(issue int) bool) ([]string, error) {
-	return container.SweepCaches(ctx, s.docker, s.project, keep)
+	removed, err := container.SweepCaches(ctx, s.docker, s.project, keep)
+	return removed, errors.Join(err, s.sweepWork(keep))
 }
 
 // Verify runs a command of a lane's worktree in its verify container
@@ -34,14 +38,22 @@ func (s *Sandbox) SweepCaches(ctx context.Context, keep func(issue int) bool) ([
 // worktree writable at /work, the lane's cache at /cache. It says what the
 // command printed, standard output and error together, and how it ended:
 // as running it in sh on this computer would. At ctx's end the container is
-// removed, which stopping docker's CLI does not do.
+// removed, which stopping docker's CLI does not do. Where the worktree is in
+// a volume (work.go), what the command wrote is brought to the worktree
+// before Verify returns, and a command whose writes cannot be did not pass.
 func (s *Sandbox) Verify(ctx context.Context, issue int, dir, command string) (output string, err error) {
 	b := &box{}
 	defer b.close()
 	fail := func(err error) (string, error) {
 		return "", fmt.Errorf("the verify container could not be made: %w", err)
 	}
-	if s.goos == "windows" {
+	view, err := s.gitOf(ctx, dir, b.shieldDir)
+	if err != nil {
+		return fail(err)
+	}
+	// A worktree the container has in a volume is not mounted from here,
+	// however deep it is.
+	if s.goos == "windows" && (view == nil || !view.volume) {
 		if err := container.CheckMountDepth("the worktree", dir); err != nil {
 			return fail(err)
 		}
@@ -54,16 +66,18 @@ func (s *Sandbox) Verify(ctx context.Context, issue int, dir, command string) (o
 	if err != nil {
 		return fail(err)
 	}
+	tree := container.Mount{Source: dir, Target: container.Work}
+	if in, err := b.volumeOf(ctx, s, issue, dir, view, true); err != nil {
+		return fail(err)
+	} else if in != "" {
+		tree.Source, tree.Volume = in, true
+	}
 	mounts := []container.Mount{
-		{Source: dir, Target: container.Work},
+		tree,
 		{Source: s.certPath, Target: container.CAPath, ReadOnly: true},
 		{Source: volume, Target: container.Cache, Volume: true},
 	}
 	env := container.AgentEnv()
-	view, err := s.gitOf(ctx, dir, b.shieldDir)
-	if err != nil {
-		return fail(err)
-	}
 	if view != nil {
 		mounts = append(mounts, view.mounts...)
 		env = append(env, view.env...)
@@ -94,6 +108,12 @@ func (s *Sandbox) Verify(ctx context.Context, issue int, dir, command string) (o
 	s.docker.Output(removeCtx, "rm", "--force", name)
 	if err != nil && ctx.Err() != nil {
 		err = errors.Join(ctx.Err(), err)
+	}
+	// What the command wrote in the lane's volume is the worktree's now, or
+	// the command did not pass.
+	if taken := b.take(ctx); taken != nil {
+		s.log("#%d: %v", issue, taken)
+		return out.String(), taken
 	}
 	// The worktree's git pointers are as they were, or the command did not
 	// pass, whatever it said.

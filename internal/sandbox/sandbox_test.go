@@ -100,6 +100,11 @@ func project(t *testing.T) (string, *config.Config) {
 		t.Fatal(err)
 	}
 	t.Setenv(egress.DirEnv, filepath.Join(t.TempDir(), "egress"))
+	// The folder of this computer, on every system: the tests of a worktree
+	// in a volume ask for one (work_test.go).
+	if os.Getenv(MountEnv) == "" {
+		t.Setenv(MountEnv, mountBind)
+	}
 	return root, cfg
 }
 

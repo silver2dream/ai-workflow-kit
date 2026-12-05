@@ -215,8 +215,9 @@ func New(opts Options) (*Engine, error) {
 			return nil, containerModeError(err)
 		}
 		runner = &sandbox.Runner{Inner: agent.NewRunner(), Sandbox: box}
-		// The cache volumes of lanes that ended while no engine was there
-		// to remove them.
+		// The volumes of lanes that ended while no engine was there to
+		// remove them: their caches, and their worktrees' where those are
+		// in volumes.
 		sweep, cancel := context.WithTimeout(context.Background(), time.Minute)
 		swept, err := box.SweepCaches(sweep, func(issue int) bool {
 			l := journal.Lane(issue)
@@ -224,9 +225,9 @@ func New(opts Options) (*Engine, error) {
 		})
 		cancel()
 		if err != nil {
-			fmt.Fprintf(log, "[engine] the cache volumes of lanes that ended were not all removed: %v\n", err)
+			fmt.Fprintf(log, "[engine] the volumes of lanes that ended were not all removed: %v\n", err)
 		} else if len(swept) > 0 {
-			fmt.Fprintf(log, "[engine] removed %d cache volume(s) of lanes that ended\n", len(swept))
+			fmt.Fprintf(log, "[engine] removed %d volume(s) of lanes that ended\n", len(swept))
 		}
 		who := "the implementer, the reviewer, the resolver"
 		if cfg.Review.JiTTest.IsEnabled() {
@@ -255,6 +256,9 @@ func New(opts Options) (*Engine, error) {
 		// in the lane's verify container.
 		review.test, merge.test = containerTests(box), containerTests(box)
 		implement.Verify = containerVerify(box)
+		// Where the lanes' containers work in volumes (Windows), what the
+		// worktree's file system cannot hold of a file is staged from them.
+		implement.Staged, resolve.Staged = box.Staged, box.Staged
 	}
 	e := &Engine{
 		Root: opts.Root, Journal: journal,

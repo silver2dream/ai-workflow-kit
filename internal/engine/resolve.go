@@ -44,6 +44,9 @@ type ResolveStep struct {
 	Profile agent.Profile
 	// Spent, when set, is told what each run of the resolver used.
 	Spent func(Spend)
+	// Staged, when set, is called once a resolution is staged, as the
+	// implementer's is (ImplementStep.Staged).
+	Staged func(ctx context.Context, issue int, worktree string) error
 	// GHTimeout bounds each call to GitHub, GitTimeout each git command; 0
 	// is a minute and five minutes.
 	GHTimeout  time.Duration
@@ -410,6 +413,11 @@ func (r *resolution) round(ctx context.Context, round int, conflicted []string, 
 	}
 	if _, err := r.git(ctx, append([]string{"add", "-A", "--"}, append(conflicted, companions...)...)...); err != nil {
 		return r.failed("git add: " + err.Error()), false
+	}
+	if r.step.Staged != nil {
+		if err := r.step.Staged(ctx, r.lane.Issue, r.wt); err != nil {
+			return r.failed("the modes of the resolution's files could not be staged: " + err.Error()), false
+		}
 	}
 	if left := r.unmerged(ctx); len(left) > 0 {
 		return r.failed("still in conflict after the resolution: " + strings.Join(left, ", ")), false

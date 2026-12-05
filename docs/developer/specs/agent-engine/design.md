@@ -451,7 +451,7 @@
 - **白名單**（3.2 改過）：依角色設定。proxy 解開每個放行網域的 TLS，依網域、方法、路徑放行，不只看網域。容器內設定 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`，不開放遙測與錯誤回報的網域。implementer 另加專案語言的套件來源，只能讀。
 - **認證**（3.2 改過）：一律由 proxy 代填，API 金鑰與訂閱帳號都是。容器裡只有佔位的值，真的認證只在主機上（你電腦上 CLI 自己的登入，或它找金鑰的環境變數），不寫進專案、映像或任何容器。原本「訂閱帳號的 token 無法代填、才傳進容器」的假設，2026-12-01 實測不成立（見下面），那條退路拿掉。
 - **runtime 的實作**：只有 `docker`（上述的 internal 網路＋awkit proxy）。原本打算評估 `sbx`（Docker Sandboxes：每次派工一個 microVM）當第二種；3.4 評估後不加，原因與重新評估的條件見下面的「評估（3.4）」。
-- **Windows**：以 Docker Desktop（WSL2 後端）執行 Linux 容器。worktree 從 Windows 檔案系統掛進容器有效能與行尾的成本，P3 先實測；必要時把 worktree 建在容器可快速存取的位置，再由 engine 同步。只能在 Windows 上建置的專案，只能選 `isolation: host`。
+- **Windows**：以 Docker Desktop（WSL2 後端）執行 Linux 容器。worktree 從 Windows 檔案系統掛進容器有效能與行尾的成本：3.5 量過，慢 10 到 700 倍，所以容器用的工作區改放在 Docker volume，由 engine 用 git 物件和主機的 worktree 同步（下面的「設計（3.5）」）。只能在 Windows 上建置的專案，只能選 `isolation: host`。
 - **`isolation: host`**：只在設定明確指定時使用；沿用角色設定、hook 與輸出檢查，但沒有檔案系統與網路的強隔離；每次啟動提醒，判定事件標明是 host 模式。
 
 實作（3.1，`internal/container`、`awkit image`）：
@@ -1420,6 +1420,124 @@
 
 **什麼時候值得重新評估：** `sbx` 能對單一沙盒設「只放行這幾個目的地」而不動使用者其他沙盒的政策；CLI 有穩定的版本承諾。到時候要實測的清單：把 awkit 的 proxy 串在後面（`shell` agent、自訂映像、`host.docker.internal`）、worktree 與 `.git` 的掛載在 Windows 上的路徑、每個沙盒的啟動時間與記憶體。
 
+設計（3.5：Windows 上的 worktree；2026-12-05 量測後寫，動工前）：
+
+**量到的（Windows 11、Docker Desktop 29.4.2 的 WSL2 後端）：** 同樣的工作，在「從 Windows 掛進容器的資料夾」（現在的做法）和「Docker volume」各跑一次。
+
+| 工作 | 從 Windows 掛進去 | volume | 慢幾倍 |
+|---|---|---|---|
+| `git status`，6000 個檔，第一次 | 28.2 秒 | 0.04 秒 | 約 700 |
+| `git status`，再一次 | 2.7 秒 | 0.007 秒 | 約 380 |
+| `go build ./...`，150 個套件 | 36.8 秒 | 2.5 秒 | 15 |
+| `go vet ./...` | 30.4 秒 | 0.9 秒 | 33 |
+| `go test ./...` | 38.1 秒 | 4.0 秒 | 10 |
+| 寫 20000 個小檔（像裝套件） | 85.8 秒 | 0.5 秒 | 約 170 |
+| 讀 20000 個小檔 | 71.5 秒 | 0.4 秒 | 約 190 |
+| 刪 20000 個小檔 | 27.3 秒 | 0.09 秒 | 約 290 |
+
+- 上面是 C 槽的暫存資料夾。D 槽上真實的專案（這個 repo，唯讀掛進去）讀全部的 Go 原始碼：4.1 秒對 0.02 秒，約 200 倍。慢的是 Docker Desktop 把 Windows 資料夾分享進容器的那一層，和哪一槽無關。
+- 建置的快取本來就在每條線的 volume 裡（3.3b），所以上面的差距全部來自讀寫 worktree 本身。
+- 行尾：Git for Windows 預設 `core.autocrlf=true`，主機上的 worktree 是 CRLF。容器裡的 Linux 工具看到的就是 CRLF：shell 腳本跑不起來（`bad interpreter`）、`gofmt -l` 會列出每一個檔、逐位元組比對的測試資料對不上。專案自己的 CI 在 Linux 上 checkout 出來是 LF，沒有這些問題，所以容器裡驗到的和 CI 驗到的不是同一份東西。
+- 順帶看到的：agent 在容器裡把檔案設成可執行（`chmod +x`），在 Windows 上會遺失，因為 Windows 的檔案系統沒有這個位元，主機的 git 看不到。
+
+**結論：規格原本寫的「必要時改由 engine 同步」是必要的。** 現在的做法只有小專案撐得住。
+
+**做法：容器用的工作區放在 Docker volume，和主機的 worktree 用 git 物件同步。**
+- 每條線多兩個 volume，和快取 volume 一樣跟著線活、線結束就刪：
+  - 工作區（`awkit-work-<專案>-<issue>`）：這條線所有容器的 `/work`。
+  - 同步用的 git 資料夾（`awkit-sync-<專案>-<issue>`）：只掛進 awkit 自己的同步容器，agent 與驗證容器看不到，所以沒有 agent 寫得到它的設定或 hook。
+- 主機上的 worktree 照舊留著。主機的 git 照舊在那裡做 commit、push、rebase，3.3e 的檢查（連結、巢狀 repository、密鑰）也照舊在那裡做。engine 的各個步驟不用改：它們在每次容器執行的前後看到的 worktree，和現在一樣。
+- 每次容器執行的前後各同步一次，都在 `internal/sandbox` 裡：
+  - **送進去**（容器執行前）：主機的 git 把 worktree 現在的內容寫成一棵樹（用這條線自己的 index，被 `.gitignore` 忽略的不算），把 volume 還沒有的物件打成一包，從同步容器的標準輸入送進去；同步容器收下後把 volume 的工作區變成那棵樹。內容沒變就整步跳過。
+  - **收回來**（會寫檔的容器執行後）：同步容器把 volume 現在的內容寫成一棵樹，把新的物件打成一包從標準輸出送出來；主機的 git 檢查這一包（`unpack-objects --strict`），再把 worktree 從「送進去的那棵樹」變成「收回來的那棵樹」。寫檔的是主機自己的 git，所以行尾照主機的設定。
+- 兩個方向傳的都是 git 物件，不是檔案複製，所以改名、刪除、二進位檔、檔案模式、忽略規則都由 git 處理，不用自己寫一套。
+- **只留在 volume 裡的**：被 `.gitignore` 忽略的東西（`node_modules`、建置輸出）。它們是最慢的那一類，也本來就不該進主機的 worktree；留在 volume 裡，這條線後面的每次執行都還在。
+- **行尾**：volume 裡一律是 LF（同步容器的 git 是 `core.autocrlf=false`），和專案的 CI 看到的一樣；主機的 worktree 照使用者自己的 git 設定。`.gitattributes` 指定的行尾兩邊都照舊生效。
+- **可執行位元**：收回來的那棵樹裡有檔案模式。主機的 git 看不到檔案模式時（`core.fileMode=false`，Windows），engine 把模式有變的檔案先加進 index 並設好模式，後面的 `git add -A` 就不會把它弄丟。（做的時候改成在 `git add` 之後補，見下面「實作（3.5）」。）
+- **信任邊界**：
+  - 同步容器跑的是 awkit 寫死的指令，沒有網路，不掛主機的任何資料夾。
+  - 主機收到的是一包 git 物件，由主機的 git 檢查後才用；寫進 worktree 的是主機 git 的 checkout，它本來就會擋 `.git`、`..` 與 Windows 的保留檔名。
+  - 收回來之後，3.3e 那些檢查照舊在主機的 worktree 上跑。
+- **收不回來的情況**（檔名 Windows 放不下、只差大小寫的兩個檔）：主機的 checkout 會失敗，這一次執行算失敗，原因交給下一次。現在的做法下，容器裡根本建不出這種檔；改了之後是在收回來的時候才發現。
+- **什麼時候用**：主機是 Windows 的時候。Linux 主機照舊直接掛載（原生檔案系統，沒有這個問題）。macOS 沒有機器可以量，先照舊直接掛載，留在風險表。
+- **不用的情況**：repo 有 submodule 的工作區照舊直接掛載。同步的是一棵樹，submodule 裡的檔案不在那棵樹裡。
+- **花費**（可行性實驗量的，5750 個檔）：第一次把整棵樹送進去 4.8 秒；之後每次送進去約 1 秒、收回來約 1.2 秒；內容沒變時送進去那一步跳過。
+- **同步用的物件不進使用者的 repo**：主機那一側的暫存物件放在這條線自己的資料夾（`.ai/state/engine/sync/<issue>/`），只「借讀」repo 的物件庫。實驗前後 repo 自己的物件庫一個檔都沒有多。
+- **做過、不採用的做法**：讓同步容器直接讀主機的 git 物件庫（唯讀掛進去）。物件是一個一個小檔時，讀它們又落回那層很慢的資料夾分享：5750 個物件送進去花了 84 秒。
+
+**驗證（做的時候）：** 單元測試（真的 git）、突變測試、Windows 與 WSL race 全套；真的 Docker：送進去與收回來的來回（新增、修改、刪除、模式、行尾、被忽略的資料夾留在 volume、Windows 放不下的檔名）；同一份工作在直接掛載與 volume 的時間；一張真的票跑到合併（要先問）。
+
+實作（3.5；2026-12-05）：
+
+**程式在哪裡：**
+- `internal/sandbox/work.go`：同步本體。送進去（`put`）、收回來（`take`）、同步容器跑的兩段指令（`putScript`、`takeScript`）、主機這一側的狀態、收不回來的檢查（`refused`）、檔案模式（`settle`、`keep`、`Staged`）。
+- `internal/sandbox/git.go`、`sandbox.go`、`verify.go`：哪個 worktree 用 volume（`gitView.volume`）；agent 容器與驗證容器在執行前送進去、執行後收回來；線結束時連 volume 與主機的狀態一起刪。
+- `internal/container/work.go`：兩個 volume 的名字、建立與刪除。標籤和快取 volume 一樣，所以原本依標籤清掉舊 volume 的那一段不用改。
+- `internal/agent/container.go`：`Container.Work`，容器的 `/work` 是 volume 而不是主機的資料夾。
+- `internal/engine`：`ImplementStep.Staged`、`ResolveStep.Staged`，在 `git add` 之後呼叫（下面的「檔案模式」）。
+
+**做出來的樣子：**
+- 什麼時候用：主機是 Windows 的時候。環境變數 `AWKIT_WORKTREE_MOUNT` 可以改：`volume` 或 `bind`（直接掛載）；寫別的字，`awkit run` 不開工並說只有這兩個。只有「線自己的 worktree、而且沒有 submodule」才用 volume：專案自己的資料夾、有 submodule 的 worktree、不是 git repository 的資料夾，照舊直接掛載。
+- 主機這一側每條線一個資料夾（`.ai/state/engine/sync/<issue>/`）：這條線自己的 index、自己的物件、`state.json`（volume 現在是哪個 commit、對齊的是哪個 worktree、有沒有還沒收回來的容器、等著交給主機 index 的檔案模式、volume 的 index 是用什麼做的）。repo 自己的物件庫只借讀，測試檢查過前後一個檔都沒有多。
+- 同步容器：agent 的映像、agent 使用者、沒有網路（`--network none`）、只掛這條線的兩個 volume、建好後一樣先向 Docker 確認是要求的那個容器才啟動。同步用的 git 資料夾那個 volume 掛在映像的 `/cache`：那個位置在映像裡屬於 agent 使用者，Docker 第一次掛上新的 volume 時會照它設擁有者，不用另外用 root 改權限。
+- 送進去做的事和 `git reset --hard` 加 `git clean -ffd` 一樣：volume 裡不在那棵樹裡的檔案刪掉、被改過的改回來、被 `.gitignore` 忽略的留著。內容沒變、volume 也沒有理由不一樣的時候，不動檔案。
+- 收回來時先檢查、再寫檔：這一包物件過主機 git 的檢查（`unpack-objects --strict`）、下面那些收不下的東西一樣都沒有，才用主機 git 的 checkout 把 worktree 從「送進去的那棵樹」變成「收回來的那棵樹」。容器跑的時候主機這邊同一個檔也被改了，git 不會蓋掉，這一次執行算失敗。
+- 執行被停掉、逾時、失敗，一樣收回來：直接掛載時，容器寫到一半的東西本來就會留在主機的資料夾裡。
+
+**和動工前的設計不同的地方：**
+- **容器裡的 git 用 volume 自己的 index（設計沒有這一項，是真的容器測試抓到的）。** 容器裡的 git 讀的是 repo 的 git 資料夾（唯讀掛進去），index 也是主機的那一個。主機的 index 記的是主機檔案的大小；volume 裡的檔案行尾不一樣、大小不同，git 看到大小不同就直接當成「有變更」，不比內容。結果容器裡 `git status` 把 3305 個檔全部列為有變更。所以每次送進去時，把主機 index 裡有什麼（路徑、模式、內容、衝突中的三個版本）一起送進去，在 volume 的 `/work/.git/index` 重做一份並對齊檔案，容器的 git 用 `GIT_INDEX_FILE` 指到它。
+  - 主機的 index 變了（engine 做了 `git add` 或 commit）、或前一個容器可能寫過它，就重做；兩個只讀的容器接連跑、什麼都沒變，就不重做。
+  - 重做時不用把每個檔重讀一遍：同步容器把做好的 index 留一份在 agent 碰不到的那個 volume，主機的 index 沒變就從那一份開始，只重讀大小或時間變了的檔。
+  - volume 的 `/work/.git` 是一個資料夾（`HEAD`、`commondir`、`index`），所以沒帶環境變數的 `git` 在容器裡也能用。它每次都整個重做，容器寫進去的東西不會留到下一個容器，也不會回到主機（git 不把 `.git` 當成檔案）。
+  - 衝突中的 rebase 照舊看得到：`GIT_DIR` 還是 repo 裡那個 worktree 的 git 資料夾。
+- **檔案模式改成「engine 做完 `git add` 之後再補」，不是先加進 index。** 先加進去的話，容器新寫的檔在主機上會變成「已經 staged」，而測試者那條路是用「還沒被 git 追蹤」來認新的測試檔的，會認錯。現在的做法：收回來時記下「這個檔、這份內容，在 volume 裡是什麼模式」；engine 的 `git add` 之後呼叫 `Staged`，把主機 index 裡內容相同的那幾筆改成那個模式。主機自己的 git 後來改了模式（rebase 接上一個改了模式的 commit），以主機的為準。
+- **符號連結一併處理。** 主機的檔案系統存不了連結時（`core.symlinks=false`），容器建的連結在主機上是一個內容為目標路徑的檔，commit 進去是連結，3.3e 檢查連結有沒有指到外面的那一段照樣看得到它。原本在 Windows 上，容器建的連結會讓主機的 `git add` 失敗。
+- **收不下的東西在寫檔之前就擋，整個不收，訊息寫明是哪個、為什麼：**
+  - Windows 放不下的檔名（保留字、`< > : " | ? * \`、結尾是點或空白、控制字元）：只在主機是 Windows 時檢查。
+  - 只差大小寫的兩個名字（檔案對檔案、檔案對資料夾）：主機的 git 說檔名不分大小寫時檢查。
+  - 容器自己放的 git repository：和直接掛載時 3.3e 的檢查同一個結果，只是提早在收回來時發現。
+  - 只查這一次新增的名字；repo 本來就有的不算在這一次頭上。
+- **沒收回來的 volume 不會被當成和主機一樣。** 容器可能寫了東西、而那些東西沒收回來（收的時候失敗，或 awkit 中途死掉），`state.json` 會留著記號，下一次送進去時不管內容有沒有變都把 volume 改回主機的樣子。
+- **volume 或主機的狀態不見了都能自己復原：** volume 被刪（`docker volume prune`）、同步用的 git 資料夾不見、主機的狀態資料夾或其中的物件不見，下一次都是整棵樹重送一次。同步做到一半被砍掉留下的鎖檔（主機這條線自己的 index、volume 裡的 index），下一次同步會先清掉：同一條線一次只有一個同步在跑，那兩個 index 沒有別人用。
+- **行尾的說法要更準確：** volume 裡的行尾是「repo 裡存的樣子」，通常是 LF；repo 裡本來就存成 CRLF 的檔（沒有被正規化的 `.bat`），在 volume 裡還是 CRLF，和 CI checkout 出來的一樣。
+- **engine 有兩個步驟多了一個呼叫**（執行者交出改動、解衝突者交出解法時的 `Staged`）。設計寫的是「engine 的各個步驟不用改」，其他步驟確實沒動。
+
+**量到的（實作後，走 awkit 真的驗證容器；3300 個檔、60 個 Go 套件的專案；一次是 `git status`、`go build ./...`、`go vet ./...`、把每個檔讀一遍）：**
+
+| | 直接掛載 | volume |
+|---|---|---|
+| 第一次 | 1 分 32 秒 | 7.3 秒（含整棵樹第一次送進去） |
+| 再一次 | 2 分 5 秒 | 4.1 秒 |
+
+volume 的時間包含每次執行前後的同步。直接掛載的時間每次差很多（同一個測試跑了幾遍，「再一次」從 1 分 10 秒到 4 分 14 秒都有）；volume 的在 3.6 到 5.1 秒之間。
+
+**已知的限制：**
+- 被 `.gitignore` 忽略的檔案不在兩邊之間傳：容器裡裝的套件、建置輸出不會出現在主機的 worktree；主機 worktree 裡被忽略的檔案容器看不到。engine 自己不在 worktree 裡放被忽略的檔案，所以目前沒有東西受影響。
+- 收回來的那一包物件會整包放在記憶體裡再交給 git。容器寫了非常大的檔（而且沒被忽略）時，awkit 會暫時用掉那麼多記憶體。
+- 同一條線同時有兩個會寫檔的容器、而主機的 worktree 在它們執行中又變了，後開始的那個送進去時會把先開始的那個還沒收回來的東西蓋掉。engine 一條線一次只跑一個容器，不會走到這裡。
+- 容器裡的 agent 自己取消 `GIT_DIR` 去用另一個 repository 時，要連 `GIT_INDEX_FILE` 一起取消，否則會用到 volume 的 index。
+- 經過 clean／smudge filter 的檔案（Git LFS）在 volume 裡是 repo 存的樣子（LFS 是指標檔）：同步容器沒有那些 filter。用 LFS 的專案本來就要用 `isolation: host`（3.3e 的已知限制）。
+- macOS 沒有量，照舊直接掛載；要試可以設 `AWKIT_WORKTREE_MOUNT=volume`。
+- 有 submodule 的 worktree 照舊直接掛載，還是慢。
+
+**驗證（2026-12-05）：**
+- **單元測試**（`internal/sandbox/work_test.go`、`work_edge_test.go`，27 個）：主機這一側用真的 git；Docker 用一個把 volume 當成本機資料夾的替身，它真的執行同步容器那兩段指令。Windows 與 Linux 都跑。測到的：
+  - 來回：新增、修改、刪除；volume 裡是 repo 的行尾、主機是主機的行尾；repo 裡本來就是 CRLF 的檔維持 CRLF；被忽略的資料夾留在 volume、不到主機；repo 自己的物件庫前後檔案數相同。
+  - 主機這邊做的事（reset、clean、新增、刪除）下一次都進到 volume。
+  - 會寫檔的 agent 收得回來，逾時的也收；只讀的 agent 不收、`/work` 唯讀。
+  - 沒收回來（收的時候失敗、awkit 死掉、容器沒啟動）之後，volume 被改回主機的樣子。
+  - volume、同步用的 git 資料夾、主機的狀態、主機的物件，任何一個不見都能復原；留下來的鎖檔會被清掉。
+  - 收不下的：容器自己的 git repository（有 commit、沒有 commit）、Windows 的檔名、只差大小寫的名字（檔案對檔案、檔案對資料夾；只算這次新增的）；被忽略的資料夾裡的 git repository 不管它。
+  - 容器跑的時候主機改了同一個檔：不蓋掉，那一次失敗。
+  - 檔案模式：可執行、連結、主機後來改了模式、內容被改寫後模式不再套用、行尾不同的可執行檔、檔案系統自己存得了模式時什麼都不記。
+  - 容器的 index：用 volume 自己的那一份 `git status` 是乾淨的；主機 `git add` 之後容器看得到；容器寫壞它之後下一個容器拿到新的；容器寫進 `.git` 的東西不會留下來、不會到主機。
+  - 另一個 worktree、兩個同時寫的容器、被停掉的執行、Windows 上很深的 worktree、同步容器回的話不對、交回來的物件裡藏了 `.git`。
+- **其他套件的測試**：`internal/container/work_test.go`（兩個 volume 的建立、是否新建、刪除）、`internal/agent/container_test.go`（`/work` 掛 volume）、`internal/engine/staged_test.go`（執行者與解衝突者在 `git add` 之後呼叫 `Staged`，失敗時不交出去）。
+- **突變測試**：178 個突變（把一個條件或一行改壞），全部有測試抓到。第一輪漏了 5 個，各補了測試：很深的 worktree 要在建網路之前就擋、只讀的容器不能把「還沒收回來」的記號清掉、主機的物件不見時 index 要重做（原本的測試因為檔案時間太近，git 自己重讀了一次，沒走到那條路）、內容被改寫的檔不能在送進去時套用舊的模式、同步容器失敗時的訊息。
+- **真的 Docker**（`TestRealWorktreeInAVolume`，`AWKIT_REAL_CONTAINERS=volume`；Windows 11、Docker Desktop 29.4.2）：通過。容器裡行尾是 LF、可執行的腳本跑得起來、`git status` 乾淨（帶不帶環境變數都是）；容器新增、修改、刪除的檔回到主機，主機的行尾是 CRLF；`node_modules` 沒有到主機、下一個容器還在；`chmod +x` 的檔與連結 staged 成 `100755` 與 `120000`；下一個容器的 `git status` 和主機的一致；`aux.txt`、`what?.txt`、容器自己的 git repository 被擋下，主機的 worktree 沒被動到，volume 被改回來；線結束後這個專案沒有留下任何 volume，主機的狀態資料夾也刪了。這個測試第一次跑就抓到上面「容器裡的 git 用 volume 自己的 index」那一項。
+- **全套測試**：CI 的 Linux `go test -race ./...` 與 Windows `go test ./...` 全過。本機 Windows 再跑一次全套，49 個套件過，1 個失敗在這次沒有動到的 `internal/workbench`（`TestStream_Lessons`）：單獨跑 5 次都過，是那個測試對事件順序太敏感（機器忙的時候先收到另一個區域的更新），和這次的改動無關，沒有在這個 PR 修。CI 第一次跑時 Linux 那一項失敗在我自己新加的 `TestResolve_TheStagedModes`：測試用的 repository 在 Linux 上看得到檔案模式，替身改的模式被 git 當成還沒 stage 的變更。真的會用到 `Staged` 的主機是看不到檔案模式的，所以測試改成照 Git for Windows 的設定（`core.fileMode=false`）跑。
+- **真的工單**（測試專案 awk-engine-test，issue #68 → PR #69，已合併；使用者同意後才跑）：執行者（Codex）在 volume 裡寫了一個函式、它的測試，和一個設成可執行的 shell 腳本；收回主機、在驗證容器跑測試、commit、開 PR。測試者（Claude）在 volume 裡另寫了 1 個測試檔，engine 比對前後兩次執行判定通過。審查通過、合併。合併後 `scripts/serve-outcome.sh` 在 repo 裡是 `100755`、行尾 LF：容器裡的 `chmod +x` 經過 Windows 主機完整進了 commit。從派工到合併 2 分 52 秒；同一個專案上一張票（直接掛載）是 2 分 32 秒。這個專案只有幾十個檔，時間幾乎都是模型的，看不出差別；差別在檔案多的專案上（上面的表）。跑完沒有留下 volume 與容器，`~/.claude/.credentials.json` 與 Codex 的登入檔前後雜湊相同。
+
 ### 5.9 指令通道
 
 - 指令格式：`{id, kind, issue?, args, by, at}`。`kind`：`pause`、`resume`、`cancel`、`priority`、`pin`、`unpin`、`note`、`hold_merge`、`release_merge`、`approve`、`reject`、`stop`、`stop_now`、`set_parallel`。
@@ -2013,7 +2131,8 @@ guardrails:
 
 | 項目 | 處理 |
 |---|---|
-| Windows 上容器掛載 worktree 的效能 | P3 先實測；必要時改由 engine 同步 |
+| Windows 上容器掛載 worktree 的效能 | 3.5 量過（2026-12-05）：慢 10 到 700 倍。容器用的工作區改放在 Docker volume，由 engine 同步（§5.8 的「設計（3.5）」） |
+| macOS 上容器掛載 worktree 的效能 | 沒有機器可以量。先照舊直接掛載；量到一樣慢的話，3.5 的做法開給 macOS 就可以 |
 | 分類模型的授權、語言覆蓋（中文） | Prompt Guard 2 未以中文評估、授權需申請；Qwen3Guard 含中文、Apache-2.0。P4 以語料評估後決定預設，評估前為 `judge` |
 | 借用 CLI 的登入，要靠 CLI 的檔案格式與換新的時機 | 2026-12-01 以假 token 實測可由 proxy 代填（§5.8 設計（3.2））；「叫 CLI 自己跑一個小請求來換新」3.2b 用真的登入實測，不行就改用另外給 awkit 的登入（`claude setup-token`、awkit 專用的 Codex 登入）；CLI 改版改了檔案或做法時，`awkit login status` 與 doctor 會報 |
 | proxy 解開 TLS：CLI 若改成釘選憑證就連不上 | fail closed（連不上就是那次派工失敗，不會繞過 proxy）；`guard egress try` 與 doctor 測得到；那個 backend 只能改用 API 金鑰或 `isolation: host` |

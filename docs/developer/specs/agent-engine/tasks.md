@@ -442,10 +442,12 @@
     - 漏洞查證：規格列的五個裡三個在 Docker 的安全公告查得到，兩個只在 CVE 紀錄與研究者的報告；另外多查到兩個
     - 依據是 Docker 的文件（0.55.0）與這台機器上只查詢得到的狀況（家用版有 Windows Hypervisor Platform 但沒開；Docker Desktop 內附的 `docker sandbox` 是 v0.12.0；WSL 是 Ubuntu 22.04）。沒有安裝 `sbx`、沒有實際開沙盒：那要系統管理員權限、Docker 帳號登入與另一套 Linux，而決定性的原因來自文件寫明的政策模型，實測不會改變結論
     - 重新評估的條件：能對單一沙盒設「只放行這幾個目的地」而不動使用者其他沙盒；CLI 有穩定的版本承諾
-- [ ] 3.5 Windows 實測
+- [x] 3.5 Windows 實測
   - 相依：3.3
   - worktree 掛載的效能與行尾；必要時改由 engine 同步（訂閱帳號需要的網域與路徑改在 3.2b 定）
   - 需求：R10.5
+  - 量測結果與設計在 `design.md` §5.8 的「設計（3.5）」（2026-12-05）：從 Windows 掛進容器的 worktree 比 Docker volume 慢 10 到 700 倍，而且容器裡看到的是 CRLF。所以「改由 engine 同步」要做：容器用的工作區放在每條線自己的 volume，每次容器執行的前後用 git 物件和主機的 worktree 同步；只在 Windows 主機用
+  - 做完了（2026-12-05），`design.md` §5.8 的「實作（3.5）」：`internal/sandbox/work.go`。同一份工作（3300 個檔的專案，`git status`、建置、vet、讀每個檔），直接掛載 2 分 5 秒，volume 4.1 秒。和設計不同的幾處寫在那一段，最大的一項是容器裡的 git 要用 volume 自己的 index（真的容器測試抓到：用主機的 index，容器裡每個檔都被當成有變更）
 
 ## P4 完整 guardrail pipeline
 

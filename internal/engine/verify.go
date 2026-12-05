@@ -47,9 +47,9 @@ func containerTests(box *sandbox.Sandbox) TestRunner {
 	}
 }
 
-// dropCache removes the cache volume of a lane that ended (container mode):
-// what its verify container and agents kept of the toolchains is no one's
-// now.
+// dropCache removes the volumes of a lane that ended (container mode): what
+// its verify container and agents kept of the toolchains, and its worktree's
+// volume where it had one, are no one's now.
 func (e *Engine) dropCache(issue int) {
 	if e.sandbox == nil {
 		return
@@ -57,7 +57,7 @@ func (e *Engine) dropCache(issue int) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := e.sandbox.DropCache(ctx, issue); err != nil {
-		e.logf("#%d: its cache volume was not removed (the next run's sweep removes it): %v", issue, err)
+		e.logf("#%d: its volumes were not all removed (the next run's sweep removes them): %v", issue, err)
 	}
 }
 
