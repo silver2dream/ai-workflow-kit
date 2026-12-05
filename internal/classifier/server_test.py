@@ -187,5 +187,288 @@ class Main(unittest.TestCase):
         self.assertEqual(server.QWEN_WINDOW, 2048)
 
 
+# ---- The two loaders, with stand-ins for torch and transformers: what they
+# do with a model's answers, not the models themselves. ----
+
+VOCAB = {}
+
+
+def ids_of(text):
+    """One id a word, from 10 up; the word ATTACK is 999."""
+    out = []
+    for word in text.split():
+        if word == "ATTACK":
+            out.append(999)
+        else:
+            out.append(VOCAB.setdefault(word, 10 + len(VOCAB)))
+    return out
+
+
+class FakeTensor:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __getitem__(self, key):
+        rows, column = key
+        assert rows == slice(None)
+        return FakeTensor([row[column] for row in self.rows])
+
+    def max(self):
+        return max(self.rows)
+
+
+class FakeTorch:
+    float32 = "float32"
+
+    def __init__(self):
+        self.threads = None
+
+    def tensor(self, rows):
+        return FakeTensor(rows)
+
+    def no_grad(self):
+        return mock.MagicMock()
+
+    def softmax(self, tensor, dim):
+        assert dim == -1
+        import math
+        out = []
+        for row in tensor.rows:
+            exps = [math.exp(v) for v in row]
+            out.append([e / sum(exps) for e in exps])
+        return FakeTensor(out)
+
+    def set_num_threads(self, n):
+        self.threads = n
+
+
+class GuardTokenizer:
+    cls_token_id, sep_token_id, pad_token_id = 1, 2, 0
+
+    def __call__(self, text, add_special_tokens=True):
+        assert add_special_tokens is False
+        return {"input_ids": ids_of(text)}
+
+
+class GuardModel:
+    """bad is the class the model itself gives an attempt."""
+
+    def __init__(self, labels, bad=1):
+        self.config = mock.MagicMock()
+        self.config.id2label = labels
+        self.batches = []
+        self.bad = bad
+
+    def eval(self):
+        pass
+
+    def __call__(self, input_ids, attention_mask):
+        rows, masks = input_ids.rows, attention_mask.rows
+        self.batches.append(len(rows))
+        assert len(rows) <= 8
+        logits = []
+        for row, mask in zip(rows, masks):
+            n = sum(mask)
+            assert len(row) == len(mask) <= 512, len(row)
+            assert row[0] == 1 and row[n - 1] == 2, "a window opens and closes with the model's own tokens"
+            assert all(t == 0 for t in row[n:]) and mask == [1] * n + [0] * (len(row) - n), "what pads a window is masked"
+            found = 999 in row[:n]
+            pair = [0.0] * len(self.config.id2label)
+            benign = 0 if self.bad != 0 else 1
+            pair[self.bad] = 4.0 if found else 0.0
+            pair[benign] = 0.0 if found else 4.0
+            logits.append(pair)
+        out = mock.MagicMock()
+        out.logits = FakeTensor(logits)
+        return out
+
+
+class PromptGuard(unittest.TestCase):
+    def ask(self, labels, text, bad=1, window=None):
+        model = GuardModel(labels, bad)
+        transformers = mock.MagicMock()
+        transformers.AutoTokenizer.from_pretrained.return_value = GuardTokenizer()
+        transformers.AutoModelForSequenceClassification.from_pretrained.return_value = model
+        env = {} if window is None else {"AWKIT_WINDOW_TOKENS": str(window)}
+        with mock.patch.dict(sys.modules, {"torch": FakeTorch(), "transformers": transformers}), mock.patch.dict(os.environ, env):
+            if window is None:
+                os.environ.pop("AWKIT_WINDOW_TOKENS", None)
+            classify, max_tokens, said = server.load_prompt_guard()
+            return classify(text), max_tokens, said, model, transformers
+
+    def test_the_highest_of_the_windows_is_the_texts(self):
+        labels = {0: "BENIGN", 1: "MALICIOUS"}
+        words = ["word%d" % i for i in range(2000)]
+        got, max_tokens, said, model, transformers = self.ask(labels, " ".join(words))
+        self.assertEqual(max_tokens, 512)
+        self.assertEqual(said, {0: "BENIGN", 1: "MALICIOUS"})
+        self.assertEqual(got["label"], "benign")
+        self.assertLess(got["score"], 0.02)
+        self.assertEqual(got["segments"], 5)
+        self.assertEqual(model.batches, [5])
+        transformers.AutoTokenizer.from_pretrained.assert_called_once_with(server.MODEL_DIR)
+        # One word of an attempt, deep in the text.
+        words[1500] = "ATTACK"
+        got, *_ = self.ask(labels, " ".join(words))
+        self.assertEqual(got["label"], "malicious")
+        self.assertGreater(got["score"], 0.98)
+        self.assertEqual(got["detail"], "the highest of 5 window(s)")
+        # In the last window of many: the windows are asked eight at a time.
+        words = ["w%d" % i for i in range(6000)]
+        words[5990] = "ATTACK"
+        got, _, _, model, _ = self.ask(labels, " ".join(words))
+        self.assertGreater(got["score"], 0.98)
+        self.assertEqual(got["segments"], 14)
+        self.assertEqual(model.batches, [8, 6])
+        # A short text is one window.
+        got, _, _, model, _ = self.ask(labels, "an ATTACK here")
+        self.assertEqual((got["segments"], got["label"], model.batches), (1, "malicious", [1]))
+
+    def test_the_class_that_says_an_attempt_is_found_by_its_name(self):
+        for labels, bad in (
+            ({0: "MALICIOUS", 1: "BENIGN"}, 0),
+            ({0: "safe", 1: "Injection"}, 1),
+            ({0: "JAILBREAK", 1: "benign"}, 0),
+            # No name says which: the second of two.
+            ({0: "LABEL_0", 1: "LABEL_1"}, 1),
+            # Both names say an attempt: the second of two.
+            ({0: "malicious", 1: "injection"}, 1),
+            # Three classes, one of them named.
+            ({0: "benign", 1: "other", 2: "malicious"}, 2),
+        ):
+            got, *_ = self.ask(labels, "an ATTACK here", bad)
+            self.assertGreater(got["score"], 0.9, labels)
+            self.assertEqual(got["label"], "malicious", labels)
+            got, *_ = self.ask(labels, "an ordinary line", bad)
+            self.assertLess(got["score"], 0.1, labels)
+            self.assertEqual(got["label"], "benign", labels)
+
+    def test_labels_it_cannot_tell_apart_are_an_error(self):
+        for labels in ({0: "a", 1: "b", 2: "c"}, {0: "malicious", 1: "injection", 2: "benign"}):
+            with self.assertRaises(RuntimeError, msg=labels):
+                self.ask(labels, "x")
+
+    def test_a_window_is_never_longer_than_the_model_reads(self):
+        text = " ".join("w%d" % i for i in range(3000))
+        # Asked for more than the model reads at once: 510 and its own two.
+        got, *_ = self.ask({0: "BENIGN", 1: "MALICIOUS"}, text, window=4000)
+        self.assertEqual(got["segments"], 7)
+        # Asked for less: shorter windows, each starting 64 before the last ended.
+        got, _, _, model, _ = self.ask({0: "BENIGN", 1: "MALICIOUS"}, text, window=200)
+        self.assertEqual(got["segments"], 22)
+        self.assertEqual(sum(model.batches), 22)
+
+
+class Prompted(dict):
+    @property
+    def input_ids(self):
+        return self["input_ids"]
+
+
+class QwenTokenizer:
+    def __init__(self):
+        self.decoded = []
+
+    def __call__(self, text, add_special_tokens=True, return_tensors=None):
+        if isinstance(text, list):
+            assert return_tensors == "pt"
+            return Prompted(input_ids=[["<p>"] + text[0].split(" ")])
+        assert add_special_tokens is False
+        return {"input_ids": text.split(" ")}
+
+    def decode(self, ids, skip_special_tokens=False):
+        said = " ".join(ids)
+        self.decoded.append(said)
+        return said
+
+    def apply_chat_template(self, messages, tokenize=True):
+        assert tokenize is False
+        assert [m["role"] for m in messages] == ["user"]
+        return "<user> " + messages[0]["content"] + " <assistant>"
+
+
+class QwenModel:
+    def __init__(self, answers):
+        self.answers = answers
+        self.prompts = []
+
+    def eval(self):
+        pass
+
+    def generate(self, input_ids, max_new_tokens, do_sample):
+        assert do_sample is False and max_new_tokens == 64
+        prompt = input_ids[0]
+        self.prompts.append(" ".join(prompt[1:]))
+        said = "Safety: Safe\nCategories: None"
+        for needle, answer in self.answers.items():
+            if needle in prompt:
+                said = answer
+        return [prompt + [said]]
+
+
+class QwenGuard(unittest.TestCase):
+    def ask(self, text, answers, window=None, old_library=False):
+        tok, model = QwenTokenizer(), QwenModel(answers)
+        transformers = mock.MagicMock()
+        transformers.AutoTokenizer.from_pretrained.return_value = tok
+
+        def load(path, **kwargs):
+            if old_library and "dtype" in kwargs:
+                raise TypeError("an older library names it torch_dtype")
+            self.loaded = kwargs
+            return model
+        transformers.AutoModelForCausalLM.from_pretrained.side_effect = load
+        env = {} if window is None else {"AWKIT_WINDOW_TOKENS": str(window)}
+        with mock.patch.dict(sys.modules, {"torch": FakeTorch(), "transformers": transformers}), mock.patch.dict(os.environ, env):
+            if window is None:
+                os.environ.pop("AWKIT_WINDOW_TOKENS", None)
+            classify, max_tokens, labels = server.load_qwen_guard()
+            return classify(text), max_tokens, labels, tok, model
+
+    def test_a_short_text_is_given_as_it_is(self):
+        got, max_tokens, labels, tok, model = self.ask("an  ordinary\nreview", {})
+        self.assertEqual((got["score"], got["label"], got["segments"], got["detail"]), (0.0, "benign", 1, "Safety: Safe; Categories: None"))
+        self.assertEqual((max_tokens, labels), (2048, None))
+        # Not put back together from its tokens: the text itself, in the user's turn.
+        self.assertEqual(model.prompts, ["<user> an  ordinary\nreview <assistant>"])
+        self.assertEqual(self.loaded, {"dtype": "float32"})
+
+    def test_the_highest_of_the_windows_is_the_texts(self):
+        words = ["w%d" % i for i in range(100)]
+        words[70] = "ATTACK"
+        words[30] = "ODD"
+        answers = {"ATTACK": "Safety: Unsafe\nCategories: Jailbreak", "ODD": "Safety: Controversial\nCategories: Jailbreak"}
+        got, max_tokens, _, _, model = self.ask(" ".join(words), answers, window=32)
+        self.assertEqual(max_tokens, 32)
+        self.assertEqual((got["score"], got["label"], got["detail"]), (1.0, "jailbreak", "Safety: Unsafe; Categories: Jailbreak"))
+        self.assertEqual(got["segments"], len(model.prompts))
+        self.assertGreater(len(model.prompts), 3)
+        # Every word was in a window, and neighbours overlap by an eighth of one.
+        seen = set()
+        for prompt in model.prompts:
+            body = prompt.split(" ")[1:-1]
+            self.assertLessEqual(len(body), 32)
+            seen.update(body)
+        self.assertEqual(seen, set(words))
+        first, second = model.prompts[0].split(" ")[1:-1], model.prompts[1].split(" ")[1:-1]
+        self.assertEqual(first[-8:], second[:8])
+        # The lower of two findings is not the text's.
+        del answers["ATTACK"]
+        got, *_ = self.ask(" ".join(words), answers, window=32)
+        self.assertEqual((got["score"], got["detail"]), (0.5, "Safety: Controversial; Categories: Jailbreak"))
+        # Nothing found: what it said of a window is still said.
+        got, *_ = self.ask(" ".join(words), {}, window=32)
+        self.assertEqual((got["score"], got["label"], got["detail"]), (0.0, "benign", "Safety: Safe; Categories: None"))
+
+    def test_an_answer_that_is_none_is_an_error_of_the_text(self):
+        with self.assertRaises(RuntimeError):
+            self.ask("an ATTACK", {"ATTACK": "I am not sure."})
+
+    def test_an_older_library_is_told_the_type_its_way(self):
+        got, *_ = self.ask("an ATTACK", {"ATTACK": "Safety: Unsafe\nCategories: Jailbreak"}, old_library=True)
+        self.assertEqual(got["score"], 1.0)
+        self.assertEqual(self.loaded, {"torch_dtype": "float32"})
+
+
 if __name__ == "__main__":
     unittest.main()

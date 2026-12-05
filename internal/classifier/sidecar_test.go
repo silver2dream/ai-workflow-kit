@@ -306,12 +306,17 @@ func TestSidecar_NoAnswer(t *testing.T) {
 	}
 	s.Close()
 
+	// A line of its own that cannot be read: what it says next cannot be
+	// told from an answer to this question, so its container is ended. An
+	// answer to this question that lacks its score is an error of that
+	// answer alone, and the container goes on.
 	for name, c := range map[string]struct {
 		answer func(id int, text string) string
 		want   string
+		ended  int
 	}{
-		"no JSON":  {func(id int, _ string) string { return mark + "{not json" }, "which is no answer"},
-		"no score": {func(id int, _ string) string { return fmt.Sprintf(`%s{"id": %d, "label": "benign"}`, mark, id) }, "has no score"},
+		"no JSON":  {func(id int, _ string) string { return mark + "{not json" }, "which is no answer", 1},
+		"no score": {func(id int, _ string) string { return fmt.Sprintf(`%s{"id": %d, "label": "benign"}`, mark, id) }, "has no score", 0},
 	} {
 		d = newSideDocker()
 		d.serve = server(ready, c.answer)
@@ -319,7 +324,13 @@ func TestSidecar_NoAnswer(t *testing.T) {
 		if _, err := s.Classify(t.Context(), "x"); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
+		if len(d.removed) != c.ended {
+			t.Errorf("%s: its container was ended %d times, want %d", name, len(d.removed), c.ended)
+		}
 		s.Close()
+		if len(d.removed) != 1 {
+			t.Errorf("%s: after Close its container was removed %d times", name, len(d.removed))
+		}
 	}
 
 	// It ends while it is asked.
