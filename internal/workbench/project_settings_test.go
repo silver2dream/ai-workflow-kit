@@ -203,9 +203,16 @@ func TestAProcessThatEndedWhileItWasLookedAt(t *testing.T) {
 		}
 		return false
 	}
+	if got := s.applyOf(root); got == nil || got.State != projectsettings.Done || got.PR != 7 || got.Error != "" {
+		t.Errorf("a change that ended as it was looked at: %+v", got)
+	}
+	// And as the page asks for it: the change is done, and nothing is busy.
+	if err := projectsettings.WriteRecord(root, &projectsettings.Record{PID: 4242, State: projectsettings.Working, Step: "sync"}); err != nil {
+		t.Fatal(err)
+	}
 	view := decode[SettingsView](t, do(t, s, http.MethodGet, base+"/settings", ""))
-	if view.Apply == nil || view.Apply.State != projectsettings.Done || view.Apply.PR != 7 || view.Apply.Error != "" {
-		t.Errorf("a change that ended as it was looked at: %+v", view.Apply)
+	if view.Apply == nil || view.Apply.State != projectsettings.Done || view.Busy != nil {
+		t.Errorf("the page of a change that ended as it was looked at: %+v, busy %+v", view.Apply, view.Busy)
 	}
 
 	// An approval.

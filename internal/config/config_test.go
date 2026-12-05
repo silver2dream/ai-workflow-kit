@@ -593,10 +593,10 @@ func TestValidate(t *testing.T) {
 		}
 	}
 	// The written tests at their limits, and with each policy.
-	for _, policy := range FailurePolicies {
-		for _, redo := range []int{0, MaxRedos} {
+	for _, policy := range []string{"warn", "block"} {
+		for _, redo := range []int{0, 5} {
 			cfg := valid()
-			cfg.Review.JiTTest = JiTTest{MaxTests: MaxWrittenTests, FailurePolicy: policy, MaxRedo: &redo}
+			cfg.Review.JiTTest = JiTTest{MaxTests: 20, FailurePolicy: policy, MaxRedo: &redo}
 			if errs := cfg.Validate(); len(errs) != 0 {
 				t.Errorf("written tests with %s, %d redos: %v", policy, redo, errs)
 			}

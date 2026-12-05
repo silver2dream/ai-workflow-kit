@@ -428,7 +428,6 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		arrange(agents, []string{"implementer", "reviewer", "resolver", "tester"}, hadRoles)
 	})
 	section(top, "review", func(review *yaml.Node) {
-		had := keysOf(review)
 		setOptionalInt(review, "score_threshold", positiveOrNil(cfg.Review.ScoreThreshold))
 		setOptional(review, "merge_strategy", strings.TrimSpace(cfg.Review.MergeStrategy))
 		// The tests another agent writes of a change. Off is the key left
@@ -444,7 +443,6 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 			setOptionalInt(tests, "max_redo", w.MaxRedo)
 			arrange(tests, []string{"enabled", "max_tests", "failure_policy", "max_redo"}, had)
 		})
-		arrange(review, []string{"score_threshold", "merge_strategy", "jittest"}, had)
 	})
 	section(top, "escalation", func(escalation *yaml.Node) {
 		setOptionalInt(escalation, "max_review_attempts", positiveOrNil(cfg.Retries.ReviewAttempts))
