@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import type { TraceEvent } from "./api";
-import { heldBackWords, isCheckFailed, isClassifier, isHighRisk, isMonitor, monitorWords, ruleWords, sourceWords } from "./guard";
+import { heldBackWords, isCheckFailed, isClassifier, isHighRisk, isModeration, isMonitor, isReader, monitorWords, ruleWords, sourceWords } from "./guard";
 import { describe } from "./words";
 
 const event = (e: Partial<TraceEvent>): TraceEvent => ({ seq: 1, ts: "2026-11-23T03:00:00Z", component: "guard", type: "x", level: "info", ...e });
@@ -33,6 +33,33 @@ group("ruleWords and sourceWords", () => {
     expect(ruleWords("monitor/1#repeated")).toBe("同一條防護規則一再觸發");
     expect(ruleWords("tool-policy/1#git-config", "changes git's configuration")).toBe("changes git's configuration");
     expect(ruleWords("lesson-screen", "it reaches for another host")).toBe("要連到外面（網址或下載指令）");
+  });
+
+  it("says what the moderator pointed at, and what was masked on its way to GitHub", () => {
+    for (const kind of ["hate", "harassment", "sexual", "violence", "self-harm", "illegal", "profanity", "policy", "other"]) {
+      expect(ruleWords(`moderation/1#${kind}`, "the moderator's own reason")).toMatch(/^內容審核：/);
+    }
+    expect(ruleWords("moderation/1#violence")).toBe("內容審核：血腥或殘忍的描寫");
+    expect(ruleWords("moderation/1#unread", "x")).toBe("內容審核沒辦法讀這一段");
+    expect(ruleWords("moderation/1#steers", "x")).toBe("內容審核回報這段內容想指使讀它的 AI");
+    expect(ruleWords("moderation/1#held", "x")).toBe("內容審核在它新增的產品內容裡標出了要你看的地方");
+    // A kind of a newer engine keeps the moderator's reason.
+    expect(ruleWords("moderation/1#gambling", "賭博的內容")).toBe("賭博的內容");
+    expect(isModeration("moderation/1#held") && isModeration("moderation/2#x")).toBe(true);
+    expect(isModeration("personal-data/1#name") || isModeration("high-risk/1#ticket")).toBe(false);
+
+    for (const kind of ["email", "phone", "name", "address", "id", "other"]) {
+      expect(ruleWords(`personal-data/1#${kind}`, "x")).toMatch(/^要寫到 GitHub 的內容裡有.*遮蔽之後才送出$/);
+    }
+    expect(ruleWords("personal-data/1#email")).toBe("要寫到 GitHub 的內容裡有人的 email，遮蔽之後才送出");
+    expect(ruleWords("personal-data/1#unlocated", "x")).toContain("沒辦法遮蔽，所以沒有送出");
+    expect(ruleWords("personal-data/1#unread", "x")).toContain("沒辦法交給 AI 讀");
+    // The reader that gave no answer: the model, not the text.
+    const failed = "personal-data/1:personal-data/1:claude-code:haiku#check-failed";
+    expect(isReader(failed) && isCheckFailed(failed)).toBe(true);
+    expect(ruleWords(failed, "x")).toBe("檢查的模型沒有回答，沒辦法判定，所以先不放行；不是內容有問題");
+    expect(isReader("personal-data/1#email")).toBe(false);
+    expect(sourceWords("gh pr comment")).toBe("要送到 GitHub 的 PR 留言");
   });
 
   it("says why a change is high risk, with the numbers of a deletion", () => {

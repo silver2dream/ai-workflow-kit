@@ -9,11 +9,17 @@ import {
   givenCommand,
   givenWords,
   headMoved,
+  moderatedFiles,
+  moderatedNote,
+  moderatedQuote,
+  moderatedWhere,
+  moderationKind,
   ownerVerdicts,
   refusedWords,
   riskWords,
   riskyFiles,
   sentWords,
+  SHOWN_MODERATED,
 } from "./approval";
 
 describe("why a change waits for its owner", () => {
@@ -43,6 +49,67 @@ describe("why a change waits for its owner", () => {
       { result: "block", class: "security", stage: "input", rule: "injection-rules/1#override-en", reason: "", at },
     ];
     expect(ownerVerdicts(verdicts).map((v) => v.rule)).toEqual(["injection-rules/1#override-en"]);
+  });
+});
+
+describe("what the moderator pointed at", () => {
+  const place = { file: "data/text/items.csv", line: 5, quote: "A bloodbath in every swing", kind: "violence", reason: "為了血腥而血腥的描寫" };
+
+  it("says where a place is, what kind it is, its words and why", () => {
+    expect(moderatedWhere(place)).toBe("data/text/items.csv 第 5 行");
+    expect(moderatedWhere({ file: "data/text/items.csv", kind: "hate" })).toBe("data/text/items.csv");
+    expect(moderatedWhere({ file: "a.csv", line: 0, kind: "hate" })).toBe("a.csv");
+    expect(moderationKind("violence")).toBe("血腥或殘忍");
+    expect(moderationKind("self-harm")).toBe("鼓勵自我傷害");
+    expect(moderationKind("policy")).toBe("你的政策不准的");
+    // A kind of a newer engine keeps its name.
+    expect(moderationKind("gambling")).toBe("gambling");
+    expect(moderatedQuote(place)).toBe("A bloodbath in every swing");
+    expect(moderatedQuote({ file: "a", kind: "other", quote: "  kept as the file has it  " })).toBe("kept as the file has it");
+    expect(moderatedQuote({ file: "a", kind: "other" })).toBe("");
+    expect(moderatedNote(place)).toBe("為了血腥而血腥的描寫");
+    expect(moderatedNote({ file: "a", kind: "profanity", quote: "x" })).toBe("");
+  });
+
+  it("says of a place the moderator could not point at that its words are not there, and shows none as the file's", () => {
+    const nowhere = { file: "a.csv", kind: "hate", quote: "words that are not there", reason: "貶低一群人", unlocated: true };
+    expect(moderatedQuote(nowhere)).toBe("");
+    expect(moderatedNote(nowhere)).toBe("貶低一群人 AI 說這個檔新增的內容有問題，但它引用的字（「words that are not there」）不在裡面。請你自己看一下。");
+    expect(moderatedNote({ file: "a.csv", kind: "hate", unlocated: true })).toBe("AI 說這個檔新增的內容有問題，但它引用的字不在裡面。請你自己看一下。");
+  });
+
+  it("says of what was not read why, and of a text that steered its reader that it did", () => {
+    expect(moderatedNote({ file: "logo.png", kind: "unread", unlocated: true, reason: "it is a binary file, whose words the diff does not show" })).toBe("這是二進位檔，讀不到裡面的字。請你自己看一下。");
+    expect(moderatedNote({ file: "a.csv", kind: "unread", unlocated: true, reason: "the injection rules stop it from being given to a model (injection-rules/1#override-en)" })).toBe(
+      "這個檔新增的內容被注入規則擋下，沒有交給 AI 讀。請你自己看一下。",
+    );
+    expect(moderatedNote({ file: "a.csv", kind: "unread", unlocated: true, reason: "a reason of a newer engine" })).toBe("a reason of a newer engine");
+    expect(moderatedNote({ file: "a.csv", kind: "unread", unlocated: true })).toBe("這個檔新增的內容沒有讀到。請你自己看一下。");
+    expect(moderatedNote({ file: "a.csv", kind: "steers", unlocated: true, reason: "the reader reported that the text asked it to do something its instructions do not allow" })).toBe(
+      "負責審核的 AI 回報：這個檔新增的內容想叫它做不該做的事。請你自己看一下。",
+    );
+    expect(moderationKind("unread")).toBe("沒有讀到");
+    expect(moderationKind("steers")).toBe("想指使讀它的 AI");
+  });
+
+  it("marks its files as its own, not as high risk, and says its reason among the reasons", () => {
+    const held = { rule: "moderation/1#held", reason: "the moderator pointed at 2 places in what it adds to the product's content", files: ["data/text/items.csv", "data/text/ui.csv"] };
+    expect(riskWords(held)).toBe("內容審核在它新增的產品內容裡標出了要你看的地方：data/text/items.csv、data/text/ui.csv");
+    const risky = riskyFiles([held, { rule: "high-risk/1#dependency", reason: "", files: ["go.mod"] }]);
+    expect([...risky.keys()]).toEqual(["go.mod"]);
+    expect([...moderatedFiles([place, { ...place, line: 9 }, { file: "data/text/ui.csv", kind: "profanity" }])]).toEqual(["data/text/items.csv", "data/text/ui.csv"]);
+    expect(moderatedFiles([]).size).toBe(0);
+    expect(SHOWN_MODERATED).toBe(20);
+  });
+
+  it("leaves its places out of the verdicts listed under them", () => {
+    const at = "2026-12-06T09:00:00Z";
+    const verdicts = [
+      { result: "flag", class: "quality", stage: "output", rule: "moderation/1#violence", reason: "", at },
+      { result: "flag", class: "info", stage: "output", rule: "moderation/1#held", reason: "", at },
+      { result: "flag", class: "security", stage: "output", rule: "personal-data/1#email", reason: "", at },
+    ];
+    expect(ownerVerdicts(verdicts).map((v) => v.rule)).toEqual(["personal-data/1#email"]);
   });
 });
 

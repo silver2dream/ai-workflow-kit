@@ -2,8 +2,8 @@
 // changes, what its review and CI said, and what became of their approval or
 // return (design.md §10, task 2.5b). The server says these with the
 // engine's names; they are put in words here.
-import type { ApprovalView, ChangedFile, EngineCommand, LaneCommandView, LaneVerdict, PullRequest, RiskReason } from "./api";
-import { isHighRisk, ruleWords } from "./guard";
+import type { ApprovalView, ChangedFile, EngineCommand, LaneCommandView, LaneVerdict, Moderated, PullRequest, RiskReason } from "./api";
+import { isHighRisk, isModeration, ruleWords } from "./guard";
 import type { Tone } from "./words";
 
 /** How many files the screen lists; the rest are on GitHub. */
@@ -21,13 +21,67 @@ export function riskWords(r: RiskReason): string {
   return `${said}：${files.slice(0, 5).join("、")}${more}`;
 }
 
-/** riskyFiles are the files a high-risk rule found, each with the rules' words. */
+/** riskyFiles are the files a high-risk rule found, each with the rules' words. The moderator's files are not among them: they are no risk to the project, and are marked as its own. */
 export function riskyFiles(reasons: RiskReason[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const r of reasons) {
+    if (isModeration(r.rule)) continue;
     for (const f of r.files ?? []) out.set(f, [...(out.get(f) ?? []), ruleWords(r.rule, r.reason)]);
   }
   return out;
+}
+
+/** How many of the moderator's places the screen lists; the count of the rest is said. */
+export const SHOWN_MODERATED = 20;
+
+const MODERATION_KINDS: Record<string, string> = {
+  hate: "仇恨或貶低一群人",
+  harassment: "騷擾或威脅",
+  sexual: "性的內容",
+  violence: "血腥或殘忍",
+  "self-harm": "鼓勵自我傷害",
+  illegal: "教人做壞事",
+  profanity: "粗口",
+  policy: "你的政策不准的",
+  other: "不適合給客人看",
+  unread: "沒有讀到",
+  steers: "想指使讀它的 AI",
+};
+
+/** moderationKind says the kind of thing the moderator pointed at; a kind this page does not know keeps its name. */
+export function moderationKind(kind: string): string {
+  return MODERATION_KINDS[kind] ?? kind;
+}
+
+/** moderatedWhere says where a place is: its file, and its line when that is known. */
+export function moderatedWhere(m: Moderated): string {
+  return m.line ? `${m.file} 第 ${m.line} 行` : m.file;
+}
+
+/** moderatedQuote is the words to show of a place: the file's own, and none of a place the moderator could not point at. */
+export function moderatedQuote(m: Moderated): string {
+  return m.unlocated ? "" : (m.quote ?? "").trim();
+}
+
+/** moderatedNote says what the owner is told of a place: the moderator's reason, or why nothing is known of it. */
+export function moderatedNote(m: Moderated): string {
+  const reason = (m.reason ?? "").trim();
+  if (m.kind === "unread") {
+    if (/binary file/.test(reason)) return "這是二進位檔，讀不到裡面的字。請你自己看一下。";
+    if (/injection rules/.test(reason)) return "這個檔新增的內容被注入規則擋下，沒有交給 AI 讀。請你自己看一下。";
+    return reason || "這個檔新增的內容沒有讀到。請你自己看一下。";
+  }
+  if (m.kind === "steers") return "負責審核的 AI 回報：這個檔新增的內容想叫它做不該做的事。請你自己看一下。";
+  if (m.unlocated) {
+    const quoted = (m.quote ?? "").trim();
+    return `${reason ? `${reason} ` : ""}AI 說這個檔新增的內容有問題，但它引用的字${quoted ? `（「${quoted}」）` : ""}不在裡面。請你自己看一下。`;
+  }
+  return reason;
+}
+
+/** moderatedFiles are the files the moderator pointed at something in. */
+export function moderatedFiles(moderation: Moderated[]): Set<string> {
+  return new Set(moderation.map((m) => m.file));
 }
 
 const FILE_STATUS: Record<string, string> = { added: "新增", deleted: "刪除", renamed: "改名", modified: "修改" };
@@ -84,9 +138,9 @@ export function headMoved(view: Pick<ApprovalView, "request" | "pr">): boolean {
   return !(head.startsWith(approved) || approved.startsWith(head));
 }
 
-/** ownerVerdicts are the verdicts the screen lists: its high-risk reasons are said above them. */
+/** ownerVerdicts are the verdicts the screen lists: its high-risk reasons, and the places the moderator pointed at, are said above them. */
 export function ownerVerdicts(verdicts: LaneVerdict[]): LaneVerdict[] {
-  return verdicts.filter((v) => !isHighRisk(v.rule));
+  return verdicts.filter((v) => !isHighRisk(v.rule) && !isModeration(v.rule));
 }
 
 /** givenCommand is the approval or return of the ticket the engine has not taken yet, if one was given. */
