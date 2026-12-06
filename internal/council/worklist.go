@@ -37,6 +37,10 @@ type Ticket struct {
 	// block (ticket.CheckGlob, ticket.Risks).
 	Paths []string `json:"paths" yaml:"paths"`
 	Risk  string   `json:"risk" yaml:"risk"`
+	// Sources name what the ticket rests on, as a decision's do: the
+	// decisions it carries out, and what else it comes from. None means it
+	// is the table's own (sources.go).
+	Sources []string `json:"sources" yaml:"sources,omitempty"`
 	// Issue is the GitHub issue the ticket became; zero until it is created.
 	Issue int `json:"-" yaml:"issue,omitempty"`
 }
@@ -473,6 +477,7 @@ func (p *planner) worklist(ctx context.Context, plan *Plan) error {
 		ordered[i].Scope, ordered[i].Acceptance = nonEmpty(ordered[i].Scope), nonEmpty(ordered[i].Acceptance)
 		ordered[i].Testing, ordered[i].Reads = nonEmpty(ordered[i].Testing), nonEmpty(ordered[i].Reads)
 		ordered[i].Paths, ordered[i].Risk = nonEmpty(ordered[i].Paths), strings.TrimSpace(ordered[i].Risk)
+		ordered[i].Sources = cleanSources(ordered[i].Sources)
 	}
 	milestones := make([]Milestone, len(final.Milestones))
 	for i, milestone := range final.Milestones {

@@ -167,10 +167,11 @@ func (p *planner) review(ctx context.Context, plan *Plan, words []OwnerWord, at 
 	decider := p.roster.Decider()
 	step := "owner " + wordIDs(words) + " review"
 	type replacement struct {
-		ID        string `json:"id"`
-		Title     string `json:"title"`
-		Decision  string `json:"decision"`
-		Rationale string `json:"rationale"`
+		ID        string   `json:"id"`
+		Title     string   `json:"title"`
+		Decision  string   `json:"decision"`
+		Rationale string   `json:"rationale"`
+		Sources   []string `json:"sources"`
 	}
 	type reread struct {
 		Path string `json:"path"`
@@ -254,10 +255,10 @@ func (p *planner) review(ctx context.Context, plan *Plan, words []OwnerWord, at 
 	review := Review{Words: words, At: at, Note: strings.TrimSpace(got.Note)}
 	for _, item := range got.Replace {
 		review.Decisions = append(review.Decisions, Decision{Title: item.Title, Decision: item.Decision, Rationale: item.Rationale,
-			Replaces: strings.TrimSpace(item.ID)})
+			Replaces: strings.TrimSpace(item.ID), Sources: cleanSources(item.Sources)})
 	}
 	for _, item := range got.Add {
-		item.ID, item.Replaces = "", ""
+		item.ID, item.Replaces, item.Sources = "", "", cleanSources(item.Sources)
 		review.Decisions = append(review.Decisions, item)
 	}
 	for _, item := range got.Withdraw {
@@ -518,11 +519,13 @@ Your task now: you decide for the project. Read every decision and every assumpt
 - An assumption the owner's word answers: say so, with the answer.
 Then name every document that has to be read again in full: the ones that rest on a decision you replace or withdraw, the ones that write down an assumption that is answered, and the ones the owner's word touches directly. Its owner will read it all again, not only where a decision is named.
 If nothing changes, say so in the note and leave every list empty.
+` + p.sourcesOfDecisions(plan) + `A decision the owner's word makes names that word (` + wordIDs(words) + `) among its sources.
+
 Answer with one JSON object and nothing else:
 {"note": "what the owner's word changes, in a sentence or two",
- "replace": [{"id": "D3", "title": "...", "decision": "...", "rationale": "..."}],
+ "replace": [{"id": "D3", "title": "...", "decision": "...", "rationale": "...", "sources": ["W1", "B2"]}],
  "withdraw": [{"id": "D5", "why": "..."}],
- "add": [{"title": "...", "decision": "...", "rationale": "...", "dissent": ""}],
+ "add": [{"title": "...", "decision": "...", "rationale": "...", "dissent": "", "sources": ["W1"]}],
  "answered": [{"id": "A2", "answer": "..."}],
  "documents": [{"path": "docs/...", "why": "..."}]}
 `)

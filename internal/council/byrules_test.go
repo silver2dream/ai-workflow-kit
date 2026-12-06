@@ -975,7 +975,7 @@ func TestRun_ReadingsCountAgainstTheCalls(t *testing.T) {
 	tight := mustRoster(t, strings.Replace(repoRoster, "calls: 60", fmt.Sprintf("calls: %d", without.Calls), 1))
 	model = &table{answer: following(tight)}
 	_, err = runWithRules(t, t.TempDir(), tight, model, projectRules())
-	if err == nil || !strings.Contains(err.Error(), "the agenda needs at least 22 more model calls and the roster allows 18 more") {
+	if err == nil || !strings.Contains(err.Error(), "the agenda needs at least 23 more model calls and the roster allows 18 more") {
 		t.Errorf("err = %v, want the agenda said to need the readings too", err)
 	}
 	// One that carries the agenda and not the revision the readings call for

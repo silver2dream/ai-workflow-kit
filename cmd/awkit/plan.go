@@ -346,11 +346,44 @@ func cmdPlan(args []string) int {
 		}
 		fmt.Println("")
 	}
+	sourcesToLookAt(root, plan.ID)
 	fmt.Println("Nothing is on GitHub yet. Read the work list, change what you want changed, then:")
 	fmt.Printf("  %s\n", cyan("awkit plan approve "+plan.ID))
 	fmt.Println("")
 	fmt.Printf("The implementer reads the project from %s: commit and push the documents there before %s.\n", integrationBranch(root), cyan("awkit run"))
 	return 0
+}
+
+// sourcesToLookAt says which decisions and tickets of a plan do not rest on
+// what the owner said or on what was decided: the ones that name no source,
+// name one that is not there, or are not carried by what they name
+// (council.GroundingOf). It says nothing of a plan held before sources were
+// asked for, and nothing when there is none to look at. It is said, and
+// keeps nothing from going on.
+func sourcesToLookAt(root, id string) {
+	grounding, err := council.GroundingOf(root, id)
+	if err != nil || grounding == nil {
+		return
+	}
+	decisions, tickets := grounding.Marked()
+	if len(decisions)+len(tickets) > 0 {
+		warn("%d decision(s) and %d ticket(s) do not rest on what you said or on what was decided (%s/%s/minutes.md, \"Where it comes from\"):\n",
+			len(decisions), len(tickets), council.PlansDir, id)
+		for _, item := range append(decisions, tickets...) {
+			fmt.Printf("  %-4s %s\n       %s\n", item.Item, oneLine(item.Title), item.Why())
+		}
+		fmt.Println("They may be what you want all the same: look at them before you approve the work list.")
+	}
+	if !grounding.Read {
+		note := strings.TrimRight(grounding.Note, ".")
+		if note == "" {
+			note = "the reader was not asked"
+		}
+		warn("Whether the sources carry what rests on them was not read: %s. What is said above is only whether each source is there.\n", note)
+	}
+	if len(decisions)+len(tickets) > 0 || !grounding.Read {
+		fmt.Println("")
+	}
 }
 
 // writtenDocuments counts the documents the plan wrote: not the ones left as
@@ -421,6 +454,9 @@ func cmdPlanApprove(args []string) int {
 		roster, _ = council.LoadRoster(file)
 	}
 
+	// What does not rest on what the owner said is said once more, before
+	// anything is created: an issue cannot be deleted.
+	sourcesToLookAt(root, id)
 	if *mergeDocs {
 		return approveMergingDocs(context.Background(), root, id, repos, roster, *dryRun)
 	}

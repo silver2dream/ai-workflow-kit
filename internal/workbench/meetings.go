@@ -114,6 +114,11 @@ type PlanDetail struct {
 	Milestones  []council.Milestone `json:"milestones"`
 	Tickets     []TicketView        `json:"tickets"`
 	ListProblem string              `json:"list_problem,omitempty"`
+	// Grounding is where the decisions that stand and the tickets come from,
+	// as they stand now: which name no source, one that is not there, or one
+	// that does not carry them. None for a plan held before sources were
+	// asked for. It is shown, and keeps no approval from starting.
+	Grounding *council.Grounding `json:"grounding,omitempty"`
 	// Approval is where the approval started from the page is.
 	Approval *council.ApprovalRecord `json:"approval,omitempty"`
 	// Log is the end of what the meeting's process printed, when it is not
@@ -199,6 +204,9 @@ func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request, root, id str
 				detail.ListProblem = err.Error()
 			}
 		}
+	}
+	if grounding, err := council.GroundingOf(root, id); err == nil {
+		detail.Grounding = grounding
 	}
 	if detail.Meeting == nil || detail.Meeting.State != council.LiveMeeting {
 		detail.Log = tail(meetingLog(root, id), 30)

@@ -475,11 +475,11 @@ Your task now: decide this topic. Rule on every point that is still disputed: wh
 The plan is no larger than the brief. What the brief does not ask for stays out, however much the table said about it, unless what it asks for cannot work without it; where you take such a thing in, the decision says why.
 
 What only the owner of the project can answer is not yours to decide, and the meeting does not wait for the answer. Where a ruling of this topic rests on such a question, say in assumptions what the plan takes to be true until the owner answers, and what has to change if it is not. An assumption this meeting made already (A2) is named in the decision, not made again.
-
+` + p.sourcesOfDecisions(plan) + `
 ` + jsonOnly + `
 {
   "decisions": [
-    {"title": "the point, in a few words", "decision": "what is decided", "rationale": "why", "dissent": "who held otherwise, and what; an empty string when nobody did"}
+    {"title": "the point, in a few words", "decision": "what is decided", "rationale": "why", "dissent": "who held otherwise, and what; an empty string when nobody did", "sources": ["the name of what it rests on: B2, Q1, D5"]}
   ],
   "assumptions": [
     {"question": "what only the owner can answer", "assumption": "what the plan takes to be true until then", "if_wrong": "what has to change if it is not"}
@@ -701,7 +701,8 @@ const workShape = `{
       "reads": ["the path of a document the developer has to read"],
       "depends_on": ["key of a ticket that must be done first"],
       "paths": ["a glob from the project's root of what the ticket creates, changes or deletes"],
-      "risk": "low | medium | high"
+      "risk": "low | medium | high",
+      "sources": ["the name of what the ticket rests on: D7, B2"]
     }
   ],
   "later": ["what this plan leaves out of its milestones, for a later plan"]`
@@ -779,7 +780,7 @@ func (p *planner) worklistPrompt(role *Role, plan *Plan) string {
 	if earlier != "" {
 		b.WriteString("\nWhat earlier plans ticketed:\n" + earlier)
 	}
-	b.WriteString("\nYour task now: lay the plan out in milestones, and turn the first into tickets.\n\n" + p.ticketRules(earlier != "") + "\n" + jsonOnly + "\n" + workShape + "\n}\n")
+	b.WriteString("\nYour task now: lay the plan out in milestones, and turn the first into tickets.\n\n" + p.ticketRules(earlier != "") + p.sourcesOfTickets(plan) + "\n" + jsonOnly + "\n" + workShape + "\n}\n")
 	return b.String()
 }
 
@@ -840,7 +841,7 @@ func (p *planner) worklistOwnerPrompt(role *Role, plan *Plan, milestones []Miles
 	b.WriteString(`
 Your task now: lay the milestones and the tickets out again so that they follow the plan as it holds now. What still holds stays as it is, its key too; what the owner's word changes, changes; what it makes pointless goes.
 
-` + p.ticketRules(earlier) + "\n" + jsonOnly + "\n" + workShape + `,
+` + p.ticketRules(earlier) + p.sourcesOfTickets(plan) + "\n" + jsonOnly + "\n" + workShape + `,
   "kept": []
 }
 `)
@@ -864,7 +865,7 @@ func (p *planner) worklistRevisionPrompt(role *Role, plan *Plan, milestones []Mi
 	b.WriteString(`
 Your task now: revise the milestones and the tickets. Take in what is right. An objection that asks for more than was decided, or for something the rules below keep out of a list, is not taken in. Where you leave something as it is, say why in kept.
 
-` + p.ticketRules(earlier) + "\n" + jsonOnly + "\n" + workShape + `,
+` + p.ticketRules(earlier) + p.sourcesOfTickets(plan) + "\n" + jsonOnly + "\n" + workShape + `,
   "kept": ["an objection you did not take, and why"]
 }
 `)
