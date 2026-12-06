@@ -174,6 +174,30 @@ func RecordAsked(stateRoot string, a Asked, issue int) {
 	_ = w.Write(trace.ComponentGuard, trace.TypeGuardrailClassified, trace.LevelInfo, opts...)
 }
 
+// RecordExamined writes what a reader was asked about to the event stream of
+// the process, or to the guard's own event file of the project at stateRoot,
+// as RecordAsked does a classifier's answer: what a reading cost, and how
+// often it found something, is read from these.
+func RecordExamined(stateRoot string, x Examination, issue int) {
+	w := trace.GetGlobalWriter()
+	if w == nil {
+		if stateRoot == "" {
+			return
+		}
+		own, err := trace.NewEventWriter(stateRoot, Session)
+		if err != nil {
+			return
+		}
+		defer own.Close()
+		w = own
+	}
+	opts := []trace.EventOption{trace.WithData(x)}
+	if issue > 0 {
+		opts = append(opts, trace.WithIssue(issue))
+	}
+	_ = w.Write(trace.ComponentGuard, trace.TypeGuardrailExamined, trace.LevelInfo, opts...)
+}
+
 // Decision is what a person decided on something a check held back, for
 // the record: what it was, what the check said, and what they did.
 type Decision struct {
