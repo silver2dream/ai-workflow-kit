@@ -51,7 +51,8 @@ func TestLoad_Defaults(t *testing.T) {
 		Worker:     Worker{Backend: "codex", ClaudeCode: ClaudeCode{Model: "sonnet", MaxTurns: 50}},
 		Lessons:    Lessons{MaxActive: 30, InjectTopK: 3, InjectMaxChars: 800, Distiller: LessonsDistiller{Model: "sonnet", TimeoutSeconds: 60}},
 		Engine:     Engine{MaxParallel: 1},
-		Guardrails: Guardrails{HighRisk: HighRisk{DeleteThreshold: 20}, Injection: Injection{Classifier: "judge"}},
+		Guardrails: Guardrails{HighRisk: HighRisk{DeleteThreshold: 20}, Injection: Injection{Classifier: "judge"},
+			Moderation: Moderation{Action: "flag"}, PersonalData: PersonalData{Reader: DefaultPersonalReader}},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("the configuration of an empty file =\n%+v\nwant\n%+v", cfg, want)
@@ -141,6 +142,13 @@ guardrails:
   high_risk: {paths: ["billing/**", "internal/payments/*.go"], delete_threshold: 8}
   egress: {sources: [packages.example.com], module_hosts: [git.example.com, go.example.org]}
   injection: {classifier: off, threshold: 0.65}
+  moderation:
+    paths: ["data/text/**", "web/locales/*.json"]
+    action: block
+    policy: |
+      A game for ages twelve and up.
+      No real brands.
+  personal_data: {reader: judge}
 isolation: container
 `
 
@@ -189,8 +197,10 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		Engine: Engine{MaxParallel: 3, MaxPerBackend: map[string]int{"codex": 2, "claude-code": 1}, Budget: Budget{RunUSD: 20, RunMinutes: 180, LaneUSD: 2.5, LaneMinutes: 45},
 			Anomalies: Anomalies{Rounds: &five, Spike: &twoAndAHalf, Repeated: &zero}},
 		Guardrails: Guardrails{HighRisk: HighRisk{Paths: []string{"billing/**", "internal/payments/*.go"}, DeleteThreshold: 8},
-			Egress:    Egress{Sources: []string{"packages.example.com"}, ModuleHosts: []string{"git.example.com", "go.example.org"}},
-			Injection: Injection{Classifier: "off", Threshold: &stopAt}},
+			Egress:       Egress{Sources: []string{"packages.example.com"}, ModuleHosts: []string{"git.example.com", "go.example.org"}},
+			Injection:    Injection{Classifier: "off", Threshold: &stopAt},
+			Moderation:   Moderation{Paths: []string{"data/text/**", "web/locales/*.json"}, Action: "block", Policy: "A game for ages twelve and up.\nNo real brands.\n"},
+			PersonalData: PersonalData{Reader: "judge"}},
 		Isolation: "container",
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -526,6 +536,14 @@ func TestValidate(t *testing.T) {
 			"guardrails.injection.threshold: invalid value: 1.01 (expected: a score above 0 and at most 1 (0.8 when it is left out))"},
 		{"a threshold that is no number", func(c *Config) { c.Guardrails.Injection.Threshold = score(math.NaN()) },
 			"guardrails.injection.threshold: invalid value: NaN (expected: a score above 0 and at most 1 (0.8 when it is left out))"},
+		{"a moderated path written another way", func(c *Config) { c.Guardrails.Moderation.Paths = []string{"data/text/**", "../elsewhere/*.csv"} },
+			"guardrails.moderation.paths[1]: the path \"../elsewhere/*.csv\" has .. in it: write it from the project's root, without . or .. (expected: a path from the project's root, with *, ? and ** only)"},
+		{"an action that is none", func(c *Config) { c.Guardrails.Moderation.Action = "hold" },
+			"guardrails.moderation.action: invalid value: hold (expected: flag or block)"},
+		{"a policy too long to give with every text", func(c *Config) { c.Guardrails.Moderation.Policy = strings.Repeat("字", MaxModerationPolicy+1) },
+			"guardrails.moderation.policy: it is 4001 characters long (expected: at most 4000 characters: it is given to the moderator with every text it reads)"},
+		{"a reader that is none", func(c *Config) { c.Guardrails.PersonalData.Reader = "on" },
+			"guardrails.personal_data.reader: invalid value: on (expected: judge or off)"},
 	}
 	for _, tt := range tests {
 		cfg := valid()
@@ -534,6 +552,21 @@ func TestValidate(t *testing.T) {
 		if len(errs) != 1 || errs[0].Error() != tt.want {
 			t.Errorf("%s: problems = %v, want exactly %q", tt.name, errs, tt.want)
 		}
+	}
+	// Every action and every reader, and none named; a policy as long as it
+	// may be, counted in characters.
+	for _, action := range append([]string{""}, ModerationActions...) {
+		for _, reader := range append([]string{""}, PersonalReaders...) {
+			cfg := valid()
+			cfg.Guardrails.Moderation = Moderation{Paths: []string{"data/**"}, Action: action, Policy: strings.Repeat("字", MaxModerationPolicy)}
+			cfg.Guardrails.PersonalData.Reader = reader
+			if errs := cfg.Validate(); len(errs) != 0 {
+				t.Errorf("the action %q and the reader %q: problems = %v", action, reader, errs)
+			}
+		}
+	}
+	if strings.Join(ModerationActions, ",") != "flag,block" || strings.Join(PersonalReaders, ",") != "judge,off" {
+		t.Errorf("the actions %v, the readers %v", ModerationActions, PersonalReaders)
 	}
 	// Every classifier, and none named; a threshold from just above nothing
 	// to 1, and none named.
