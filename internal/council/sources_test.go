@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -89,9 +92,16 @@ func testGrounds() grounds {
 		},
 		// On record: this plan's two, and one of an earlier plan.
 		assumed: map[string]string{"A1": "Does a person read it?", "A2": "It is public.", "A7": "Who  pays for it?"},
-		exists:  func(doc string) bool { return doc == "docs/tech/architecture.md" },
+		read: func(doc string) string {
+			if doc == "docs/tech/architecture.md" {
+				return testArchitecture
+			}
+			return ""
+		},
 	}
 }
+
+const testArchitecture = "# Architecture\n\nOne Go module, one handler.\n"
 
 // Each kind of source is there or is not, and says what it says.
 func TestGrounds_Resolve(t *testing.T) {
@@ -146,10 +156,94 @@ func TestGrounds_Resolve(t *testing.T) {
 	if got := g.resolve("Q3"); !got.There || got.Says != "Is it public? → No." {
 		t.Errorf("the last answer: %+v", got)
 	}
-	// With nothing to ask whether a document is there, none is.
-	g.exists = nil
+	// A document that is there and says nothing is no source, and with
+	// nothing to read documents with, none is there.
+	g.read = func(string) string { return " \n" }
+	if got := g.resolve("docs/tech/architecture.md"); got.There || got.Kind != SourceDocument {
+		t.Errorf("an empty document: %+v", got)
+	}
+	g.read = nil
 	if got := g.resolve("docs/tech/architecture.md"); got.There || got.Kind != SourceDocument {
 		t.Errorf("a document with nobody to ask: %+v", got)
+	}
+}
+
+// readOnce reads a document once, whatever becomes of it meanwhile.
+func TestReadOnce(t *testing.T) {
+	reads := map[string]int{}
+	read := readOnce(func(doc string) string {
+		reads[doc]++
+		return fmt.Sprintf("%s, read %d", doc, reads[doc])
+	})
+	if a, b, c := read("a.md"), read("a.md"), read("b.md"); a != "a.md, read 1" || b != a || c != "b.md, read 1" || reads["a.md"] != 1 {
+		t.Errorf("readOnce: %q, %q, %q (%v)", a, b, c, reads)
+	}
+	// One that is not there is asked for once too.
+	none := 0
+	read = readOnce(func(string) string { none++; return "" })
+	if read("x.md") != "" || read("x.md") != "" || none != 1 {
+		t.Errorf("a document that is not there was read %d times", none)
+	}
+}
+
+// The documents the reader is shown: each whole, in the order the items name
+// them, an item with all of its documents or with none.
+func TestGrounds_DocumentsToShow(t *testing.T) {
+	sizes := map[string]int{"docs/a.md": 40000, "docs/b.md": 40000, "docs/c.md": 40000, "docs/long.md": maxDocument + 1, "docs/whole.md": maxDocument, "docs/d.md": 100, "docs/e.md": 1}
+	g := grounds{brief: []string{"A line."}, read: func(doc string) string { return strings.Repeat("x", sizes[doc]) }}
+	item := func(name string, sources ...string) Grounded { return g.of(name, name, sources) }
+	shown := func(items ...Grounded) (string, map[string]string) {
+		order, sums := g.documentsToShow(items)
+		if len(order) != len(sums) {
+			t.Errorf("%d documents in order, %d with a sum", len(order), len(sums))
+		}
+		for _, doc := range order {
+			if sums[doc] != sumOf(g.document(doc)) {
+				t.Errorf("the sum of %s is not the sum of what it says", doc)
+			}
+		}
+		return strings.Join(order, " "), sums
+	}
+
+	// In the order they are named, each once; what is no document is none.
+	if got, _ := shown(item("t1", "docs/d.md", "B1"), item("t2", "docs/b.md", "docs/d.md"), item("t3", "B1")); got != "docs/d.md docs/b.md" {
+		t.Errorf("the documents of three items: %s", got)
+	}
+	// One as long as the council writes a document is shown; a longer one is
+	// not, and neither is what the item names beside it.
+	if got, sums := shown(item("t1", "docs/whole.md"), item("t2", "docs/d.md", "docs/long.md"), item("t3", "docs/long.md")); got != "docs/whole.md" {
+		t.Errorf("a document that is too long: %s", got)
+	} else if item("t1", "docs/whole.md").readable(sums) != true || item("t2", "docs/d.md", "docs/long.md").readable(sums) || item("t3", "docs/long.md").readable(sums) {
+		t.Error("which items are read with a document that is too long")
+	}
+	// What no longer fits in one question is left out with its item. a, b and
+	// c are 40000 bytes each, and a question carries 120000: a, then c and b
+	// together, fill the room exactly, and nothing more goes in.
+	if maxReading != 120000 || maxDocument != 40000 {
+		t.Fatalf("the sizes of this test are for documents of 40000 bytes in a question that carries 120000, not %d in %d", maxDocument, maxReading)
+	}
+	got, sums := shown(item("t1", "docs/a.md"), item("t2", "docs/c.md", "docs/b.md"), item("t3", "docs/c.md"), item("t4", "docs/b.md", "docs/d.md"), item("t5", "docs/d.md"))
+	if got != "docs/a.md docs/c.md docs/b.md" {
+		t.Errorf("documents that fill the room: %s", got)
+	}
+	if !item("t2", "docs/c.md", "docs/b.md").readable(sums) || !item("t3", "docs/c.md").readable(sums) || item("t4", "docs/b.md", "docs/d.md").readable(sums) || item("t5", "docs/d.md").readable(sums) {
+		t.Error("with the room full: which items are read")
+	}
+	// One byte more than the room: the item is left with all it names, and
+	// the room is kept for the items after it. t2 would need 80001 of the
+	// 80000 left; t3 takes b; t4 would need 40001 of the 40000 left; t5 fits.
+	got, sums = shown(item("t1", "docs/a.md"), item("t2", "docs/c.md", "docs/b.md", "docs/e.md"), item("t3", "docs/b.md"), item("t4", "docs/c.md", "docs/e.md"), item("t5", "docs/e.md"))
+	if got != "docs/a.md docs/b.md docs/e.md" {
+		t.Errorf("items whose documents do not fit: %s", got)
+	}
+	if item("t2", "docs/c.md", "docs/b.md", "docs/e.md").readable(sums) || item("t4", "docs/c.md", "docs/e.md").readable(sums) || !item("t5", "docs/e.md").readable(sums) {
+		t.Error("with items left out: which items are read")
+	}
+	// A document of an item the reader is not asked about is not shown: one
+	// that names nothing that stands, or a document that is not there.
+	sizes["docs/gone.md"] = 0
+	if got, _ = shown(item("t1", "docs/a.md", "B9"), item("t2", "docs/gone.md", "docs/b.md"), item("t3")); got != "" {
+		t.Errorf("the documents of items that are not read: %s", got)
 	}
 }
 
@@ -209,7 +303,7 @@ func TestGrounds_States(t *testing.T) {
 
 	// Nobody read: what is there is all that is known.
 	got := read(nil)
-	if got["t1"].State != GroundedOK || got["t1"].Unread != UnreadReader || got["t2"].Unread != UnreadDocument || got["t3"].State != GroundedNone || got["t3"].Unread != "" ||
+	if got["t1"].State != GroundedOK || got["t1"].Unread != UnreadReader || got["t2"].Unread != UnreadReader || got["t3"].State != GroundedNone || got["t3"].Unread != "" ||
 		got["t4"].State != GroundedAssumed || got["t4"].Unread != UnreadReader {
 		t.Errorf("with no reader: %+v", got)
 	}
@@ -218,8 +312,8 @@ func TestGrounds_States(t *testing.T) {
 		t.Errorf("the decisions that are grounded: %+v", got)
 	}
 	got = read(&SourceCheck{Note: "claude failed"})
-	if got["t1"].Unread != UnreadReader || got["t1"].State != GroundedOK {
-		t.Errorf("a reader that did not read: %+v", got["t1"])
+	if got["t1"].Unread != UnreadReader || got["t1"].State != GroundedOK || got["t2"].Unread != UnreadReader {
+		t.Errorf("a reader that did not read: %+v, %+v", got["t1"], got["t2"])
 	}
 
 	// Read, and carried.
@@ -239,11 +333,41 @@ func TestGrounds_States(t *testing.T) {
 	if d6 := got["D6"]; d6.State != GroundedUnsupported || d6.Point != "nobody asked for two handlers" || d6.Why() != "is not carried by what it names (W1, D3): nobody asked for two handlers" {
 		t.Errorf("a decision the reader found not carried: %+v (%s)", d6, d6.Why())
 	}
-	// A document is not shown to the reader: whatever it said of the item is not used.
+	// A document the reader was not shown: whatever it said of the item that
+	// names it is not used.
 	check.Tickets["t2"] = SourceReading{Sum: sumOf(ticketShown(other)), Point: "not carried"}
-	if got = read(check); got["t2"].State != GroundedOK || got["t2"].Unread != UnreadDocument {
-		t.Errorf("an item that names a document: %+v", got["t2"])
+	if got = read(check); got["t2"].State != GroundedOK || got["t2"].Unread != UnreadDocument || got["t2"].Point != "" {
+		t.Errorf("an item that names a document the reader was not shown: %+v", got["t2"])
 	}
+	check.Documents = map[string]string{"docs/other.md": sumOf(testArchitecture)}
+	if got = read(check); got["t2"].Unread != UnreadDocument {
+		t.Errorf("an item that names another document than the one shown: %+v", got["t2"])
+	}
+	// The document was shown, and says what it said: the reader's word is
+	// the item's.
+	check.Documents = map[string]string{"docs/tech/architecture.md": sumOf(testArchitecture)}
+	if got = read(check); got["t2"].State != GroundedUnsupported || got["t2"].Point != "not carried" || got["t2"].Unread != "" {
+		t.Errorf("an item that names a document the reader was shown: %+v", got["t2"])
+	}
+	// The document says something else now: the item was not read as it stands.
+	check.Documents["docs/tech/architecture.md"] = sumOf(testArchitecture + "And a cache.\n")
+	if got = read(check); got["t2"].State != GroundedOK || got["t2"].Unread != UnreadChanged || got["t2"].Point != "" {
+		t.Errorf("an item whose document changed after it was read: %+v", got["t2"])
+	}
+	// Shown, and the item is not one the reader was asked about.
+	check.Documents["docs/tech/architecture.md"] = sumOf(testArchitecture)
+	delete(check.Tickets, "t2")
+	if got = read(check); got["t2"].Unread != UnreadChanged {
+		t.Errorf("an item the reader was not asked about, whose document was shown: %+v", got["t2"])
+	}
+	// The names of what was not read, by why.
+	if grounding := g.ground(tickets, check); !reflect.DeepEqual(grounding.Unread(UnreadChanged), []string{"t2"}) || grounding.Unread(UnreadDocument) != nil || grounding.Unread(UnreadReader) != nil {
+		t.Errorf("the items that are not read: changed %v, document %v", grounding.Unread(UnreadChanged), grounding.Unread(UnreadDocument))
+	}
+	if (*Grounding)(nil).Unread(UnreadChanged) != nil {
+		t.Error("the grounding of a plan that has none names something unread")
+	}
+	check.Documents = nil
 	// What names no source is not the reader's to change.
 	check.Tickets["t3"] = SourceReading{Sum: sumOf(ticketShown(none)), Point: "not carried"}
 	if got = read(check); got["t3"].State != GroundedNone || got["t3"].Unread != "" {
@@ -443,8 +567,12 @@ func TestRun_SourcesAreNamedAndRead(t *testing.T) {
 		"What the meeting assumed where only the owner of the project could say:\nA1. Nobody does. (assumed until the owner says otherwise)\n",
 		"t1  [chore] set up the module\n    The Go module.\n    Scope: go.mod\n    Accepted when: go build passes\n    Sources: D3\n",
 		"t3  [feat] cache the answer\n    A cache in front of it.\n    Scope: cache\n    Accepted when: the second call is served from memory\n    Sources: (none)\n",
-		"say which are not carried by what they name as their sources.\n- decisions: D1, D3, D5\n- tickets: t1\nThe others are not yours to read",
+		// The document a ticket names is shown whole, and the ticket is asked about.
+		"t2  [feat] serve the health endpoint\n    GET /healthz.\n    Scope: handler\n    Accepted when: GET /healthz answers 200\n    Sources: D1, docs/tech/architecture.md\n",
+		"\nThe documents of the project that are named as sources, whole and as they stand:\n===== docs/tech/architecture.md\n# docs/tech/architecture.md\n\nOwner: builder.\n\nWritten by builder.\n\nYour task: ",
+		"say which are not carried by what they name as their sources.\n- decisions: D1, D3, D5\n- tickets: t1, t2\nThe others are not yours to read",
 		"a choice of how something is built is carried by the line that asks for the thing",
+		"An assumption carries what it assumes, and a document what it sets out.",
 		"Do not look for points",
 	} {
 		if !strings.Contains(asked, want) {
@@ -462,8 +590,16 @@ func TestRun_SourcesAreNamedAndRead(t *testing.T) {
 
 	// What it found, with the sum of what it read.
 	check := plan.Sources
-	if check == nil || !check.Read || check.Note != "" || len(check.Decisions) != 3 || len(check.Tickets) != 1 {
+	if check == nil || !check.Read || check.Note != "" || len(check.Decisions) != 3 || len(check.Tickets) != 2 {
 		t.Fatalf("the reading: %+v", check)
+	}
+	// The document a ticket names was shown, and is kept with the sum of what it said.
+	architecture := readFile(t, root, "docs/tech/architecture.md")
+	if !reflect.DeepEqual(check.Documents, map[string]string{"docs/tech/architecture.md": sumOf(architecture)}) || architecture == "" {
+		t.Errorf("the documents the reader was shown: %+v", check.Documents)
+	}
+	if got := check.Tickets["t2"]; got.Point != "" || got.Sum != sumOf(ticketShown(plan.Tickets[1])) {
+		t.Errorf("the reading of t2: %+v", got)
 	}
 	if got := check.Decisions["D3"]; got.Point != "The brief asks for an answer within a second, not for Go." || got.Sum != sumOf(decisionShown(d[2])) {
 		t.Errorf("the finding on D3: %+v", got)
@@ -483,7 +619,7 @@ func TestRun_SourcesAreNamedAndRead(t *testing.T) {
 	by := groundedBy(grounding)
 	for item, want := range map[string]struct{ state, unread string }{
 		"D1": {GroundedOK, ""}, "D2": {GroundedNone, ""}, "D3": {GroundedUnsupported, ""}, "D4": {GroundedMissing, ""}, "D5": {GroundedAssumed, ""},
-		"t1": {GroundedOK, ""}, "t2": {GroundedOK, UnreadDocument}, "t3": {GroundedNone, ""},
+		"t1": {GroundedOK, ""}, "t2": {GroundedOK, ""}, "t3": {GroundedNone, ""},
 	} {
 		if got := by[item]; got.State != want.state || got.Unread != want.unread {
 			t.Errorf("%s is %s (unread %q), want %s (unread %q)", item, got.State, got.Unread, want.state, want.unread)
@@ -522,6 +658,10 @@ func TestRun_SourcesAreNamedAndRead(t *testing.T) {
 			t.Errorf("the minutes lack %q", want)
 		}
 	}
+	// Every item with sources that are there was read: none is said not to be.
+	if strings.Contains(minutes, "Not read: ") {
+		t.Error("the minutes name an item that was not read")
+	}
 	// The decision log is as it was: later plans read decisions from it.
 	if log := readFile(t, root, DecisionsPath); strings.Contains(log, "Sources") || strings.Contains(log, "B1") {
 		t.Errorf("the decision log holds sources:\n%s", log)
@@ -558,6 +698,77 @@ func TestRun_SourcesAreNamedAndRead(t *testing.T) {
 	if grounding, _ = GroundingOf(root, plan.ID); len(grounding.Tickets) != 2 {
 		t.Errorf("the tickets after one was dropped: %+v", grounding.Tickets)
 	}
+
+	// The document a ticket names is changed after the reader read it: the
+	// ticket was not read as it stands, and is read again when the document
+	// says what it said.
+	if got := groundedBy(grounding)["t2"]; got.State != GroundedOK || got.Unread != "" {
+		t.Fatalf("the ticket that names a document, before the document changed: %+v", got)
+	}
+	putFile(t, root, "docs/tech/architecture.md", architecture+"\nAnd a queue.\n")
+	if got := groundedBy(mustGrounding(t, root, plan.ID))["t2"]; got.State != GroundedOK || got.Unread != UnreadChanged {
+		t.Errorf("a ticket whose document changed after it was read: %+v", got)
+	}
+	if grounding = mustGrounding(t, root, plan.ID); !reflect.DeepEqual(grounding.Unread(UnreadChanged), []string{"t1", "t2"}) || grounding.Unread(UnreadDocument) != nil {
+		t.Errorf("the items changed since they were read: %v", grounding.Unread(UnreadChanged))
+	}
+	putFile(t, root, "docs/tech/architecture.md", architecture)
+	if got := groundedBy(mustGrounding(t, root, plan.ID))["t2"]; got.Unread != "" {
+		t.Errorf("a ticket whose document says again what it said: %+v", got)
+	}
+	// The document is gone: what named it rests on what is not there.
+	if err := os.Remove(filepath.Join(root, "docs/tech/architecture.md")); err != nil {
+		t.Fatal(err)
+	}
+	if got := groundedBy(mustGrounding(t, root, plan.ID))["t2"]; got.State != GroundedMissing || got.Why() != "names what it cannot rest on: docs/tech/architecture.md is not there" {
+		t.Errorf("a ticket whose document is gone: %+v", got)
+	}
+}
+
+// A document too long to show whole is not shown: the items that name it are
+// not read, and it is said that they are not; the others are read.
+func TestRun_ADocumentTooLongForTheReader(t *testing.T) {
+	root := t.TempDir()
+	roster := mustRoster(t, testRoster)
+	putFile(t, root, "docs/reference/api.md", strings.Repeat("An endpoint.\n", maxDocument/13+1))
+	base := sourced(roster, func(call) (string, error) { return block(`{"decisions": [], "tickets": []}`), nil })
+	work := strings.Replace(sourcedWork, `"sources": ["d3"]`, `"sources": ["d3", "docs/reference/api.md"]`, 1)
+	if work == sourcedWork {
+		t.Fatal("the work list of this test is the one of the others")
+	}
+	model := &table{answer: func(c call) (string, error) {
+		switch c.Step {
+		case "worklist", "revise", "relist":
+			return block(work), nil
+		}
+		return base(c)
+	}}
+	plan, err := runSourced(t, root, model, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := model.promptOf("moderator", "sources")
+	if !strings.Contains(asked, "- decisions: D1, D3, D5\n- tickets: t2\nThe others") || strings.Contains(asked, "===== docs/reference/api.md") || !strings.Contains(asked, "===== docs/tech/architecture.md\n") {
+		t.Errorf("the reader is asked, with a document too long to show:\n%s", asked[strings.Index(asked, "The tickets of the work list"):])
+	}
+	if check := plan.Sources; !check.Read || len(check.Documents) != 1 || check.Documents["docs/tech/architecture.md"] == "" || len(check.Tickets) != 1 {
+		t.Errorf("the reading: %+v", check)
+	}
+	grounding := mustGrounding(t, root, plan.ID)
+	by := groundedBy(grounding)
+	if got := by["t1"]; got.State != GroundedOK || got.Unread != UnreadDocument || !got.Sources[1].There {
+		t.Errorf("the ticket that names the long document: %+v", got)
+	}
+	if got := by["t2"]; got.State != GroundedOK || got.Unread != "" {
+		t.Errorf("the ticket that names a document that was shown: %+v", got)
+	}
+	if !reflect.DeepEqual(grounding.Unread(UnreadDocument), []string{"t1"}) || grounding.Unread(UnreadChanged) != nil {
+		t.Errorf("the items that are not read: %v", grounding.Unread(UnreadDocument))
+	}
+	minutes := readFile(t, root, plan.Dir()+"/minutes.md")
+	if !strings.Contains(minutes, "| t3 [feat] cache the answer | - | **names no source: it is the table's own** |\n\nNot read: t1. A document they name is longer than the reader is shown whole, or the documents named are together more than one question carries: their sources are there, and whether they carry them was not read.\n") {
+		t.Errorf("the minutes do not say which item was not read:\n%s", minutes[strings.Index(minutes, "## Where it comes from"):])
+	}
 }
 
 // groundingOnDisk is the grounding of a plan from what the meeting holds,
@@ -565,9 +776,7 @@ func TestRun_SourcesAreNamedAndRead(t *testing.T) {
 func (p *planner) groundingOnDisk(t *testing.T, plan *Plan) *Grounding {
 	t.Helper()
 	q := &planner{root: p.root}
-	g := q.groundsOf(plan)
-	g.exists = func(doc string) bool { return exists(p.root, doc) }
-	return g.ground(plan.Tickets, plan.Sources)
+	return q.groundsOf(plan).ground(plan.Tickets, plan.Sources)
 }
 
 // A reader that cannot be asked, or whose answer cannot be used, fails no
@@ -584,7 +793,7 @@ func TestRun_AReaderThatFailsLeavesTheSourcesUnread(t *testing.T) {
 		"a decision it was not asked": {func(call) (string, error) {
 			return block(`{"decisions": [{"id": "D2", "point": "it names nothing"}]}`), nil
 		}, 2, `a finding names the decision "D2", which is not one of the decisions to read`},
-		"a ticket it was not asked": {func(call) (string, error) { return block(`{"tickets": [{"key": "t2", "point": "x"}]}`), nil }, 2, `a finding names the ticket "t2", which is not one of the tickets to read`},
+		"a ticket it was not asked": {func(call) (string, error) { return block(`{"tickets": [{"key": "t3", "point": "x"}]}`), nil }, 2, `a finding names the ticket "t3", which is not one of the tickets to read`},
 		"a finding with no point":   {func(call) (string, error) { return block(`{"decisions": [{"id": "D1", "point": " "}]}`), nil }, 2, "the finding on D1 has no point"},
 		"a ticket's with no point":  {func(call) (string, error) { return block(`{"tickets": [{"key": "t1", "point": ""}]}`), nil }, 2, "the finding on t1 has no point"},
 	} {
@@ -602,6 +811,11 @@ func TestRun_AReaderThatFailsLeavesTheSourcesUnread(t *testing.T) {
 		by := groundedBy(grounding)
 		if err != nil || grounding.Read || grounding.Note != plan.Sources.Note || by["D1"].State != GroundedOK || by["D1"].Unread != UnreadReader || by["D2"].State != GroundedNone || by["D4"].State != GroundedMissing {
 			t.Errorf("%s: the grounding: %+v, %v", name, grounding, err)
+		}
+		// The ticket that names a document was not read either, for the same
+		// reason, and no document is kept as shown.
+		if by["t2"].Unread != UnreadReader || len(plan.Sources.Documents) != 0 || strings.Join(grounding.Unread(UnreadReader), " ") != "D1 D3 D5 t1 t2" {
+			t.Errorf("%s: the ticket that names a document: %+v; documents %v; unread %v", name, by["t2"], plan.Sources.Documents, grounding.Unread(UnreadReader))
 		}
 		if minutes := readFile(t, root, plan.Dir()+"/minutes.md"); !strings.Contains(minutes, "Whether they carry what rests on them was not read: ") || !strings.Contains(minutes, "| D2 alerts | - | **names no source") {
 			t.Errorf("%s: the minutes do not say the sources were not read", name)
@@ -670,8 +884,8 @@ func TestRun_APlanThatNamesNoSourceIsNotMarked(t *testing.T) {
 	}
 }
 
-// When every item names a source the reader cannot be asked about (none is
-// there, or all are documents), nobody is asked, and nothing is unread.
+// When no item names sources that are all there, nobody is asked, and
+// nothing is unread.
 func TestRun_NothingForTheReaderToRead(t *testing.T) {
 	root := t.TempDir()
 	roster := mustRoster(t, testRoster)
@@ -871,6 +1085,10 @@ func TestRun_AnEarlierPlansDecisionIsShownToTheReader(t *testing.T) {
 	asked := model.promptOf("moderator", "sources")
 	if !strings.Contains(asked, "Decisions of earlier plans that are named as sources:\nD1. language: Go, not Rust.\n") || strings.Contains(asked, "D2. hosting") || strings.Count(asked, "D1. language") != 1 {
 		t.Errorf("the reader is shown of the earlier plan:\n%s", asked)
+	}
+	// No item names a document: none is announced.
+	if strings.Contains(asked, "The documents of the project that are named as sources") || strings.Contains(asked, "=====") {
+		t.Errorf("the reader is told of documents where none is named:\n%s", asked)
 	}
 	// An assumption of the earlier plan that is named is shown too, and no other.
 	if !strings.Contains(asked, "Assumptions of earlier plans that are named as sources:\nA1. Who pays for the server?\n") || strings.Contains(asked, "A2. Is it public?") {

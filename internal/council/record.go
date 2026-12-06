@@ -255,6 +255,9 @@ func writeSources(b *strings.Builder, check *SourceCheck, grounding *Grounding) 
 	for _, item := range grounding.Tickets {
 		row(item)
 	}
+	if unread := grounding.Unread(UnreadDocument); len(unread) > 0 {
+		fmt.Fprintf(b, "\nNot read: %s. A document they name is longer than the reader is shown whole, or the documents named are together more than one question carries: their sources are there, and whether they carry them was not read.\n", strings.Join(unread, ", "))
+	}
 }
 
 func quoted(files []string) []string {

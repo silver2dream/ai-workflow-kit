@@ -52,7 +52,7 @@ describe("sourceSays", () => {
   });
 
   it("says that a document was only checked to be there", () => {
-    expect(sourceSays(source("docs/x.md", "document"))).toBe("專案裡的文件（只確認它存在）");
+    expect(sourceSays(source("docs/x.md", "document"))).toBe("專案裡的文件");
   });
 
   it("says that an assumption still waits, and not of one that was answered", () => {
@@ -96,7 +96,7 @@ describe("groundedNote", () => {
 
 describe("unreadNote", () => {
   it("says why nobody read an item whose sources are there", () => {
-    expect(unreadNote(item("ok", [], { unread: "document" }))).toBe("依據裡有文件：只確認了文件存在，沒有核對內容。");
+    expect(unreadNote(item("ok", [], { unread: "document" }))).toBe("依據裡有一份文件沒有拿給核對的人讀（文件太長，或是核對之後才加上的）：只確認了文件存在。");
     expect(unreadNote(item("ok", [], { unread: "changed" }))).toBe("改過之後，還沒有再核對依據。");
   });
 

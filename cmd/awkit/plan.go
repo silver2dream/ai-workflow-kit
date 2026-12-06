@@ -381,7 +381,16 @@ func sourcesToLookAt(root, id string) {
 		}
 		warn("Whether the sources carry what rests on them was not read: %s. What is said above is only whether each source is there.\n", note)
 	}
-	if len(decisions)+len(tickets) > 0 || !grounding.Read {
+	// What the reader's word is not there for, though the reader read: said,
+	// so that "nothing to look at" is not taken for "read and carried".
+	long, changed := grounding.Unread(council.UnreadDocument), grounding.Unread(council.UnreadChanged)
+	if len(long) > 0 {
+		fmt.Printf("Not read: %s. A document they name was not shown to the reader: it is too long to show whole, or it was named after the reader read. Their sources are there; whether they carry them was not read.\n", strings.Join(long, ", "))
+	}
+	if len(changed) > 0 {
+		fmt.Printf("Changed since the sources were read: %s. Whether their sources carry them as they are now was not read.\n", strings.Join(changed, ", "))
+	}
+	if len(decisions)+len(tickets)+len(long)+len(changed) > 0 || !grounding.Read {
 		fmt.Println("")
 	}
 }

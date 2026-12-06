@@ -578,6 +578,38 @@ func TestCmdPlan_SaysWhatDoesNotRestOnWhatTheOwnerSaid(t *testing.T) {
 	if minutes, _ := os.ReadFile(filepath.Join(dir, "docs", "plans", planOf(dir), "minutes.md")); !strings.Contains(string(minutes), "| D1 scope | B1 |  |\n| t1 [feat] serve /healthz | D1 |  |\n") {
 		t.Errorf("its sources were not read:\n%s", minutes)
 	}
+	if code, out, errs = run(dir, "approve", planOf(dir), "--dry-run"); code != 0 || strings.Contains(errs+out, "Not read: ") || strings.Contains(errs+out, "Changed since") {
+		t.Errorf("the approval of a plan with nothing to look at = %d:\n%s\n%s", code, errs, out)
+	}
+	// The owner changes the ticket after the reader read it: nothing is
+	// marked, and it is said that nobody read it as it is now.
+	list := filepath.Join(dir, "docs", "plans", planOf(dir), "tickets.yaml")
+	laid, err := os.ReadFile(list)
+	if err != nil || strings.Count(string(laid), "summary: The endpoint.\n") != 1 || strings.Count(string(laid), "        - D1\n") != 1 {
+		t.Fatalf("the work list on disk: %v\n%s", err, laid)
+	}
+	if err := os.WriteFile(list, []byte(strings.Replace(string(laid), "summary: The endpoint.\n", "summary: The endpoint, and a cache.\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs = run(dir, "approve", planOf(dir), "--dry-run")
+	if code != 0 || !strings.Contains(out, "Changed since the sources were read: t1. Whether their sources carry them as they are now was not read.\n\n") || strings.Contains(errs+out, "Not read: ") || strings.Contains(errs+out, "do not rest on") {
+		t.Errorf("the approval of a plan whose ticket was changed = %d:\n%s\n%s", code, errs, out)
+	}
+	if strings.Index(out, "Changed since the sources were read") > strings.Index(out, "DRY_RUN: ") {
+		t.Errorf("what was not read is said after what would be created:\n%s", out)
+	}
+	// The owner has the ticket name a document the reader was not shown.
+	if err := os.WriteFile(filepath.Join(dir, "docs", "api.md"), []byte("# The API\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(list, []byte(strings.Replace(string(laid), "        - D1\n", "        - D1\n        - docs/api.md\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs = run(dir, "approve", planOf(dir), "--dry-run")
+	if code != 0 || !strings.Contains(out, "Not read: t1. A document they name was not shown to the reader: it is too long to show whole, or it was named after the reader read. Their sources are there; whether they carry them was not read.\n\n") ||
+		strings.Contains(errs+out, "Changed since") || strings.Contains(errs+out, "do not rest on") {
+		t.Errorf("the approval of a plan whose ticket names a document nobody read = %d:\n%s\n%s", code, errs, out)
+	}
 
 	// A table that names no source: nothing is said of sources.
 	dir = t.TempDir()

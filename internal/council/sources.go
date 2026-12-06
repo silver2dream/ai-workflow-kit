@@ -89,7 +89,9 @@ const (
 	UnreadReader = "reader"
 	// UnreadChanged: the item was changed after the reader read it.
 	UnreadChanged = "changed"
-	// UnreadDocument: it names a document, which the reader is not shown.
+	// UnreadDocument: it names a document the reader was not shown: one too
+	// long to show whole, one more than a question carries, or one the item
+	// was made to name after the reader read.
 	UnreadDocument = "document"
 )
 
@@ -178,6 +180,21 @@ func (g *Grounding) Marked() (decisions, tickets []Grounded) {
 	return decisions, tickets
 }
 
+// Unread names the items the reader's word is not there for, for one reason
+// (an Unread constant): the decisions, then the tickets.
+func (g *Grounding) Unread(why string) []string {
+	if g == nil {
+		return nil
+	}
+	var out []string
+	for _, item := range append(append([]Grounded{}, g.Decisions...), g.Tickets...) {
+		if item.Unread == why {
+			out = append(out, item.Item)
+		}
+	}
+	return out
+}
+
 // SourceReading is what the reader made of one item: the sum of what it was
 // shown of it, and what it found; an empty point is no finding.
 type SourceReading struct {
@@ -194,6 +211,10 @@ type SourceCheck struct {
 	// Decisions and Tickets are the items the reader read, by name and key.
 	Decisions map[string]SourceReading `json:"decisions,omitempty"`
 	Tickets   map[string]SourceReading `json:"tickets,omitempty"`
+	// Documents are the documents the reader was shown, each with the sum of
+	// what it said then: an item that names one that says something else now
+	// was not read as it stands.
+	Documents map[string]string `json:"documents,omitempty"`
 }
 
 var (
@@ -282,8 +303,32 @@ type grounds struct {
 	// ones: one of an earlier plan is an assumption still, for all this plan
 	// knows.
 	assumed map[string]string
-	// exists says whether a document of the project is there.
-	exists func(doc string) bool
+	// read returns a document of the project as it stands; empty when it is
+	// not there.
+	read func(doc string) string
+}
+
+// document is a document of the project as it stands; empty when there is
+// none, and when it is empty.
+func (g grounds) document(doc string) string {
+	if g.read == nil {
+		return ""
+	}
+	return g.read(doc)
+}
+
+// readOnce reads each document once: what is grounded is grounded on the
+// documents as they were at one moment.
+func readOnce(read func(doc string) string) func(doc string) string {
+	seen := map[string]string{}
+	return func(doc string) string {
+		content, ok := seen[doc]
+		if !ok {
+			content = read(doc)
+			seen[doc] = content
+		}
+		return content
+	}
 }
 
 // resolve says what a source names, and whether it is there.
@@ -293,7 +338,7 @@ func (g grounds) resolve(name string) Source {
 	if match == nil {
 		if checkReadPath(name) == nil {
 			source.Kind = SourceDocument
-			source.There = g.exists != nil && g.exists(name)
+			source.There = strings.TrimSpace(g.document(name)) != ""
 		}
 		return source
 	}
@@ -371,17 +416,70 @@ func (g grounds) of(item, title string, sources []string) Grounded {
 }
 
 // readable reports whether the reader is asked about an item: its sources
-// are all there, and none is a document, which the reader is not shown.
-func (g Grounded) readable() bool {
+// are all there, and each document among them is one of shown, the documents
+// the reader is shown.
+func (g Grounded) readable(shown map[string]string) bool {
 	if g.State != GroundedOK && g.State != GroundedAssumed {
 		return false
 	}
 	for _, source := range g.Sources {
-		if source.Kind == SourceDocument {
+		if _, ok := shown[source.Name]; source.Kind == SourceDocument && !ok {
 			return false
 		}
 	}
 	return true
+}
+
+// documentsToShow picks the documents the reader is shown, in the order the
+// items name them, each with the sum of what it says. A document is shown
+// whole or not at all: of a part, the reader would find that it does not ask
+// for what the rest of it asks for. So one longer than the council writes a
+// document is not shown, and an item is taken with every document it names,
+// or with none: when they no longer fit in one question, the item is left
+// unread and the room is kept for the items after it.
+func (g grounds) documentsToShow(items []Grounded) (order []string, shown map[string]string) {
+	shown = map[string]string{}
+	room := maxReading
+	for _, item := range items {
+		// What rests on assumptions alone is read too, and names no document.
+		if item.State != GroundedOK {
+			continue
+		}
+		var more []string
+		size := 0
+		for _, source := range item.Sources {
+			if _, ok := shown[source.Name]; source.Kind != SourceDocument || ok {
+				continue
+			}
+			content := g.document(source.Name)
+			if len(content) > maxDocument {
+				size = room + 1
+				break
+			}
+			more = append(more, source.Name)
+			size += len(content)
+		}
+		if size > room {
+			continue
+		}
+		room -= size
+		for _, doc := range more {
+			order = append(order, doc)
+			shown[doc] = sumOf(g.document(doc))
+		}
+	}
+	return order, shown
+}
+
+// documentsChanged reports whether a document an item names says something
+// else than it did when the reader was shown it.
+func (g grounds) documentsChanged(item Grounded, shown map[string]string) bool {
+	for _, source := range item.Sources {
+		if source.Kind == SourceDocument && sumOf(g.document(source.Name)) != shown[source.Name] {
+			return true
+		}
+	}
+	return false
 }
 
 // sumOf is the sum of what the reader is shown of an item: a change to it
@@ -418,17 +516,17 @@ func sourcesShown(sources []string) string {
 }
 
 // withReader puts the reader's word on an item whose sources are all there.
-func withReader(grounded Grounded, shown string, check *SourceCheck, readings map[string]SourceReading) Grounded {
+func (g grounds) withReader(grounded Grounded, shown string, check *SourceCheck, readings map[string]SourceReading) Grounded {
 	if grounded.State != GroundedOK && grounded.State != GroundedAssumed {
 		return grounded
 	}
 	reading, read := readings[grounded.Item]
 	switch {
-	case !grounded.readable():
-		grounded.Unread = UnreadDocument
 	case check == nil || !check.Read:
 		grounded.Unread = UnreadReader
-	case !read || reading.Sum != sumOf(shown):
+	case !grounded.readable(check.Documents):
+		grounded.Unread = UnreadDocument
+	case !read || reading.Sum != sumOf(shown) || g.documentsChanged(grounded, check.Documents):
 		grounded.Unread = UnreadChanged
 	case strings.TrimSpace(reading.Point) != "":
 		grounded.State, grounded.Point = GroundedUnsupported, oneLine(reading.Point)
@@ -451,7 +549,7 @@ func (g grounds) ground(tickets []Ticket, check *SourceCheck) *Grounding {
 		if check != nil {
 			readings = check.Decisions
 		}
-		out.Decisions = append(out.Decisions, withReader(grounded, decisionShown(decision.Decision), check, readings))
+		out.Decisions = append(out.Decisions, g.withReader(grounded, decisionShown(decision.Decision), check, readings))
 	}
 	for _, ticket := range tickets {
 		grounded := g.of(ticket.Key, ticket.Title, ticket.Sources)
@@ -459,7 +557,7 @@ func (g grounds) ground(tickets []Ticket, check *SourceCheck) *Grounding {
 		if check != nil {
 			readings = check.Tickets
 		}
-		out.Tickets = append(out.Tickets, withReader(grounded, ticketShown(ticket), check, readings))
+		out.Tickets = append(out.Tickets, g.withReader(grounded, ticketShown(ticket), check, readings))
 	}
 	return out
 }
@@ -468,7 +566,7 @@ func (g grounds) ground(tickets []Ticket, check *SourceCheck) *Grounding {
 func (p *planner) groundsOf(plan *Plan) grounds {
 	log := p.read(DecisionsPath)
 	g := grounds{brief: BriefLines(plan.Brief), answers: plan.Answers, words: plan.Words,
-		logged: loggedDecisions(log), assumed: loggedAssumptions(log), exists: p.exists}
+		logged: loggedDecisions(log), assumed: loggedAssumptions(log), read: readOnce(p.read)}
 	for _, topic := range plan.Topics {
 		for _, decision := range topic.Decisions {
 			g.decisions = append(g.decisions, p.decisionState(plan, decision, topic.Topic.ID))
@@ -507,19 +605,16 @@ func GroundingOf(root, id string) (*Grounding, error) {
 	if record.Sources == nil {
 		return nil, nil
 	}
-	read := func(rel string) string {
+	read := readOnce(func(rel string) string {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
 			return ""
 		}
 		return string(data)
-	}
+	})
 	g := grounds{brief: BriefLines(read(PlansDir + "/" + id + "/brief.md")), answers: record.Answers, words: record.Words,
 		decisions: record.Decisions, assumptions: record.Assumptions, logged: loggedDecisions(read(DecisionsPath)), assumed: loggedAssumptions(read(DecisionsPath)),
-		exists: func(doc string) bool {
-			info, err := os.Stat(filepath.Join(root, filepath.FromSlash(doc)))
-			return err == nil && !info.IsDir()
-		}}
+		read: read}
 	tickets := record.Tickets
 	if list, err := LoadWorkList(root, id); err == nil {
 		tickets = list.Tickets
@@ -588,7 +683,7 @@ func sourcesStep(plan *Plan) string {
 
 // sourceReadPrompt asks the reader which of the items its sources do not
 // carry. decisions and tickets are the ones it is asked about.
-func (p *planner) sourceReadPrompt(plan *Plan, g grounds, decisions []Decision, tickets []Ticket) string {
+func (p *planner) sourceReadPrompt(plan *Plan, g grounds, decisions []Decision, tickets []Ticket, docs []string) string {
 	var b strings.Builder
 	b.WriteString(sourceReaderFrame + "\n\n")
 	if p.roster.Language != "" {
@@ -674,6 +769,12 @@ func (p *planner) sourceReadPrompt(plan *Plan, g grounds, decisions []Decision, 
 			b.WriteString(ticketShown(ticket))
 		}
 	}
+	if len(docs) > 0 {
+		b.WriteString("\nThe documents of the project that are named as sources, whole and as they stand:\n")
+		for _, doc := range docs {
+			fmt.Fprintf(&b, "===== %s\n%s\n", doc, strings.TrimRight(g.document(doc), "\n"))
+		}
+	}
 
 	var decisionIDs, ticketKeys []string
 	for _, decision := range decisions {
@@ -691,7 +792,7 @@ func (p *planner) sourceReadPrompt(plan *Plan, g grounds, decisions []Decision, 
 	}
 	b.WriteString(`The others are not yours to read: they name no source, or one that is not shown to you.
 
-Read what a source says, not its name. Sources carry an item when they ask for what it does, or when it is a way of doing what they ask: a choice of how something is built is carried by the line that asks for the thing, and a ticket is carried by the decision it carries out. An assumption carries what it assumes. Sources do not carry an item when it does, or requires, something none of them asks for: a feature nobody asked for, a rule of the product nobody stated, a number or a limit that comes from nowhere, something said to be the owner's wish that the owner did not say.
+Read what a source says, not its name. Sources carry an item when they ask for what it does, or when it is a way of doing what they ask: a choice of how something is built is carried by the line that asks for the thing, and a ticket is carried by the decision it carries out. An assumption carries what it assumes, and a document what it sets out. Sources do not carry an item when it does, or requires, something none of them asks for: a feature nobody asked for, a rule of the product nobody stated, a number or a limit that comes from nowhere, something said to be the owner's wish that the owner did not say.
 
 Do not look for points: most items are carried, and when all are, both lists are empty.
 
@@ -746,15 +847,16 @@ func (p *planner) readSources(ctx context.Context, plan *Plan) error {
 	for _, ticket := range plan.Tickets {
 		byKey[ticket.Key] = ticket
 	}
+	docs, shown := g.documentsToShow(append(append([]Grounded{}, before.Decisions...), before.Tickets...))
 	var decisions []Decision
 	for _, item := range before.Decisions {
-		if item.readable() {
+		if item.readable(shown) {
 			decisions = append(decisions, byID[item.Item])
 		}
 	}
 	var tickets []Ticket
 	for _, item := range before.Tickets {
-		if item.readable() {
+		if item.readable(shown) {
 			tickets = append(tickets, byKey[item.Item])
 		}
 	}
@@ -781,8 +883,8 @@ func (p *planner) readSources(ctx context.Context, plan *Plan) error {
 	for _, ticket := range tickets {
 		asked["ticket "+ticket.Key] = true
 	}
-	p.session.say("Sources: a reader reads whether %d decision(s) and %d ticket(s) are carried by what they name", len(decisions), len(tickets))
-	got, err := settleJSON(ctx, p.session, step, p.roster.Voice(), p.sourceReadPrompt(plan, g, decisions, tickets), func(got *answer) error {
+	p.session.say("Sources: a reader reads whether %d decision(s) and %d ticket(s) are carried by what they name, and is shown %d document(s) they name", len(decisions), len(tickets), len(docs))
+	got, err := settleJSON(ctx, p.session, step, p.roster.Voice(), p.sourceReadPrompt(plan, g, decisions, tickets, docs), func(got *answer) error {
 		for _, item := range got.Decisions {
 			if !asked["decision "+strings.TrimSpace(item.ID)] {
 				return fmt.Errorf("a finding names the decision %q, which is not one of the decisions to read", item.ID)
@@ -810,7 +912,7 @@ func (p *planner) readSources(ctx context.Context, plan *Plan) error {
 		p.session.say("  the sources were not read: %s", check.Note)
 		return nil
 	}
-	check.Read = true
+	check.Read, check.Documents = true, shown
 	for _, decision := range decisions {
 		check.Decisions[decision.ID] = SourceReading{Sum: sumOf(decisionShown(decision))}
 	}

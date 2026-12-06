@@ -55,7 +55,7 @@ export function sourceTrouble(s: Source): string {
 export function sourceSays(s: Source): string {
   const trouble = sourceTrouble(s);
   if (trouble) return s.says ? `${trouble}（原本是：${s.says}）` : trouble;
-  if (s.kind === "document") return "專案裡的文件（只確認它存在）";
+  if (s.kind === "document") return "專案裡的文件";
   if (s.kind === "assumption" && s.open) return `${s.says ?? ""}（你還沒確認）`;
   return s.says ?? "";
 }
@@ -92,7 +92,7 @@ export function groundedNote(g?: Grounded): { title: string; text: string } | nu
 /** unreadNote says why nobody read whether an item's sources carry it; empty when somebody did, or when it is said once for the whole plan. */
 export function unreadNote(g?: Grounded): string {
   if (!g || g.state !== "ok") return "";
-  if (g.unread === "document") return "依據裡有文件：只確認了文件存在，沒有核對內容。";
+  if (g.unread === "document") return "依據裡有一份文件沒有拿給核對的人讀（文件太長，或是核對之後才加上的）：只確認了文件存在。";
   if (g.unread === "changed") return "改過之後，還沒有再核對依據。";
   return "";
 }
