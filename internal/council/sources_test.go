@@ -59,6 +59,11 @@ func TestLoggedDecisions(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("loggedDecisions = %+v, want %+v", got, want)
 	}
+	// The assumptions of the log: what each asks, or what it assumes where it asks nothing.
+	assumed := loggedAssumptions(log + "- **A2** It is public.\r\n  - If that is wrong: It needs a token.\n- **A10**  Two  words \n")
+	if want := map[string]string{"A1": "Who calls it?", "A2": "It is public.", "A10": "Two  words"}; !reflect.DeepEqual(assumed, want) {
+		t.Errorf("loggedAssumptions = %q, want %q", assumed, want)
+	}
 }
 
 // testGrounds is what the sources of the tests below can name.
@@ -78,7 +83,9 @@ func testGrounds() grounds {
 			{Assumption: Assumption{ID: "A1", Question: "Does a person read it?", Assumption: "Nobody does."}},
 			{Assumption: Assumption{ID: "A2", Assumption: "It is public."}, Answer: "No."},
 		},
-		exists: func(doc string) bool { return doc == "docs/tech/architecture.md" },
+		// On record: this plan's two, and one of an earlier plan.
+		assumed: map[string]string{"A1": "Does a person read it?", "A2": "It is public.", "A7": "Who  pays for it?"},
+		exists:  func(doc string) bool { return doc == "docs/tech/architecture.md" },
 	}
 }
 
@@ -108,6 +115,9 @@ func TestGrounds_Resolve(t *testing.T) {
 		{"A1", Source{Kind: SourceAssumption, There: true, Open: true, Says: "Nobody does."}},
 		{"A2", Source{Kind: SourceAssumption, There: true, Says: "It is public."}},
 		{"A3", Source{Kind: SourceAssumption}},
+		// One of an earlier plan, known from the log alone: an assumption
+		// still, for all this plan knows.
+		{"A7", Source{Kind: SourceAssumption, There: true, Open: true, Says: "Who pays for it?"}},
 		{"docs/tech/architecture.md", Source{Kind: SourceDocument, There: true}},
 		{"docs/tech/none.md", Source{Kind: SourceDocument}},
 		// Neither a name nor a document of the project.
@@ -415,7 +425,7 @@ func TestRun_SourcesAreNamedAndRead(t *testing.T) {
 		"What the owner of the project answered before the meeting:\nQ1  Who calls the endpoint, and how often? The owner: A readiness probe.\nQ3  ",
 		"D1. scope: Build the health endpoint only.\n    Sources: B1, Q1\n", "D2. alerts: Page somebody when it fails.\n    Sources: (none)\n",
 		"D4. cache: Cache the answer for a second.\n    Sources: D99\n",
-		"Assumed until the owner of the project says otherwise:\nA1. Nobody does.\n",
+		"What the meeting assumed where only the owner of the project could say:\nA1. Nobody does. (assumed until the owner says otherwise)\n",
 		"t1  [chore] set up the module\n    The Go module.\n    Scope: go.mod\n    Accepted when: go build passes\n    Sources: D3\n",
 		"t3  [feat] cache the answer\n    A cache in front of it.\n    Scope: cache\n    Accepted when: the second call is served from memory\n    Sources: (none)\n",
 		"say which are not carried by what they name as their sources.\n- decisions: D1, D3, D5\n- tickets: t1\nThe others are not yours to read",
@@ -759,11 +769,14 @@ func mustGrounding(t *testing.T, root, id string) *Grounding {
 func TestRun_AnEarlierPlansDecisionIsShownToTheReader(t *testing.T) {
 	root := t.TempDir()
 	roster := mustRoster(t, testRoster)
-	putFile(t, root, DecisionsPath, decisionsHeader+"\n## 2026-11-01, plan 20261101-first\n\n<!-- plan: 20261101-first -->\n\n### Language\n\n<!-- plan: 20261101-first topic: language -->\n\n- **D1 language**: Go, not Rust.\n  - Why: The team knows it.\n- **D2 hosting**: One server.\n  - Why: It is enough.\n")
+	putFile(t, root, DecisionsPath, decisionsHeader+"\n## 2026-11-01, plan 20261101-first\n\n<!-- plan: 20261101-first -->\n\n### Language\n\n<!-- plan: 20261101-first topic: language -->\n\n- **D1 language**: Go, not Rust.\n  - Why: The team knows it.\n- **D2 hosting**: One server.\n  - Why: It is enough.\n\nAssumed until the owner of the project says otherwise:\n\n- **A1** Who pays for the server?\n  - Assumed: The team does.\n- **A2** Is it public?\n  - Assumed: No.\n")
 	base := agreeable(roster)
 	model := &table{answer: func(c call) (string, error) {
 		switch c.Step {
 		case "decide":
+			if c.Topic == 2 {
+				return block(`{"decisions": [{"title": "cost", "decision": "One small server.", "rationale": "A1.", "dissent": "", "sources": ["A1"]}]}`), nil
+			}
 			return block(`{"decisions": [{"title": "stack", "decision": "One Go handler.", "rationale": "D1.", "dissent": "", "sources": ["D1"]}]}`), nil
 		case "sources":
 			return block(`{"decisions": [], "tickets": []}`), nil
@@ -778,8 +791,16 @@ func TestRun_AnEarlierPlansDecisionIsShownToTheReader(t *testing.T) {
 	if !strings.Contains(asked, "Decisions of earlier plans that are named as sources:\nD1. language: Go, not Rust.\n") || strings.Contains(asked, "D2. hosting") || strings.Count(asked, "D1. language") != 1 {
 		t.Errorf("the reader is shown of the earlier plan:\n%s", asked)
 	}
+	// An assumption of the earlier plan that is named is shown too, and no other.
+	if !strings.Contains(asked, "Assumptions of earlier plans that are named as sources:\nA1. Who pays for the server?\n") || strings.Contains(asked, "A2. Is it public?") {
+		t.Errorf("the reader is shown of the earlier plan's assumptions:\n%s", asked)
+	}
 	by := groundedBy(mustGrounding(t, root, plan.ID))
 	if got := by["D3"]; got.State != GroundedOK || got.Sources[0] != (Source{Name: "D1", Kind: SourceDecision, There: true, Says: "language"}) {
 		t.Errorf("a decision that rests on an earlier plan's: %+v", got)
+	}
+	// What rests on an earlier plan's assumption alone rests on an assumption.
+	if got := by["D4"]; got.State != GroundedAssumed || got.Sources[0] != (Source{Name: "A1", Kind: SourceAssumption, There: true, Open: true, Says: "Who pays for the server?"}) {
+		t.Errorf("a decision that rests on an earlier plan's assumption: %+v", got)
 	}
 }

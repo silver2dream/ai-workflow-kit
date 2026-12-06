@@ -243,13 +243,26 @@ type recorded struct {
 	title, decision string
 }
 
-var loggedDecision = regexp.MustCompile(`(?m)^- \*\*(D[0-9]+)(?: (.*?))?\*\*: (.*)$`)
+var (
+	loggedDecision   = regexp.MustCompile(`(?m)^- \*\*(D[0-9]+)(?: (.*?))?\*\*: (.*)$`)
+	loggedAssumption = regexp.MustCompile(`(?m)^- \*\*(A[0-9]+)\*\* (.*)$`)
+)
 
 // loggedDecisions reads the decisions of a decision log, by name.
 func loggedDecisions(log string) map[string]recorded {
 	out := map[string]recorded{}
 	for _, match := range loggedDecision.FindAllStringSubmatch(strings.ReplaceAll(log, "\r\n", "\n"), -1) {
 		out[match[1]] = recorded{title: strings.TrimSpace(match[2]), decision: strings.TrimSpace(match[3])}
+	}
+	return out
+}
+
+// loggedAssumptions reads the assumptions of a decision log, by name: what
+// each asks, or what it assumes where it asks nothing.
+func loggedAssumptions(log string) map[string]string {
+	out := map[string]string{}
+	for _, match := range loggedAssumption.FindAllStringSubmatch(strings.ReplaceAll(log, "\r\n", "\n"), -1) {
+		out[match[1]] = strings.TrimSpace(match[2])
 	}
 	return out
 }
@@ -265,6 +278,10 @@ type grounds struct {
 	decisions   []DecisionState
 	logged      map[string]recorded
 	assumptions []AssumptionState
+	// assumed are the assumptions on record, of this plan and of earlier
+	// ones: one of an earlier plan is an assumption still, for all this plan
+	// knows.
+	assumed map[string]string
 	// exists says whether a document of the project is there.
 	exists func(doc string) bool
 }
@@ -317,7 +334,11 @@ func (g grounds) resolve(name string) Source {
 			if assumption.ID == name {
 				source.There, source.Open = true, strings.TrimSpace(assumption.Answer) == ""
 				source.Says = oneLine(firstNonEmpty(assumption.Assumption.Assumption, assumption.Question))
+				return source
 			}
+		}
+		if says, ok := g.assumed[name]; ok {
+			source.There, source.Open, source.Says = true, true, oneLine(says)
 		}
 	}
 	return source
@@ -443,8 +464,9 @@ func (g grounds) ground(tickets []Ticket, check *SourceCheck) *Grounding {
 
 // groundsOf gathers what a plan's sources can name, as the meeting holds it.
 func (p *planner) groundsOf(plan *Plan) grounds {
+	log := p.read(DecisionsPath)
 	g := grounds{brief: BriefLines(plan.Brief), answers: plan.Answers, words: plan.Words,
-		logged: loggedDecisions(p.read(DecisionsPath)), exists: p.exists}
+		logged: loggedDecisions(log), assumed: loggedAssumptions(log), exists: p.exists}
 	for _, topic := range plan.Topics {
 		for _, decision := range topic.Decisions {
 			g.decisions = append(g.decisions, p.decisionState(plan, decision, topic.Topic.ID))
@@ -491,7 +513,7 @@ func GroundingOf(root, id string) (*Grounding, error) {
 		return string(data)
 	}
 	g := grounds{brief: BriefLines(read(PlansDir + "/" + id + "/brief.md")), answers: record.Answers, words: record.Words,
-		decisions: record.Decisions, assumptions: record.Assumptions, logged: loggedDecisions(read(DecisionsPath)),
+		decisions: record.Decisions, assumptions: record.Assumptions, logged: loggedDecisions(read(DecisionsPath)), assumed: loggedAssumptions(read(DecisionsPath)),
 		exists: func(doc string) bool {
 			info, err := os.Stat(filepath.Join(root, filepath.FromSlash(doc)))
 			return err == nil && !info.IsDir()
@@ -591,39 +613,58 @@ func (p *planner) sourceReadPrompt(plan *Plan, g grounds, decisions []Decision, 
 		b.WriteString("\nWhat the owner said while the meeting went on:\n" + wordsText(g.words))
 	}
 
-	standing, open := plan.standing(len(plan.Topics))
+	standing, _ := plan.standing(len(plan.Topics))
 	b.WriteString("\nThe decisions of the meeting that stand, each with what it names as its sources:\n")
 	named := map[string]bool{}
 	for _, decision := range standing {
 		b.WriteString(decisionShown(decision))
 		named[decision.ID] = true
 	}
-	// A decision of an earlier plan that is named as a source is shown too:
-	// the reader reads what a source says, not its name.
-	var earlier []string
-	seen := map[string]bool{}
+	for _, assumption := range g.assumptions {
+		named[assumption.ID] = true
+	}
+	// What an earlier plan decided or assumed is shown where an item to read
+	// names it: the reader reads what a source says, not its name. The items
+	// to read name only what stands, so what is on record and is not this
+	// meeting's is an earlier plan's.
+	var earlier, assumed []string
 	note := func(sources []string) {
 		for _, name := range cleanSources(sources) {
-			if logged, ok := g.logged[name]; ok && !named[name] && !seen[name] {
-				seen[name] = true
+			if named[name] {
+				continue
+			}
+			named[name] = true
+			if logged, ok := g.logged[name]; ok {
 				earlier = append(earlier, fmt.Sprintf("%s. %s: %s\n", name, oneLine(logged.title), oneLine(logged.decision)))
+			} else if says, ok := g.assumed[name]; ok {
+				assumed = append(assumed, fmt.Sprintf("%s. %s\n", name, oneLine(says)))
 			}
 		}
 	}
-	for _, decision := range standing {
+	for _, decision := range decisions {
 		note(decision.Sources)
 	}
-	for _, ticket := range plan.Tickets {
+	for _, ticket := range tickets {
 		note(ticket.Sources)
 	}
 	if len(earlier) > 0 {
 		b.WriteString("\nDecisions of earlier plans that are named as sources:\n" + strings.Join(earlier, ""))
 	}
-	if len(open) > 0 {
-		b.WriteString("\nAssumed until the owner of the project says otherwise:\n")
-		for _, assumption := range open {
-			fmt.Fprintf(&b, "%s. %s\n", assumption.ID, oneLine(firstNonEmpty(assumption.Assumption, assumption.Question)))
+	// The assumptions of the meeting: what is assumed still, and what the
+	// owner answered since, which is the owner's word.
+	if len(g.assumptions) > 0 {
+		b.WriteString("\nWhat the meeting assumed where only the owner of the project could say:\n")
+		for _, assumption := range g.assumptions {
+			says := oneLine(firstNonEmpty(assumption.Assumption.Assumption, assumption.Question))
+			if answer := strings.TrimSpace(assumption.Answer); answer != "" {
+				fmt.Fprintf(&b, "%s. %s The owner answered since: %s\n", assumption.ID, says, oneLine(answer))
+			} else {
+				fmt.Fprintf(&b, "%s. %s (assumed until the owner says otherwise)\n", assumption.ID, says)
+			}
 		}
+	}
+	if len(assumed) > 0 {
+		b.WriteString("\nAssumptions of earlier plans that are named as sources:\n" + strings.Join(assumed, ""))
 	}
 	if len(plan.Tickets) > 0 {
 		b.WriteString("\nThe tickets of the work list, each with what it names as its sources:\n")
