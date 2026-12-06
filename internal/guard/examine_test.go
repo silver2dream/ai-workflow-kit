@@ -89,6 +89,9 @@ func TestLocate(t *testing.T) {
 		{"go to hell...", "go to hell"},
 		{"a.b(c)*", "a.b(c)*"},
 		{"王小明", "王小明"},
+		// A model begins a sentence with a capital the text does not have.
+		{"Go to hell, you coward", "go to hell,\nyou coward"},
+		{"“THE HERO SAID”", "The hero  said"},
 	} {
 		start, end, ok := Locate(text, c.quote)
 		if !ok || text[start:end] != c.want {
@@ -114,6 +117,18 @@ func TestLocate(t *testing.T) {
 	}
 	if LocateAll(twice, "Bob") != nil || LocateAll(twice, " ") != nil {
 		t.Error("a quote that is not there, or is no word, was found")
+	}
+	// The words as they were given come before the same words in another
+	// case; in another case alone, every place of them is found.
+	cased := "ann met Ann, and ANN left"
+	if start, end, _ := Locate(cased, "Ann"); cased[start:end] != "Ann" || start != 8 {
+		t.Errorf("the words as given first: %q at %d", cased[start:end], start)
+	}
+	if got := LocateAll(cased, "Ann"); len(got) != 1 {
+		t.Errorf("the words as given, every place: %v", got)
+	}
+	if got := LocateAll(cased, "aNN"); len(got) != 3 {
+		t.Errorf("in another case, every place: %v", got)
 	}
 }
 

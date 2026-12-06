@@ -249,8 +249,9 @@ func (x *Examiner) ask(ctx context.Context, text string) ([]Finding, error) {
 const between = `(?:\s|\p{Z})+`
 
 // quotePattern is a quote as a pattern: its words, with any white space
-// between them. nil for a quote with no word.
-func quotePattern(quote string) *regexp.Regexp {
+// between them, and whatever the case of their letters when fold says so.
+// nil for a quote with no word.
+func quotePattern(quote string, fold bool) *regexp.Regexp {
 	words := strings.Fields(quote)
 	if len(words) == 0 {
 		return nil
@@ -258,7 +259,11 @@ func quotePattern(quote string) *regexp.Regexp {
 	for i, w := range words {
 		words[i] = regexp.QuoteMeta(w)
 	}
-	re, err := regexp.Compile(strings.Join(words, between))
+	pattern := strings.Join(words, between)
+	if fold {
+		pattern = "(?i)" + pattern
+	}
+	re, err := regexp.Compile(pattern)
 	if err != nil {
 		return nil
 	}
@@ -271,25 +276,35 @@ const (
 	cutMarks   = "…."
 )
 
-// forms are the ways a quote is looked for: as it was given, without the
-// marks around it, and without the dots where it was cut too.
-func forms(quote string) []string {
+// quotePatterns are the ways a quote is looked for, the closest first: as
+// it was given, without the marks around it, and without the dots where it
+// was cut too; then each of those whatever the case of its letters. A model
+// that copies a sentence often begins it with a capital the text does not
+// have.
+func quotePatterns(quote string) []*regexp.Regexp {
 	marks := func(r rune) bool { return strings.ContainsRune(quoteMarks, r) }
 	bare := strings.TrimFunc(strings.TrimSpace(quote), marks)
 	cut := strings.TrimFunc(bare, func(r rune) bool { return strings.ContainsRune(cutMarks, r) || r == ' ' })
-	return []string{quote, bare, strings.TrimFunc(cut, marks)}
+	var out []*regexp.Regexp
+	for _, fold := range []bool{false, true} {
+		for _, form := range []string{quote, bare, strings.TrimFunc(cut, marks)} {
+			if re := quotePattern(form, fold); re != nil {
+				out = append(out, re)
+			}
+		}
+	}
+	return out
 }
 
 // Locate finds a quote in a text, where it first is: the runs of white
-// space of the two may differ, and the quote may carry quotation marks
-// around it or dots where it was cut that the text does not. start and end
-// are in bytes of the text.
+// space of the two may differ, the quote may carry quotation marks around
+// it or dots where it was cut that the text does not, and, when it is found
+// no other way, the case of its letters may differ. start and end are in
+// bytes of the text.
 func Locate(text, quote string) (start, end int, ok bool) {
-	for _, q := range forms(quote) {
-		if re := quotePattern(q); re != nil {
-			if at := re.FindStringIndex(text); at != nil {
-				return at[0], at[1], true
-			}
+	for _, re := range quotePatterns(quote) {
+		if at := re.FindStringIndex(text); at != nil {
+			return at[0], at[1], true
 		}
 	}
 	return 0, 0, false
@@ -298,11 +313,9 @@ func Locate(text, quote string) (start, end int, ok bool) {
 // LocateAll finds every place a quote is in a text, as Locate finds the
 // first.
 func LocateAll(text, quote string) [][]int {
-	for _, q := range forms(quote) {
-		if re := quotePattern(q); re != nil {
-			if all := re.FindAllStringIndex(text, -1); len(all) > 0 {
-				return all
-			}
+	for _, re := range quotePatterns(quote) {
+		if all := re.FindAllStringIndex(text, -1); len(all) > 0 {
+			return all
 		}
 	}
 	return nil

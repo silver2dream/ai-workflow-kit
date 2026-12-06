@@ -90,12 +90,15 @@ func Added(diff string) []AddedFile {
 		f = nil
 	}
 	// Within a hunk the lines are counted, as its header says how many
-	// there are: a line of the file that starts with "+++" or "diff" is a
-	// line of the file.
+	// there are: a line of the file that starts with "+++" or "+diff" is a
+	// line of the file. A line that is no line of a hunk ends it all the
+	// same, whatever its header counted: a header that counts wrong does not
+	// take the next file's lines for this one's.
 	oldLeft, newLeft, n := 0, 0, 0
 	for _, line := range strings.Split(diff, "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		if oldLeft > 0 || newLeft > 0 {
+			inHunk := true
 			switch {
 			case strings.HasPrefix(line, "+"):
 				f.Lines = append(f.Lines, AddedLine{N: n, Text: line[1:]})
@@ -105,20 +108,20 @@ func Added(diff string) []AddedFile {
 				oldLeft--
 			case strings.HasPrefix(line, `\`):
 				// "\ No newline at end of file" is no line of either side.
-			default:
+			case strings.HasPrefix(line, " ") || line == "":
 				// A line of both sides; an empty one is one whose single
 				// space was trimmed on the way.
 				n++
 				oldLeft--
 				newLeft--
+			default:
+				inHunk = false
 			}
-			if oldLeft < 0 {
-				oldLeft = 0
+			oldLeft, newLeft = max(oldLeft, 0), max(newLeft, 0)
+			if inHunk {
+				continue
 			}
-			if newLeft < 0 {
-				newLeft = 0
-			}
-			continue
+			oldLeft, newLeft = 0, 0
 		}
 		switch {
 		case strings.HasPrefix(line, "diff --git "):

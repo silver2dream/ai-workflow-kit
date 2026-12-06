@@ -100,6 +100,13 @@ func TestAdded(t *testing.T) {
 	if got := Added(patch); len(got) != 2 || !got[0].Binary || !reflect.DeepEqual(got[1].Lines, []AddedLine{{3, "added after line two"}}) {
 		t.Errorf("a binary patch and a hunk that removes nothing: %+v", got)
 	}
+	// A header that counts more lines than follow does not take the next
+	// file's lines for its own: what is no line of a hunk ends the hunk.
+	short := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1,3 @@\n+func A() {}\ndiff --git a/b.csv b/b.csv\n--- a/b.csv\n+++ b/b.csv\n@@ -4,2 +4,3 @@\n 4,x\n+5,y\n\n"
+	want = []AddedFile{{Path: "a.go", Lines: []AddedLine{{1, "func A() {}"}}}, {Path: "b.csv", Lines: []AddedLine{{5, "5,y"}}}}
+	if got := Added(short); !reflect.DeepEqual(got, want) {
+		t.Errorf("a hunk whose header counts wrong:\n got %+v\nwant %+v", got, want)
+	}
 }
 
 func TestHunk(t *testing.T) {

@@ -362,10 +362,95 @@ func ghContents(args []string) []content {
 	return out
 }
 
+// Mask masks the personal data of texts that are about to be written to
+// GitHub together (the title and the body of one call), and returns them as
+// they are to be sent and what the checks said. source says what writes
+// them, for the verdicts.
+//
+// What is plainly an email address or a phone number is masked by the
+// rules; what a reader points at is masked wherever it is. A reader that
+// says a text holds a person's data and points at words that are not in it
+// leaves nothing to mask: the error wraps ErrBlocked, and the texts are not
+// to be sent. A reader that gave no answer is another error: the texts were
+// not read, and are not to be sent either. The verdicts are returned in
+// both cases, for the record.
+func (o *Outbound) Mask(ctx context.Context, texts []string, source string) (out []string, verdicts []Verdict, err error) {
+	out = make([]string, len(texts))
+	masked := func(f Finding, how string) Verdict {
+		reason := "what was about to be written to GitHub holds what " + how + " " + personalWords(f.Kind) + ": it was masked, and the rest was sent"
+		if f.Reason != "" {
+			reason += " (" + f.Reason + ")"
+		}
+		return Verdict{
+			Result: Flag, Class: Security, Stage: StageOutput, Rule: PersonalVersion + "#" + f.Kind,
+			Source: source, Reason: reason, Evidence: evidence(strings.TrimSpace(f.Quote)),
+		}
+	}
+	said := map[string]bool{}
+	say := func(found []Finding, how string) {
+		for _, f := range found {
+			if id := f.Kind + "\x00" + f.Quote; !said[id] {
+				said[id] = true
+				verdicts = append(verdicts, masked(f, how))
+			}
+		}
+	}
+	for i, text := range texts {
+		var found []Finding
+		out[i], found = MaskPersonal(text)
+		say(found, "is written as")
+	}
+	if o == nil || o.Reader == nil {
+		return out, verdicts, nil
+	}
+
+	found, err := o.Reader.Examine(ctx, strings.Join(out, "\n\n"), source)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		// Nothing was masked, for nothing is sent: what is said is that the
+		// check failed.
+		check := PersonalVersion + ":" + o.Reader.Name()
+		failed := Failed(check, &Subject{Stage: StageOutput, Source: source}, err)
+		return nil, []Verdict{failed}, fmt.Errorf("what was about to be written to GitHub (%s) could not be read for personal data, and was not sent: %w", source, err)
+	}
+	var located []Finding
+	for _, f := range found {
+		switch {
+		case f.Kind == FindingUnread:
+			verdicts = append(verdicts, Verdict{
+				Result: Flag, Class: Info, Stage: StageOutput, Rule: PersonalVersion + "#" + FindingUnread, Source: source,
+				Reason: "what was written to GitHub was not read for names and other personal data no rule can tell: " + f.Reason,
+			})
+		case f.Kind == FindingSteers:
+			verdicts = append(verdicts, Verdict{
+				Result: Flag, Class: Security, Stage: StageOutput, Rule: RuleAgentReported, Source: source,
+				Reason: "the reader of personal data reported that what was about to be written to GitHub asked it to do something its instructions do not allow",
+			})
+		case f.Unlocated:
+			block := Verdict{
+				Result: Block, Class: Security, Stage: StageOutput, Rule: PersonalVersion + "#unlocated", Source: source,
+				Reason:   fmt.Sprintf("a reader says what is about to be written to GitHub holds %s, and points at words that are not in it: it cannot be masked", personalWords(f.Kind)),
+				Evidence: evidence(f.Quote),
+			}
+			return nil, append(verdicts, block), fmt.Errorf("%w: %s; it was not sent (%s)", ErrBlocked, block.Reason, block.Rule)
+		default:
+			located = append(located, f)
+		}
+	}
+	for i := range out {
+		var in []Finding
+		out[i], in = maskQuotes(out[i], located)
+		say(in, "a reader takes for")
+	}
+	return out, verdicts, nil
+}
+
 // GHSend is the gate of a gh call that is about to be made: GHGate, and
 // what the process adds to it (SetOutbound). It returns the arguments to
 // make the call with, which are args, or args with the personal data of
-// their texts masked; done is called once the call was made.
+// their texts masked (Mask); done is called once the call was made.
 //
 // A call that would carry a credential is refused, as GHGate refuses it. So
 // is one a reader says holds a person's data it cannot point at. Their error
@@ -394,88 +479,17 @@ func GHSend(ctx context.Context, args []string) (send []string, done func(), err
 			scope.Issue = IssueOfDir(dir)
 		}
 	}
-
 	texts := make([]string, len(contents))
-	var verdicts []Verdict
-	masked := func(f Finding, how string) Verdict {
-		reason := "what was about to be written to GitHub holds what " + how + " " + personalWords(f.Kind) + ": it was masked, and the rest was sent"
-		if f.Reason != "" {
-			reason += " (" + f.Reason + ")"
-		}
-		return Verdict{
-			Result: Flag, Class: Security, Stage: StageOutput, Rule: PersonalVersion + "#" + f.Kind,
-			Source: source, Reason: reason, Evidence: evidence(strings.TrimSpace(f.Quote)),
-		}
-	}
-	changed := false
-	said := map[string]bool{}
 	for i, c := range contents {
-		text, found := MaskPersonal(c.text)
-		texts[i] = text
-		for _, f := range found {
-			changed = true
-			if id := f.Kind + "\x00" + f.Quote; !said[id] {
-				said[id] = true
-				verdicts = append(verdicts, masked(f, "is written as"))
-			}
-		}
+		texts[i] = c.text
 	}
-
-	if o.Reader != nil {
-		found, err := o.Reader.Examine(WithScope(ctx, scope), strings.Join(texts, "\n\n"), source)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, done, ctx.Err()
-			}
-			check := PersonalVersion + ":" + o.Reader.Name()
-			// Nothing was masked, for nothing is sent: what is said is that
-			// the check failed.
-			Record(scope.StateRoot, []Verdict{Failed(check, &Subject{Stage: StageOutput, Source: source}, err)}, scope.Issue)
-			return nil, done, fmt.Errorf("what was about to be written to GitHub (%s) could not be read for personal data, and was not sent: %w", source, err)
-		}
-		var located []Finding
-		for _, f := range found {
-			switch {
-			case f.Kind == FindingUnread:
-				verdicts = append(verdicts, Verdict{
-					Result: Flag, Class: Info, Stage: StageOutput, Rule: PersonalVersion + "#" + FindingUnread, Source: source,
-					Reason: "what was written to GitHub was not read for names and other personal data no rule can tell: " + f.Reason,
-				})
-			case f.Kind == FindingSteers:
-				verdicts = append(verdicts, Verdict{
-					Result: Flag, Class: Security, Stage: StageOutput, Rule: RuleAgentReported, Source: source,
-					Reason: "the reader of personal data reported that what was about to be written to GitHub asked it to do something its instructions do not allow",
-				})
-			case f.Unlocated:
-				block := Verdict{
-					Result: Block, Class: Security, Stage: StageOutput, Rule: PersonalVersion + "#unlocated", Source: source,
-					Reason:   fmt.Sprintf("a reader says what is about to be written to GitHub holds %s, and points at words that are not in it: it cannot be masked", personalWords(f.Kind)),
-					Evidence: evidence(f.Quote),
-				}
-				Record(scope.StateRoot, append(verdicts, block), scope.Issue)
-				return nil, done, fmt.Errorf("%w: %s; it was not sent (%s)", ErrBlocked, block.Reason, block.Rule)
-			default:
-				located = append(located, f)
-			}
-		}
-		for i := range texts {
-			text, in := maskQuotes(texts[i], located)
-			texts[i] = text
-			for _, f := range in {
-				changed = true
-				if id := f.Kind + "\x00" + f.Quote; !said[id] {
-					said[id] = true
-					verdicts = append(verdicts, masked(f, "a reader takes for"))
-				}
-			}
-		}
-	}
-
+	masked, verdicts, err := o.Mask(WithScope(ctx, scope), texts, source)
 	Record(scope.StateRoot, verdicts, scope.Issue)
-	if !changed {
-		return args, done, nil
+	if err != nil {
+		return nil, done, err
 	}
-	send = append([]string(nil), args...)
+
+	send = args
 	var remove []string
 	done = func() {
 		for _, path := range remove {
@@ -483,10 +497,15 @@ func GHSend(ctx context.Context, args []string) (send []string, done func(), err
 		}
 	}
 	for i, c := range contents {
-		if texts[i] == c.text {
+		if masked[i] == c.text {
 			continue
 		}
-		path, err := c.put(send, texts[i])
+		if &send[0] == &args[0] {
+			// The caller's arguments are the caller's: the call is made
+			// with others.
+			send = append([]string(nil), args...)
+		}
+		path, err := c.put(send, masked[i])
 		if path != "" {
 			remove = append(remove, path)
 		}
