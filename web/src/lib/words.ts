@@ -1,6 +1,6 @@
 import type { Decision, Dispatcher, LaneState, Stage, TraceEvent } from "./api";
 import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, spendWords, usdWords, whyWords } from "./engine";
-import { isHighRisk, isMonitor, ruleWords, sourceWords } from "./guard";
+import { isHighRisk, isMonitor, ownWords, ruleWords, sourceWords } from "./guard";
 
 /** The words of AWK a newcomer meets, said plainly; shown where they appear, and in the glossary. */
 export const TERMS: Record<string, string> = {
@@ -250,8 +250,20 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
         const found = `engine 的監控${blocked ? "暫停了它" : "發現"}：${why}`;
         return say(issue ? `工單 ${issue}，${found}` : found, blocked ? "stop" : "caution");
       }
-      const text = `${blocked ? "擋下" : "標記為可疑"}${what ? `：${what}` : ""}${why ? `（${why}）` : ""}`;
+      // A place the moderator pointed at, or personal data masked on its way to GitHub: neither stopped nor suspicious.
+      const own = ownWords({ result: word(data, "result"), rule: word(data, "rule"), source: word(data, "source"), piece: word(data, "piece"), reason: word(data, "reason") });
+      const text = own || `${blocked ? "擋下" : "標記為可疑"}${what ? `：${what}` : ""}${why ? `（${why}）` : ""}`;
       return say(issue ? `工單 ${issue} ${text}` : text, blocked ? "stop" : "caution");
+    }
+    case "guardrail_examined": {
+      // A reader of a run's output read a text: said whether or not it pointed at anything.
+      const reader = word(data, "reader");
+      const found = Number(data?.found ?? 0);
+      const what = sourceWords(word(data, "source"));
+      const text = reader.startsWith("moderation/")
+        ? `內容審核讀了${what ? ` ${what} ` : ""}新增的內容：${found > 0 ? `標出 ${found} 處` : "沒有標出東西"}`
+        : `用模型讀了${what || "要送到 GitHub 的內容"}有沒有個資：${found > 0 ? `指出 ${found} 處` : "沒有"}`;
+      return say(issue ? `工單 ${issue} ${text}` : text, "muted");
     }
     case "guardrail_classified": {
       // The injection classifier read a piece: said whether or not it made a verdict of it.

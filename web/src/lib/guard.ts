@@ -32,14 +32,14 @@ const RULES: Record<string, string> = {
   "outbound/1#card-number": "要寫到 GitHub 的內容裡有信用卡號",
   "outbound/1#tw-national-id": "要寫到 GitHub 的內容裡有身分證字號",
   // Personal data in what a run writes to GitHub: masked, and the rest sent (guardrails.personal_data).
-  "personal-data/1#email": "要寫到 GitHub 的內容裡有人的 email，遮蔽之後才送出",
-  "personal-data/1#phone": "要寫到 GitHub 的內容裡有人的電話號碼，遮蔽之後才送出",
-  "personal-data/1#name": "要寫到 GitHub 的內容裡有 AI 讀起來像私人姓名的字，遮蔽之後才送出",
-  "personal-data/1#address": "要寫到 GitHub 的內容裡有 AI 讀起來像私人地址的字，遮蔽之後才送出",
-  "personal-data/1#id": "要寫到 GitHub 的內容裡有 AI 讀起來像個人證號的字，遮蔽之後才送出",
-  "personal-data/1#other": "要寫到 GitHub 的內容裡有 AI 讀起來像個人資料的字，遮蔽之後才送出",
-  "personal-data/1#unlocated": "AI 說要寫到 GitHub 的內容裡有個人資料，但指不出是哪幾個字，沒辦法遮蔽，所以沒有送出",
-  "personal-data/1#unread": "這段寫到 GitHub 的內容沒辦法交給 AI 讀有沒有姓名這類個資；email 與電話照規則遮蔽了",
+  "personal-data/1#email": "裡面有人的 email，遮掉了",
+  "personal-data/1#phone": "裡面有人的電話號碼，遮掉了",
+  "personal-data/1#name": "裡面有 AI 讀起來像私人姓名的字，遮掉了",
+  "personal-data/1#address": "裡面有 AI 讀起來像私人地址的字，遮掉了",
+  "personal-data/1#id": "裡面有 AI 讀起來像個人證號的字，遮掉了",
+  "personal-data/1#other": "裡面有 AI 讀起來像個人資料的字，遮掉了",
+  "personal-data/1#unlocated": "AI 說裡面有個人資料，但指不出是哪幾個字，沒辦法遮，所以沒有送出",
+  "personal-data/1#unread": "沒辦法交給 AI 讀有沒有姓名這類個資；email 與電話照規則遮掉了",
   // What the moderator pointed at in the product's content a change adds (guardrails.moderation).
   "moderation/1#hate": "內容審核：仇恨或貶低一群人的字句",
   "moderation/1#harassment": "內容審核：騷擾、威脅或羞辱人的字句",
@@ -100,6 +100,29 @@ export function isHighRisk(rule: string): boolean {
 /** isModeration says a verdict is the moderator's, of the product's content a change adds: the approval screen lists each place with its words. */
 export function isModeration(rule: string): boolean {
   return rule.startsWith("moderation/");
+}
+
+/** isMasked says a verdict is of personal data that was masked in a text on its way to GitHub: the rest of the text was sent. */
+export function isMasked(verdict: { result: string; rule: string }): boolean {
+  return verdict.result !== "block" && /^personal-data[/]1#(email|phone|name|address|id|other)$/.test(verdict.rule);
+}
+
+/**
+ * ownWords says, in a sentence of its own, a verdict that is neither
+ * something stopped nor something suspicious: a place the moderator pointed
+ * at, or personal data masked in what went to GitHub. Nothing for any other
+ * verdict, which its page says as stopped or flagged.
+ */
+export function ownWords(verdict: { result: string; rule: string; source?: string; piece?: string; reason?: string }): string {
+  const what = sourceWords(verdict.source || verdict.piece || "");
+  const why = ruleWords(verdict.rule, verdict.reason);
+  if (isModeration(verdict.rule)) {
+    if (verdict.rule === "moderation/1#held") return `${why}，合併前等你核可`;
+    const kind = why.replace(/^內容審核：/, "");
+    return kind === why ? `${why}${what ? `（${what}）` : ""}` : `內容審核標出 ${what || "一處"}（${kind}）`;
+  }
+  if (isMasked(verdict)) return `送出前遮掉個資：${what || "要送到 GitHub 的內容"}（${why}）`;
+  return "";
 }
 
 /** isMonitor says whether a verdict is the engine's monitor's: an anomaly rule it found a lane meet (engine.anomalies). */

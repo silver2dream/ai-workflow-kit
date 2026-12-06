@@ -29,8 +29,9 @@ import {
   sentWords,
   SHOWN_FILES,
   SHOWN_MODERATED,
+  waitingWords,
 } from "@/lib/approval";
-import { isHighRisk, isModeration, ruleWords, sourceWords } from "@/lib/guard";
+import { isHighRisk, isModeration, ownWords, ruleWords, sourceWords } from "@/lib/guard";
 import { useResource } from "@/lib/resource";
 import { href } from "@/lib/router";
 import { cn } from "@/lib/utils";
@@ -90,7 +91,8 @@ export function ApprovalPanel({ number, lane }: { number: number; lane: Lane }) 
             等你核可
           </h3>
           <p className="mt-1 text-[14.5px] leading-relaxed">
-            {lane.pr ? `PR #${lane.pr} ` : ""}審查通過了，但改動有風險，合併前要你看過。核可就進合併佇列；退回就交回執行者，你寫的說明會交給它。
+            {lane.pr ? `PR #${lane.pr} ` : ""}
+            {waitingWords(data?.request?.reasons, lane.note)}核可就進合併佇列；退回就交回執行者，你寫的說明會交給它。
           </p>
           {pending ? (
             <div className="mt-3 rounded-md bg-card/70 p-3 text-[14px]" data-given={pending.kind}>
@@ -148,6 +150,11 @@ export function ApprovalPanel({ number, lane }: { number: number; lane: Lane }) 
             <DialogTitle>核可{lane.pr ? ` PR #${lane.pr}` : ` #${number}`}？</DialogTitle>
             <DialogDescription>核可之後它進合併佇列：接上整合分支最新的版本、再檢查一次、等 CI 通過就合併。合併之後要改回來，得另外開工單。</DialogDescription>
           </DialogHeader>
+          {(data?.request?.moderation ?? []).length > 0 && (
+            <p className="text-[14px]" data-approve-moderated>
+              內容審核標出的 {data?.request?.moderation?.length} 處會原樣合併進去。要改的話先按「再想想」，再退回。
+            </p>
+          )}
           {ci && ci.failed > 0 && <p className="text-[14px] text-destructive">CI 現在有 {ci.failed} 項沒過：合併佇列會等 CI，沒過就交回執行者。</p>}
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setAsking(null)}>
@@ -338,9 +345,13 @@ function Details({ view }: { view: ApprovalView }) {
             <li key={`${v.at}-${v.rule}-${i}`} className={cn("flex items-start gap-1.5 text-[13.5px] leading-snug", v.result === "block" ? "text-destructive" : "text-caution-ink")}>
               <ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               <span className="min-w-0 break-words">
-                {v.result === "block" ? "擋下：" : "標記為可疑："}
-                {sourceWords(v.source || v.piece || "") || "一段內容"}
-                {ruleWords(v.rule, v.reason) ? `（${ruleWords(v.rule, v.reason)}）` : ""}
+                {ownWords(v) || (
+                  <>
+                    {v.result === "block" ? "擋下：" : "標記為可疑："}
+                    {sourceWords(v.source || v.piece || "") || "一段內容"}
+                    {ruleWords(v.rule, v.reason) ? `（${ruleWords(v.rule, v.reason)}）` : ""}
+                  </>
+                )}
                 <span className="text-muted-foreground"> · {when(v.at)}</span>
               </span>
             </li>

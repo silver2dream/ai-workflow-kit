@@ -31,6 +31,35 @@ export function riskyFiles(reasons: RiskReason[]): Map<string, string[]> {
   return out;
 }
 
+/**
+ * waitingWords says why a change waits for its owner, in a sentence: it is
+ * high risk, the moderator pointed at what it adds, or both. Before what the
+ * review kept is read, the lane's own note says which.
+ */
+export function waitingWords(reasons: RiskReason[] | undefined, note = ""): string {
+  return `審查通過了，但${waitingWhy(reasons, note)}`;
+}
+
+/** waitingWhy is the reason alone, for a line that says the rest itself. */
+export function waitingWhy(reasons: RiskReason[] | undefined, note = ""): string {
+  let moderated = false;
+  let risky = false;
+  if (reasons && reasons.length > 0) {
+    moderated = reasons.some((r) => isModeration(r.rule));
+    risky = reasons.some((r) => !isModeration(r.rule));
+  } else {
+    const parts = note
+      .replace(/^high risk: /, "")
+      .split("; ")
+      .filter((p) => p.trim() !== "");
+    moderated = parts.some((p) => p.startsWith("the moderator pointed at"));
+    risky = parts.some((p) => !p.startsWith("the moderator pointed at"));
+  }
+  if (moderated && risky) return "改動有風險，內容審核也在它新增的產品內容裡標出了東西，合併前要你看過。";
+  if (moderated) return "內容審核在它新增的產品內容裡標出了東西，合併前要你看過。";
+  return "改動有風險，合併前要你看過。";
+}
+
 /** How many of the moderator's places the screen lists; the count of the rest is said. */
 export const SHOWN_MODERATED = 20;
 

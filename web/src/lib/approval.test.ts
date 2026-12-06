@@ -20,6 +20,7 @@ import {
   riskyFiles,
   sentWords,
   SHOWN_MODERATED,
+  waitingWords,
 } from "./approval";
 
 describe("why a change waits for its owner", () => {
@@ -100,6 +101,19 @@ describe("what the moderator pointed at", () => {
     expect([...moderatedFiles([place, { ...place, line: 9 }, { file: "data/text/ui.csv", kind: "profanity" }])]).toEqual(["data/text/items.csv", "data/text/ui.csv"]);
     expect(moderatedFiles([]).size).toBe(0);
     expect(SHOWN_MODERATED).toBe(20);
+  });
+
+  it("says in a sentence why the change waits: its risk, the moderator, or both", () => {
+    const held = { rule: "moderation/1#held", reason: "the moderator pointed at 2 places in what it adds to the product's content" };
+    const risk = { rule: "high-risk/1#dependency", reason: "it changes what the project depends on" };
+    expect(waitingWords([risk])).toBe("審查通過了，但改動有風險，合併前要你看過。");
+    expect(waitingWords([held])).toBe("審查通過了，但內容審核在它新增的產品內容裡標出了東西，合併前要你看過。");
+    expect(waitingWords([risk, held])).toBe("審查通過了，但改動有風險，內容審核也在它新增的產品內容裡標出了東西，合併前要你看過。");
+    // Before what the review kept is read, the lane's note says which.
+    expect(waitingWords(undefined, "high risk: the moderator pointed at 1 place in what it adds to the product's content (data/text/items.csv)")).toContain("內容審核在它新增的產品內容裡標出了東西");
+    expect(waitingWords([], "high risk: its ticket says its risk is high; the moderator pointed at 3 places in what it adds to the product's content (a.csv)")).toContain("改動有風險，內容審核也");
+    expect(waitingWords(undefined, "high risk: it deletes 31 files, more than 20")).toBe("審查通過了，但改動有風險，合併前要你看過。");
+    expect(waitingWords(undefined)).toBe("審查通過了，但改動有風險，合併前要你看過。");
   });
 
   it("leaves its places out of the verdicts listed under them", () => {
