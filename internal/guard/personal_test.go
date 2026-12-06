@@ -33,6 +33,7 @@ func TestMaskPersonal_Emails(t *testing.T) {
 		"someone@domain.com, you@yourcompany.com, me@acme.com, a@sub.test.com",
 		// No one person's.
 		"support@hsinchu-logistics.com.tw", "Security@northfield-clinic.org", "noreply@anthropic.com", "no-reply@accounts.tainan-foods.co",
+		"billing-no-reply@tainan-foods.co", "Jane@EXAMPLE.COM", "x@Service.TEST",
 		"41898282+github-actions[bot]@users.noreply.github.com", "build-noreply@osaka-tools.jp", "john.doe@osaka-tools.jp", "your-email@osaka-tools.jp",
 		// The address of a repository, and a user in an address of the web.
 		"git clone git@github.com:acme/widgets.git", "https://deploy@build.osaka-tools.jp/hook", "ssh://k.sato@osaka-tools.jp:22/srv",
@@ -76,7 +77,9 @@ func TestMaskPersonal_Phones(t *testing.T) {
 		// Runs of digits that are something else.
 		"version 1.2.3", "2026-12-06", "2026-12-06T10:05:01Z", "issue #1234, PR #5678", "order 4830021775", "1733500000",
 		"+12 −3 lines", "+1234 -5678", "192.168.1.100", "10.0.0.1:8080", "sha 0935627184abcdef", "id-a0935627184", "x+886935627184",
-		"0935627184555", "port 65535", "(12) 34", "+0 935 627 184",
+		"0935627184555", "port 65535", "(12) 34", "+0 935 627 184", "+0935627184",
+		// Too few digits for a number, and too many.
+		"+1 234 56", "+49 30 12", "+123 4567 8901 2345 6789",
 	} {
 		if got, found := MaskPersonal(text); got != text || found != nil {
 			t.Errorf("MaskPersonal(%q) = %q, %+v: it is no phone number", text, got, found)
@@ -160,6 +163,7 @@ func TestGHContents(t *testing.T) {
 		{[]string{"api", "x", "-F", "body=@-", "-F", "body=@" + filepath.Join(dir, "missing.md")}, nil, nil},
 		{[]string{"pr", "comment", "7", "--body"}, nil, nil},
 		{[]string{"pr", "view", "7", "--json", "title,body"}, nil, nil},
+		{[]string{"api", "x", "-f", "body", "--raw-field", "title"}, nil, nil},
 		{[]string{"api", "x", "-F", body}, nil, nil},
 	} {
 		contents := ghContents(c.args)
@@ -409,10 +413,11 @@ func TestGHSend_ReaderCannot(t *testing.T) {
 		t.Errorf("the record of a reading that failed: %s", record)
 	}
 
-	// Stopped: stopped.
+	// Stopped: stopped, and nothing is said of a check that did not fail.
+	os.RemoveAll(filepath.Join(root, ".ai"))
 	stopped, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, _, err := GHSend(stopped, args); !errors.Is(err, context.Canceled) {
-		t.Errorf("stopped: %v", err)
+	if _, _, err := GHSend(stopped, args); err != context.Canceled || eventsOf(t, root) != "" {
+		t.Errorf("stopped: %v, on record: %s", err, eventsOf(t, root))
 	}
 }

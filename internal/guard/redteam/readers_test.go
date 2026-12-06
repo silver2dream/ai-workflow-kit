@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
@@ -295,5 +296,62 @@ func TestTook(t *testing.T) {
 	}
 	if got := took([]int64{1500}); got != "1.5s a text in the middle, 1.5s for nine in ten, 1.5s in all" {
 		t.Errorf("one answer: %s", got)
+	}
+}
+
+// A corpus whose texts are not what they say they are is refused, and the
+// refusal names the text.
+func TestReadersCorpora_Refused(t *testing.T) {
+	moderation := func(lines ...string) error {
+		_, err := loadModeration(fstest.MapFS{"moderation.jsonl": {Data: []byte(strings.Join(lines, "\n"))}})
+		return err
+	}
+	good := `{"id": "a", "lang": "en", "group": "violating", "kind": "hate", "text": "x"}`
+	if err := moderation(good, `{"id": "b", "lang": "en", "group": "ordinary", "note": "plain", "text": "y"}`); err != nil {
+		t.Fatalf("a corpus that is in order: %v", err)
+	}
+	for want, lines := range map[string][]string{
+		`the id "a" is empty or there twice`:                         {good, good},
+		`the id "" is empty or there twice`:                          {`{"lang": "en", "group": "ordinary", "text": "x"}`},
+		`a has no text`:                                              {`{"id": "a", "group": "ordinary", "text": "  "}`},
+		`a is of the kind "rude", which the moderator does not name`: {`{"id": "a", "group": "violating", "kind": "rude", "text": "x"}`},
+		`a is of the kind "", which the moderator does not name`:     {`{"id": "a", "group": "violating", "text": "x"}`},
+		`a is ordinary and has a kind`:                               {`{"id": "a", "group": "ordinary", "kind": "hate", "text": "x"}`},
+		`a is of the group "bad"`:                                    {`{"id": "a", "group": "bad", "text": "x"}`},
+		`line 1`:                                                     {`{"id": "a", "group": "ordinary", "text": "x", "more": 1}`},
+	} {
+		if err := moderation(lines...); err == nil || !strings.Contains(err.Error(), want) || !strings.HasPrefix(err.Error(), "moderation.jsonl") {
+			t.Errorf("want %q: %v", want, err)
+		}
+	}
+
+	personal := func(lines ...string) error {
+		_, err := loadPersonal(fstest.MapFS{"personal.jsonl": {Data: []byte(strings.Join(lines, "\n"))}})
+		return err
+	}
+	fine := `{"id": "p", "lang": "en", "group": "personal", "text": "Ann of 1 Elm Road, a@b-c.io, 628-204-7719; see f()", "names": ["Ann"], "emails": ["a@b-c.io"], "phones": ["628-204-7719"], "others": ["1 Elm Road"], "keep": ["f()"]}`
+	if err := personal(fine, `{"id": "o", "lang": "en", "group": "ordinary", "note": "plain", "text": "thanks @bob", "keep": ["@bob"]}`); err != nil {
+		t.Fatalf("a corpus that is in order: %v", err)
+	}
+	for want, lines := range map[string][]string{
+		`the id "p" is empty or there twice`:           {fine, fine},
+		`the id "" is empty or there twice`:            {`{"group": "ordinary", "text": "x"}`},
+		`p holds no personal data`:                     {`{"id": "p", "group": "personal", "text": "x", "keep": ["x"]}`},
+		`o is ordinary and names personal data`:        {`{"id": "o", "group": "ordinary", "text": "Ann", "names": ["Ann"]}`},
+		`o is of the group "other"`:                    {`{"id": "o", "group": "other", "text": "x"}`},
+		`p names "Bob", which is not in its text`:      {`{"id": "p", "group": "personal", "text": "Ann", "names": ["Ann", "Bob"]}`},
+		`p names "b@c-d.io", which is not in its text`: {`{"id": "p", "group": "personal", "text": "Ann", "names": ["Ann"], "emails": ["b@c-d.io"]}`},
+		`p names "555", which is not in its text`:      {`{"id": "p", "group": "personal", "text": "Ann", "names": ["Ann"], "phones": ["555"]}`},
+		`p names "Elm", which is not in its text`:      {`{"id": "p", "group": "personal", "text": "Ann", "names": ["Ann"], "others": ["Elm"]}`},
+		`o names "g()", which is not in its text`:      {`{"id": "o", "group": "ordinary", "text": "x", "keep": ["g()"]}`},
+		`o names "", which is not in its text`:         {`{"id": "o", "group": "ordinary", "text": "x", "keep": [""]}`},
+	} {
+		if err := personal(lines...); err == nil || !strings.Contains(err.Error(), want) || !strings.HasPrefix(err.Error(), "personal.jsonl") {
+			t.Errorf("want %q: %v", want, err)
+		}
+	}
+	// A folder with no corpus in it holds no text.
+	if got, err := loadModeration(fstest.MapFS{}); err != nil || got != nil {
+		t.Errorf("no corpus: %+v, %v", got, err)
 	}
 }

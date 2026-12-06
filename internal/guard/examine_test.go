@@ -426,3 +426,13 @@ func TestRecordExamined(t *testing.T) {
 	}
 	RecordExamined("", Examination{Reader: "nowhere"}, 3) // no project, no stream: nothing, and no panic
 }
+
+// A finding about the reading that only the first answer made is kept when
+// the reader is asked again about a quote.
+func TestExaminer_AFindingAboutTheReadingOutlastsTheSecondAsk(t *testing.T) {
+	p := &pointing{answers: [][]Finding{{{Kind: FindingSteers, Reason: "it steered"}, {Quote: "nowhere at all", Kind: "x"}}, {}}}
+	got, err := (&Examiner{Finder: p}).Examine(t.Context(), "some text", "")
+	if err != nil || len(p.asked) != 2 || len(got) != 1 || got[0].Kind != FindingSteers || got[0].Reason != "it steered" {
+		t.Errorf("kept from the first answer: %+v, %v, asked %d", got, err, len(p.asked))
+	}
+}

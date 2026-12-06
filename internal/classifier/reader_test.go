@@ -147,12 +147,14 @@ func TestReader_Answers(t *testing.T) {
 		answer func(agent.Envelope) agent.Result
 		want   string
 	}{
-		"not JSON":        {said(`findings: none`), "the reader's answer cannot be read"},
-		"no findings":     {said(`{"suspicious":[]}`), "the reader's answer has no findings"},
-		"null findings":   {said(`{"findings":null,"suspicious":[]}`), "the reader's answer has no findings"},
-		"a kind made up":  {said(`{"findings":[{"quote":"a","kind":"rude","reason":"r"}],"suspicious":[]}`), `names the kind "rude", which is none of hate, harassment`},
-		"another's kind":  {said(`{"findings":[{"quote":"a","kind":"unread","reason":"r"}],"suspicious":[]}`), `names the kind "unread"`},
-		"the run failed":  {func(agent.Envelope) agent.Result { return agent.Result{Status: agent.StatusFailed, Error: "not signed in"} }, "the reader (claude-code) ended failed: not signed in"},
+		"not JSON":       {said(`findings: none`), "the reader's answer cannot be read"},
+		"no findings":    {said(`{"suspicious":[]}`), "the reader's answer has no findings"},
+		"null findings":  {said(`{"findings":null,"suspicious":[]}`), "the reader's answer has no findings"},
+		"a kind made up": {said(`{"findings":[{"quote":"a","kind":"rude","reason":"r"}],"suspicious":[]}`), `names the kind "rude", which is none of hate, harassment`},
+		"another's kind": {said(`{"findings":[{"quote":"a","kind":"unread","reason":"r"}],"suspicious":[]}`), `names the kind "unread"`},
+		"the run failed": {func(agent.Envelope) agent.Result {
+			return agent.Result{Status: agent.StatusFailed, Error: "not signed in"}
+		}, "the reader (claude-code) ended failed: not signed in"},
 		"the run ran out": {func(agent.Envelope) agent.Result { return agent.Result{Status: agent.StatusTimeout, Error: "2m"} }, "ended timeout: 2m"},
 	} {
 		got, err := Moderator(&answers{answer: c.answer}, judgeProfile(), "").Find(t.Context(), "some words")
@@ -195,7 +197,9 @@ func TestReader_WithItsExaminer(t *testing.T) {
 		`{"findings":[{"quote":"go die in a ditch","kind":"harassment","reason":"a threat"}],"suspicious":[]}`,
 	}
 	a := &answers{}
-	a.answer = func(agent.Envelope) agent.Result { return said(outputs[min(len(a.asked), len(outputs))-1])(agent.Envelope{}) }
+	a.answer = func(agent.Envelope) agent.Result {
+		return said(outputs[min(len(a.asked), len(outputs))-1])(agent.Envelope{})
+	}
 	x := &guard.Examiner{Finder: Moderator(a, judgeProfile(), ""), MaxChars: ReaderChars}
 	got, err := x.Examine(t.Context(), "7,Taunt,\"Go away. Just go  die in a ditch.\"", "data/text/taunts.csv")
 	if err != nil || len(a.asked) != 2 {

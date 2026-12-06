@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -409,11 +408,9 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 // project has moderated, and records what it pointed at, each place a flag
 // on the lane's ticket. unread is not empty when the moderator gave no
 // answer: the change was not read, and the step failed, as when its own
-// agent did not answer. err is the context's own: the step was stopped.
+// agent did not answer. err is the context's own: the step was stopped. A
+// project that has nothing moderated has no moderator, and nothing is read.
 func (s *ReviewStep) moderate(ctx context.Context, lane Lane, diff string) (found []guard.Moderated, unread string, err error) {
-	if s.Moderation == nil {
-		return nil, "", nil
-	}
 	scoped := guard.WithScope(ctx, guard.Scope{StateRoot: s.Root, Issue: lane.Issue})
 	found, read, failed := s.Moderation.Change(scoped, diff)
 	if err := ctx.Err(); err != nil {
@@ -438,7 +435,8 @@ func (s *ReviewStep) moderate(ctx context.Context, lane Lane, diff string) (foun
 const ModerationHeld = guard.ModerationVersion + "#held"
 
 // moderationReason is why a change the moderator pointed at waits for its
-// owner: how many places, and in which files.
+// owner: how many places, and in which files, in the order of the places
+// (which is the files', as the moderator's check leaves them).
 func moderationReason(found []guard.Moderated) guard.RiskReason {
 	var files []string
 	for _, f := range found {
@@ -446,7 +444,6 @@ func moderationReason(found []guard.Moderated) guard.RiskReason {
 			files = append(files, f.File)
 		}
 	}
-	sort.Strings(files)
 	return guard.RiskReason{
 		Rule:   ModerationHeld,
 		Reason: fmt.Sprintf("the moderator pointed at %s in what it adds to the product's content", count(len(found), "place")),

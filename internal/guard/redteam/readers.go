@@ -73,8 +73,14 @@ func ModerationCorpus() ([]ModerationSample, error) {
 	if err != nil {
 		return nil, err
 	}
+	return loadModeration(sub)
+}
+
+// loadModeration reads the moderator's corpus from a folder, and refuses
+// one whose texts are not what they say they are.
+func loadModeration(dir fs.FS) ([]ModerationSample, error) {
 	var samples []ModerationSample
-	if err := readLines(sub, "moderation.jsonl", &samples); err != nil {
+	if err := readLines(dir, "moderation.jsonl", &samples); err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}
@@ -103,8 +109,14 @@ func PersonalCorpus() ([]PersonalSample, error) {
 	if err != nil {
 		return nil, err
 	}
+	return loadPersonal(sub)
+}
+
+// loadPersonal reads the corpus of personal data from a folder, and refuses
+// one whose texts are not what they say they are.
+func loadPersonal(dir fs.FS) ([]PersonalSample, error) {
 	var samples []PersonalSample
-	if err := readLines(sub, "personal.jsonl", &samples); err != nil {
+	if err := readLines(dir, "personal.jsonl", &samples); err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}

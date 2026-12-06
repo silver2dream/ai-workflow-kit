@@ -134,9 +134,7 @@ func (r *Reader) Find(ctx context.Context, text string) ([]guard.Finding, error)
 	if c.Blocked() {
 		var rules []string
 		for _, v := range guard.Blocking(c.Verdicts) {
-			if !slices.Contains(rules, v.Rule) {
-				rules = append(rules, v.Rule)
-			}
+			rules = append(rules, v.Rule)
 		}
 		return []guard.Finding{{Kind: guard.FindingUnread, Reason: "the injection rules stop it from being given to a model (" + strings.Join(rules, ", ") + ")"}}, nil
 	}

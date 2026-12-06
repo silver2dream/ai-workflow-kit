@@ -220,3 +220,37 @@ func TestModerationKinds(t *testing.T) {
 		t.Errorf("%d kinds", len(ModerationKinds))
 	}
 }
+
+// The end of what a file adds is on its last line; a line that says the
+// old file had no newline at its end is no line of the hunk it is in; and a
+// place the reader pointed at in another part of the file than the one it
+// read has no line, though its words are elsewhere in the file.
+func TestAdded_Edges(t *testing.T) {
+	items := Added(changeDiff)[0]
+	text := items.Text()
+	if n := items.lineAt(len(text)); n != 24 {
+		t.Errorf("the end of the text is on line %d, want 24", n)
+	}
+	if n := items.lineAt(len(text) - 1); n != 24 {
+		t.Errorf("the last character is on line %d, want 24", n)
+	}
+	if n := items.lineAt(0); n != 3 {
+		t.Errorf("the first character is on line %d, want 3", n)
+	}
+	noNewline := "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n"
+	if got := Added(noNewline); len(got) != 1 || !reflect.DeepEqual(got[0].Lines, []AddedLine{{1, "new"}}) {
+		t.Errorf("a file whose old end had no newline: %+v", got)
+	}
+
+	// Two parts: the reader, given the second, quotes words of the first.
+	diff := "diff --git a/data/t.csv b/data/t.csv\n--- a/data/t.csv\n+++ b/data/t.csv\n@@ -0,0 +1,2 @@\n+the first line has the WORDS in it\n+the second line is the one that is read\n"
+	p := &pointing{byMark: map[string][]Finding{"second line": {{Quote: "the WORDS", Kind: ModerationOther, Reason: "of another part"}}}}
+	m := &Moderation{Reader: &Examiner{Finder: p, MaxChars: 45}, Paths: []string{"data/**"}}
+	found, _, err := m.Change(t.Context(), diff)
+	if err != nil || len(p.asked) < 2 {
+		t.Fatalf("read in %d part(s): %v", len(p.asked), err)
+	}
+	if len(found) != 1 || !found[0].Unlocated || found[0].Line != 0 || found[0].Where() != "data/t.csv" {
+		t.Errorf("a place pointed at in another part: %+v", found)
+	}
+}

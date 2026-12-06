@@ -465,10 +465,8 @@ func GHSend(ctx context.Context, args []string) (send []string, done func(), err
 	if o == nil {
 		return args, done, nil
 	}
+	// A call that carries no text to read has none masked, and none read.
 	contents := ghContents(args)
-	if len(contents) == 0 {
-		return args, done, nil
-	}
 	source := "gh " + strings.Join(firstWords(args, 2), " ")
 	scope := ScopeOf(ctx)
 	if scope.StateRoot == "" {

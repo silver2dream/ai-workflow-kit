@@ -77,6 +77,8 @@ func TestReview_TheModeratorReadsTheProductsContent(t *testing.T) {
 	reader := moderated(f, false)
 	var order []string
 	reader.during = func() { order = append(order, "moderator") }
+	var scopes []guard.Scope
+	f.step.Moderation.Reader.Said = func(ctx context.Context, _ guard.Examination) { scopes = append(scopes, guard.ScopeOf(ctx)) }
 	test := f.step.test
 	f.step.test = func(ctx context.Context, issue int, dir, command, language string, timeout time.Duration) reviewer.TestRun {
 		order = append(order, "tests")
@@ -93,6 +95,11 @@ func TestReview_TheModeratorReadsTheProductsContent(t *testing.T) {
 	}
 	if strings.Join(order, " ") != "moderator tests reviewer" {
 		t.Errorf("the order: %v", order)
+	}
+	// The reading is the lane's: what it uses and what is said of it go to
+	// its ticket.
+	if len(scopes) != 1 || scopes[0] != (guard.Scope{StateRoot: f.root, Issue: 12}) {
+		t.Errorf("the reading's scope: %+v", scopes)
 	}
 	if len(reader.asked) != 1 || reader.asked[0] != "5,Axe,A BLOODBATH in every swing.\n6,Cloak,Keeps the rain off." {
 		t.Errorf("what the moderator was given: %q", reader.asked)
@@ -306,6 +313,11 @@ func TestNewReaders(t *testing.T) {
 	if err != nil || r.Moderation != nil || r.Personal != nil || r.Holds || len(said) != 0 {
 		t.Fatalf("a project that names nothing: %+v, %v, %v", r, err, said)
 	}
+	// It needs no judge: a reviewer on a backend no judge runs on is no
+	// matter to it.
+	if r, err = NewReaders(ReaderOptions{Root: root, Cfg: cfg, Runner: runner, Reviewer: reviewerOn("gemini")}); err != nil || r.Moderation != nil || r.Personal != nil {
+		t.Errorf("a project that names nothing, on a backend with no judge: %+v, %v", r, err)
+	}
 	// An action alone moderates nothing.
 	cfg, root = load("guardrails:\n  moderation: {action: block, paths: [\" \"]}\n")
 	if r, err = NewReaders(ReaderOptions{Root: root, Cfg: cfg, Runner: runner, Reviewer: reviewerOn(agent.ClaudeCode)}); err != nil || r.Moderation != nil || !r.Holds {
@@ -382,11 +394,23 @@ func TestNewReaders(t *testing.T) {
 	// nobody listens.
 	cfg, root = load("guardrails:\n  personal_data: {reader: judge}\n")
 	r, err = NewReaders(ReaderOptions{Root: root, Cfg: cfg, Runner: runner, Reviewer: reviewerOn(agent.ClaudeCode)})
-	if err != nil || r.Moderation != nil || r.Personal == nil {
+	if err != nil || r.Moderation != nil || r.Personal == nil || r.Personal.Said == nil {
 		t.Fatalf("a reader of personal data alone: %+v, %v", r, err)
 	}
 	if _, err := r.Personal.Examine(context.Background(), "words", "gh pr comment"); err != nil {
 		t.Errorf("a reading nobody is told of: %v", err)
+	}
+	// What it uses is the lane's too, and its reading is on record.
+	spent = nil
+	r, err = NewReaders(ReaderOptions{Root: root, Cfg: cfg, Runner: runner, Reviewer: reviewerOn(agent.ClaudeCode), Spent: func(s Spend) { spent = append(spent, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Personal.Examine(guard.WithScope(context.Background(), guard.Scope{StateRoot: root, Issue: 5}), "other words", "gh pr create"); err != nil || len(spent) != 1 || spent[0].Issue != 5 || spent[0].Role != SpendJudge {
+		t.Errorf("what the reader of personal data used: %+v, %v", spent, err)
+	}
+	if on := eventsWith(t, root, `"type":"guardrail_examined"`); len(on) != 1 || !strings.Contains(on[0], `"issue_id":5`) || !strings.Contains(on[0], `"reader":"personal-data/1:claude-code:haiku"`) {
+		t.Errorf("the reading on record: %q", on)
 	}
 	// A backend no judge runs on.
 	if _, err := NewReaders(ReaderOptions{Root: root, Cfg: cfg, Runner: runner, Reviewer: reviewerOn("gemini")}); err == nil || !strings.Contains(err.Error(), "the reader of guardrails.moderation and guardrails.personal_data") {

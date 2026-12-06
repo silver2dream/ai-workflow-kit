@@ -79,7 +79,8 @@ func (f AddedFile) lineAt(offset int) int {
 
 // Added reads, from a change's diff (git's unified diff, as GitHub gives a
 // pull request's), the lines it adds to each file. A file it only deletes
-// from, renames or removes adds nothing and is left out.
+// from, renames or removes adds nothing and is left out: the lines of a
+// file that is deleted are all lines it takes away.
 func Added(diff string) []AddedFile {
 	var files []AddedFile
 	var f *AddedFile
@@ -117,7 +118,6 @@ func Added(diff string) []AddedFile {
 			default:
 				inHunk = false
 			}
-			oldLeft, newLeft = max(oldLeft, 0), max(newLeft, 0)
 			if inHunk {
 				continue
 			}
@@ -134,8 +134,6 @@ func Added(diff string) []AddedFile {
 		case f == nil:
 		case strings.HasPrefix(line, "Binary files ") || line == "GIT binary patch":
 			f.Binary = true
-		case strings.HasPrefix(line, "+++ /dev/null"):
-			// The file is deleted: what follows adds nothing.
 		case strings.HasPrefix(line, "@@ "):
 			oldLeft, newLeft, n = hunk(line)
 		}
@@ -223,7 +221,7 @@ type Moderation struct {
 // binary file cannot be read and is said so. An error is the moderator
 // giving no answer: the change was not read.
 func (m *Moderation) Change(ctx context.Context, diff string) (found []Moderated, read []string, err error) {
-	if m == nil || m.Reader == nil || len(m.Paths) == 0 {
+	if m == nil || m.Reader == nil {
 		return nil, nil, nil
 	}
 	for _, f := range Added(diff) {
