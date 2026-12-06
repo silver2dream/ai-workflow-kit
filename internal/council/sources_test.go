@@ -766,6 +766,10 @@ func TestOwner_AWordHasTheSourcesReadAgain(t *testing.T) {
 	if got := by["D7"]; got.State != GroundedOK || !reflect.DeepEqual(got.Names(), []string{"W1"}) {
 		t.Errorf("the decision the review added: %+v", got)
 	}
+	// They are kept as the names they are, as a topic's decisions are.
+	if made := plan.Revisions[0].Decisions; len(made) != 2 || !reflect.DeepEqual(made[0].Sources, []string{"W1", "B1"}) || !reflect.DeepEqual(made[1].Sources, []string{"W1"}) {
+		t.Errorf("the sources of the decisions the review made, as they are kept: %+v", made)
+	}
 	if got := by["t1"]; got.State != GroundedUnsupported || got.Point != "second reading" {
 		t.Errorf("the ticket the second reading found: %+v", got)
 	}
