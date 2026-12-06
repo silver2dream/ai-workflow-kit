@@ -362,6 +362,7 @@ func (p *planner) decide(ctx context.Context, plan *Plan, r *TopicRecord) error 
 	r.Decisions, r.Assumptions = got.Decisions, got.Assumptions
 	for i := range r.Decisions {
 		r.Decisions[i].Replaces = ""
+		r.Decisions[i].Sources = cleanSources(r.Decisions[i].Sources)
 		if saysNobody(r.Decisions[i].Dissent) {
 			r.Decisions[i].Dissent = ""
 		}

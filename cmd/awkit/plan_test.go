@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -235,6 +236,13 @@ type scriptedCouncil struct {
 	// rules counts the questions that carried the rule about documents, by
 	// what was asked.
 	rules map[string]int
+	// sourced makes the table say where its decisions and tickets come from:
+	// one decision rests on the brief and one on nothing, one ticket on a
+	// decision and one on nothing; the reader finds the ticket not carried.
+	// noReader makes the reader of the sources fail. allCarried makes every
+	// decision and ticket name a source that is there, and the reader find
+	// nothing.
+	sourced, noReader, allCarried bool
 }
 
 var councilRole = regexp.MustCompile(`^You are the .+? \(([a-z0-9-]+)\) at a planning meeting`)
@@ -321,6 +329,14 @@ func (m *scriptedCouncil) Ask(ctx context.Context, voice council.Voice, prompt s
 	case strings.Contains(prompt, "Your task now: put right what the check found"):
 		carried("put right")
 		return "<<<UNCHANGED backend/docs/architecture.md>>>\n", nil
+	case strings.Contains(prompt, "You check where the decisions and the tickets of a plan come from"):
+		if m.noReader {
+			return "", errors.New("claude failed: exit status 1")
+		}
+		if m.allCarried {
+			return block(`{"decisions": [], "tickets": []}`)
+		}
+		return block(`{"decisions": [], "tickets": [{"key": "t1", "point": "D1 asks for   no handler"}]}`)
 	case strings.Contains(prompt, "Before the meeting you set its agenda"):
 		questions := ""
 		if m.curious {
@@ -339,6 +355,13 @@ func (m *scriptedCouncil) Ask(ctx context.Context, voice council.Voice, prompt s
 		assumptions := ""
 		if m.curious {
 			assumptions = `{"question": "May it be reached   from outside?", "assumption": "No: it is internal only.", "if_wrong": "It needs a token."}, {"question": "", "assumption": "The database is PostgreSQL.", "if_wrong": ""}`
+		}
+		if m.allCarried {
+			return block(`{"decisions": [{"title": "scope", "decision": "Build the endpoint.", "rationale": "It is small.", "dissent": "", "sources": ["B1"]}], "assumptions": []}`)
+		}
+		if m.sourced {
+			return block(`{"decisions": [{"title": "scope", "decision": "Build the endpoint.", "rationale": "It is small.", "dissent": "", "sources": ["B1"]},
+				{"title": "alerts", "decision": "Page somebody when it fails.", "rationale": "Somebody should know.", "dissent": ""}], "assumptions": []}`)
 		}
 		return block(`{"decisions": [{"title": "scope", "decision": "Build the endpoint.", "rationale": "It is small.", "dissent": ""}], "assumptions": [` + assumptions + `]}`)
 	case strings.Contains(prompt, "Your task now: write your documents of this topic"):
@@ -360,6 +383,15 @@ func (m *scriptedCouncil) Ask(ctx context.Context, voice council.Voice, prompt s
 			fmt.Fprintf(&b, "<<<DOCUMENT %s>>>\n# %s\n<<<END>>>\n", match[1], match[1])
 		}
 		return b.String(), nil
+	case m.allCarried && strings.Contains(prompt, "Your task now: lay the plan out in milestones"):
+		return block(`{"milestones": [{"key": "m1", "title": "The endpoint answers", "goal": "It works.", "done_when": ["GET /healthz answers 200"]}], "tickets": [
+			{"key": "t1", "title": "[feat] serve /healthz", "repo": "backend", "summary": "The endpoint.", "scope": ["handler"], "acceptance": ["answers 200"], "testing": ["a test"], "paths": ["backend/internal/health/**"], "risk": "low", "sources": ["D1"]}
+		], "later": []}`)
+	case m.sourced && strings.Contains(prompt, "Your task now: lay the plan out in milestones"):
+		return block(`{"milestones": [{"key": "m1", "title": "The endpoint answers", "goal": "It works.", "done_when": ["GET /healthz answers 200"]}], "tickets": [
+			{"key": "t1", "title": "[feat] serve /healthz", "repo": "backend", "summary": "The endpoint.", "scope": ["handler"], "acceptance": ["answers 200"], "testing": ["a test"], "paths": ["backend/internal/health/**"], "risk": "low", "sources": ["D1"]},
+			{"key": "t2", "title": "[docs] describe   /healthz", "repo": "root", "summary": "The docs.", "scope": ["README"], "acceptance": ["the README names the endpoint"], "testing": [], "depends_on": ["t1"], "paths": ["README.md"], "risk": "low"}
+		], "later": []}`)
 	case strings.Contains(prompt, "Your task now: lay the plan out in milestones"):
 		return block(`{"milestones": [{"key": "m1", "title": "The endpoint answers", "goal": "It works.", "done_when": ["GET /healthz answers 200"]},
 			{"key": "m2", "title": "It is watched", "goal": "Somebody hears of it.", "done_when": ["an alert fires"]}], "tickets": [
@@ -459,6 +491,136 @@ func TestCmdPlan_FromABriefToIssues(t *testing.T) {
 	}
 	if code := cmdPlan([]string{"--resume", "20260101-nothing", "--state-root", dir}); code != 1 {
 		t.Errorf("going on with a plan that is not there = %d, want 1", code)
+	}
+}
+
+// What does not rest on what the owner said or on what was decided is said
+// at the end of a plan, and once more before its issues are created; it is
+// said, and the approval goes on. A plan whose table names no source says
+// nothing of it.
+func TestCmdPlan_SaysWhatDoesNotRestOnWhatTheOwnerSaid(t *testing.T) {
+	origModel, origCreate := planModel, planCreate
+	t.Cleanup(func() { planModel, planCreate = origModel, origCreate })
+	created := 0
+	planCreate = func(ctx context.Context, stateRoot, title, bodyFile string) (int, error) {
+		created++
+		return 400 + created, nil
+	}
+	run := func(dir string, args ...string) (code int, out, errs string) {
+		errs = captureStderr(func() {
+			out = captureStdout(t, func() { code = cmdPlan(append(args, "--state-root", dir)) })
+		})
+		return code, out, errs
+	}
+	planOf := func(dir string) string {
+		plans, _ := filepath.Glob(filepath.Join(dir, "docs", "plans", "*"))
+		if len(plans) != 1 {
+			t.Fatalf("%d plans, want one", len(plans))
+		}
+		return filepath.Base(plans[0])
+	}
+
+	dir := t.TempDir()
+	writePlanConfig(t, dir, "repos:\n  - {name: backend, path: backend/, language: go}\n")
+	planModel = &scriptedCouncil{sourced: true}
+	code, out, errs := run(dir, "Add a health endpoint.")
+	if code != 0 {
+		t.Fatalf("cmdPlan = %d: %s", code, errs)
+	}
+	id := planOf(dir)
+	said := "1 decision(s) and 2 ticket(s) do not rest on what you said or on what was decided (docs/plans/" + id + "/minutes.md, \"Where it comes from\"):\n"
+	listed := "  D2   alerts\n       names no source: it is the table's own\n" +
+		"  t1   [feat] serve /healthz\n       is not carried by what it names (D1): D1 asks for no handler\n" +
+		"  t2   [docs] describe /healthz\n       names no source: it is the table's own\n" +
+		"They may be what you want all the same: look at them before you approve the work list.\n\n"
+	if !strings.Contains(errs, said) || !strings.Contains(out, listed) || strings.Contains(errs, "was not read") {
+		t.Errorf("the end of the plan does not say what to look at:\n%s\n%s", errs, out)
+	}
+	// It is said before the plan says how to approve it.
+	if strings.Index(out, "They may be what you want") > strings.Index(out, "Nothing is on GitHub yet.") {
+		t.Errorf("what to look at is said after how to approve:\n%s", out)
+	}
+
+	// Once more before anything is created, in a dry run too; and the
+	// approval goes on.
+	code, out, errs = run(dir, "approve", id, "--dry-run")
+	if code != 0 || created != 0 || !strings.Contains(errs, said) || !strings.Contains(out, listed) || !strings.Contains(out, "DRY_RUN: 2 issue(s) would be created") {
+		t.Errorf("approve --dry-run = %d, %d created:\n%s\n%s", code, created, errs, out)
+	}
+	code, out, errs = run(dir, "approve", id)
+	if code != 0 || created != 2 || !strings.Contains(errs, said) || !strings.Contains(out, listed) {
+		t.Errorf("approve = %d, %d created:\n%s\n%s", code, created, errs, out)
+	}
+	if strings.Index(out, "They may be what you want") > strings.Index(out, "issue(s) created") {
+		t.Errorf("what to look at is said after the issues were created:\n%s", out)
+	}
+
+	// A reader that could not be asked: what is there is said, and that
+	// nobody read whether it carries.
+	dir = t.TempDir()
+	writePlanConfig(t, dir, "repos:\n  - {name: backend, path: backend/, language: go}\n")
+	planModel = &scriptedCouncil{sourced: true, noReader: true}
+	code, out, errs = run(dir, "Add a health endpoint.")
+	if code != 0 || !strings.Contains(errs, "1 decision(s) and 1 ticket(s) do not rest on what you said") || strings.Contains(out, "is not carried by") ||
+		!strings.Contains(errs, "Whether the sources carry what rests on them was not read: claude failed: exit status 1. What is said above is only whether each source is there.\n") {
+		t.Errorf("a plan whose reader failed = %d:\n%s\n%s", code, errs, out)
+	}
+
+	// A table whose every decision and ticket is carried by a source that is
+	// there: read, with nothing to look at, and nothing is said.
+	dir = t.TempDir()
+	writePlanConfig(t, dir, "repos:\n  - {name: backend, path: backend/, language: go}\n")
+	planModel = &scriptedCouncil{allCarried: true}
+	code, out, errs = run(dir, "Add a health endpoint.")
+	if code != 0 || strings.Contains(errs+out, "do not rest on") || strings.Contains(errs+out, "was not read") || strings.Contains(errs+out, "look at them before you approve") {
+		t.Errorf("a plan with nothing to look at = %d:\n%s\n%s", code, errs, out)
+	}
+	if minutes, _ := os.ReadFile(filepath.Join(dir, "docs", "plans", planOf(dir), "minutes.md")); !strings.Contains(string(minutes), "| D1 scope | B1 |  |\n| t1 [feat] serve /healthz | D1 |  |\n") {
+		t.Errorf("its sources were not read:\n%s", minutes)
+	}
+	if code, out, errs = run(dir, "approve", planOf(dir), "--dry-run"); code != 0 || strings.Contains(errs+out, "Not read: ") || strings.Contains(errs+out, "Changed since") {
+		t.Errorf("the approval of a plan with nothing to look at = %d:\n%s\n%s", code, errs, out)
+	}
+	// The owner changes the ticket after the reader read it: nothing is
+	// marked, and it is said that nobody read it as it is now.
+	list := filepath.Join(dir, "docs", "plans", planOf(dir), "tickets.yaml")
+	laid, err := os.ReadFile(list)
+	if err != nil || strings.Count(string(laid), "summary: The endpoint.\n") != 1 || strings.Count(string(laid), "        - D1\n") != 1 {
+		t.Fatalf("the work list on disk: %v\n%s", err, laid)
+	}
+	if err := os.WriteFile(list, []byte(strings.Replace(string(laid), "summary: The endpoint.\n", "summary: The endpoint, and a cache.\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs = run(dir, "approve", planOf(dir), "--dry-run")
+	if code != 0 || !strings.Contains(out, "Changed since the sources were read: t1. Whether their sources carry them as they are now was not read.\n\n") || strings.Contains(errs+out, "Not read: ") || strings.Contains(errs+out, "do not rest on") {
+		t.Errorf("the approval of a plan whose ticket was changed = %d:\n%s\n%s", code, errs, out)
+	}
+	if strings.Index(out, "Changed since the sources were read") > strings.Index(out, "DRY_RUN: ") {
+		t.Errorf("what was not read is said after what would be created:\n%s", out)
+	}
+	// The owner has the ticket name a document the reader was not shown.
+	if err := os.WriteFile(filepath.Join(dir, "docs", "api.md"), []byte("# The API\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(list, []byte(strings.Replace(string(laid), "        - D1\n", "        - D1\n        - docs/api.md\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs = run(dir, "approve", planOf(dir), "--dry-run")
+	if code != 0 || !strings.Contains(out, "Not read: t1. A document they name was not shown to the reader: it is too long to show whole, or it was named after the reader read. Their sources are there; whether they carry them was not read.\n\n") ||
+		strings.Contains(errs+out, "Changed since") || strings.Contains(errs+out, "do not rest on") {
+		t.Errorf("the approval of a plan whose ticket names a document nobody read = %d:\n%s\n%s", code, errs, out)
+	}
+
+	// A table that names no source: nothing is said of sources.
+	dir = t.TempDir()
+	writePlanConfig(t, dir, "repos:\n  - {name: backend, path: backend/, language: go}\n")
+	planModel = &scriptedCouncil{}
+	code, out, errs = run(dir, "Add a health endpoint.")
+	if code != 0 || strings.Contains(errs+out, "do not rest on") || strings.Contains(errs+out, "was not read") {
+		t.Errorf("a plan that names no source = %d:\n%s\n%s", code, errs, out)
+	}
+	if code, out, errs = run(dir, "approve", planOf(dir), "--dry-run"); code != 0 || strings.Contains(errs+out, "do not rest on") {
+		t.Errorf("its approval = %d:\n%s\n%s", code, errs, out)
 	}
 }
 

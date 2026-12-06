@@ -132,6 +132,11 @@ type Decision struct {
 	// Replaces names the decision this one takes the place of, when the
 	// owner's word had the deciding role read the plan's decisions again.
 	Replaces string `json:"replaces,omitempty"`
+	// Sources name what the decision rests on, as the role that made it
+	// says: a line of the brief (B3), what the owner answered (Q2) or said
+	// (W1), a decision (D7), an assumption (A3), a document. None means it
+	// is the table's own (sources.go).
+	Sources []string `json:"sources,omitempty"`
 }
 
 // Assumption is what a plan takes to be true where only the owner of the
@@ -222,6 +227,11 @@ type Plan struct {
 	ListObjections []ListObjection
 	Later          []string
 	Kept           []string
+
+	// Sources is what reading the sources of the decisions and the tickets
+	// came to; nil until the work list is laid out, and for a plan whose
+	// decisions and tickets name none (one held before they were asked for).
+	Sources *SourceCheck
 
 	// Calls is how many model calls this run made.
 	Calls int
@@ -598,7 +608,7 @@ func (p *planner) meet(ctx context.Context, plan *Plan) error {
 	if err := p.worklist(ctx, plan); err != nil {
 		return fmt.Errorf("the meeting stopped at the work list: %w", err)
 	}
-	return nil
+	return p.readSources(ctx, plan)
 }
 
 // maxQuestions is how many questions are put to the owner at once.
@@ -681,6 +691,9 @@ func (p *planner) checkBudget(plan *Plan) error {
 	}
 	if !p.session.isRemembered("work list " + p.roster.Planner().ID) {
 		needed += len(p.roster.Roles) // the draft, and every other role's look at it
+	}
+	if !p.session.isRemembered(sourcesStep(plan)) {
+		needed++ // the reader of the sources
 	}
 	if left := p.roster.Limits.Calls - p.session.callsMade(); needed > left {
 		return fmt.Errorf("the agenda needs at least %d more model calls and the roster allows %d more: raise limits.calls in the roster, or shorten the agenda in %s/%s, then go on with `awkit plan --resume %s`",

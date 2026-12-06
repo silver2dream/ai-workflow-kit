@@ -135,7 +135,7 @@ engine 當掉重開，線從事件重建，接著做手上那一步。主控模�
 | `rules` | 讀專案的規則檔（`.claude/rules/`）：標題、它適用的檔案（`paths:`）、內文；以及哪些規則對某個檔案生效（`For`、`Match`，語法照 Claude Code） |
 | `generate` | 從設定產生的檔案：`CLAUDE.md`、`AGENTS.md`、kit 的 git 規則、自訂 subagent、CI workflow、Claude Code 的本機權限 |
 | `migrate` | 設定檔格式的版本轉換，以及舊目錄結構的搬遷 |
-| `council` | `awkit plan`：名冊、會議的每一步、文件、票券清單、核可前的修改與核可；會議中擁有者的話、暫停、議程與提問（owner.go）、重審（review.go）、給外部讀的即時狀態與紀錄（live.go、record_json.go）、核可走到哪的紀錄（approval.go） |
+| `council` | `awkit plan`：名冊、會議的每一步、文件、票券清單、核可前的修改與核可；會議中擁有者的話、暫停、議程與提問（owner.go）、重審（review.go）、給外部讀的即時狀態與紀錄（live.go、record_json.go）、核可走到哪的紀錄（approval.go）、每條決策與每張票券的出處：存不存在的核對與排完票券後讀者的那一遍，被點名的文件整份給讀者看（sources.go，agent-engine design §9.4「設計（4.3）」與「實作（4.3）」） |
 | `landing` | 把替人做的修改送進整合分支：`awkit plan approve --merge-docs` 的議會文件（從工作目錄複製），與 `awkit settings apply` 的設定（`Edit`：直接改 worktree 裡整合分支版本的檔案）。在 `.ai/state/tmp/` 另開的 worktree 裡從 origin 的整合分支開分支、commit、push、開 PR、等 checks、合併；之後只在工作目錄位在整合分支、每個檔案都和合併進去的一致時，才把工作目錄快轉到整合分支。不繞過分支保護 |
 | `settings` | 工作台設定頁與 `awkit settings apply`：名冊與設定檔中人會改的部分。改 YAML 節點而不重寫檔案（註解、空行、引號、頁面不管的鍵都留著）；寫之前用議會與 `config` 自己的檢查，以及 engine 的角色設定（`agent.FromConfig`）驗過；以頁面讀到的版本做三方合併，整合分支上別人同時改的欄位不被蓋掉 |
 | `gamedata` | 遊戲資料（Luban）：從 `luban.conf` 找位置、讀 schema、表與文字表；Luban 擋不住的檢查；給人審的文案頁與表頁。`awkit gamedata` 與議會共用 |

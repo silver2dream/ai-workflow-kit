@@ -42,6 +42,9 @@ type Record struct {
 	Tickets        []Ticket        `json:"tickets"`
 	ListObjections []ListObjection `json:"list_objections"`
 	Later          []string        `json:"later"`
+	// Sources is what reading the sources of the decisions and the tickets
+	// came to; none for a plan held before sources were asked for.
+	Sources *SourceCheck `json:"source_check,omitempty"`
 
 	// Calls is how many model calls the last run made.
 	Calls   int       `json:"calls"`
@@ -111,7 +114,7 @@ func (p *planner) writeRecord(plan *Plan, stopped error) error {
 	record := Record{ID: plan.ID, Brief: plan.Brief, Agenda: plan.Agenda, Answers: nonNil(plan.Answers), Words: nonNil(plan.Words),
 		Revisions: nonNil(plan.Revisions), Documents: nonNil(plan.Documents), Findings: nonNil(plan.OpenFindings()),
 		Milestones: nonNil(plan.Milestones), Tickets: nonNil(plan.Tickets), ListObjections: nonNil(plan.ListObjections),
-		Later: nonNil(plan.Later), Pages: nonNil(plan.Reviews), Calls: plan.Calls, Updated: p.now(),
+		Later: nonNil(plan.Later), Pages: nonNil(plan.Reviews), Sources: plan.Sources, Calls: plan.Calls, Updated: p.now(),
 		Topics: []TopicView{}, Decisions: []DecisionState{}, Assumptions: []AssumptionState{}, DataOpen: []string{}}
 	record.Status, record.Stopped = statusOf(stopped)
 	for _, finding := range plan.DataOpen {

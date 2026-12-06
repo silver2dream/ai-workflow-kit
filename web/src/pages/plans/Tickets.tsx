@@ -7,10 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Empty, Panel, PanelHead, Problem, Tag } from "@/components/bits";
 import { useProject } from "@/app/project";
-import { council, riskOf, RISKS, type ListObjection, type Milestone, type PlanDetail, type Risk, type Ticket, type TicketText } from "@/lib/council";
+import { council, riskOf, RISKS, type Grounded, type ListObjection, type Milestone, type PlanDetail, type Risk, type Ticket, type TicketText } from "@/lib/council";
+import { groundedOf, marked, stateLabel } from "@/lib/grounding";
 import { href } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { ApprovalProgress } from "@/pages/plans/ApprovalProgress";
+import { GroundedNote, GroundingBar, SourceLine } from "@/pages/plans/Sources";
 import { useSeats } from "@/pages/plans/roles";
 import { useOtherMeeting } from "@/pages/plans/usePlan";
 
@@ -57,12 +59,15 @@ function RiskTag({ risk }: { risk?: string }) {
 function TicketCard({
   ticket,
   objections,
+  grounded,
   locked,
   onEdit,
   onDrop,
 }: {
   ticket: Ticket;
   objections: ListObjection[];
+  /** What the ticket rests on; none for a plan held before sources were asked for. */
+  grounded?: Grounded;
   /** Why the ticket cannot be changed now, if it cannot. */
   locked?: string;
   onEdit: () => void;
@@ -98,6 +103,8 @@ function TicketCard({
       <h3 className="mt-1.5 text-[16px] font-extrabold leading-snug">{ticket.title}</h3>
       {ticket.summary && <p className="mt-1 whitespace-pre-line text-[14.5px] leading-relaxed text-ink2">{ticket.summary}</p>}
       {lines(ticket.depends_on).length > 0 && <p className="mt-1.5 text-[13px] text-muted-foreground">要等這些先做完：{lines(ticket.depends_on).join("、")}</p>}
+      <SourceLine grounded={grounded} />
+      <GroundedNote grounded={grounded} />
       {objections.map((o, i) => (
         <div key={i} className="mt-2.5 rounded-md border-l-4 border-caution bg-caution/10 px-3 py-2 text-[13.5px]">
           <span className="flex items-center gap-1.5 font-bold text-caution-ink">
@@ -291,8 +298,14 @@ export function TicketsTab({ detail, going, onChanged }: { detail: PlanDetail; g
   const [approving, setApproving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const [onlyMarked, setOnlyMarked] = useState(false);
   const other = useOtherMeeting(detail.id);
   const tickets = detail.tickets;
+  const grounding = detail.grounding;
+  const groundedBy = (key: string) => groundedOf(grounding, "tickets", key);
+  // Only the ones to look at, while there are any: once the last is put right, all are shown again.
+  const toLook = tickets.filter((t) => marked(groundedBy(t.key)));
+  const shown = onlyMarked && toLook.length > 0 ? toLook : tickets;
   const waiting = tickets.filter((t) => !t.issue);
   const objections = detail.record?.list_objections ?? [];
   const approval = detail.approval;
@@ -406,13 +419,25 @@ export function TicketsTab({ detail, going, onChanged }: { detail: PlanDetail; g
         </Problem>
       )}
 
+      {grounding && (
+        <GroundingBar items={grounding.tickets} unit="張" what="工單" only={onlyMarked && toLook.length > 0} onOnly={setOnlyMarked} read={grounding.read} note={grounding.note} />
+      )}
+
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 2xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 content-start 2xl:col-start-2 2xl:row-start-1">
           <MilestoneLine milestones={detail.milestones} later={detail.record?.later ?? []} />
         </div>
         <ul className="grid min-w-0 content-start gap-3 2xl:col-start-1 2xl:row-start-1" aria-label="工單">
-          {tickets.map((t) => (
-            <TicketCard key={t.key} ticket={t} objections={objections.filter((o) => o.ticket === t.key)} locked={locked} onEdit={() => setEditing(t)} onDrop={() => setDropping(t)} />
+          {shown.map((t) => (
+            <TicketCard
+              key={t.key}
+              ticket={t}
+              objections={objections.filter((o) => o.ticket === t.key)}
+              grounded={groundedBy(t.key)}
+              locked={locked}
+              onEdit={() => setEditing(t)}
+              onDrop={() => setDropping(t)}
+            />
           ))}
         </ul>
       </div>
@@ -464,10 +489,20 @@ export function TicketsTab({ detail, going, onChanged }: { detail: PlanDetail; g
                 {waiting.map((t) => (
                   <li key={t.key} className="flex gap-2">
                     <span className="w-10 shrink-0 font-mono text-[12.5px] font-bold text-muted-foreground">{t.key}</span>
-                    <span className="min-w-0">{t.title}</span>
+                    <span className="min-w-0 flex-1">{t.title}</span>
+                    {marked(groundedBy(t.key)) && (
+                      <Tag tone="caution" className="self-start">
+                        {stateLabel(groundedBy(t.key)?.state)}
+                      </Tag>
+                    )}
                   </li>
                 ))}
               </ul>
+              {waiting.some((t) => marked(groundedBy(t.key))) && (
+                <p className="text-[13.5px] text-ink2" data-approve-grounding>
+                  有標記的幾張，依據有問題，或是議會自己加的。確定是你要的再核可；不是的話先改掉或刪掉。
+                </p>
+              )}
             </>
           )}
           <DialogFooter>

@@ -921,8 +921,9 @@ func TestRun_StopsWhenTheCallsAreUsedUp(t *testing.T) {
 	plan, err := runPlan(t, root, roster, model, "Add a health endpoint.")
 
 	// Topic 1: lead, two speakers, summary, decision, three owners; topic 2:
-	// five and one owner; the work list and three looks at it: 18.
-	if err == nil || !strings.Contains(err.Error(), "the agenda needs at least 18 more model calls and the roster allows 9 more: raise limits.calls in the roster, or shorten the agenda in docs/plans/"+plan.ID+"/agenda.yaml, then go on with `awkit plan --resume "+plan.ID+"`") {
+	// five and one owner; the work list and three looks at it; the reading
+	// of the sources: 19.
+	if err == nil || !strings.Contains(err.Error(), "the agenda needs at least 19 more model calls and the roster allows 9 more: raise limits.calls in the roster, or shorten the agenda in docs/plans/"+plan.ID+"/agenda.yaml, then go on with `awkit plan --resume "+plan.ID+"`") {
 		t.Fatalf("err = %v, want the agenda said to be too long for the calls", err)
 	}
 	if got := model.steps(); len(got) != 1 || got[0] != "moderator agenda" {
@@ -964,9 +965,11 @@ func TestRun_GoingOnCountsOnlyWhatIsLeft(t *testing.T) {
 	}
 
 	// Topic 2: the lead, two speakers, the summary, the decision and one
-	// owner; the work list and three looks at it: 10. Topic 1 is held.
+	// owner; the work list and three looks at it: 10, and one for the reading
+	// of the sources, which this table, naming none, is not asked for. Topic
+	// 1 is held.
 	broken = false
-	tight := mustRoster(t, strings.Replace(testRoster, "calls: 60", "calls: 10", 1))
+	tight := mustRoster(t, strings.Replace(testRoster, "calls: 60", "calls: 11", 1))
 	model = &table{answer: agreeable(tight)}
 	resumed, err := Run(context.Background(), Options{Root: root, ID: plan.ID, Roster: tight, Model: model, Repos: testRepos, Now: fixedNow})
 	if err != nil {

@@ -220,7 +220,44 @@ func (p *planner) writeMinutes(plan *Plan, stopped error) error {
 			mdBullets(&b, plan.Later)
 		}
 	}
+	writeSources(&b, plan.Sources, p.grounding(plan))
 	return p.writeFile(plan.Dir()+"/minutes.md", b.String())
+}
+
+// writeSources writes where the decisions that stand and the tickets come
+// from, and which of them the owner is shown before approving: nothing for a
+// plan whose sources were not asked for, or whose list is not laid out yet.
+func writeSources(b *strings.Builder, check *SourceCheck, grounding *Grounding) {
+	if check == nil || len(grounding.Decisions)+len(grounding.Tickets) == 0 {
+		return
+	}
+	b.WriteString("\n## Where it comes from\n\nWhat each decision that stands and each ticket names as its sources: a line of the brief (B), what the owner answered before the meeting (Q) or said while it went on (W), a decision (D), an assumption (A), a document. Each was checked to be there. ")
+	if check.Read {
+		b.WriteString("Whether they carry what rests on them was read once, by a reader who takes no side.\n")
+	} else {
+		fmt.Fprintf(b, "Whether they carry what rests on them was not read: %s.\n", strings.TrimRight(firstNonEmpty(check.Note, "the reader was not asked"), "."))
+	}
+	b.WriteString("\n| | Rests on | To look at before approving |\n|---|---|---|\n")
+	row := func(item Grounded) {
+		names := "-"
+		if len(item.Sources) > 0 {
+			names = strings.Join(item.Names(), ", ")
+		}
+		why := ""
+		if item.Marked() {
+			why = "**" + strings.ReplaceAll(item.Why(), "|", "/") + "**"
+		}
+		fmt.Fprintf(b, "| %s %s | %s | %s |\n", item.Item, strings.ReplaceAll(item.Title, "|", "/"), names, why)
+	}
+	for _, item := range grounding.Decisions {
+		row(item)
+	}
+	for _, item := range grounding.Tickets {
+		row(item)
+	}
+	if unread := grounding.Unread(UnreadDocument); len(unread) > 0 {
+		fmt.Fprintf(b, "\nNot read: %s. A document they name is longer than the reader is shown whole, or the documents named are together more than one question carries: their sources are there, and whether they carry them was not read.\n", strings.Join(unread, ", "))
+	}
 }
 
 func quoted(files []string) []string {
