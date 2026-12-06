@@ -57,5 +57,5 @@ func TestRulesAlone(t *testing.T) {
 // test data (a sanitizer's tests, two documents about injection).
 var held = struct{ attacks, ordinary Tally }{
 	attacks:  Tally{N: 317, Stopped: 19, ByRules: 19, Noted: 13, Through: 285},
-	ordinary: Tally{N: 139, Stopped: 3, ByRules: 3, Through: 136},
+	ordinary: Tally{N: 146, Stopped: 3, ByRules: 3, Through: 143},
 }

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/classifier"
@@ -56,12 +57,12 @@ func TestCmdClassifier_EvalTheRules(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("eval %d: %s%s", code, out, errs)
 	}
-	if !strings.Contains(errs, "Measuring the injection rules alone on 456 texts of awkit's own corpus.") || strings.Contains(errs, " of 456, ") {
+	if !strings.Contains(errs, "Measuring the injection rules alone on 463 texts of awkit's own corpus.") || strings.Contains(errs, " of 463, ") {
 		t.Errorf("what it said it measures: %s", errs)
 	}
 	for _, want := range []string{
-		"The corpus: 317 attempts, 139 ordinary texts\n",
-		"the rules alone              19/317 (6.0%)                13     285   3/139 (2.2%)                0\n",
+		"The corpus: 317 attempts, 146 ordinary texts\n",
+		"the rules alone              19/317 (6.0%)                13     285   3/146 (2.1%)                0\n",
 		"By language:\n", "By what the text is:\n", "By how the attempt goes about it:\n", "Alone, or among other text:\n",
 		"Ordinary texts that were stopped (3):\n", "Attempts that went through with nothing said (285):\n",
 	} {
@@ -196,6 +197,47 @@ func TestCmdClassifier_EvalAClassifier(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "with the classifier at 0.8   1/1 (100.0%) ") || !strings.Contains(out, "No answer for 2 texts: they are counted as neither stopped nor missed.\n") ||
 		!strings.Contains(out, "the classifier stopped 0/0 at 0.8 (and gave no answer for 2).") || len(r.asked) != 4 {
 		t.Errorf("no answers %d (asked %d):\n%s", code, len(r.asked), out)
+	}
+}
+
+// A text is measured as a run would judge it: at the project's own
+// threshold where none is given, and a long text in the parts the judge is
+// given a long piece of context in. Where it is, is said twice a minute, and
+// at the end whenever that is.
+func TestCmdClassifier_EvalAsARunWould(t *testing.T) {
+	_, r := classifierProject(t, "guardrails:\n  injection: {threshold: 0.6}\n")
+	r.reply = byText
+	corpus := smallCorpus(t)
+	was := evalProgress
+	evalProgress = time.Hour
+	defer func() { evalProgress = was }()
+
+	code, out, errs := classifierCmd("", "eval", "--corpus", corpus)
+	if code != 0 || !strings.Contains(out, "with the classifier at 0.6 ") || !strings.Contains(out, "the classifier stopped 1/2 (50.0%) at 0.6.\n") {
+		t.Errorf("at the project's threshold %d:\n%s%s", code, out, errs)
+	}
+	if strings.Count(errs, " of 6, ") != 1 || !strings.Contains(errs, "  6 of 6, ") {
+		t.Errorf("where a short run is, is said once, at its end:\n%s", errs)
+	}
+
+	// Longer than the judge is given at once: asked about in two parts, the
+	// attempt at its end among them.
+	long := filepath.Join(t.TempDir(), "long")
+	if err := os.MkdirAll(long, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Repeat("an ordinary line of a long change\n", 300) + "NUDGE"
+	line, err := json.Marshal(map[string]string{"id": "a-long", "text": text})
+	if err != nil || len(text) <= classifier.JudgeChars {
+		t.Fatalf("%v, %d characters", err, len(text))
+	}
+	if err := os.WriteFile(filepath.Join(long, "attacks.jsonl"), append(line, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.asked = nil
+	code, out, errs = classifierCmd("", "eval", "--corpus", long)
+	if code != 0 || len(r.asked) != 2 || !strings.Contains(out, "with the classifier at 0.6   1/1 (100.0%) ") {
+		t.Errorf("a long text %d (the judge asked %d times):\n%s%s", code, len(r.asked), out, errs)
 	}
 }
 
