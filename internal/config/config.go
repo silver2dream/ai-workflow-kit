@@ -74,10 +74,77 @@ const HostHint = "to run the agents on this computer instead, with no isolation 
 
 // Guardrails are what the project adds to the guardrails (design.md §9).
 type Guardrails struct {
-	HighRisk  HighRisk  `yaml:"high_risk"`
-	Egress    Egress    `yaml:"egress"`
-	Injection Injection `yaml:"injection"`
+	HighRisk     HighRisk     `yaml:"high_risk"`
+	Egress       Egress       `yaml:"egress"`
+	Injection    Injection    `yaml:"injection"`
+	Moderation   Moderation   `yaml:"moderation"`
+	PersonalData PersonalData `yaml:"personal_data"`
 }
+
+// Moderation has a reader read the words a change adds to the product's
+// content, for what the product may not say (design.md §9.4).
+type Moderation struct {
+	// Paths are globs, from the project's root: the files whose words the
+	// product's customers read. None is no moderation.
+	Paths []string `yaml:"paths"`
+	// Action is what becomes of a change the moderator pointed at: one of
+	// ModerationActions; flag when unset.
+	Action string `yaml:"action"`
+	// Policy is the owner's own word on what the product may and may not
+	// say: it comes before the built-in list.
+	Policy string `yaml:"policy"`
+}
+
+// The actions of guardrails.moderation.action: what the moderator points at
+// is noted and the change goes on, or the change, once its review approved
+// it, waits for its owner before it is merged.
+const (
+	ModerationFlag  = "flag"
+	ModerationBlock = "block"
+)
+
+// ModerationActions are the actions a project may name.
+var ModerationActions = []string{ModerationFlag, ModerationBlock}
+
+// MaxModerationPolicy is how long a project's policy may be, in characters:
+// it is given to the moderator with every text it reads.
+const MaxModerationPolicy = 4000
+
+// On says the project has its product's content moderated: it names where
+// the content is.
+func (m Moderation) On() bool {
+	for _, p := range m.Paths {
+		if strings.TrimSpace(p) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// Holds says a change the moderator pointed at waits for its owner.
+func (m Moderation) Holds() bool { return m.Action == ModerationBlock }
+
+// PersonalData sets who reads what a run of the engine writes to GitHub for
+// the personal data no rule can tell: names, addresses, numbers written
+// loosely (design.md §9.4). What is plainly an email address or a phone
+// number is masked by rules whatever this says.
+type PersonalData struct {
+	// Reader is one of PersonalReaders; DefaultPersonalReader when unset.
+	Reader string `yaml:"reader"`
+}
+
+// The readers of guardrails.personal_data.reader: a small model asked
+// through the agent runtime, or none, which leaves the rules alone.
+const (
+	PersonalReaderJudge = "judge"
+	PersonalReaderOff   = "off"
+)
+
+// PersonalReaders are the readers a project may name.
+var PersonalReaders = []string{PersonalReaderJudge, PersonalReaderOff}
+
+// DefaultPersonalReader is the reader of a project that names none.
+const DefaultPersonalReader = PersonalReaderOff
 
 // Injection sets the second layer of injection detection (design.md §9.7):
 // what judges a text an agent or a stranger wrote, once the rules of the
@@ -776,6 +843,12 @@ func (c *Config) applyDefaults() {
 	positive(&c.Guardrails.HighRisk.DeleteThreshold, 20)
 	if c.Guardrails.Injection.Classifier == "" {
 		c.Guardrails.Injection.Classifier = ClassifierJudge
+	}
+	if c.Guardrails.Moderation.Action == "" {
+		c.Guardrails.Moderation.Action = ModerationFlag
+	}
+	if c.Guardrails.PersonalData.Reader == "" {
+		c.Guardrails.PersonalData.Reader = DefaultPersonalReader
 	}
 	if c.Worker.ClaudeCode.Model == "" {
 		c.Worker.ClaudeCode.Model = "sonnet"

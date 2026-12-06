@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
@@ -222,6 +223,24 @@ func (c *Config) Validate() []ValidationError {
 	}
 	if t := injection.Threshold; t != nil && !(*t > 0 && *t <= 1) {
 		errors = append(errors, ValidationError{Field: "guardrails.injection.threshold", Message: fmt.Sprintf("invalid value: %v", *t), Expected: "a score above 0 and at most 1 (0.8 when it is left out)"})
+	}
+	// A moderated path is a glob as a high-risk path is; an action that is
+	// misspelt would be taken for the milder one, and a reader that is
+	// misspelt for none.
+	moderation := c.Guardrails.Moderation
+	for i, glob := range moderation.Paths {
+		if err := ticket.CheckGlob(glob); err != nil {
+			errors = append(errors, ValidationError{Field: fmt.Sprintf("guardrails.moderation.paths[%d]", i), Message: err.Error(), Expected: "a path from the project's root, with *, ? and ** only"})
+		}
+	}
+	if !oneOf(moderation.Action, append([]string{""}, ModerationActions...)) {
+		errors = append(errors, ValidationError{Field: "guardrails.moderation.action", Message: fmt.Sprintf("invalid value: %s", moderation.Action), Expected: strings.Join(ModerationActions, " or ")})
+	}
+	if n := utf8.RuneCountInString(moderation.Policy); n > MaxModerationPolicy {
+		errors = append(errors, ValidationError{Field: "guardrails.moderation.policy", Message: fmt.Sprintf("it is %d characters long", n), Expected: fmt.Sprintf("at most %d characters: it is given to the moderator with every text it reads", MaxModerationPolicy)})
+	}
+	if reader := c.Guardrails.PersonalData.Reader; !oneOf(reader, append([]string{""}, PersonalReaders...)) {
+		errors = append(errors, ValidationError{Field: "guardrails.personal_data.reader", Message: fmt.Sprintf("invalid value: %s", reader), Expected: strings.Join(PersonalReaders, " or ")})
 	}
 	if !claudecli.ValidEffort(c.Worker.ClaudeCode.Effort) {
 		errors = append(errors, ValidationError{Field: "worker.claude_code.effort", Message: fmt.Sprintf("invalid effort: %s", c.Worker.ClaudeCode.Effort),

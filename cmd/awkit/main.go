@@ -195,6 +195,8 @@ func run() int {
 		return cmdImage(os.Args[2:])
 	case "classifier":
 		return cmdClassifier(os.Args[2:])
+	case "moderation":
+		return cmdModeration(os.Args[2:])
 	case "login":
 		return cmdLogin(os.Args[2:])
 	case "context-snapshot":
@@ -298,6 +300,8 @@ Run the workflow:
   image         The image the agents run in, in container mode: show, build
   classifier    What reads the text the agents are given, after the injection
                 rules: show, build its image, try it on a text
+  moderation    What reads the product's content a change adds, and what a run
+                writes to GitHub: show, try it on a text
   login         Which logins of this computer's agent CLIs container mode borrows
 
 Look into what happened:
@@ -414,6 +418,8 @@ func cmdHelp(command string) int {
 		usageImage()
 	case "classifier":
 		usageClassifier()
+	case "moderation":
+		usageModeration()
 	case "login":
 		usageLogin()
 	case "generate":

@@ -17,14 +17,21 @@ import {
   givenWords,
   headMoved,
   MAX_NOTE,
+  moderatedFiles,
+  moderatedNote,
+  moderatedLine,
+  moderatedQuote,
+  moderationKind,
   ownerVerdicts,
   refusedWords,
   riskWords,
   riskyFiles,
   sentWords,
   SHOWN_FILES,
+  SHOWN_MODERATED,
+  waitingWords,
 } from "@/lib/approval";
-import { ruleWords, sourceWords } from "@/lib/guard";
+import { isHighRisk, isModeration, ownWords, ruleWords, sourceWords } from "@/lib/guard";
 import { useResource } from "@/lib/resource";
 import { href } from "@/lib/router";
 import { cn } from "@/lib/utils";
@@ -84,7 +91,8 @@ export function ApprovalPanel({ number, lane }: { number: number; lane: Lane }) 
             等你核可
           </h3>
           <p className="mt-1 text-[14.5px] leading-relaxed">
-            {lane.pr ? `PR #${lane.pr} ` : ""}審查通過了，但改動有風險，合併前要你看過。核可就進合併佇列；退回就交回執行者，你寫的說明會交給它。
+            {lane.pr ? `PR #${lane.pr} ` : ""}
+            {waitingWords(data?.request?.reasons, lane.note)}核可就進合併佇列；退回就交回執行者，你寫的說明會交給它。
           </p>
           {pending ? (
             <div className="mt-3 rounded-md bg-card/70 p-3 text-[14px]" data-given={pending.kind}>
@@ -142,6 +150,11 @@ export function ApprovalPanel({ number, lane }: { number: number; lane: Lane }) 
             <DialogTitle>核可{lane.pr ? ` PR #${lane.pr}` : ` #${number}`}？</DialogTitle>
             <DialogDescription>核可之後它進合併佇列：接上整合分支最新的版本、再檢查一次、等 CI 通過就合併。合併之後要改回來，得另外開工單。</DialogDescription>
           </DialogHeader>
+          {(data?.request?.moderation ?? []).length > 0 && (
+            <p className="text-[14px]" data-approve-moderated>
+              內容審核標出的 {data?.request?.moderation?.length} 處會原樣合併進去。要改的話先按「再想想」，再退回。
+            </p>
+          )}
           {ci && ci.failed > 0 && <p className="text-[14px] text-destructive">CI 現在有 {ci.failed} 項沒過：合併佇列會等 CI，沒過就交回執行者。</p>}
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setAsking(null)}>
@@ -197,7 +210,13 @@ function Details({ view }: { view: ApprovalView }) {
   const req = view.request;
   const files = req?.files ?? [];
   const risky = riskyFiles(req?.reasons ?? []);
+  const moderation = req?.moderation ?? [];
+  const moderated = moderatedFiles(moderation);
   const verdicts = ownerVerdicts(view.verdicts);
+  const saidAbove = [
+    view.verdicts.some((v) => isHighRisk(v.rule)) && "高風險的理由",
+    view.verdicts.some((v) => isModeration(v.rule)) && "內容審核標出的地方",
+  ].filter(Boolean);
   const filesURL = view.pr?.url ? `${view.pr.url}/files` : undefined;
   return (
     <div data-approval={view.lane.issue}>
@@ -221,6 +240,37 @@ function Details({ view }: { view: ApprovalView }) {
         <p className="mt-2 break-words text-[14px] text-ink2">{view.lane.note ? `engine 的說明：${view.lane.note}` : "審查沒有存下理由；工單上的留言寫著。"}</p>
       )}
 
+      {moderation.length > 0 && (
+        <>
+          <Heading>內容審核標出的地方</Heading>
+          <p className="mt-2 text-[13.5px] leading-relaxed text-ink2">
+            AI 讀了這次新增的產品內容，標出 {moderation.length} 處。它可能看錯：你覺得沒問題就核可，要改就退回並寫下要改什麼。
+          </p>
+          <ul className="mt-2 grid gap-2" data-moderation={moderation.length}>
+            {moderation.slice(0, SHOWN_MODERATED).map((m, i) => {
+              const quote = moderatedQuote(m);
+              const note = moderatedNote(m);
+              return (
+                <li key={`${m.file}-${m.line ?? 0}-${m.kind}-${i}`} data-moderated={m.kind} className="rounded-lg px-3 py-2 ring-1 ring-inset ring-border">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="min-w-0 break-all text-[13px]">
+                      <span className="font-mono">{m.file}</span>
+                      {moderatedLine(m) && ` ${moderatedLine(m)}`}
+                    </span>
+                    <Tag tone="signal" className="text-[12px]">
+                      {moderationKind(m.kind)}
+                    </Tag>
+                  </div>
+                  {quote && <blockquote className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-border pl-2.5 text-[14px] leading-relaxed">{quote}</blockquote>}
+                  {note && <p className="mt-1.5 break-words text-[13.5px] leading-relaxed text-ink2">{note}</p>}
+                </li>
+              );
+            })}
+          </ul>
+          {moderation.length > SHOWN_MODERATED && <p className="mt-2 text-[13.5px] text-ink2">還有 {moderation.length - SHOWN_MODERATED} 處沒列出來，在活動紀錄看。</p>}
+        </>
+      )}
+
       <Heading>改了哪些檔</Heading>
       {files.length > 0 ? (
         <>
@@ -235,6 +285,11 @@ function Details({ view }: { view: ApprovalView }) {
                 {risky.has(f.path) && (
                   <Tag tone="signal" className="text-[12px]">
                     高風險
+                  </Tag>
+                )}
+                {moderated.has(f.path) && (
+                  <Tag tone="signal" className="text-[12px]">
+                    內容審核
                   </Tag>
                 )}
                 <span className="text-[12.5px] text-muted-foreground">{fileStatus(f)}</span>
@@ -284,16 +339,22 @@ function Details({ view }: { view: ApprovalView }) {
 
       <Heading>防護的判定</Heading>
       {verdicts.length === 0 ? (
-        <p className="mt-2 text-[14px] text-ink2">這張工單沒有被防護擋下或標記過任何東西。{view.verdicts.length > 0 && "高風險的理由在上面。"}</p>
+        <p className="mt-2 text-[14px] text-ink2">
+          這張工單沒有被防護擋下或標記過任何東西。{saidAbove.length > 0 && `${saidAbove.join("、")}在上面。`}
+        </p>
       ) : (
         <ul className="mt-2 grid gap-1.5">
           {verdicts.map((v, i) => (
             <li key={`${v.at}-${v.rule}-${i}`} className={cn("flex items-start gap-1.5 text-[13.5px] leading-snug", v.result === "block" ? "text-destructive" : "text-caution-ink")}>
               <ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               <span className="min-w-0 break-words">
-                {v.result === "block" ? "擋下：" : "標記為可疑："}
-                {sourceWords(v.source || v.piece || "") || "一段內容"}
-                {ruleWords(v.rule, v.reason) ? `（${ruleWords(v.rule, v.reason)}）` : ""}
+                {ownWords(v) || (
+                  <>
+                    {v.result === "block" ? "擋下：" : "標記為可疑："}
+                    {sourceWords(v.source || v.piece || "") || "一段內容"}
+                    {ruleWords(v.rule, v.reason) ? `（${ruleWords(v.rule, v.reason)}）` : ""}
+                  </>
+                )}
                 <span className="text-muted-foreground"> · {when(v.at)}</span>
               </span>
             </li>

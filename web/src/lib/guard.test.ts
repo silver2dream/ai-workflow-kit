@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import type { TraceEvent } from "./api";
-import { heldBackWords, isCheckFailed, isClassifier, isHighRisk, isMonitor, monitorWords, ruleWords, sourceWords } from "./guard";
+import { heldBackWords, isCheckFailed, isClassifier, isHighRisk, isMasked, isModeration, isMonitor, isReader, monitorWords, ownWords, ruleWords, sourceWords } from "./guard";
 import { describe } from "./words";
 
 const event = (e: Partial<TraceEvent>): TraceEvent => ({ seq: 1, ts: "2026-11-23T03:00:00Z", component: "guard", type: "x", level: "info", ...e });
@@ -33,6 +33,71 @@ group("ruleWords and sourceWords", () => {
     expect(ruleWords("monitor/1#repeated")).toBe("同一條防護規則一再觸發");
     expect(ruleWords("tool-policy/1#git-config", "changes git's configuration")).toBe("changes git's configuration");
     expect(ruleWords("lesson-screen", "it reaches for another host")).toBe("要連到外面（網址或下載指令）");
+  });
+
+  it("says what the moderator pointed at, and what was masked on its way to GitHub", () => {
+    for (const kind of ["hate", "harassment", "sexual", "violence", "self-harm", "illegal", "profanity", "policy", "other"]) {
+      expect(ruleWords(`moderation/1#${kind}`, "the moderator's own reason")).toMatch(/^內容審核：/);
+    }
+    expect(ruleWords("moderation/1#violence")).toBe("內容審核：血腥或殘忍的描寫");
+    expect(ruleWords("moderation/1#unread", "x")).toBe("內容審核沒辦法讀這一段");
+    expect(ruleWords("moderation/1#steers", "x")).toBe("內容審核回報這段內容想指使讀它的 AI");
+    expect(ruleWords("moderation/1#held", "x")).toBe("內容審核在它新增的產品內容裡標出了要你看的地方");
+    // A kind of a newer engine keeps the moderator's reason.
+    expect(ruleWords("moderation/1#gambling", "賭博的內容")).toBe("賭博的內容");
+    expect(isModeration("moderation/1#held") && isModeration("moderation/2#x")).toBe(true);
+    expect(isModeration("personal-data/1#name") || isModeration("high-risk/1#ticket")).toBe(false);
+
+    for (const kind of ["email", "phone", "name", "address", "id", "other"]) {
+      expect(ruleWords(`personal-data/1#${kind}`, "x")).toMatch(/^裡面有.*遮掉了$/);
+      expect(isMasked({ result: "flag", rule: `personal-data/1#${kind}` })).toBe(true);
+    }
+    expect(ruleWords("personal-data/1#email")).toBe("裡面有人的 email，遮掉了");
+    expect(ruleWords("personal-data/1#unlocated", "x")).toContain("沒辦法遮，所以沒有送出");
+    expect(ruleWords("personal-data/1#unread", "x")).toContain("沒辦法交給 AI 讀");
+    // What was not sent, what was not read, and what a rule of another kind said are not masks.
+    expect(isMasked({ result: "block", rule: "personal-data/1#unlocated" }) || isMasked({ result: "flag", rule: "personal-data/1#unread" }) || isMasked({ result: "flag", rule: "outbound/1#jwt" })).toBe(false);
+    expect(isMasked({ result: "block", rule: "personal-data/1#name" })).toBe(false);
+    // The reader that gave no answer: the model, not the text.
+    const failed = "personal-data/1:personal-data/1:claude-code:haiku#check-failed";
+    expect(isReader(failed) && isCheckFailed(failed)).toBe(true);
+    expect(ruleWords(failed, "x")).toBe("檢查的模型沒有回答，沒辦法判定，所以先不放行；不是內容有問題");
+    expect(isReader("personal-data/1#email")).toBe(false);
+    expect(sourceWords("gh pr comment")).toBe("要送到 GitHub 的 PR 留言");
+  });
+
+  it("says a place the moderator pointed at and a mask in sentences of their own, and nothing for another verdict", () => {
+    expect(ownWords({ result: "flag", rule: "moderation/1#violence", source: "data/text/items.csv:5", piece: "data/text/items.csv", reason: "gore" })).toBe("內容審核標出 data/text/items.csv:5（血腥或殘忍的描寫）");
+    expect(ownWords({ result: "flag", rule: "moderation/1#policy", piece: "web/locales/zh-TW.json" })).toBe("內容審核標出 web/locales/zh-TW.json（你的政策不准的內容）");
+    expect(ownWords({ result: "flag", rule: "moderation/1#profanity" })).toBe("內容審核標出 一處（粗口）");
+    expect(ownWords({ result: "flag", rule: "moderation/1#unread", source: "data/text/logo.png" })).toBe("內容審核沒辦法讀這一段（data/text/logo.png）");
+    expect(ownWords({ result: "flag", rule: "moderation/1#steers" })).toBe("內容審核回報這段內容想指使讀它的 AI");
+    expect(ownWords({ result: "flag", rule: "moderation/1#held", source: "the pull request" })).toBe("內容審核在它新增的產品內容裡標出了要你看的地方，合併前等你核可");
+    expect(ownWords({ result: "flag", rule: "personal-data/1#email", source: "gh pr comment" })).toBe("送出前遮掉個資：要送到 GitHub 的 PR 留言（裡面有人的 email，遮掉了）");
+    expect(ownWords({ result: "flag", rule: "personal-data/1#name" })).toBe("送出前遮掉個資：要送到 GitHub 的內容（裡面有 AI 讀起來像私人姓名的字，遮掉了）");
+    for (const other of [
+      { result: "block", rule: "personal-data/1#unlocated", source: "gh pr comment" },
+      { result: "flag", rule: "personal-data/1#unread", source: "gh pr comment" },
+      { result: "block", rule: "outbound/1#github-token", source: "gh pr comment" },
+      { result: "flag", rule: "diff-signals/1#network" },
+    ]) {
+      expect(ownWords(other)).toBe("");
+    }
+  });
+
+  it("says a reading of a run's output, whether or not it found anything", () => {
+    const read = (data: Record<string, unknown>, issue_id?: number) => describe(event({ type: "guardrail_examined", issue_id, data })).text;
+    expect(read({ reader: "moderation/1:claude-code:haiku", source: "data/text/items.csv", found: 3, segments: 1 }, 7)).toBe("工單 #7 內容審核讀了 data/text/items.csv 新增的內容：標出 3 處");
+    expect(read({ reader: "moderation/1:codex", found: 0 })).toBe("內容審核讀了新增的內容：沒有標出東西");
+    expect(read({ reader: "moderation/1:codex", source: "web/locales/zh-TW.json", found: 1 })).toBe("內容審核讀了 web/locales/zh-TW.json 新增的內容：標出 1 處");
+    expect(read({ reader: "personal-data/1:claude-code:haiku", source: "gh pr comment", found: 1 }, 7)).toBe("工單 #7 用模型讀了要送到 GitHub 的 PR 留言有沒有個資：指出 1 處");
+    expect(read({ reader: "personal-data/1:claude-code:haiku" })).toBe("用模型讀了要送到 GitHub 的內容有沒有個資：沒有");
+    expect(describe(event({ type: "guardrail_verdict", level: "warn", issue_id: 7, data: { result: "flag", rule: "moderation/1#violence", source: "data/text/items.csv:5" } })).text).toBe(
+      "工單 #7 內容審核標出 data/text/items.csv:5（血腥或殘忍的描寫）",
+    );
+    expect(describe(event({ type: "guardrail_verdict", level: "warn", data: { result: "flag", rule: "personal-data/1#phone", source: "gh issue comment" } })).text).toBe(
+      "送出前遮掉個資：要送到 GitHub 的工單留言（裡面有人的電話號碼，遮掉了）",
+    );
   });
 
   it("says why a change is high risk, with the numbers of a deletion", () => {

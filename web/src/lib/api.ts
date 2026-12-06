@@ -326,12 +326,28 @@ export interface ChangedFile {
 }
 
 /** What the review kept for the owner of a change that waits for their approval. */
+/** One place the moderator pointed at in what a change adds to the product's content (guardrails.moderation). */
+export interface Moderated {
+  file: string;
+  /** The line of the file it is on; none when it is not known. */
+  line?: number;
+  /** The words themselves, as the file has them; what the moderator gave, when they are not in the file. */
+  quote?: string;
+  /** The moderator's kind, or "unread" and "steers", which are about the reading itself. */
+  kind: string;
+  reason?: string;
+  /** The moderator pointed at words that are not in what the change adds. */
+  unlocated?: boolean;
+}
+
 export interface ApprovalRequest {
   issue: number;
   pr: number;
   /** The commit the review approved. */
   head?: string;
   reasons: RiskReason[];
+  /** What the moderator pointed at, whatever the change waits for; none when it read nothing or found nothing. */
+  moderation?: Moderated[];
   score?: number;
   summary?: string;
   /** None in what was kept before the files were. */
