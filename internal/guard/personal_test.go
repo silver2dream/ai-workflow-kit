@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The addresses and numbers below are made up, on domains nobody has.
@@ -110,21 +111,214 @@ func TestMaskPersonal_SaysWhatItMasked(t *testing.T) {
 
 func TestMaskQuotes(t *testing.T) {
 	text := "Wei Chen opened it. Later Wei  Chen (see [REDACTED:email]) and 陳瑋 closed it; Wei\nChen again."
-	got, in := maskQuotes(text, []Finding{
+	got, in, done := maskQuotes(text, []Finding{
 		{Quote: "Wei Chen", Kind: PersonalName},
 		{Quote: "陳瑋", Kind: PersonalName},
 		{Quote: "nobody here", Kind: PersonalName},
 		{Quote: "[REDACTED:email]", Kind: PersonalEmail},
 		{Quote: "Chen opened", Kind: PersonalOther},
+		{Quote: "(see [REDACTED:email])", Kind: PersonalOther},
 	})
-	if got != "[REDACTED:name] opened it. Later [REDACTED:name] (see [REDACTED:email]) and [REDACTED:name] closed it; [REDACTED:name] again." {
+	if got != "[REDACTED:name] opened it. Later [REDACTED:name] [REDACTED:other] and [REDACTED:name] closed it; [REDACTED:name] again." {
 		t.Errorf("masked: %q", got)
 	}
-	if len(in) != 2 || in[0].Quote != "Wei Chen" || in[1].Quote != "陳瑋" {
-		t.Errorf("the findings that were in the text: %+v", in)
+	if len(in) != 3 || in[0].Quote != "Wei Chen" || in[1].Quote != "陳瑋" || in[2].Kind != PersonalOther {
+		t.Errorf("the findings a place of which was masked: %+v", in)
 	}
-	if got, in := maskQuotes(text, nil); got != text || in != nil {
-		t.Errorf("nothing to mask: %q, %+v", got, in)
+	// Done with: what was masked, what was a mask already, and what lies in
+	// a place another finding masked; not what is nowhere.
+	if !reflect.DeepEqual(done, []bool{true, true, false, true, true, true}) {
+		t.Errorf("the findings the text is done with: %v", done)
+	}
+	if got, in, done := maskQuotes(text, nil); got != text || in != nil || len(done) != 0 {
+		t.Errorf("nothing to mask: %q, %+v, %v", got, in, done)
+	}
+
+	// A quote that is only a part of a longer word is no place of it, in a
+	// script that puts spaces between its words; in one that does not, a
+	// name stands against the words beside it.
+	for _, c := range []struct {
+		text, quote, want string
+		done              bool
+	}{
+		{"Li fixed the Link and the List; ask Li.", "Li", "[REDACTED:name] fixed the Link and the List; ask [REDACTED:name].", true},
+		{"The Link and the oLive List.", "Li", "The Link and the oLive List.", false},
+		{"Ann's fix, by (Ann), Ann2 and Joann.", "Ann", "[REDACTED:name]'s fix, by ([REDACTED:name]), Ann2 and Joann.", true},
+		{"李小龍的訂單；請問李小龍先生。", "李小龍", "[REDACTED:name]的訂單；請問[REDACTED:name]先生。", true},
+		{"客戶ID是A12，不是BA123。", "A12", "客戶ID是[REDACTED:name]，不是BA123。", true},
+		{"at 12 Elm Road.", "12 Elm Road.", "at [REDACTED:name]", true},
+		{"room 412 Elm Roadhouse", "12 Elm Road", "room 412 Elm Roadhouse", false},
+	} {
+		got, in, done := maskQuotes(c.text, []Finding{{Quote: c.quote, Kind: PersonalName}})
+		if got != c.want || done[0] != c.done || (len(in) == 1) != c.done {
+			t.Errorf("maskQuotes(%q, %q) = %q, done %v; want %q, %v", c.text, c.quote, got, done, c.want, c.done)
+		}
+	}
+}
+
+// A reading takes the time it takes, whatever is left of the call it is
+// read for; what stops the call for another reason stops the reading.
+func TestUnhurriedAndRenewed(t *testing.T) {
+	short, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	free, stop := unhurried(WithScope(short, Scope{StateRoot: "/p", Issue: 3}))
+	defer stop()
+	<-short.Done()
+	time.Sleep(20 * time.Millisecond)
+	if free.Err() != nil {
+		t.Errorf("a reading was stopped when the call's time ran out: %v", free.Err())
+	}
+	if _, timed := free.Deadline(); timed || ScopeOf(free) != (Scope{StateRoot: "/p", Issue: 3}) {
+		t.Errorf("the reading's context: timed %v, scope %+v", timed, ScopeOf(free))
+	}
+	stop()
+	if free.Err() == nil {
+		t.Error("a reading that is over is not stopped")
+	}
+
+	parent, end := context.WithCancel(context.Background())
+	free, stop = unhurried(parent)
+	defer stop()
+	end()
+	select {
+	case <-free.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("a reading was not stopped when its call was")
+	}
+	// Stopped already: stopped.
+	free, stop = unhurried(parent)
+	defer stop()
+	select {
+	case <-free.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("a reading of a call that was stopped already goes on")
+	}
+
+	// A call's time is given again in full, and runs out; its being stopped
+	// is passed on.
+	spent, cancel2 := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel2()
+	<-spent.Done()
+	again, done := Renewed(spent, time.Hour)
+	if deadline, timed := again.Deadline(); again.Err() != nil || !timed || time.Until(deadline) < 59*time.Minute {
+		t.Errorf("a call whose time was used by the reading: %v, %v", again.Err(), deadline)
+	}
+	done()
+	if again.Err() == nil {
+		t.Error("a call that is over is not stopped")
+	}
+	brief, done := Renewed(context.Background(), time.Millisecond)
+	defer done()
+	select {
+	case <-brief.Done():
+		if !errors.Is(brief.Err(), context.DeadlineExceeded) {
+			t.Errorf("a call out of time: %v", brief.Err())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a call's time never ran out")
+	}
+	parent, end = context.WithCancel(context.Background())
+	again, done = Renewed(parent, time.Hour)
+	defer done()
+	end()
+	select {
+	case <-again.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("a call was not stopped when its caller was")
+	}
+}
+
+// slow is a reader that takes its time.
+type slow struct {
+	*pointing
+	takes time.Duration
+}
+
+func (s *slow) Find(ctx context.Context, text string) ([]Finding, error) {
+	select {
+	case <-time.After(s.takes):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return s.pointing.Find(ctx, text)
+}
+
+// untilStopped is a reader that says when it was asked, and answers when
+// its reading is stopped.
+type untilStopped struct{ started chan struct{} }
+
+func (untilStopped) Name() string { return "until-stopped/1" }
+
+func (u *untilStopped) Find(ctx context.Context, _ string) ([]Finding, error) {
+	close(u.started)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(10 * time.Second):
+		// Nobody stopped it: it found nothing.
+		return nil, nil
+	}
+}
+
+// What is left of a call's time does not cut its reading short; stopping
+// the call does. And what the reader points at inside another word, or
+// nowhere a word of its own, is not sent.
+func TestGHSend_TheReadingsTimeAndWhatCannotBeMasked(t *testing.T) {
+	root := t.TempDir()
+	scoped := WithScope(context.Background(), Scope{StateRoot: root, Issue: 2})
+	t.Cleanup(func() { SetOutbound(nil) })
+	args := []string{"pr", "comment", "2", "--body", "Ann wrote the Annex."}
+	reader := &slow{pointing: &pointing{byMark: map[string][]Finding{"Ann": {{Quote: "Ann", Kind: PersonalName}}}}, takes: 80 * time.Millisecond}
+	SetOutbound(&Outbound{Reader: &Examiner{Finder: reader}})
+
+	hurried, cancel := context.WithTimeout(scoped, 10*time.Millisecond)
+	defer cancel()
+	send, done, err := GHSend(hurried, args)
+	if err != nil || send[4] != "[REDACTED:name] wrote the Annex." {
+		t.Fatalf("a reading longer than the call's time: %q, %v", send, err)
+	}
+	done()
+
+	// Stopped while its text is read: the reader is stopped, by the call's
+	// being stopped and by nothing else.
+	stopped, stop := context.WithCancel(scoped)
+	waiting := &untilStopped{started: make(chan struct{})}
+	SetOutbound(&Outbound{Reader: &Examiner{Finder: waiting}})
+	go func() {
+		<-waiting.started
+		stop()
+	}()
+	if _, _, err := GHSend(stopped, []string{"pr", "comment", "2", "--body", "Ann wrote another."}); !errors.Is(err, context.Canceled) {
+		t.Errorf("a call stopped while its text was read: %v", err)
+	}
+	SetOutbound(&Outbound{Reader: &Examiner{Finder: reader}})
+
+	// A call whose time was over before its text was read has nothing read
+	// for it.
+	asked := len(reader.asked)
+	over, cancelOver := context.WithTimeout(scoped, time.Nanosecond)
+	defer cancelOver()
+	<-over.Done()
+	if _, _, err := GHSend(over, args); !errors.Is(err, context.DeadlineExceeded) || len(reader.asked) != asked {
+		t.Errorf("a call that was over already: %v, asked %d more", err, len(reader.asked)-asked)
+	}
+
+	// The reader points at letters of a longer word alone: nothing is
+	// masked for it, and the text is not sent.
+	os.RemoveAll(filepath.Join(root, ".ai"))
+	SetOutbound(&Outbound{Reader: &Examiner{Finder: &pointing{answers: [][]Finding{{{Quote: "Ann", Kind: PersonalName}}}}}})
+	send, _, err = GHSend(scoped, []string{"pr", "comment", "2", "--body", "See the Annex and the Annals."})
+	if !errors.Is(err, ErrBlocked) || send != nil {
+		t.Fatalf("a quote that is in no text as a word of its own: %q, %v", send, err)
+	}
+	if record := eventsOf(t, root); !strings.Contains(record, `"rule":"personal-data/1#unlocated"`) || !strings.Contains(record, `"result":"block"`) || !strings.Contains(record, `"evidence":"Ann"`) {
+		t.Errorf("the record of the refusal: %s", record)
+	}
+	// In the title as a word of its own, in the body inside another: the
+	// title is masked, and the call is made.
+	send, _, err = GHSend(scoped, []string{"pr", "create", "--title", "Ann's fix", "--body", "See the Annex."})
+	if err != nil || send[3] != "[REDACTED:name]'s fix" || send[5] != "See the Annex." {
+		t.Errorf("a name in one text, part of a word in another: %q, %v", send, err)
 	}
 }
 

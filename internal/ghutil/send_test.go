@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
@@ -107,5 +108,46 @@ func TestRunWithRetry_SendsWhatTheGateLeaves(t *testing.T) {
 		if err != nil || !strings.Contains(string(out), "wei.chen@hsinchu-logistics.com.tw") {
 			t.Errorf("a program that is not gh: %q, %v", out, err)
 		}
+	}
+}
+
+// waits is a reader that takes its time and finds nothing.
+type waits struct{ takes time.Duration }
+
+func (waits) Name() string { return "waits/1" }
+
+func (w waits) Find(ctx context.Context, _ string) ([]guard.Finding, error) {
+	select {
+	case <-time.After(w.takes):
+		return nil, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// The time a caller gives a gh call is the call's: a reading that takes
+// longer than what is left of it does not keep gh from being run.
+func TestRunWithRetry_TheReadingIsNotTakenFromTheCallsTime(t *testing.T) {
+	gh := fakeGH(t)
+	guard.SetOutbound(&guard.Outbound{Reader: &guard.Examiner{Finder: waits{3200 * time.Millisecond}}})
+	t.Cleanup(func() { guard.SetOutbound(nil) })
+	scoped := guard.WithScope(context.Background(), guard.Scope{StateRoot: t.TempDir(), Issue: 3})
+
+	// Time enough for gh on a slow computer, not for the reading and gh.
+	ctx, cancel := context.WithTimeout(scoped, 3*time.Second)
+	defer cancel()
+	start := time.Now()
+	out, err := RunWithRetry(ctx, RetryConfig{MaxAttempts: 1}, gh, "pr", "comment", "3", "--body", "a comment")
+	if err != nil || !strings.Contains(string(out), "arg: a comment") {
+		t.Fatalf("after %v: %q, %v", time.Since(start), out, err)
+	}
+	if time.Since(start) < 3200*time.Millisecond {
+		t.Errorf("the reading was cut short: %v", time.Since(start))
+	}
+	// A call that was stopped is not made.
+	stopped, stop := context.WithCancel(scoped)
+	stop()
+	if _, err := RunWithRetry(stopped, RetryConfig{MaxAttempts: 1}, gh, "pr", "comment", "3", "--body", "another comment"); err == nil {
+		t.Error("a call that was stopped was made")
 	}
 }

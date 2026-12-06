@@ -109,8 +109,25 @@ func riskNote(reasons []guard.RiskReason) string {
 // The reasons are those the review kept for the owner; without them, the
 // lane's note says them.
 func approvalComment(l Lane, reasons []guard.RiskReason, names config.Labels) string {
+	// Why it waits, in a line: its risk, what the moderator pointed at, or
+	// both. Without the reasons the review kept, it is its risk.
+	risky, moderated := len(reasons) == 0, false
+	for _, r := range reasons {
+		if r.Rule == ModerationHeld {
+			moderated = true
+		} else {
+			risky = true
+		}
+	}
+	why := "但它是高風險的改動"
+	switch {
+	case moderated && risky:
+		why = "但它是高風險的改動，內容審核也在它新增的產品內容裡標出了東西"
+	case moderated:
+		why = "但內容審核在它新增的產品內容裡標出了東西，要你看過才合併"
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "## AWK：這張工單要你核可才會合併\n\nPR #%d 審查通過了，但它是高風險的改動：\n\n", l.PR)
+	fmt.Fprintf(&b, "## AWK：這張工單要你核可才會合併\n\nPR #%d 審查通過了，%s：\n\n", l.PR, why)
 	if len(reasons) > 0 {
 		for _, r := range reasons {
 			fmt.Fprintf(&b, "- %s\n", riskWords(r))

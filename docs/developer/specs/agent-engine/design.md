@@ -2091,6 +2091,39 @@ guardrails:
 - `guardrails.personal_data.reader` 的預設：正常的對外文字裡被它遮錯的不超過 5%，而且夾著的姓名抓到八成以上，預設就是 `judge`；否則預設 `off`，文件寫量到的數字。
 - 內容審核本來就要專案自己指定路徑才會開，沒有預設要定；量到的數字寫進文件，讓人知道 `block` 會多常把正常內容留給他看。
 
+實作（4.4；2026-12-06）：
+
+**做出來的樣子：**
+
+- **共用的讀者。**
+  - `internal/guard/examine.go`：`Finding`（`quote`、`kind`、`reason`、`unlocated`）、`Finder`、`Examiner`、快取 `Examined`（`.ai/state/guard/examined.json`）。快取的底層（`kept.go`）和分類器的 `Classified` 共用。
+  - `internal/classifier/reader.go`：`Reader` 是 `judge` 角色的 `Finder`；`Moderator` 與 `PersonalReader` 各帶一份指示（`moderation_instructions.md`、`personal_instructions.md`）與一份類別清單。
+  - `internal/agent/context.go`：新的片段種類 `policy`（`repo` 信任等級），只有 `judge` 收得到。
+  - 每讀一次寫一筆 `guardrail_examined` 事件（誰讀的、讀什麼、指出幾處、花多久）。
+- **內容審核。**
+  - `internal/guard/moderation.go`：`Added` 從 diff 讀出每個檔新增的行與行號；`Moderation.Change` 只讀符合 `paths` 的檔，回帶檔案與行號的 `Moderated`。
+  - `internal/engine/review.go` 的 `moderate`：讀到 diff 之後、跑測試與叫審查者之前。每一處記一筆 `moderation/1#<類別>`（flag）。
+  - `action: block` 而且審查通過時，那條線走 `awaiting_approval`，理由是 `moderation/1#held`，找到的每一處存在核可資料（`ApprovalRequest.Moderation`）裡。因為別的理由等核可的改動，找到的東西一樣存進去給主人看。
+  - issue 上「要你核可」的留言開頭依理由寫（高風險、內容審核，或兩者），只說幾處、哪些檔。
+  - 工作台：核可畫面多一段「內容審核標出的地方」（檔案與行號、類別、原文、原因；指不出原文的、沒讀到的各有自己的說明；最多列 20 處），檔案清單標「內容審核」，確認框說明這幾處會原樣合併；看板、總覽、待辦、活動紀錄依理由說話，不再一律寫「改動有風險」。
+- **對外文字的個資。**
+  - `internal/guard/personal.go`：`MaskPersonal`（email、電話的規則）、`Outbound.Mask`（規則之後再問讀者）、`GHSend`（改寫 gh 參數的閘門）、`SetOutbound`（engine 啟動時登記、結束時拿掉）。
+  - `ghutil.RunWithRetry` 改走 `GHSend`。`--body-file` 與 `gh api -F body=@檔` 的內容寫進暫存檔再送，呼叫完刪掉；呼叫者的參數與檔案不動。
+  - 每遮一處記一筆 `personal-data/1#<類別>`（flag，原文在 `evidence`）。
+- **設定。** `guardrails.moderation.{paths, action, policy}`、`guardrails.personal_data.reader`（`internal/config`，含驗證與文件）。
+- **指令。** `awkit moderation`（看設定）、`awkit moderation try [--outbound] <檔案>`（試一段文字）、`awkit moderation eval [--outbound] [--rules]`（拿題庫量）。`awkit events` 認得 `guardrail_examined`。
+- **題庫。** `internal/guard/redteam/corpus/moderation.jsonl`（73 則產品文案：32 則不該出現在產品上、41 則正常）與 `personal.jsonl`（49 則對外文字：20 則夾著個資、29 則正常），量法在 `redteam/readers.go`。
+
+**和動工前的設計不同的地方：**
+
+- **找原文時不分大小寫也算。** 模型抄一句話常把開頭改成大寫；完全相符找不到時，改用不分大小寫再找一次。
+- **讀者的原因用繁體中文寫**（只有內容審核）：這段字是給主人在核可畫面上看的。個資那邊的原因只進事件紀錄，維持英文。
+- **多了 `awkit moderation eval`。** 設計只寫「用真的模型量」；量法做成指令，主人換了模型或政策可以自己量。
+- **diff 的解析不完全相信 hunk 標頭的行數。** 標頭寫的行數比實際多時，遇到不是 hunk 行的內容就結束那個 hunk，不會把下一個檔案的行算進來。
+- **沒有每次啟動都印「email 與電話會遮蔽」那一行。** 那是內建、關不掉的行為；啟動時只說專案選的東西（內容審核開了、個資的讀者開了）。
+- **遮蔽只遮整個字。** 寫完自己回頭檢查時發現：讀者指出一個短的名字（「Li」）時，照原本的做法會把 Link、List 裡的 Li 也蓋掉。改成前後接著字母或數字的不算（中日韓文與泰文這類不用空格分詞的文字除外）。讀者指的地方如果在每段文字裡都只是別的字的一部分，等於沒東西可遮，那段文字不送。
+- **讀者讀字的時間不算在 gh 呼叫的時限裡。** 也是回頭檢查時發現：呼叫 gh 的地方各自帶著 `timeouts.gh_seconds`（預設 60 秒）的時限，讀者一段要讀 5 到 20 秒，長的留言會把時限吃完，gh 還沒跑就逾時。讀的時候不帶那個時限（那一輪被停掉時照樣停），讀完再把原本剩下的時間完整給 gh。
+
 ### 9.5 記憶層（教訓）
 
 - 新教訓在第一次被注入前過**篩檢關卡**：§9.2 的規則層＋分類器層（P4）＋內容政策（不得包含關於工具、權限、繞過檢查、外部連線、AWK 自己的檔案與指令的指示）。沒過的狀態為 `quarantined`，不注入，在工作台列出，人可以核可或刪除。

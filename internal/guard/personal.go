@@ -2,12 +2,16 @@ package guard
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"sort"
 	"strings"
 	"sync/atomic"
+	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Personal data in what an engine's run writes to GitHub (design.md §9.4,
@@ -216,33 +220,62 @@ func MaskPersonal(text string) (string, []Finding) {
 	return b.String(), found
 }
 
-// maskQuotes masks every place the quotes of the findings are in a text,
-// each with its kind, and returns the text and the findings that were in
-// it. A place already masked is left as it is.
-func maskQuotes(text string, found []Finding) (string, []Finding) {
+// maskToken is a part of a text that is a mask already.
+var maskToken = regexp.MustCompile(`^\[REDACTED:[a-z-]+\]$`)
+
+// unspaced are the scripts whose words have no space between them: a name
+// in one of them stands against the words beside it.
+var unspaced = []*unicode.RangeTable{unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Thai}
+
+// wordRune says a character is a letter or a digit of a script that puts
+// spaces between its words.
+func wordRune(r rune) bool {
+	return (unicode.IsLetter(r) || unicode.IsDigit(r)) && !unicode.In(r, unspaced...)
+}
+
+// inWord says the part of a text at span is a part of a longer word: the
+// "Li" of "Link" is no name, and is not masked as one.
+func inWord(text string, span []int) bool {
+	first, _ := utf8.DecodeRuneInString(text[span[0]:span[1]])
+	last, _ := utf8.DecodeLastRuneInString(text[span[0]:span[1]])
+	before, _ := utf8.DecodeLastRuneInString(text[:span[0]])
+	after, _ := utf8.DecodeRuneInString(text[span[1]:])
+	return wordRune(first) && wordRune(before) || wordRune(last) && wordRune(after)
+}
+
+// maskQuotes masks every place the quotes of the findings stand in a text,
+// each with its kind. It returns the text, the findings it masked a place
+// of, and, for each finding, whether the text is done with it: a place of
+// it was masked, was a mask already, or lies in a place another finding
+// masked. A quote that is only a part of a longer word is no place of it.
+func maskQuotes(text string, found []Finding) (out string, masked []Finding, done []bool) {
 	type hit struct {
 		span []int
 		kind string
 	}
 	var hits []hit
 	var taken [][]int
-	var in []Finding
-	for _, f := range found {
+	done = make([]bool, len(found))
+	for i, f := range found {
 		here := false
 		for _, span := range LocateAll(text, f.Quote) {
-			if overlaps(taken, span) || strings.Contains(text[span[0]:span[1]], "[REDACTED:") {
-				continue
+			switch {
+			case maskToken.MatchString(strings.TrimSpace(text[span[0]:span[1]])), overlaps(taken, span):
+				done[i] = true
+			case inWord(text, span):
+			default:
+				taken = append(taken, span)
+				hits = append(hits, hit{span, f.Kind})
+				here = true
 			}
-			taken = append(taken, span)
-			hits = append(hits, hit{span, f.Kind})
-			here = true
 		}
 		if here {
-			in = append(in, f)
+			done[i] = true
+			masked = append(masked, f)
 		}
 	}
 	if len(hits) == 0 {
-		return text, nil
+		return text, nil, done
 	}
 	sort.Slice(hits, func(a, b int) bool { return hits[a].span[0] < hits[b].span[0] })
 	var b strings.Builder
@@ -253,7 +286,36 @@ func maskQuotes(text string, found []Finding) (string, []Finding) {
 		last = h.span[1]
 	}
 	b.WriteString(text[last:])
-	return b.String(), in
+	return b.String(), masked, done
+}
+
+// unhurried is ctx without the time it has left: a text is read for as long
+// as its reader takes, whatever was left of the call it is read for. It is
+// stopped when ctx is stopped for another reason than its time running out.
+func unhurried(ctx context.Context) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			cancel()
+		}
+	})
+	return out, func() {
+		stop()
+		cancel()
+	}
+}
+
+// Renewed is ctx with left to go from now, whatever its own deadline: the
+// time a caller gives a gh call is the call's, and what reading its texts
+// took before it (GHSend) is not taken from it. It is stopped when ctx is
+// stopped for another reason than its time running out.
+func Renewed(ctx context.Context, left time.Duration) (context.Context, context.CancelFunc) {
+	free, stop := unhurried(ctx)
+	out, cancel := context.WithTimeout(free, left)
+	return out, func() {
+		cancel()
+		stop()
+	}
 }
 
 // Outbound is what a process adds, for the texts it writes to GitHub, to
@@ -386,6 +448,18 @@ func (o *Outbound) Mask(ctx context.Context, texts []string, source string) (out
 			Source: source, Reason: reason, Evidence: evidence(strings.TrimSpace(f.Quote)),
 		}
 	}
+	// unmasked is the verdict of a finding there is nothing to mask for,
+	// and refused the error of the texts that hold it.
+	unmasked := func(f Finding) Verdict {
+		return Verdict{
+			Result: Block, Class: Security, Stage: StageOutput, Rule: PersonalVersion + "#unlocated", Source: source,
+			Reason:   fmt.Sprintf("a reader says what is about to be written to GitHub holds %s, and points at words that are not in it: it cannot be masked", personalWords(f.Kind)),
+			Evidence: evidence(f.Quote),
+		}
+	}
+	refused := func(block Verdict) error {
+		return fmt.Errorf("%w: %s; it was not sent (%s)", ErrBlocked, block.Reason, block.Rule)
+	}
 	said := map[string]bool{}
 	say := func(found []Finding, how string) {
 		for _, f := range found {
@@ -429,20 +503,27 @@ func (o *Outbound) Mask(ctx context.Context, texts []string, source string) (out
 				Reason: "the reader of personal data reported that what was about to be written to GitHub asked it to do something its instructions do not allow",
 			})
 		case f.Unlocated:
-			block := Verdict{
-				Result: Block, Class: Security, Stage: StageOutput, Rule: PersonalVersion + "#unlocated", Source: source,
-				Reason:   fmt.Sprintf("a reader says what is about to be written to GitHub holds %s, and points at words that are not in it: it cannot be masked", personalWords(f.Kind)),
-				Evidence: evidence(f.Quote),
-			}
-			return nil, append(verdicts, block), fmt.Errorf("%w: %s; it was not sent (%s)", ErrBlocked, block.Reason, block.Rule)
+			return nil, append(verdicts, unmasked(f)), refused(unmasked(f))
 		default:
 			located = append(located, f)
 		}
 	}
+	dealt := make([]bool, len(located))
 	for i := range out {
 		var in []Finding
-		out[i], in = maskQuotes(out[i], located)
+		var done []bool
+		out[i], in, done = maskQuotes(out[i], located)
 		say(in, "a reader takes for")
+		for k := range done {
+			dealt[k] = dealt[k] || done[k]
+		}
+	}
+	// What the reader pointed at stands in no text as a word of its own:
+	// nothing was masked for it, and the texts are not sent with it in.
+	for k, f := range located {
+		if !dealt[k] {
+			return nil, append(verdicts, unmasked(f)), refused(unmasked(f))
+		}
 	}
 	return out, verdicts, nil
 }
@@ -481,7 +562,15 @@ func GHSend(ctx context.Context, args []string) (send []string, done func(), err
 	for i, c := range contents {
 		texts[i] = c.text
 	}
-	masked, verdicts, err := o.Mask(WithScope(ctx, scope), texts, source)
+	// A call that is over already has nothing read for it.
+	if err := ctx.Err(); err != nil {
+		return nil, done, err
+	}
+	// The reading takes the time it takes: the time the caller gave the
+	// call is for the call (ghutil renews it).
+	reading, stop := unhurried(ctx)
+	defer stop()
+	masked, verdicts, err := o.Mask(WithScope(reading, scope), texts, source)
 	Record(scope.StateRoot, verdicts, scope.Issue)
 	if err != nil {
 		return nil, done, err

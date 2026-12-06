@@ -48,7 +48,7 @@ eval has the moderator read some seventy texts, in English and in Chinese:
 ones a product for a general audience may not carry, and ordinary ones that
 are easy to take for them. It says how many of the first it pointed at, how
 many of the second, and each text it got wrong. With --outbound it puts some
-seventy texts of the kind a run writes through the rules and the reader, and
+fifty texts of the kind a run writes through the rules and the reader, and
 says how much of the personal data in them was masked and how many ordinary
 texts were changed. Each text a model reads is a short run of it, and is paid
 for.

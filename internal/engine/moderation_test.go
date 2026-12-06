@@ -265,6 +265,25 @@ func TestApprovalComment_Moderation(t *testing.T) {
 	if !strings.Contains(body, "- 內容審核在它新增的產品內容裡標出了 3 處要你看（原文在這台電腦的工作台上，不貼在這裡）：`data/text/items.csv`、`data/text/ui.csv`\n") {
 		t.Errorf("the comment:\n%s", body)
 	}
+	// It opens by saying why the change waits: the moderator, its risk, or
+	// both; a comment with no reasons kept is of a risk, as before.
+	opens := func(reasons ...guard.RiskReason) string {
+		body := approvalComment(Lane{Issue: 12, PR: 30, Note: "high risk: its ticket says its risk is high"}, reasons, config.Labels{})
+		return strings.SplitN(body, "\n", 4)[2]
+	}
+	risk := guard.RiskReason{Rule: "high-risk/1#ticket", Reason: "its ticket says its risk is high"}
+	for want, reasons := range map[string][]guard.RiskReason{
+		"PR #30 審查通過了，但內容審核在它新增的產品內容裡標出了東西，要你看過才合併：":   {reason},
+		"PR #30 審查通過了，但它是高風險的改動，內容審核也在它新增的產品內容裡標出了東西：": {risk, reason},
+		"PR #30 審查通過了，但它是高風險的改動：":                      {risk},
+	} {
+		if got := opens(reasons...); got != want {
+			t.Errorf("the comment opens with %q, want %q", got, want)
+		}
+	}
+	if got := opens(); got != "PR #30 審查通過了，但它是高風險的改動：" {
+		t.Errorf("a comment with no reasons kept opens with %q", got)
+	}
 	for _, words := range []string{"BLOODBATH", "DAMN", "gore"} {
 		if strings.Contains(body, words) {
 			t.Errorf("the comment holds the words the moderator pointed at: %q", words)
