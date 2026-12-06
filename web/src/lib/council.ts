@@ -73,6 +73,8 @@ export interface Decision {
   rationale: string;
   dissent?: string;
   replaces?: string;
+  /** What the decision rests on, by name: B3, Q2, W1, D7, A3 or a document's path. */
+  sources?: string[] | null;
 }
 
 export interface Assumption {
@@ -143,6 +145,8 @@ export interface Ticket {
   paths?: string[] | null;
   /** low, medium or high; empty on a ticket laid out before tickets had one. */
   risk?: string;
+  /** What the ticket rests on, as a decision's sources. */
+  sources?: string[] | null;
   issue?: number;
 }
 
@@ -241,8 +245,53 @@ export interface PlanDetail {
   milestones: Milestone[];
   tickets: Ticket[];
   list_problem?: string;
+  /** Where the decisions that stand and the tickets come from; none for a plan held before sources were asked for. */
+  grounding?: Grounding;
   log?: string[];
   approval?: ApprovalRecord;
+}
+
+/** One thing a decision or a ticket names as where it comes from, and whether it is there. */
+export interface Source {
+  /** B3, Q2, W1, D7, A3, or a document's path. */
+  name: string;
+  kind: "brief" | "answer" | "word" | "decision" | "assumption" | "document" | "unknown";
+  there: boolean;
+  /** What became of a decision that no longer stands. */
+  replaced_by?: string;
+  withdrawn?: string;
+  /** An assumption the owner has not answered. */
+  open?: boolean;
+  /** What the source says: the line, the answer, the decision. */
+  says?: string;
+}
+
+/**
+ * What a decision or a ticket rests on: ok, none (it names no source), missing
+ * (it names one that is not there or no longer stands), assumed (only
+ * assumptions the owner has not answered), unsupported (the reader found its
+ * sources do not carry it).
+ */
+export type GroundedState = "ok" | "none" | "missing" | "assumed" | "unsupported";
+
+export interface Grounded {
+  /** The decision's name (D7) or the ticket's key. */
+  item: string;
+  title: string;
+  sources: Source[];
+  state: GroundedState;
+  /** What the reader said the sources do not carry. */
+  point?: string;
+  /** Why the reader's word is not there: it read nothing, the item changed since, or it names a document. */
+  unread?: "reader" | "changed" | "document";
+}
+
+export interface Grounding {
+  decisions: Grounded[];
+  tickets: Grounded[];
+  /** The reader read the sources; note says why it did not. */
+  read: boolean;
+  note?: string;
 }
 
 /** The kinds of what was said, as the meeting's transcript names them. */

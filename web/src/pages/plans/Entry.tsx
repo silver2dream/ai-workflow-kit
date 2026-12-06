@@ -7,6 +7,7 @@ import type {
   Decision,
   Entry,
   ExchangeEntry,
+  Grounded,
   Milestone,
   OwnerWord,
   Review,
@@ -19,6 +20,7 @@ import type {
 import { when } from "@/lib/words";
 import { cn } from "@/lib/utils";
 import { RoleBadge, RoleName, useSeats } from "@/pages/plans/roles";
+import { GroundedNote, SourceLine } from "@/pages/plans/Sources";
 
 const list = (items?: string[] | null) => (items ?? []).filter((s) => s && s.trim());
 
@@ -174,7 +176,16 @@ function SummaryView({ summary }: { summary: Summary }) {
   );
 }
 
-export function DecisionLine({ decision, state }: { decision: Decision; state?: { replacedBy?: string; withdrawn?: string } }) {
+export function DecisionLine({
+  decision,
+  state,
+  grounded,
+}: {
+  decision: Decision;
+  state?: { replacedBy?: string; withdrawn?: string };
+  /** What the decision rests on, where the plan says: shown under a decision that stands. */
+  grounded?: Grounded;
+}) {
   const gone = !!(state?.replacedBy || state?.withdrawn);
   return (
     <li className="flex gap-3">
@@ -188,6 +199,8 @@ export function DecisionLine({ decision, state }: { decision: Decision; state?: 
         {state?.replacedBy && <p className="mt-0.5 text-[13px] font-bold text-caution-ink">被 {state.replacedBy} 取代</p>}
         {state?.withdrawn && <p className="mt-0.5 text-[13px] font-bold text-caution-ink">撤回：{state.withdrawn}</p>}
         {decision.dissent && !gone && <p className="mt-1 text-[13px] text-muted-foreground">不同意見：{decision.dissent}</p>}
+        {!gone && <SourceLine grounded={grounded} />}
+        {!gone && <GroundedNote grounded={grounded} />}
       </div>
     </li>
   );

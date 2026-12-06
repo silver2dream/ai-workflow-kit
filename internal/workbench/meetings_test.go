@@ -325,6 +325,69 @@ func TestMeetings_Tickets(t *testing.T) {
 	}
 }
 
+// The page is told where the decisions that stand and the tickets come from,
+// as they stand now: what the record says of the decisions, and the work list
+// as the owner left it. A plan held before sources were asked for is told
+// nothing of them.
+func TestMeetings_Grounding(t *testing.T) {
+	s, root, base, _, _ := meetingProject(t, council.LiveFinished)
+	list := &council.WorkList{Plan: "p1", Tickets: []council.Ticket{
+		{Key: "t1", Title: "[chore] set up the module", Repo: "root", Summary: "The module.", Scope: []string{"go.mod"}, Acceptance: []string{"go build passes"}, Paths: []string{"go.mod"}, Risk: "medium", Sources: []string{"D1"}},
+		{Key: "t2", Title: "[feat] serve /healthz", Repo: "root", Summary: "The endpoint.", Scope: []string{"handler"}, Acceptance: []string{"answers 200"}, DependsOn: []string{"t1"}, Paths: []string{"internal/health/**"}, Risk: "low", Sources: []string{"D9", "B1"}},
+		{Key: "t3", Title: "[feat] a cache", Repo: "root", Summary: "A cache.", Scope: []string{"cache"}, Acceptance: []string{"it caches"}, Paths: []string{"internal/cache/**"}, Risk: "low"},
+	}}
+	if err := council.SaveWorkList(root, list); err != nil {
+		t.Fatal(err)
+	}
+	record := func(check string) {
+		write(t, root, ".ai/state/council/p1/"+council.RecordFile, `{"id": "p1", "brief": "A health endpoint.", "status": "finished", "answers": [], "words": [], "topics": [], "revisions": [],
+ "decisions": [{"id": "D1", "title": "scope", "decision": "Build it.", "rationale": "", "dissent": "", "sources": ["B1"]},
+               {"id": "D2", "title": "alerts", "decision": "Page somebody.", "rationale": "", "dissent": ""},
+               {"id": "D3", "title": "old", "decision": "Gone.", "rationale": "", "dissent": "", "replaced_by": "D4"}],
+ "assumptions": [], "documents": [], "findings": [], "data_open": [], "pages": [], "milestones": [], "tickets": [], "list_objections": [], "later": []`+check+`, "calls": 1, "updated": "2026-12-06T00:00:00Z"}`)
+	}
+
+	// No reading of sources on record: the plan was held before they were asked for.
+	record("")
+	raw := do(t, s, http.MethodGet, base+"/plans/p1", "").Body.String()
+	if strings.Contains(raw, `"grounding"`) {
+		t.Errorf("a plan held before sources were asked for is given a grounding:\n%s", raw)
+	}
+
+	record(`, "source_check": {"read": false, "note": "claude failed: exit status 1"}`)
+	raw = do(t, s, http.MethodGet, base+"/plans/p1", "").Body.String()
+	// The page reads it by the names JSON gives it.
+	for _, want := range []string{
+		`"grounding":{"decisions":[{"item":"D1","title":"scope","sources":[{"name":"B1","kind":"brief","there":true,"says":"A health endpoint."}],"state":"ok","unread":"reader"}`,
+		`{"item":"D2","title":"alerts","sources":[],"state":"none"}`,
+		`{"item":"t2","title":"[feat] serve /healthz","sources":[{"name":"D9","kind":"decision","there":false},{"name":"B1","kind":"brief","there":true,"says":"A health endpoint."}],"state":"missing"}`,
+		`"read":false,"note":"claude failed: exit status 1"}`,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("the detail lacks %s:\n%s", want, raw)
+		}
+	}
+	detail := decode[PlanDetail](t, do(t, s, http.MethodGet, base+"/plans/p1", ""))
+	g := detail.Grounding
+	// The decision that was replaced is none of them; the tickets are the list's.
+	if g == nil || len(g.Decisions) != 2 || len(g.Tickets) != 3 || g.Tickets[0].State != council.GroundedOK || g.Tickets[2].State != council.GroundedNone || detail.ListProblem != "" {
+		t.Fatalf("grounding = %+v (list problem %q)", g, detail.ListProblem)
+	}
+
+	// A ticket the owner drops is none of them from then on; what the others
+	// rest on is as it was. What is marked keeps nothing from being approved.
+	if w := do(t, s, http.MethodDelete, base+"/plans/p1/tickets/t3", ""); w.Code != http.StatusOK {
+		t.Fatalf("drop a ticket: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, s, http.MethodPut, base+"/plans/p1/tickets/t2", `{"title": "[feat] serve /health", "summary": "The endpoint.", "scope": ["handler"], "acceptance": ["answers 200"], "testing": [], "paths": ["internal/health/**"], "risk": "low"}`); w.Code != http.StatusOK {
+		t.Fatalf("change a ticket: %d %s", w.Code, w.Body)
+	}
+	detail = decode[PlanDetail](t, do(t, s, http.MethodGet, base+"/plans/p1", ""))
+	if g := detail.Grounding; len(g.Tickets) != 2 || g.Tickets[1].Title != "[feat] serve /health" || g.Tickets[1].State != council.GroundedMissing || len(g.Tickets[1].Sources) != 2 || detail.ListProblem != "" {
+		t.Errorf("after the owner changed the list: %+v (list problem %q)", detail.Grounding, detail.ListProblem)
+	}
+}
+
 // Approving from the page is `awkit plan approve --merge-docs` in a process
 // of its own: its checks may take a while. The page follows its record; the
 // work list is not changed meanwhile, and a second approval is not started.

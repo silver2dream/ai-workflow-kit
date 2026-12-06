@@ -8,6 +8,7 @@ import { Panel, Problem, Tag } from "@/components/bits";
 import { useProject } from "@/app/project";
 import { useOnboarding } from "@/onboarding/state";
 import { council, MEETING, type PlanDetail } from "@/lib/council";
+import { marked } from "@/lib/grounding";
 import { href } from "@/lib/router";
 import { when } from "@/lib/words";
 import { AgendaEditor } from "@/pages/plans/AgendaEditor";
@@ -256,6 +257,18 @@ function Count({ n }: { n: number }) {
   return <span className="rounded-md bg-muted px-1.5 text-[12px] font-extrabold text-ink2 ring-1 ring-inset ring-border tnum">{n}</span>;
 }
 
+/** ToLook says, on a tab, how many of its items rest on something the owner should look at; nothing when none does. */
+function ToLook({ n }: { n: number }) {
+  if (n === 0) return null;
+  return (
+    <span className="rounded-md bg-caution/15 px-1.5 text-[12px] font-extrabold text-caution-ink tnum" data-to-look>
+      <span aria-hidden>!</span>
+      {n}
+      <span className="sr-only"> 個的依據要注意</span>
+    </span>
+  );
+}
+
 /** OutcomeView is what a meeting came to: its tickets first, then what it decided, assumed and wrote. */
 function OutcomeView({ detail, entries, refresh }: { detail: PlanDetail; entries: ReturnType<typeof usePlan>["entries"]; refresh: () => void }) {
   const { project } = useProject();
@@ -270,6 +283,9 @@ function OutcomeView({ detail, entries, refresh }: { detail: PlanDetail; entries
   const documents = new Set((record?.documents ?? []).map((d) => d.path)).size;
   const questions = open.filter((a) => a.question).map((a) => a.question);
   const other = useOtherMeeting(detail.id);
+  // How many tickets and decisions there are to look at for what they rest on.
+  const ticketsToLook = (detail.grounding?.tickets ?? []).filter(marked).length;
+  const decisionsToLook = (detail.grounding?.decisions ?? []).filter(marked).length;
 
   async function review() {
     setBusy(true);
@@ -300,11 +316,13 @@ function OutcomeView({ detail, entries, refresh }: { detail: PlanDetail; entries
           <TabsList aria-label="規劃的結果">
             <TabsTrigger value="tickets">
               <TicketIcon aria-hidden /> 工單 <Count n={detail.tickets.length} />
+              <ToLook n={ticketsToLook} />
             </TabsTrigger>
             {record && (
               <>
                 <TabsTrigger value="decisions">
                   <Gavel aria-hidden /> 決策 <Count n={standing} />
+                  <ToLook n={decisionsToLook} />
                 </TabsTrigger>
                 <TabsTrigger value="assumptions">
                   <CircleHelp aria-hidden /> 假設 {open.length > 0 ? <span className="rounded-md bg-signal px-1.5 text-[12px] font-extrabold text-[#231a00] tnum">{open.length}</span> : <Count n={0} />}

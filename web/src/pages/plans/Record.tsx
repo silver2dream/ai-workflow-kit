@@ -4,8 +4,10 @@ import { Button } from "@/components/ui/button";
 import { Empty, Panel, PanelHead, Tag } from "@/components/bits";
 import { useProject } from "@/app/project";
 import type { DecisionState, Entry, PlanDetail, WrittenDocument } from "@/lib/council";
+import { groundedOf, marked } from "@/lib/grounding";
 import { AssumptionLine, DecisionLine, DocumentList, EntryView, ReviewView, WordView } from "@/pages/plans/Entry";
 import { byTopic } from "@/pages/plans/Meeting";
+import { GroundingBar } from "@/pages/plans/Sources";
 
 /** topicTitle names the topic of an id, as the agenda has it. */
 function useTopicTitle(detail: PlanDetail) {
@@ -23,17 +25,26 @@ export function DecisionsTab({ detail }: { detail: PlanDetail }) {
   const title = useTopicTitle(detail);
   const record = detail.record;
   const [showGone, setShowGone] = useState(false);
+  const [onlyMarked, setOnlyMarked] = useState(false);
   if (!record) return null;
+  const grounding = detail.grounding;
+  const groundedBy = (id?: string) => groundedOf(grounding, "decisions", id);
   const standing = record.decisions.filter((d) => !d.replaced_by && !d.withdrawn);
   const gone = record.decisions.filter((d) => d.replaced_by || d.withdrawn);
+  // Only the ones to look at, while there are any.
+  const toLook = standing.filter((d) => marked(groundedBy(d.id)));
+  const only = onlyMarked && toLook.length > 0;
   const groups = new Map<string, DecisionState[]>();
-  for (const d of standing) {
+  for (const d of only ? toLook : standing) {
     const key = title(d.topic);
     groups.set(key, [...(groups.get(key) ?? []), d]);
   }
   const decider = roster.data?.roles.find((r) => r.decides)?.id;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+      {grounding && record.decisions.length > 0 && (
+        <GroundingBar items={grounding.decisions} unit="條" what="決策" only={only} onOnly={setOnlyMarked} read={grounding.read} note={grounding.note} />
+      )}
       {record.decisions.length === 0 ? (
         <Panel>
           <Empty icon={Gavel} title="還沒有決策">議題談完，負責裁定的角色會把談定的事寫成決策。</Empty>
@@ -47,7 +58,7 @@ export function DecisionsTab({ detail }: { detail: PlanDetail }) {
                 <h3 className="text-[13px] font-bold text-muted-foreground">{topic}</h3>
                 <ul className="mt-2 grid gap-3">
                   {decisions.map((d) => (
-                    <DecisionLine key={d.id ?? d.title} decision={d} />
+                    <DecisionLine key={d.id ?? d.title} decision={d} grounded={groundedBy(d.id)} />
                   ))}
                 </ul>
               </section>
