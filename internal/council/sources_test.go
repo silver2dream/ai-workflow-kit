@@ -31,6 +31,8 @@ func TestCleanSources(t *testing.T) {
 		{[]string{"docs/tech/architecture.md", `docs\qa\risks.md`, "./docs/README.md"}, []string{"docs/tech/architecture.md", "docs/qa/risks.md", "docs/README.md"}},
 		// What is no name stays as it was written, to be shown as not there.
 		{[]string{"the owner said so", "D0", "B", "D7a", "X3"}, []string{"the owner said so", "D0", "B", "D7a", "X3"}},
+		// Nor is it made to look like one: a number that starts with a nought, a letter that names nothing.
+		{[]string{"b0", "d01", "x3", "q 0"}, []string{"b0", "d01", "x3", "q 0"}},
 	} {
 		if got := cleanSources(c.in); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("cleanSources(%q) = %q, want %q", c.in, got, c.want)
@@ -78,7 +80,9 @@ func testGrounds() grounds {
 			{Decision: Decision{ID: "D5", Title: "cache", Decision: "Cache the answer."}, Withdrawn: "Nobody asked for it."},
 			{Decision: Decision{ID: "D6", Title: "stack", Decision: "Two Go handlers.", Sources: []string{"W1", "D3"}}},
 		},
-		logged: map[string]recorded{"D1": {title: "an earlier plan's", decision: "Go, not Rust."}, "D3": {title: "scope", decision: "Build the endpoint only."}},
+		// The log holds this plan's decisions too, as they were when they were made.
+		logged: map[string]recorded{"D1": {title: "an earlier plan's", decision: "Go, not Rust."}, "D3": {title: "scope, as the log has it", decision: "Build the endpoint only."},
+			"D4": {title: "stack, before it was replaced", decision: "One Go handler."}},
 		assumptions: []AssumptionState{
 			{Assumption: Assumption{ID: "A1", Question: "Does a person read it?", Assumption: "Nobody does."}},
 			{Assumption: Assumption{ID: "A2", Assumption: "It is public."}, Answer: "No."},
@@ -130,6 +134,17 @@ func TestGrounds_Resolve(t *testing.T) {
 		if got := g.resolve(c.name); got != c.want {
 			t.Errorf("resolve(%s) = %+v, want %+v", c.name, got, c.want)
 		}
+	}
+	// A name with nothing behind it names nothing, whatever its number.
+	for _, name := range []string{"B0", "Q0", "W0", "D0", "A0"} {
+		if got := g.resolve(name); got.There || got.Kind != SourceUnknown {
+			t.Errorf("resolve(%s) = %+v", name, got)
+		}
+	}
+	// The last question the owner was asked, answered.
+	g.answers = append(g.answers, OwnerAnswer{Question: "Is it public?", Answer: "No."})
+	if got := g.resolve("Q3"); !got.There || got.Says != "Is it public? → No." {
+		t.Errorf("the last answer: %+v", got)
 	}
 	// With nothing to ask whether a document is there, none is.
 	g.exists = nil
@@ -439,6 +454,11 @@ func TestRun_SourcesAreNamedAndRead(t *testing.T) {
 	if strings.Contains(asked, "You are the ") || strings.Contains(asked, "What you stand for") {
 		t.Error("the reader is given a role's stance")
 	}
+	// What this meeting decided and assumed is on record too, and is not
+	// shown a second time as an earlier plan's.
+	if strings.Contains(asked, "Decisions of earlier plans") || strings.Contains(asked, "Assumptions of earlier plans") || strings.Count(asked, "D1. scope") != 1 {
+		t.Errorf("the reader is shown this meeting's decisions as an earlier plan's:\n%s", asked)
+	}
 
 	// What it found, with the sum of what it read.
 	check := plan.Sources
@@ -690,7 +710,8 @@ func TestOwner_AWordHasTheSourcesReadAgain(t *testing.T) {
 		switch c.Step {
 		case "ownerreview":
 			return block(`{"note": "Phones first.", "replace": [{"id": "D1", "title": "scope", "decision": "Build the health endpoint, and show it on a phone.", "rationale": "The owner said so.", "sources": ["w1", "B1"]}],
- "withdraw": [{"id": "D4", "why": "Nobody asked for a cache."}], "add": [{"title": "phone", "decision": "A page for phones.", "rationale": "The owner said so.", "dissent": "", "sources": ["W1"]}], "answered": [], "documents": []}`), nil
+ "withdraw": [{"id": "D4", "why": "Nobody asked for a cache."}], "add": [{"title": "phone", "decision": "A page for phones.", "rationale": "The owner said so.", "dissent": "", "sources": [" w1"]}],
+ "answered": [{"id": "A1", "answer": "Somebody does:\n on a phone."}], "documents": []}`), nil
 		case "reread":
 			var b strings.Builder
 			for _, doc := range rereadAsked(c.Prompt) {
@@ -748,10 +769,66 @@ func TestOwner_AWordHasTheSourcesReadAgain(t *testing.T) {
 	if got := by["t1"]; got.State != GroundedUnsupported || got.Point != "second reading" {
 		t.Errorf("the ticket the second reading found: %+v", got)
 	}
-	// The reader is shown what the owner said.
-	if asked := model.promptOf("moderator", "sources"); !strings.Contains(asked, "What the owner said while the meeting went on:\n- W1: It has to work on a phone.\n") ||
-		!strings.Contains(asked, "D6. scope: Build the health endpoint, and show it on a phone.\n    Sources: W1, B1\n") || strings.Contains(asked, "D4. cache") {
-		t.Errorf("the reader after the owner's word is shown:\n%s", asked)
+	// The assumption the owner answered is the owner's word now: what rests
+	// on it alone rests on something said.
+	if got := by["D5"]; got.State != GroundedOK || got.Sources[0].Open || got.Sources[0].Says != "Nobody does." {
+		t.Errorf("a decision that rests on an assumption the owner answered: %+v", got)
+	}
+	// The reader is shown what the owner said and answered, and is asked
+	// about the decisions the review made with the others.
+	asked := model.promptOf("moderator", "sources")
+	for _, want := range []string{
+		"What the owner said while the meeting went on:\n- W1: It has to work on a phone.\n",
+		"D6. scope: Build the health endpoint, and show it on a phone.\n    Sources: W1, B1\n",
+		"What the meeting assumed where only the owner of the project could say:\nA1. Nobody does. The owner answered since: Somebody does: on a phone.\n",
+		"- decisions: D5, D6, D7\n- tickets: t1\n",
+	} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("the reader after the owner's word is not shown %q:\n%s", want, asked)
+		}
+	}
+	if strings.Contains(asked, "D4. cache") || strings.Contains(asked, "(assumed until the owner says otherwise)") {
+		t.Errorf("the reader is shown what no longer holds:\n%s", asked)
+	}
+	// The minutes, written from what the meeting holds, say the same.
+	minutes := readFile(t, root, plan.Dir()+"/minutes.md")
+	for _, want := range []string{"| D5 page | A1 |  |\n", "| D6 scope | W1, B1 |  |\n", "| D7 phone | W1 |  |\n", "| D3 stack | D1, B2 | **names what it cannot rest on: D1 was replaced by D6** |\n"} {
+		if !strings.Contains(minutes, want) {
+			t.Errorf("the minutes after the owner's word lack %q", want)
+		}
+	}
+	if strings.Contains(minutes, "| D1 scope |") || strings.Contains(minutes, "| D4 cache |") {
+		t.Error("the minutes ground a decision that no longer stands")
+	}
+}
+
+// Whether a document that is named is there is looked for on disk: a file
+// is, a folder of that name and a file that is not there are not.
+func TestGroundingOf_DocumentsOnDisk(t *testing.T) {
+	root := t.TempDir()
+	putFile(t, root, PlansDir+"/p1/brief.md", "A health endpoint.\n")
+	putFile(t, root, "docs/tech/architecture.md", "# Architecture\n")
+	putFile(t, root, "docs/folder.md/inside.md", "# Inside\n")
+	putFile(t, root, ".ai/state/council/p1/"+RecordFile, `{"id": "p1", "brief": "A health endpoint.", "status": "finished", "answers": [], "words": [], "topics": [], "revisions": [],
+ "decisions": [{"id": "D1", "title": "a file", "decision": "x", "rationale": "", "dissent": "", "sources": ["docs/tech/architecture.md"]},
+               {"id": "D2", "title": "a folder", "decision": "x", "rationale": "", "dissent": "", "sources": ["docs/folder.md"]},
+               {"id": "D3", "title": "nothing", "decision": "x", "rationale": "", "dissent": "", "sources": ["docs/tech/none.md"]}],
+ "assumptions": [], "documents": [], "findings": [], "data_open": [], "pages": [], "milestones": [],
+ "tickets": [{"key": "t1", "title": "[feat] the record's", "repo": "root", "summary": "", "scope": [], "acceptance": [], "testing": [], "depends_on": [], "paths": [], "risk": "low", "sources": ["D1"]}],
+ "list_objections": [], "later": [], "source_check": {"read": true}, "calls": 1, "updated": "2026-12-06T00:00:00Z"}`)
+	by := groundedBy(mustGrounding(t, root, "p1"))
+	if got := by["D1"]; got.State != GroundedOK || got.Unread != UnreadDocument || !got.Sources[0].There {
+		t.Errorf("a document that is a file: %+v", got)
+	}
+	if got := by["D2"]; got.State != GroundedMissing || got.Sources[0].There || got.Sources[0].Kind != SourceDocument {
+		t.Errorf("a folder named as a document: %+v", got)
+	}
+	if got := by["D3"]; got.State != GroundedMissing || got.Why() != "names what it cannot rest on: docs/tech/none.md is not there" {
+		t.Errorf("a document that is not there: %+v", got)
+	}
+	// With no work list on disk, the tickets are the ones the meeting laid out.
+	if got := by["t1"]; got.Title != "[feat] the record's" || got.State != GroundedOK {
+		t.Errorf("the tickets of a plan with no work list on disk: %+v", by)
 	}
 }
 

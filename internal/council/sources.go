@@ -355,14 +355,16 @@ func (g grounds) of(item, title string, sources []string) Grounded {
 		if !source.stands() {
 			grounded.State = GroundedMissing
 		}
-		if source.Kind == SourceAssumption && source.Open {
+		// Only an assumption is open: one the owner has not answered.
+		if source.Open {
 			assumed++
 		}
 	}
 	switch {
 	case len(grounded.Sources) == 0:
 		grounded.State = GroundedNone
-	case grounded.State == GroundedOK && assumed == len(grounded.Sources):
+	case assumed == len(grounded.Sources):
+		// An open assumption is there and stands: nothing else is wrong.
 		grounded.State = GroundedAssumed
 	}
 	return grounded
@@ -728,7 +730,7 @@ func (p *planner) readSources(ctx context.Context, plan *Plan) error {
 	// answer that is replayed says nothing of the ticket as it is now.
 	step := sourcesStep(plan)
 	if p.session.isRemembered(step) {
-		if record, err := ReadRecord(p.root, plan.ID); err == nil && record.Sources != nil && record.Sources.Read {
+		if record, err := ReadRecord(p.root, plan.ID); err == nil && record.Sources != nil {
 			plan.Sources = record.Sources
 			p.session.say("  %s: kept from the earlier run", step)
 			return nil
