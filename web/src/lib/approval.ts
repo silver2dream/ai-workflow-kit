@@ -48,10 +48,7 @@ export function waitingWhy(reasons: RiskReason[] | undefined, note = ""): string
     moderated = reasons.some((r) => isModeration(r.rule));
     risky = reasons.some((r) => !isModeration(r.rule));
   } else {
-    const parts = note
-      .replace(/^high risk: /, "")
-      .split("; ")
-      .filter((p) => p.trim() !== "");
+    const parts = note.replace(/^high risk: /, "").split("; ");
     moderated = parts.some((p) => p.startsWith("the moderator pointed at"));
     risky = parts.some((p) => !p.startsWith("the moderator pointed at"));
   }
@@ -82,9 +79,9 @@ export function moderationKind(kind: string): string {
   return MODERATION_KINDS[kind] ?? kind;
 }
 
-/** moderatedWhere says where a place is: its file, and its line when that is known. */
-export function moderatedWhere(m: Moderated): string {
-  return m.line ? `${m.file} 第 ${m.line} 行` : m.file;
+/** moderatedLine says the line of its file a place is on; nothing when that is not known. */
+export function moderatedLine(m: Moderated): string {
+  return m.line ? `第 ${m.line} 行` : "";
 }
 
 /** moderatedQuote is the words to show of a place: the file's own, and none of a place the moderator could not point at. */

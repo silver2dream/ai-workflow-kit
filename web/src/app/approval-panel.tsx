@@ -19,8 +19,8 @@ import {
   MAX_NOTE,
   moderatedFiles,
   moderatedNote,
+  moderatedLine,
   moderatedQuote,
-  moderatedWhere,
   moderationKind,
   ownerVerdicts,
   refusedWords,
@@ -253,7 +253,10 @@ function Details({ view }: { view: ApprovalView }) {
               return (
                 <li key={`${m.file}-${m.line ?? 0}-${m.kind}-${i}`} data-moderated={m.kind} className="rounded-lg px-3 py-2 ring-1 ring-inset ring-border">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <span className="min-w-0 break-all font-mono text-[13px]">{moderatedWhere(m)}</span>
+                    <span className="min-w-0 break-all text-[13px]">
+                      <span className="font-mono">{m.file}</span>
+                      {moderatedLine(m) && ` ${moderatedLine(m)}`}
+                    </span>
                     <Tag tone="signal" className="text-[12px]">
                       {moderationKind(m.kind)}
                     </Tag>

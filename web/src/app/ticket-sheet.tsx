@@ -7,6 +7,7 @@ import { useOnboarding } from "@/onboarding/state";
 import { ApprovalPanel } from "@/app/approval-panel";
 import { LaneControls } from "@/app/lane-controls";
 import { LaneUsage } from "@/app/usage";
+import { waitingWhy } from "@/lib/approval";
 import { awaitingApproval, laneMeta, laneOf, letGo, notTakenUp, startable } from "@/lib/engine";
 import { titleOf } from "@/lib/tickets";
 import { describe, eventKey, STAGES, when } from "@/lib/words";
@@ -85,7 +86,10 @@ function TicketDetail({ number, onOpen }: { number: number; onOpen: (n: number) 
         <SheetDescription asChild>
           <div className="flex flex-wrap items-center gap-2">
             <Tag tone={meta.tone}>{ticket || lane ? meta.label : "已合併或已關閉"}</Tag>
-            <span className="text-[13.5px] text-muted-foreground">{ticket || lane ? meta.means : "它可能已經合併，或在 GitHub 上被關掉了。"}</span>
+            {/* A change that waits says why by its own reason: its risk, or what the moderator pointed at. */}
+            <span className="text-[13.5px] text-muted-foreground">
+              {waiting ? waitingWhy(undefined, waiting.note) : ticket || lane ? meta.means : "它可能已經合併，或在 GitHub 上被關掉了。"}
+            </span>
           </div>
         </SheetDescription>
       </SheetHeader>

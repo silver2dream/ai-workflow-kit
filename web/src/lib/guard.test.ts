@@ -89,6 +89,7 @@ group("ruleWords and sourceWords", () => {
     const read = (data: Record<string, unknown>, issue_id?: number) => describe(event({ type: "guardrail_examined", issue_id, data })).text;
     expect(read({ reader: "moderation/1:claude-code:haiku", source: "data/text/items.csv", found: 3, segments: 1 }, 7)).toBe("工單 #7 內容審核讀了 data/text/items.csv 新增的內容：標出 3 處");
     expect(read({ reader: "moderation/1:codex", found: 0 })).toBe("內容審核讀了新增的內容：沒有標出東西");
+    expect(read({ reader: "moderation/1:codex", source: "web/locales/zh-TW.json", found: 1 })).toBe("內容審核讀了 web/locales/zh-TW.json 新增的內容：標出 1 處");
     expect(read({ reader: "personal-data/1:claude-code:haiku", source: "gh pr comment", found: 1 }, 7)).toBe("工單 #7 用模型讀了要送到 GitHub 的 PR 留言有沒有個資：指出 1 處");
     expect(read({ reader: "personal-data/1:claude-code:haiku" })).toBe("用模型讀了要送到 GitHub 的內容有沒有個資：沒有");
     expect(describe(event({ type: "guardrail_verdict", level: "warn", issue_id: 7, data: { result: "flag", rule: "moderation/1#violence", source: "data/text/items.csv:5" } })).text).toBe(

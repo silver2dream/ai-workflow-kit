@@ -11,8 +11,8 @@ import {
   headMoved,
   moderatedFiles,
   moderatedNote,
+  moderatedLine,
   moderatedQuote,
-  moderatedWhere,
   moderationKind,
   ownerVerdicts,
   refusedWords,
@@ -57,9 +57,9 @@ describe("what the moderator pointed at", () => {
   const place = { file: "data/text/items.csv", line: 5, quote: "A bloodbath in every swing", kind: "violence", reason: "為了血腥而血腥的描寫" };
 
   it("says where a place is, what kind it is, its words and why", () => {
-    expect(moderatedWhere(place)).toBe("data/text/items.csv 第 5 行");
-    expect(moderatedWhere({ file: "data/text/items.csv", kind: "hate" })).toBe("data/text/items.csv");
-    expect(moderatedWhere({ file: "a.csv", line: 0, kind: "hate" })).toBe("a.csv");
+    expect(moderatedLine(place)).toBe("第 5 行");
+    expect(moderatedLine({ file: "data/text/items.csv", kind: "hate" })).toBe("");
+    expect(moderatedLine({ file: "a.csv", line: 0, kind: "hate" })).toBe("");
     expect(moderationKind("violence")).toBe("血腥或殘忍");
     expect(moderationKind("self-harm")).toBe("鼓勵自我傷害");
     expect(moderationKind("policy")).toBe("你的政策不准的");

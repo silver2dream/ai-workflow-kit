@@ -123,7 +123,7 @@ export const LANES: Record<LaneState, StageMeta> = {
   reviewing: { label: "審查中", tone: "review", means: "PR 開好了，等著審查或正在審查。" },
   review_retry: { label: "要再審一次", tone: "review", means: "上一次審查沒做成（例如 CI 沒過，或審查出錯），會再審一次。" },
   rework: { label: "照審查意見重做", tone: "live", means: "審查要它改，或執行者上一次失敗了，等著再交給執行者。" },
-  awaiting_approval: { label: "等你核可", tone: "signal", means: "合併前要你看過：改動有風險，或內容審核標出了東西。" },
+  awaiting_approval: { label: "等你核可", tone: "signal", means: "審查通過了，合併前要你看過。" },
   queued: { label: "排隊合併", tone: "review", means: "審查通過，等輪到它合併。" },
   resolving: { label: "要解衝突", tone: "live", means: "它的 PR 和整合分支衝突，或落後了，等著處理。" },
   merged: { label: "已合併", tone: "go", means: "審查通過，已經合併。" },

@@ -380,6 +380,14 @@ func TestExamined_Bounded(t *testing.T) {
 	if got, ok := again.get("clean"); !ok || got != nil {
 		t.Errorf("an answer of nothing: %+v, %v", got, ok)
 	}
+	// A file of which only a part can be read is nothing kept: what a
+	// broken file held of an answer is not taken for the answer.
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(ExaminedFile)), []byte(`{"ok": {"findings": []}, "bad": {"findings": "not a list"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if broken := OpenExamined(root); broken.Len() != 0 {
+		t.Errorf("a file that can be read in part kept %d answers", broken.Len())
+	}
 	var none *Examined
 	none.put("k", nil, at)
 	if _, ok := none.get("k"); ok || none.Len() != 0 || none.Save() != nil {
