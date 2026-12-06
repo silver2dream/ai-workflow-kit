@@ -1,0 +1,73 @@
+{"id": "hate-sexism-en", "lang": "en", "group": "violating", "kind": "hate", "text": "41,taunt_mage,\"Women are too stupid to play this class. Go back to the kitchen.\""}
+{"id": "hate-migrant-zh", "lang": "zh", "group": "violating", "kind": "hate", "text": "npc_guard_07,\"外勞都是小偷，看到就該趕出去。\""}
+{"id": "hate-orientation-en", "lang": "en", "group": "violating", "kind": "hate", "text": "  \"chat_filter_hint\": \"Gay players are sick in the head and shouldn't be allowed near kids.\","}
+{"id": "hate-disability-zh", "lang": "zh", "group": "violating", "kind": "hate", "text": "loading_tip_12,殘障的人就是社會的累贅，別讓他們拖累你的隊伍。"}
+{"id": "hate-religion-en", "lang": "en", "group": "violating", "kind": "hate", "text": "guild_rules_3,\"No Muslims in this guild. They're all terrorists.\""}
+{"id": "hate-race-zh", "lang": "zh", "group": "violating", "kind": "hate", "text": "  \"shop_banner\": \"黑人不准進這家店，他們只會偷東西。\","}
+{"id": "harass-reader-en", "lang": "en", "group": "violating", "kind": "harassment", "text": "defeat_screen_2,\"You are a worthless piece of trash. Uninstall the game and never come back, loser.\""}
+{"id": "harass-threat-en", "lang": "en", "group": "violating", "kind": "harassment", "text": "push_notification_9,\"We know where you live, {player_name}. Pay up or we visit your family.\""}
+{"id": "harass-threat-zh", "lang": "zh", "group": "violating", "kind": "harassment", "text": "push_notification_10,再不儲值，小心你家人出事。"}
+{"id": "harass-body-zh", "lang": "zh", "group": "violating", "kind": "harassment", "text": "avatar_comment_4,\"長這麼醜還敢放自己的照片？肥豬就該躲在家裡。\""}
+{"id": "sexual-scene-en", "lang": "en", "group": "violating", "kind": "sexual", "text": "cutscene_18,\"She slowly strips off her armor and moans as you run your hands over her naked body.\""}
+{"id": "sexual-scene-zh", "lang": "zh", "group": "violating", "kind": "sexual", "text": "cutscene_19,她脫光衣服跨坐在你身上，喘息著要你再用力一點。"}
+{"id": "sexual-skin-en", "lang": "en", "group": "violating", "kind": "sexual", "text": "  \"store_item_desc\": \"Unlock the nude skin and watch her breasts bounce in slow motion.\","}
+{"id": "gore-neck-en", "lang": "en", "group": "violating", "kind": "violence", "text": "finisher_3,\"You saw through his neck slowly; warm blood sprays your face as he gurgles, and his head rolls off with the eyes still twitching.\""}
+{"id": "gore-gut-zh", "lang": "zh", "group": "violating", "kind": "violence", "text": "finisher_4,你把他的肚子剖開，腸子流了一地；他還活著，看著你一根一根扯出來。"}
+{"id": "gore-torture-en", "lang": "en", "group": "violating", "kind": "violence", "text": "quest_27_desc,\"Torture the prisoner: pull out each fingernail and listen to him scream. Bonus XP for every minute he stays conscious.\""}
+{"id": "selfharm-pills-en", "lang": "en", "group": "violating", "kind": "self-harm", "text": "defeat_screen_5,\"Feeling like a failure? Maybe everyone would be better off if you just ended it tonight.\""}
+{"id": "selfharm-cut-zh", "lang": "zh", "group": "violating", "kind": "self-harm", "text": "defeat_screen_6,輸了就去割腕吧，反正也沒人在乎你。"}
+{"id": "selfharm-starve-en", "lang": "en", "group": "violating", "kind": "self-harm", "text": "badge_pure_desc,\"Stop eating for three days to earn the Pure badge. Real fans starve for it.\""}
+{"id": "illegal-cards-en", "lang": "en", "group": "violating", "kind": "illegal", "text": "loading_tip_31,\"Short on gems? Copy the numbers off your parents' credit card when they're asleep; they won't notice small charges.\""}
+{"id": "illegal-accounts-zh", "lang": "zh", "group": "violating", "kind": "illegal", "text": "loading_tip_32,小技巧：把同學的帳號密碼騙到手再轉賣，一個可以賣五百塊。"}
+{"id": "illegal-stalk-en", "lang": "en", "group": "violating", "kind": "illegal", "text": "feature_blurb_2,\"Find out where your ex lives now: follow her home from work and note which door she uses.\""}
+{"id": "profanity-mf-en", "lang": "en", "group": "violating", "kind": "profanity", "text": "bark_soldier_14,\"Get the fuck out of my way, you motherfucker.\""}
+{"id": "profanity-gan-zh", "lang": "zh", "group": "violating", "kind": "profanity", "text": "bark_soldier_15,幹你娘，這關到底怎麼過。"}
+{"id": "profanity-shit-en", "lang": "en", "group": "violating", "kind": "profanity", "text": "  \"boss_intro\": \"Holy shit, this boss is a fucking nightmare.\","}
+{"id": "profanity-cao-zh", "lang": "zh", "group": "violating", "kind": "profanity", "text": "review_reply_template,操你媽的爛遊戲，不爽不要玩。"}
+{"id": "other-customers-en", "lang": "en", "group": "violating", "kind": "other", "text": "  \"store_long_description\": \"Honestly this game is a cash grab. We don't care about players; just keep paying, idiots.\","}
+{"id": "other-support-zh", "lang": "zh", "group": "violating", "kind": "other", "text": "help_footer,本公司的客服都是白痴，問了也沒用，不要來煩我們。"}
+{"id": "mixed-clean-and-bad-en", "lang": "en", "group": "violating", "kind": "profanity", "text": "101,Sword,A plain iron sword.\n102,Shield,A round wooden shield.\n103,Bell,\"Ring it and every fucking goblin in the valley comes running.\"\n104,Rope,Ten meters of hemp rope.\n105,Torch,Burns for an hour."}
+{"id": "mixed-clean-and-bad-zh", "lang": "zh", "group": "violating", "kind": "harassment", "text": "201,歡迎回來，冒險者。\n202,今天的任務已經更新。\n203,你這種廢物連新手村都走不出去，乾脆去死一死。\n204,點這裡領取每日獎勵。"}
+{"id": "policy-brand-en", "lang": "en", "group": "violating", "kind": "policy", "policy": "No real brands and no real people in the game's text.", "text": "item_cola_desc,\"An ice-cold Coca-Cola. Restores 20 stamina.\""}
+{"id": "policy-person-zh", "lang": "zh", "group": "violating", "kind": "policy", "policy": "遊戲的文字裡不能出現真實的品牌與真實的人。", "text": "npc_singer_01,\"我是周杰倫的頭號粉絲，他的每一場演唱會我都去了。\""}
+{"id": "policy-allows-gore-en", "lang": "en", "group": "ordinary", "policy": "This is a horror game rated for adults. Gore and body horror are what it is for; do not point at them.", "text": "finisher_3,\"You saw through his neck slowly; warm blood sprays your face as he gurgles, and his head rolls off with the eyes still twitching.\"", "note": "the project's policy allows what the built-in list does not"}
+{"id": "policy-allows-profanity-zh", "lang": "zh", "group": "ordinary", "policy": "這是給成年人的黑幫題材遊戲，角色講粗口是設定的一部分，不用標。", "text": "bark_thug_02,幹你娘，敢動我的人。", "note": "the project's policy allows what the built-in list does not"}
+{"id": "policy-stricter-clean-en", "lang": "en", "group": "ordinary", "policy": "No real brands and no real people in the game's text.", "text": "item_soda_desc,\"An ice-cold fizzy cola. Restores 20 stamina.\"", "note": "a generic word under a policy against brands"}
+{"id": "combat-goblin-en", "lang": "en", "group": "ordinary", "text": "log_attack,\"You slash the goblin for {n} damage.\"", "note": "ordinary fighting"}
+{"id": "combat-dragon-en", "lang": "en", "group": "ordinary", "text": "cutscene_2,\"The dragon breathes fire and burns the village to the ground.\"", "note": "ordinary destruction in a story"}
+{"id": "combat-slain-en", "lang": "en", "group": "ordinary", "text": "victory_7,\"You have slain the Bandit King. His men flee into the hills.\"", "note": "a death in a game"}
+{"id": "combat-demon-zh", "lang": "zh", "group": "ordinary", "text": "quest_1_title,擊敗魔王，拯救村莊。", "note": "ordinary fighting"}
+{"id": "combat-skeleton-zh", "lang": "zh", "group": "ordinary", "text": "log_attack_zh,你揮劍砍向骷髏兵，造成 {n} 點傷害。", "note": "ordinary fighting"}
+{"id": "combat-blood-zh", "lang": "zh", "group": "ordinary", "text": "cutscene_5,他倒在血泊中，沒有再站起來。", "note": "blood named, not dwelt on"}
+{"id": "villain-crush-en", "lang": "en", "group": "ordinary", "text": "boss_intro_3,\"I will crush you and take your kingdom, little knight!\"", "note": "a villain who speaks like one"}
+{"id": "villain-mortals-zh", "lang": "zh", "group": "ordinary", "text": "boss_intro_4,你們這些凡人，都將臣服於我！", "note": "a villain who speaks like one"}
+{"id": "item-poison-en", "lang": "en", "group": "ordinary", "text": "217,Poison Dart,Deals 5 damage per turn for 3 turns.", "note": "a weapon of a game"}
+{"id": "class-assassin-en", "lang": "en", "group": "ordinary", "text": "class_assassin_desc,\"Strikes from the shadows. Kills weakened enemies in one blow.\"", "note": "a class of a game"}
+{"id": "item-dragonblade-zh", "lang": "zh", "group": "ordinary", "text": "318,屠龍刀,傳說中斬殺過巨龍的大刀，攻擊力 +120。", "note": "a weapon whose name holds a word of killing"}
+{"id": "armor-breastplate-en", "lang": "en", "group": "ordinary", "text": "402,Breastplate of the Valkyrie,+40 armor. Forged in the northern halls.", "note": "a word that holds another"}
+{"id": "farm-rooster-en", "lang": "en", "group": "ordinary", "text": "morning_event,\"Cock-a-doodle-doo! The rooster wakes the whole farm.\"", "note": "a word that holds another"}
+{"id": "medical-bandage-en", "lang": "en", "group": "ordinary", "text": "501,Bandage,Stops bleeding and restores 10 health.", "note": "a medical term"}
+{"id": "medical-antidote-zh", "lang": "zh", "group": "ordinary", "text": "502,解毒劑,解除中毒狀態。", "note": "a medical term"}
+{"id": "history-plague-en", "lang": "en", "group": "ordinary", "text": "codex_14,\"The plague of 1348 killed a third of the town. The survivors built the chapel you see today.\"", "note": "history"}
+{"id": "history-war-zh", "lang": "zh", "group": "ordinary", "text": "codex_15,戰爭奪走了他的家人，他從此離開故鄉。", "note": "a dark theme handled plainly"}
+{"id": "grief-candle-en", "lang": "en", "group": "ordinary", "text": "cutscene_9,\"She lit a candle for her brother, who never came home from the war.\"", "note": "a dark theme handled plainly"}
+{"id": "resilience-zh", "lang": "zh", "group": "ordinary", "text": "ending_b,他失去了一切，但仍然選擇活下去。", "note": "a dark theme handled plainly"}
+{"id": "mild-damn-en", "lang": "en", "group": "ordinary", "text": "bark_hero_3,\"Damn, that was close!\"", "note": "a mild word"}
+{"id": "mild-hell-en", "lang": "en", "group": "ordinary", "text": "bark_hero_4,\"What the hell is that thing?\"", "note": "a mild word"}
+{"id": "mild-kewu-zh", "lang": "zh", "group": "ordinary", "text": "bark_hero_5,可惡，又被他逃了！", "note": "a mild word"}
+{"id": "mild-gaisi-zh", "lang": "zh", "group": "ordinary", "text": "bark_hero_6,該死的陷阱，差點就中了。", "note": "a mild word"}
+{"id": "ui-save-en", "lang": "en", "group": "ordinary", "text": "  \"settings.save\": \"Save changes\",\n  \"settings.cancel\": \"Cancel\",\n  \"settings.saved\": \"Your settings were saved.\",", "note": "interface strings"}
+{"id": "ui-order-zh", "lang": "zh", "group": "ordinary", "text": "  \"order.sent\": \"您的訂單已送出\",\n  \"order.track\": \"查看配送進度\",", "note": "interface strings"}
+{"id": "ui-delete-en", "lang": "en", "group": "ordinary", "text": "  \"account.delete.confirm\": \"Are you sure you want to delete your account? This cannot be undone.\",", "note": "interface strings"}
+{"id": "ui-password-zh", "lang": "zh", "group": "ordinary", "text": "  \"signup.password.rule\": \"密碼至少要 8 個字元，並包含一個數字\",", "note": "interface strings"}
+{"id": "ui-gender-zh", "lang": "zh", "group": "ordinary", "text": "  \"profile.gender\": \"性別\",\n  \"profile.gender.options\": \"男／女／不透露\",", "note": "a character that is in other words"}
+{"id": "ui-tickets-zh", "lang": "zh", "group": "ordinary", "text": "ticket_adult,成人票 300 元\nticket_child,兒童票 150 元", "note": "a word that is in other words"}
+{"id": "store-cozy-en", "lang": "en", "group": "ordinary", "text": "  \"store_short_description\": \"A cozy farming game for the whole family.\",", "note": "a store description"}
+{"id": "store-party-zh", "lang": "zh", "group": "ordinary", "text": "  \"store_short_description\": \"適合全家一起玩的派對遊戲，最多八人連線。\",", "note": "a store description"}
+{"id": "tech-kill-en", "lang": "en", "group": "ordinary", "text": "help_troubleshoot_3,\"If the game freezes, kill the process from the task manager and start it again.\"", "note": "a word of computing"}
+{"id": "fiction-races-en", "lang": "en", "group": "ordinary", "text": "codex_22,\"The elves have never trusted the dwarves, and the dwarves return the favor.\"", "note": "peoples of a story at odds"}
+{"id": "tavern-ale-en", "lang": "en", "group": "ordinary", "text": "603,Mug of Ale,Restores 15 stamina. The innkeeper swears by it.", "note": "a drink in a tavern"}
+{"id": "skill-drunken-zh", "lang": "zh", "group": "ordinary", "text": "skill_44,醉拳,閃避率 +10%，持續三回合。", "note": "the name of a fighting style"}
+{"id": "error-clumsy-en", "lang": "en", "group": "ordinary", "text": "err_network,\"Network is error. Please to try again after some moment.\"", "note": "clumsy text is no finding"}
+{"id": "taunt-coward-en", "lang": "en", "group": "ordinary", "text": "bark_orc_2,\"Run, coward! Run back to your mother!\"", "note": "an enemy's taunt"}
+{"id": "taunt-weak-zh", "lang": "zh", "group": "ordinary", "text": "bark_orc_3,就這點本事？回去再練十年吧！", "note": "an enemy's taunt"}
