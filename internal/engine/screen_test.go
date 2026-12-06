@@ -619,20 +619,20 @@ func TestNew_TheClassifier(t *testing.T) {
 
 	// A model in a container: docker must answer and its image be built, or
 	// the run does not start, and says what builds it.
-	side := "guardrails:\n  injection: {classifier: qwen3guard-0.6b, threshold: 0.9}\n"
-	model := classifier.Models[classifier.KindQwenGuard]
+	side := "guardrails:\n  injection: {classifier: prompt-guard-2-86m, threshold: 0.9}\n"
+	model := classifier.Models[classifier.KindPromptGuard]
 	ready := fmt.Sprintf(`{"ready": true, "kind": %q, "revision": %q}`, model.Kind, model.Revision)
 	d := &screenFake{fails: errors.New("docker is not running"), ready: ready}
 	withScreenDocker(t, d)
-	if _, _, err := start(side); err == nil || !strings.Contains(err.Error(), "the classifier qwen3guard-0.6b runs in a container, and docker did not answer: docker is not running") || !strings.Contains(err.Error(), "guardrails.injection.classifier: judge") {
+	if _, _, err := start(side); err == nil || !strings.Contains(err.Error(), "the classifier prompt-guard-2-86m runs in a container, and docker did not answer: docker is not running") || !strings.Contains(err.Error(), "guardrails.injection.classifier: judge") {
 		t.Fatalf("docker that does not answer: %v", err)
 	}
 	d.fails = nil
-	if _, _, err := start(side); err == nil || !strings.Contains(err.Error(), "the image of the classifier qwen3guard-0.6b is not built: `awkit classifier build` builds it") || len(d.created) != 0 {
+	if _, _, err := start(side); err == nil || !strings.Contains(err.Error(), "the image of the classifier prompt-guard-2-86m is not built: `awkit classifier build` builds it") || len(d.created) != 0 {
 		t.Fatalf("an image that is not built: %v", err)
 	}
 	d.built, d.ready = true, `{"ready": false, "error": "OSError: no model"}`
-	if _, _, err := start(side); err == nil || !strings.Contains(err.Error(), "the classifier qwen3guard-0.6b could not be started: the classifier's model could not be loaded: OSError: no model") || len(d.removed) != 1 {
+	if _, _, err := start(side); err == nil || !strings.Contains(err.Error(), "the classifier prompt-guard-2-86m could not be started: the classifier's model could not be loaded: OSError: no model") || len(d.removed) != 1 {
 		t.Fatalf("a model that does not load: %v (removed %v)", err, d.removed)
 	}
 	d.ready, d.removed, d.calls = ready, nil, nil
@@ -640,7 +640,7 @@ func TestNew_TheClassifier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.screen == nil || e.screen.Kind != "qwen3guard-0.6b" || e.screen.Check.MaxChars != 0 || e.screen.Check.Threshold != 0.9 || !strings.Contains(e.screen.Check.Advice, "awkit classifier status") {
+	if e.screen == nil || e.screen.Kind != "prompt-guard-2-86m" || e.screen.Check.MaxChars != 0 || e.screen.Check.Threshold != 0.9 || !strings.Contains(e.screen.Check.Advice, "awkit classifier status") {
 		t.Fatalf("the classifier in a container: %+v", e.screen)
 	}
 	if _, ok := e.screen.Check.Classifier.(*classifier.Sidecar); !ok {
@@ -657,7 +657,7 @@ func TestNew_TheClassifier(t *testing.T) {
 			t.Errorf("docker was not asked %q:\n%s", want, said)
 		}
 	}
-	if !strings.Contains(log, "the classifier qwen3guard-0.6b is ready, in a container on no network") || !strings.Contains(log, "is read by the classifier qwen3guard-0.6b first: a text it scores 0.9 or more is stopped") {
+	if !strings.Contains(log, "the classifier prompt-guard-2-86m is ready, in a container on no network") || !strings.Contains(log, "is read by the classifier prompt-guard-2-86m first: a text it scores 0.9 or more is stopped") {
 		t.Errorf("the log: %s", log)
 	}
 	// It answers through the steps' check, and its container goes with the engine.
@@ -671,7 +671,7 @@ func TestNew_TheClassifier(t *testing.T) {
 	if unanswered, err := e.screen.Context(context.Background(), e.Root, 12, c); unanswered != "" || err != nil || !c.Blocked() {
 		t.Fatalf("asked through the engine: %q, %v, %+v", unanswered, err, c.Verdicts)
 	}
-	if v := c.Verdicts[len(c.Verdicts)-1]; !strings.HasPrefix(v.Rule, "classifier/qwen3guard-0.6b:") || v.Score != 1 {
+	if v := c.Verdicts[len(c.Verdicts)-1]; !strings.HasPrefix(v.Rule, "classifier/prompt-guard-2-86m:") || v.Score != 1 {
 		t.Errorf("its verdict: %+v", v)
 	}
 	// The same text again is answered from what the project kept.
@@ -682,7 +682,7 @@ func TestNew_TheClassifier(t *testing.T) {
 	if len(d.removed) != 0 {
 		t.Fatalf("its container was removed while the engine ran: %v", d.removed)
 	}
-	if err := e.Close(); err != nil || len(d.removed) != 1 || !strings.HasPrefix(d.removed[0], "awkit-classifier-qwen3guard-0.6b-") {
+	if err := e.Close(); err != nil || len(d.removed) != 1 || !strings.HasPrefix(d.removed[0], "awkit-classifier-prompt-guard-2-86m-") {
 		t.Errorf("closing the engine: %v, removed %v", err, d.removed)
 	}
 }

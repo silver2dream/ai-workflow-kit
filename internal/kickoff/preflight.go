@@ -591,6 +591,9 @@ func (p *PreflightChecker) CheckClassifier() CheckResult {
 	in := cfg.Guardrails.Injection
 	stops := fmt.Sprintf("a text it scores %s or more is stopped", strconv.FormatFloat(in.BlockAt(), 'f', -1, 64))
 	switch kind := in.Classifier; {
+	case !slices.Contains(config.Classifiers, kind):
+		// A run does not start on a name that is none: it is not a judge's.
+		return CheckResult{Name: name, Message: fmt.Sprintf("guardrails.injection.classifier is %q, which is no classifier (%s): a run does not start with it", kind, strings.Join(config.Classifiers, ", "))}
 	case kind == config.ClassifierOff:
 		return warn("off (guardrails.injection.classifier): what the agents read from other agents and from strangers is checked by the injection rules alone")
 	case classifier.InContainer(kind):

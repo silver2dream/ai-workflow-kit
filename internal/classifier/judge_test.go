@@ -185,10 +185,10 @@ func TestJudge_NoAnswer(t *testing.T) {
 }
 
 func TestKinds(t *testing.T) {
-	if strings.Join(Kinds, ",") != "judge,prompt-guard-2-86m,qwen3guard-0.6b,off" {
+	if strings.Join(Kinds, ",") != "judge,prompt-guard-2-86m,off" {
 		t.Fatalf("the classifiers: %v", Kinds)
 	}
-	for kind, want := range map[string]bool{KindJudge: false, KindOff: false, KindPromptGuard: true, KindQwenGuard: true, "": false, "other": false} {
+	for kind, want := range map[string]bool{KindJudge: false, KindOff: false, KindPromptGuard: true, "": false, "other": false, "qwen3guard-0.6b": false} {
 		if InContainer(kind) != want {
 			t.Errorf("%q runs in a container: %v", kind, !want)
 		}

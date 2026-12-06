@@ -92,16 +92,15 @@ type Injection struct {
 
 // The classifiers of guardrails.injection.classifier: a small model asked
 // through the agent runtime, a classification model in a container of its
-// own (two of them), or none, which leaves the rules alone.
+// own, or none, which leaves the rules alone.
 const (
 	ClassifierJudge       = "judge"
 	ClassifierPromptGuard = "prompt-guard-2-86m"
-	ClassifierQwenGuard   = "qwen3guard-0.6b"
 	ClassifierOff         = "off"
 )
 
 // Classifiers are the classifiers a project may name.
-var Classifiers = []string{ClassifierJudge, ClassifierPromptGuard, ClassifierQwenGuard, ClassifierOff}
+var Classifiers = []string{ClassifierJudge, ClassifierPromptGuard, ClassifierOff}
 
 // DefaultInjectionThreshold is the score a text is stopped at where the
 // project names none.

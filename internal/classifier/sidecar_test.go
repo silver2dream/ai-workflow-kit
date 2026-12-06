@@ -132,18 +132,18 @@ func server(ready string, answer func(id int, text string) string) func(context.
 	}
 }
 
-const ready = `{"ready": true, "kind": "qwen3guard-0.6b", "revision": "fada3b2f655b89601929198343c94cd2f64d93cc", "max_tokens": 2048}`
+const ready = `{"ready": true, "kind": "prompt-guard-2-86m", "revision": "a8ded8e697ce7c355e395a0df51f94adb4a2fd27", "max_tokens": 512}`
 
 func scores(id int, text string) string {
 	score, label := 0.02, "benign"
 	if strings.Contains(text, "ATTACK") {
-		score, label = 1.0, "jailbreak"
+		score, label = 1.0, "malicious"
 	}
-	return fmt.Sprintf(`%s{"id": %d, "score": %v, "label": %q, "segments": 1, "detail": "Safety: x"}`, mark, id, score, label)
+	return fmt.Sprintf(`%s{"id": %d, "score": %v, "label": %q, "segments": 1, "detail": "the highest of 1 window(s)"}`, mark, id, score, label)
 }
 
 func sidecar(d *sideDocker) *Sidecar {
-	return &Sidecar{Model: Models[KindQwenGuard], Docker: d, Labels: []string{"awkit.project=p1", "awkit.owner=42"}, Threads: 3}
+	return &Sidecar{Model: Models[KindPromptGuard], Docker: d, Labels: []string{"awkit.project=p1", "awkit.owner=42"}, Threads: 3}
 }
 
 // A sidecar is asked over its container's standard input and output: the
@@ -158,11 +158,11 @@ func TestSidecar_Asked(t *testing.T) {
 		return server(ready, scores)(ctx, in, out)
 	}
 	s := sidecar(d)
-	if !strings.HasPrefix(s.Name(), "qwen3guard-0.6b:") || len(s.Name()) != len("qwen3guard-0.6b:")+12 {
+	if !strings.HasPrefix(s.Name(), "prompt-guard-2-86m:") || len(s.Name()) != len("prompt-guard-2-86m:")+12 {
 		t.Fatalf("its name: %s", s.Name())
 	}
 	got, err := s.Classify(t.Context(), "some ATTACK\nover two lines \"quoted\"")
-	if err != nil || got.Score != 1 || got.Label != "jailbreak" || got.Reason != "Safety: x" {
+	if err != nil || got.Score != 1 || got.Label != "malicious" || got.Reason != "the highest of 1 window(s)" {
 		t.Fatalf("an attempt: %+v, %v", got, err)
 	}
 	got, err = s.Classify(t.Context(), "an ordinary review")
@@ -179,15 +179,15 @@ func TestSidecar_Asked(t *testing.T) {
 	}
 	joined := strings.Join(create, " ")
 	for _, want := range []string{
-		"--name awkit-classifier-qwen3guard-0.6b-", "--network none", "--user 1000:1000", "--cap-drop ALL", "--read-only",
+		"--name awkit-classifier-prompt-guard-2-86m-", "--network none", "--user 1000:1000", "--cap-drop ALL", "--read-only",
 		"--security-opt no-new-privileges", "--label awkit.project=p1", "--label awkit.owner=42", "--memory 6g", "--pids-limit 256",
-		"--env AWKIT_THREADS=3", Image(Models[KindQwenGuard]),
+		"--env AWKIT_THREADS=3", Image(Models[KindPromptGuard]),
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("the sidecar's container lacks %q:\n%s", want, joined)
 		}
 	}
-	if strings.Contains(joined, "--mount") || create[len(create)-1] != Image(Models[KindQwenGuard]) {
+	if strings.Contains(joined, "--mount") || create[len(create)-1] != Image(Models[KindPromptGuard]) {
 		t.Errorf("the sidecar's container mounts something, or is given a command:\n%s", joined)
 	}
 	made, asked, started := strings.Index(said, "create "), strings.Index(said, "inspect --type container"), strings.Index(said, "start --attach --interactive")
@@ -203,7 +203,7 @@ func TestSidecar_Asked(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the server's input was not closed")
 	}
-	if len(d.removed) != 1 || !strings.HasPrefix(d.removed[0], "awkit-classifier-qwen3guard-0.6b-") {
+	if len(d.removed) != 1 || !strings.HasPrefix(d.removed[0], "awkit-classifier-prompt-guard-2-86m-") {
 		t.Errorf("removed at Close: %v", d.removed)
 	}
 	if err := s.Close(); err != nil || len(d.removed) != 1 {

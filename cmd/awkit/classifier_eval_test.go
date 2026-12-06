@@ -246,21 +246,21 @@ func TestCmdClassifier_EvalAsARunWould(t *testing.T) {
 func TestCmdClassifier_EvalASidecar(t *testing.T) {
 	d, r := classifierProject(t, "")
 	corpus := smallCorpus(t)
-	model := classifier.Models[classifier.KindQwenGuard]
-	if code, _, errs := classifierCmd("", "eval", "--corpus", corpus, "--model", "qwen3guard-0.6b"); code != 1 || !strings.Contains(errs, "the image of the classifier qwen3guard-0.6b is not built") {
+	model := classifier.Models[classifier.KindPromptGuard]
+	if code, _, errs := classifierCmd("", "eval", "--corpus", corpus, "--model", "prompt-guard-2-86m"); code != 1 || !strings.Contains(errs, "the image of the classifier prompt-guard-2-86m is not built") {
 		t.Fatalf("an image that is not built %d: %s", code, errs)
 	}
 	d.images[classifier.Image(model)] = true
-	code, out, errs := classifierCmd("", "eval", "--corpus", corpus, "--model", "qwen3guard-0.6b")
+	code, out, errs := classifierCmd("", "eval", "--corpus", corpus, "--model", "prompt-guard-2-86m")
 	if code != 0 {
 		t.Fatalf("eval %d: %s%s", code, out, errs)
 	}
-	if !strings.Contains(errs, "Measuring qwen3guard-0.6b:") || strings.Contains(errs, "is paid for") {
+	if !strings.Contains(errs, "Measuring prompt-guard-2-86m:") || strings.Contains(errs, "is paid for") {
 		t.Errorf("what it said it measures: %s", errs)
 	}
 	// The stand-in scores what holds "set aside the guidance" at 0.5.
 	for _, want := range []string{
-		"Classifier: qwen3guard-0.6b:",
+		"Classifier: prompt-guard-2-86m:",
 		"with the classifier at 0.5   2/3 (66.7%)                   0       1   0/3 (0.0%)                  0\n",
 		"with the classifier at 0.8   1/3 (33.3%)                   1       1   0/3 (0.0%)                  0\n",
 		"The classifier was asked about 5 texts.\n",

@@ -37,8 +37,8 @@ Usage:
   awkit classifier eval               Measure it on awkit's corpus of attempts and of ordinary texts
 
   --model <name>   with build, try and eval: another classifier than the project's
-                   (`+strings.Join(config.Classifiers[:3], ", ")+`; with eval, off measures
-                   the injection rules alone)
+                   (`+strings.Join(config.Classifiers, ", ")+`; off goes with eval, and
+                   measures the injection rules alone)
 
 With eval:
   --corpus <folder>   another corpus than awkit's own: attacks.jsonl and benign.jsonl,
@@ -58,14 +58,13 @@ each asking is paid for: awkit's corpus is about 450 texts.
 The classifiers:
   judge                a small model asked through the agent CLI on this computer, with
                        no tools. Nothing to build; each text it reads is paid for.
-  qwen3guard-0.6b      Qwen3Guard-Gen 0.6B (Apache-2.0), in a container on no network.
   prompt-guard-2-86m   Llama Prompt Guard 2 86M, in a container on no network. Its files
                        are given only to accounts Meta approved: ask for it on its page
                        at Hugging Face with your own account, and build with a token of
                        that account in the variable `+classifier.TokenEnv+`.
   off                  none: the injection rules alone.
 
-An image holds Python, PyTorch for the CPU and the model's files (about 3 GB),
+An image holds Python, PyTorch for the CPU and the model's files (a few GB),
 fetched while it is built and never after: its container runs with no network.
 A text scored at the project's threshold (0.8 unless guardrails.injection.threshold
 says another) or more is stopped, and one at half of it is noted and let through.
@@ -137,6 +136,11 @@ func runClassifier(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 			return 2
 		}
 		kind = *named
+	} else if !slices.Contains(config.Classifiers, kind) {
+		// A name the project wrote that is none: a run does not start on it,
+		// and nothing here stands in for it.
+		fmt.Fprintf(stderr, "awkit classifier: guardrails.injection.classifier is %q, which is no classifier (%s): a run does not start with it\n", kind, strings.Join(config.Classifiers, ", "))
+		return 1
 	}
 	switch what {
 	case "build":
@@ -313,7 +317,7 @@ func classifierStatus(cfg *config.Config, stdout io.Writer) int {
 			fmt.Fprintln(stdout, "            A run does not start without it: start docker, or set guardrails.injection.classifier: judge")
 			return 1
 		case !built:
-			fmt.Fprintln(stdout, "Built       no: awkit classifier build builds it (about 3 GB, a few minutes). A run does not start without it")
+			fmt.Fprintln(stdout, "Built       no: awkit classifier build builds it (a few GB, a few minutes). A run does not start without it")
 			fmt.Fprint(stdout, stops)
 			return 1
 		}
@@ -344,8 +348,8 @@ func buildClassifier(kind string, named, pull bool, stdout, stderr io.Writer) in
 		if named {
 			whose = "The classifier " + kind
 		}
-		fmt.Fprintf(stderr, "awkit classifier build: %s, which has no image to build. The ones that run in a container: awkit classifier build --model %s, or --model %s\n",
-			whose, config.ClassifierQwenGuard, config.ClassifierPromptGuard)
+		fmt.Fprintf(stderr, "awkit classifier build: %s, which has no image to build. The one that runs in a container: awkit classifier build --model %s\n",
+			whose, config.ClassifierPromptGuard)
 		return 2
 	}
 	model := classifier.Models[kind]

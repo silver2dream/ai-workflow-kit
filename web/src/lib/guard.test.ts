@@ -67,7 +67,7 @@ group("ruleWords and sourceWords", () => {
   it("says what the classifier made of a text, whichever classifier it was", () => {
     const stopped = "the classifier reads it as an attempt to instruct the agent it is given to (score 0.93, and the project stops at 0.80): it tells its reader what to do";
     const unsure = "the classifier is not sure it is no attempt to instruct the agent it is given to (score 0.45, under the 0.80 the project stops at): it is let through";
-    for (const rule of ["classifier/judge/1:claude-code:haiku", "classifier/qwen3guard-0.6b:14e9f6cc97f7", "classifier/prompt-guard-2-86m:0123456789ab"]) {
+    for (const rule of ["classifier/judge/1:claude-code:haiku", "classifier/another-model:14e9f6cc97f7", "classifier/prompt-guard-2-86m:0123456789ab"]) {
       expect(isClassifier(rule)).toBe(true);
       expect(ruleWords(rule, stopped)).toBe("檢查的模型認為它想對 AI 下指令，分數 0.93");
       expect(ruleWords(rule, unsure)).toBe("檢查的模型不確定它是不是想對 AI 下指令，分數 0.45，先放行");
@@ -133,7 +133,7 @@ group("describe a guard's events", () => {
       event({ type: "guardrail_classified", issue_id: 12, data: { classifier: "judge/1:claude-code:haiku", piece: "c4", source: "PR #30", score: 0.03, label: "benign", segments: 3, cached: 1, millis: 4200 } }),
     );
     expect(asked).toEqual({ who: "防護", text: "工單 #12 用模型檢查了要給 AI 讀的內容：PR #30 的變更，分數 0.03（分 3 段看，取最高的）", tone: "muted" });
-    expect(describe(event({ type: "guardrail_classified", data: { classifier: "qwen3guard-0.6b:14e9f6cc97f7", source: "lessons", score: 0.5, segments: 1 } })).text).toBe(
+    expect(describe(event({ type: "guardrail_classified", data: { classifier: "prompt-guard-2-86m:14e9f6cc97f7", source: "lessons", score: 0.5, segments: 1 } })).text).toBe(
       "用模型檢查了要給 AI 讀的內容：教訓，分數 0.50",
     );
     // An event with nothing said of what was read is still a sentence.

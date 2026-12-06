@@ -45,11 +45,11 @@ func TestDockerfile(t *testing.T) {
 			t.Errorf("the image of %s: %s", kind, image)
 		}
 	}
-	if !Models[KindPromptGuard].Gated || Models[KindQwenGuard].Gated {
-		t.Error("which model is given only to approved accounts")
+	if len(Models) != 1 || !Models[KindPromptGuard].Gated {
+		t.Errorf("the models, and which is given only to approved accounts: %v", Models)
 	}
 	// Another revision, another file or another server is another image.
-	m := Models[KindQwenGuard]
+	m := Models[KindPromptGuard]
 	other := m
 	other.Revision = strings.Repeat("0", 40)
 	if Image(other) == Image(m) {
@@ -72,7 +72,7 @@ func TestDockerfile(t *testing.T) {
 	}
 	// The server the image runs is the one of this package, and speaks the
 	// protocol the client reads.
-	for _, want := range []string{`MARK = "awkit-classify "`, `"prompt-guard-2-86m": load_prompt_guard`, `"qwen3guard-0.6b": load_qwen_guard`, "Jailbreak"} {
+	for _, want := range []string{`MARK = "awkit-classify "`, `"prompt-guard-2-86m": load_prompt_guard`} {
 		if !strings.Contains(string(serverScript), want) {
 			t.Errorf("the server lacks %q", want)
 		}
@@ -87,7 +87,9 @@ func TestDockerfile(t *testing.T) {
 // the variable and never its value.
 func TestBuild(t *testing.T) {
 	ctx := t.Context()
-	qwen, pg := Models[KindQwenGuard], Models[KindPromptGuard]
+	pg := Models[KindPromptGuard]
+	// A model anyone may fetch: none is built now, and the build still knows one.
+	open := Model{Kind: "open-model", Repo: "example/open-model", Revision: strings.Repeat("a", 40), License: "MIT", Files: []string{"config.json", "model.safetensors"}}
 	noToken := func(string) string { return "" }
 	token := func(name string) string {
 		if name == TokenEnv {
@@ -98,15 +100,15 @@ func TestBuild(t *testing.T) {
 
 	d := newSideDocker()
 	var out strings.Builder
-	built, err := Build(ctx, d, qwen, BuildOptions{Out: &out, Getenv: noToken})
+	built, err := Build(ctx, d, open, BuildOptions{Out: &out, Getenv: noToken})
 	if err != nil || !built || len(d.built) != 1 {
 		t.Fatalf("a build: %v, %v", built, err)
 	}
-	if d.built[0]["Dockerfile"] != Dockerfile(qwen) || d.built[0]["server.py"] != string(serverScript) || len(d.built[0]) != 2 {
+	if d.built[0]["Dockerfile"] != Dockerfile(open) || d.built[0]["server.py"] != string(serverScript) || len(d.built[0]) != 2 {
 		t.Errorf("what the build was given: %v", slices.Collect(keys(d.built[0])))
 	}
 	said := d.said()
-	for _, want := range []string{"build --tag " + Image(qwen), "--label org.awkit.image=classifier", "--label org.awkit.classifier=qwen3guard-0.6b"} {
+	for _, want := range []string{"build --tag " + Image(open), "--label org.awkit.image=classifier", "--label org.awkit.classifier=open-model"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("docker was not asked %q:\n%s", want, said)
 		}
@@ -114,21 +116,21 @@ func TestBuild(t *testing.T) {
 	if strings.Contains(said, "--secret") || strings.Contains(said, "--pull") || !strings.Contains(out.String(), "#1 building") {
 		t.Errorf("a build with no token and no pull: %s; said %q", said, out.String())
 	}
-	if there, err := Built(ctx, d, qwen); err != nil || !there {
+	if there, err := Built(ctx, d, open); err != nil || !there {
 		t.Errorf("built: %v, %v", there, err)
 	}
 	if there, _ := Built(ctx, d, pg); there {
 		t.Error("another model's image is there")
 	}
 	// It is there: nothing is built, unless asked.
-	if built, err := Build(ctx, d, qwen, BuildOptions{Getenv: noToken}); err != nil || built || len(d.built) != 1 {
+	if built, err := Build(ctx, d, open, BuildOptions{Getenv: noToken}); err != nil || built || len(d.built) != 1 {
 		t.Errorf("an image that is there: %v, %v", built, err)
 	}
-	if built, err := Build(ctx, d, qwen, BuildOptions{Force: true, Getenv: noToken}); err != nil || !built || len(d.built) != 2 {
+	if built, err := Build(ctx, d, open, BuildOptions{Force: true, Getenv: noToken}); err != nil || !built || len(d.built) != 2 {
 		t.Errorf("built again when asked: %v, %v", built, err)
 	}
 	d.calls = nil
-	if built, err := Build(ctx, d, qwen, BuildOptions{Pull: true, Getenv: noToken}); err != nil || !built || !strings.Contains(d.said(), "--pull") {
+	if built, err := Build(ctx, d, open, BuildOptions{Pull: true, Getenv: noToken}); err != nil || !built || !strings.Contains(d.said(), "--pull") {
 		t.Errorf("a build that pulls: %v, %v", built, err)
 	}
 
@@ -154,13 +156,13 @@ func TestBuild(t *testing.T) {
 	// download that is asked for by an account is not held to a stranger's
 	// limits.
 	d = newSideDocker()
-	if _, err := Build(ctx, d, qwen, BuildOptions{Getenv: token}); err != nil || !strings.Contains(d.said(), "--secret id=hf_token,env=HF_TOKEN") {
+	if _, err := Build(ctx, d, open, BuildOptions{Getenv: token}); err != nil || !strings.Contains(d.said(), "--secret id=hf_token,env=HF_TOKEN") {
 		t.Errorf("an open model with a token: %v", err)
 	}
 
 	d = newSideDocker()
 	d.failBuild = errors.New("exit status 1")
-	if built, err := Build(ctx, d, qwen, BuildOptions{Getenv: noToken}); err == nil || built || !strings.Contains(err.Error(), "the image of the classifier qwen3guard-0.6b could not be built") {
+	if built, err := Build(ctx, d, open, BuildOptions{Getenv: noToken}); err == nil || built || !strings.Contains(err.Error(), "the image of the classifier open-model could not be built") {
 		t.Errorf("a build that failed: %v, %v", built, err)
 	}
 }

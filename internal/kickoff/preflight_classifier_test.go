@@ -76,13 +76,25 @@ func TestCheckClassifier(t *testing.T) {
 		t.Errorf("docker was asked for a judge: %v", d.asked)
 	}
 
+	// A name that is none (one that was a classifier once, or a slip of the
+	// hand) is an error, as it is for a run: it is not taken for a judge.
+	for _, none := range []string{"qwen3guard-0.6b", "jugde"} {
+		r := check("guardrails:\n  injection: {classifier: " + none + "}\n")
+		if r.Passed || r.Warning || r.Message != `guardrails.injection.classifier is "`+none+`", which is no classifier (judge, prompt-guard-2-86m, off): a run does not start with it` {
+			t.Errorf("%s: %+v", none, r)
+		}
+	}
+	if len(d.asked) != 0 {
+		t.Errorf("docker was asked about a classifier that is none: %v", d.asked)
+	}
+
 	// Off is said, and is no error: the project chose it.
 	if r := check("guardrails:\n  injection: {classifier: off}\n"); !r.Passed || !r.Warning || !strings.Contains(r.Message, "off (guardrails.injection.classifier)") || !strings.Contains(r.Message, "the injection rules alone") {
 		t.Errorf("off: %+v", r)
 	}
 
 	// A model in a container.
-	for _, kind := range []string{classifier.KindQwenGuard, classifier.KindPromptGuard} {
+	for _, kind := range []string{classifier.KindPromptGuard} {
 		image := classifier.Image(classifier.Models[kind])
 		side := "guardrails:\n  injection: {classifier: " + kind + ", threshold: 0.9}\n"
 		d.down, d.images = true, map[string]bool{}

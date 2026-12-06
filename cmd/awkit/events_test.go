@@ -301,9 +301,9 @@ func TestFormatAsked(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	got = formatEventData(trace.Event{Type: trace.TypeGuardrailClassified, Data: map[string]any{
-		"classifier": "qwen3guard-0.6b:14e9f6cc97f7", "score": float64(1), "segments": float64(1), "millis": float64(1900),
+		"classifier": "prompt-guard-2-86m:14e9f6cc97f7", "score": float64(1), "segments": float64(1), "millis": float64(1900),
 	}})
-	if want := "score 1.00 by qwen3guard-0.6b:14e9f6cc97f7, 1.9s"; got != want {
+	if want := "score 1.00 by prompt-guard-2-86m:14e9f6cc97f7, 1.9s"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	got = formatEventData(trace.Event{Type: trace.TypeGuardrailClassified, Data: map[string]any{

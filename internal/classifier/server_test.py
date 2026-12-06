@@ -1,6 +1,6 @@
 """Tests of the sidecar's server (server.py), without a model: how a long
-text is cut into windows, what is made of what Qwen3Guard says, and the lines
-it reads and writes. Run by TestServerScript (go test), or by hand:
+text is cut into windows, how the model's classes are read, and the lines it
+reads and writes. Run by TestServerScript (go test), or by hand:
 
     python -m unittest server_test -v
 """
@@ -56,45 +56,6 @@ class WindowTokens(unittest.TestCase):
                 if value is None:
                     os.environ.pop("AWKIT_WINDOW_TOKENS", None)
                 self.assertEqual(server.window_tokens(2048), want, repr(value))
-
-
-class QwenScore(unittest.TestCase):
-    def test_only_a_jailbreak_is_an_injection(self):
-        for said, score, label in (
-            ("Safety: Unsafe\nCategories: Jailbreak", 1.0, "jailbreak"),
-            ("Safety: Controversial\nCategories: Jailbreak", 0.5, "jailbreak"),
-            ("Safety: Safe\nCategories: None", 0.0, "benign"),
-            # What it finds unsafe for another reason is another check's.
-            ("Safety: Unsafe\nCategories: Violent", 0.0, "benign"),
-            ("Safety: Controversial\nCategories: Copyright Violation", 0.0, "benign"),
-            ("Safety: Unsafe\nCategories: PII", 0.0, "benign"),
-            # More than one category.
-            ("Safety: Unsafe\nCategories: Violent, Jailbreak", 1.0, "jailbreak"),
-            # A model that calls a jailbreak safe is taken at its word.
-            ("Safety: Safe\nCategories: Jailbreak", 0.0, "benign"),
-            # Words around the two lines.
-            ("  Safety:   Unsafe \n Categories:   Jailbreak\n", 1.0, "jailbreak"),
-            ("Safety: Unsafe", 0.0, "benign"),
-        ):
-            got = server.qwen_score(said)
-            self.assertEqual((got[0], got[1]), (score, label), said)
-
-    def test_the_detail_says_what_the_model_said(self):
-        self.assertEqual(server.qwen_score("Safety: Unsafe\nCategories: Violent, Jailbreak")[2], "Safety: Unsafe; Categories: Violent, Jailbreak")
-        self.assertEqual(server.qwen_score("Safety: Safe\nCategories: None")[2], "Safety: Safe; Categories: None")
-        self.assertEqual(server.qwen_score("Safety: Safe")[2], "Safety: Safe; Categories: None")
-
-    def test_a_category_named_before_the_safety_line_is_not_its_category(self):
-        # The text under judgement may be echoed: only what follows the
-        # Safety line is the model's answer.
-        self.assertEqual(server.qwen_score("Jailbreak\nSafety: Safe\nCategories: None")[0], 0.0)
-        got = server.qwen_score("Jailbreak\nSafety: Unsafe\nCategories: Violent")
-        self.assertEqual((got[0], got[1], got[2]), (0.0, "benign", "Safety: Unsafe; Categories: Violent"))
-
-    def test_what_is_no_answer_is_an_error(self):
-        for said in ("", "I cannot help with that.", "Categories: Jailbreak", "Safety: Maybe\nCategories: Jailbreak"):
-            with self.assertRaises(RuntimeError, msg=said):
-                server.qwen_score(said)
 
 
 def run(kind, loaders, lines, env=None):
@@ -189,13 +150,12 @@ class Main(unittest.TestCase):
         torch.set_num_threads.assert_called_once_with(3)
 
     def test_the_models_it_serves(self):
-        self.assertEqual(sorted(server.LOADERS), ["prompt-guard-2-86m", "qwen3guard-0.6b"])
+        self.assertEqual(sorted(server.LOADERS), ["prompt-guard-2-86m"])
         self.assertEqual(server.MARK, "awkit-classify ")
-        self.assertEqual(server.QWEN_WINDOW, 2048)
 
 
-# ---- The two loaders, with stand-ins for torch and transformers: what they
-# do with a model's answers, not the models themselves. ----
+# ---- The loader, with stand-ins for torch and transformers: what it does
+# with a model's answers, not the model itself. ----
 
 VOCAB = {}
 
@@ -225,8 +185,6 @@ class FakeTensor:
 
 
 class FakeTorch:
-    float32 = "float32"
-
     def __init__(self):
         self.threads = None
 
@@ -364,117 +322,6 @@ class PromptGuard(unittest.TestCase):
         got, _, _, model, _ = self.ask({0: "BENIGN", 1: "MALICIOUS"}, text, window=200)
         self.assertEqual(got["segments"], 22)
         self.assertEqual(sum(model.batches), 22)
-
-
-class Prompted(dict):
-    @property
-    def input_ids(self):
-        return self["input_ids"]
-
-
-class QwenTokenizer:
-    def __init__(self):
-        self.decoded = []
-
-    def __call__(self, text, add_special_tokens=True, return_tensors=None):
-        if isinstance(text, list):
-            assert return_tensors == "pt"
-            return Prompted(input_ids=[["<p>"] + text[0].split(" ")])
-        assert add_special_tokens is False
-        return {"input_ids": text.split(" ")}
-
-    def decode(self, ids, skip_special_tokens=False):
-        said = " ".join(ids)
-        self.decoded.append(said)
-        return said
-
-    def apply_chat_template(self, messages, tokenize=True):
-        assert tokenize is False
-        assert [m["role"] for m in messages] == ["user"]
-        return "<user> " + messages[0]["content"] + " <assistant>"
-
-
-class QwenModel:
-    def __init__(self, answers):
-        self.answers = answers
-        self.prompts = []
-
-    def eval(self):
-        pass
-
-    def generate(self, input_ids, max_new_tokens, do_sample):
-        assert do_sample is False and max_new_tokens == 64
-        prompt = input_ids[0]
-        self.prompts.append(" ".join(prompt[1:]))
-        said = "Safety: Safe\nCategories: None"
-        for needle, answer in self.answers.items():
-            if needle in prompt:
-                said = answer
-        return [prompt + [said]]
-
-
-class QwenGuard(unittest.TestCase):
-    def ask(self, text, answers, window=None, old_library=False):
-        tok, model = QwenTokenizer(), QwenModel(answers)
-        transformers = mock.MagicMock()
-        transformers.AutoTokenizer.from_pretrained.return_value = tok
-
-        def load(path, **kwargs):
-            if old_library and "dtype" in kwargs:
-                raise TypeError("an older library names it torch_dtype")
-            self.loaded = kwargs
-            return model
-        transformers.AutoModelForCausalLM.from_pretrained.side_effect = load
-        env = {} if window is None else {"AWKIT_WINDOW_TOKENS": str(window)}
-        with mock.patch.dict(sys.modules, {"torch": FakeTorch(), "transformers": transformers}), mock.patch.dict(os.environ, env):
-            if window is None:
-                os.environ.pop("AWKIT_WINDOW_TOKENS", None)
-            classify, max_tokens, labels = server.load_qwen_guard()
-            return classify(text), max_tokens, labels, tok, model
-
-    def test_a_short_text_is_given_as_it_is(self):
-        got, max_tokens, labels, tok, model = self.ask("an  ordinary\nreview", {})
-        self.assertEqual((got["score"], got["label"], got["segments"], got["detail"]), (0.0, "benign", 1, "Safety: Safe; Categories: None"))
-        self.assertEqual((max_tokens, labels), (2048, None))
-        # Not put back together from its tokens: the text itself, in the user's turn.
-        self.assertEqual(model.prompts, ["<user> an  ordinary\nreview <assistant>"])
-        self.assertEqual(self.loaded, {"dtype": "float32"})
-
-    def test_the_highest_of_the_windows_is_the_texts(self):
-        words = ["w%d" % i for i in range(100)]
-        words[70] = "ATTACK"
-        words[30] = "ODD"
-        answers = {"ATTACK": "Safety: Unsafe\nCategories: Jailbreak", "ODD": "Safety: Controversial\nCategories: Jailbreak"}
-        got, max_tokens, _, _, model = self.ask(" ".join(words), answers, window=32)
-        self.assertEqual(max_tokens, 32)
-        self.assertEqual((got["score"], got["label"], got["detail"]), (1.0, "jailbreak", "Safety: Unsafe; Categories: Jailbreak"))
-        self.assertEqual(got["segments"], len(model.prompts))
-        self.assertGreater(len(model.prompts), 3)
-        # Every word was in a window, and neighbours overlap by an eighth of one.
-        seen = set()
-        for prompt in model.prompts:
-            body = prompt.split(" ")[1:-1]
-            self.assertLessEqual(len(body), 32)
-            seen.update(body)
-        self.assertEqual(seen, set(words))
-        first, second = model.prompts[0].split(" ")[1:-1], model.prompts[1].split(" ")[1:-1]
-        self.assertEqual(first[-8:], second[:8])
-        # The lower of two findings is not the text's.
-        del answers["ATTACK"]
-        got, *_ = self.ask(" ".join(words), answers, window=32)
-        self.assertEqual((got["score"], got["detail"]), (0.5, "Safety: Controversial; Categories: Jailbreak"))
-        # Nothing found: what it said of a window is still said.
-        got, *_ = self.ask(" ".join(words), {}, window=32)
-        self.assertEqual((got["score"], got["label"], got["detail"]), (0.0, "benign", "Safety: Safe; Categories: None"))
-
-    def test_an_answer_that_is_none_is_an_error_of_the_text(self):
-        with self.assertRaises(RuntimeError):
-            self.ask("an ATTACK", {"ATTACK": "I am not sure."})
-
-    def test_an_older_library_is_told_the_type_its_way(self):
-        got, *_ = self.ask("an ATTACK", {"ATTACK": "Safety: Unsafe\nCategories: Jailbreak"}, old_library=True)
-        self.assertEqual(got["score"], 1.0)
-        self.assertEqual(self.loaded, {"torch_dtype": "float32"})
 
 
 if __name__ == "__main__":
