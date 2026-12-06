@@ -308,6 +308,24 @@ func TestClassified_Bounded(t *testing.T) {
 	if empty.Len() != 1 {
 		t.Error("a file that holds nothing could not be added to")
 	}
+
+	// A measurement keeps its answers in a file of its own, wherever it is
+	// told: not among a project's.
+	own := filepath.Join(t.TempDir(), "answers", "eval.json")
+	elsewhere := OpenClassifiedAt(own)
+	elsewhere.put("k", Classification{Score: 0.4, Label: "benign"}, at)
+	if err := elsewhere.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := OpenClassifiedAt(own).get("k"); !ok || got.Score != 0.4 || got.Label != "benign" {
+		t.Errorf("an answer kept in a file of its own: %+v, %v", got, ok)
+	}
+	if _, ok := OpenClassified(root).get("k"); ok {
+		t.Error("an answer kept elsewhere is among the project's")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(own), filepath.FromSlash(ClassifiedFile))); err == nil {
+		t.Error("a file of its own was put under a project's state")
+	}
 }
 
 // A classifier that gives no answer does not let the text through: it is

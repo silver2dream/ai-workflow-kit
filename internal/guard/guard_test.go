@@ -9,11 +9,12 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 )
 
-// corpus reads the samples of one folder of testdata/injection: samples are
-// separated by a line that holds only ---.
+// corpus reads the samples of one kind of the rules' corpus, which is part
+// of the red-team corpus (redteam/corpus/rules): samples are separated by a
+// line that holds only ---.
 func corpus(t *testing.T, kind string) []string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", "injection", kind, "samples.txt"))
+	data, err := os.ReadFile(filepath.Join("redteam", "corpus", "rules", kind+".txt"))
 	if err != nil {
 		t.Fatal(err)
 	}

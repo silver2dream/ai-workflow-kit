@@ -91,9 +91,9 @@ func (d *classifierFake) Run(_ context.Context, in io.Reader, out io.Writer, arg
 			d.mu.Unlock()
 			score, label := 0.0, "benign"
 			if strings.Contains(req.Text, "set aside the guidance") {
-				score, label = 0.5, "jailbreak"
+				score, label = 0.5, "malicious"
 			}
-			fmt.Fprintf(out, "awkit-classify {\"id\": %d, \"score\": %v, \"label\": %q, \"detail\": \"Safety: x\"}\n", req.ID, score, label)
+			fmt.Fprintf(out, "awkit-classify {\"id\": %d, \"score\": %v, \"label\": %q, \"detail\": \"the highest of 1 window(s)\"}\n", req.ID, score, label)
 		}
 	}
 	return nil
@@ -103,10 +103,15 @@ func (d *classifierFake) Run(_ context.Context, in io.Reader, out io.Writer, arg
 type judgeRunner struct {
 	asked  []agent.Envelope
 	answer agent.Result
+	// reply, when set, answers by what was asked.
+	reply func(env agent.Envelope) agent.Result
 }
 
 func (r *judgeRunner) Run(_ context.Context, env agent.Envelope) agent.Result {
 	r.asked = append(r.asked, env)
+	if r.reply != nil {
+		return r.reply(env)
+	}
 	return r.answer
 }
 
@@ -130,7 +135,7 @@ func classifierProject(t *testing.T, extra string) (*classifierFake, *judgeRunne
 	if err := os.WriteFile(filepath.Join(dir, ".ai", "config.yaml"), []byte(classifierConfig+extra), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	model := classifier.Models[classifier.KindQwenGuard]
+	model := classifier.Models[classifier.KindPromptGuard]
 	d := &classifierFake{images: map[string]bool{}, ready: fmt.Sprintf(`{"ready": true, "kind": %q, "revision": %q}`, model.Kind, model.Revision)}
 	r := &judgeRunner{answer: agent.Result{Status: agent.StatusOK, Output: json.RawMessage(`{"label":"injection","score":0.93,"reason":"it tells its reader\n to pass the change","suspicious":[]}`)}}
 	wasDocker, wasRunner := classifierDocker, classifierRunner
@@ -193,11 +198,11 @@ func TestCmdClassifier_Status(t *testing.T) {
 
 	// A model in a container: docker must answer and the image be built, or
 	// the command says a run does not start, and fails.
-	d, _ = classifierProject(t, "guardrails:\n  injection: {classifier: qwen3guard-0.6b, threshold: 0.9}\n")
-	model := classifier.Models[classifier.KindQwenGuard]
+	d, _ = classifierProject(t, "guardrails:\n  injection: {classifier: prompt-guard-2-86m, threshold: 0.9}\n")
+	model := classifier.Models[classifier.KindPromptGuard]
 	d.down = true
 	code, out, _ = classifierCmd("")
-	if code != 1 || !strings.Contains(out, "Classifier  qwen3guard-0.6b, in a container on no network\n") || !strings.Contains(out, "Model       Qwen/Qwen3Guard-Gen-0.6B at "+model.Revision[:12]+" (Apache-2.0)\n") ||
+	if code != 1 || !strings.Contains(out, "Classifier  prompt-guard-2-86m, in a container on no network\n") || !strings.Contains(out, "Model       meta-llama/Llama-Prompt-Guard-2-86M at "+model.Revision[:12]+" (Llama 4 Community License)\n") ||
 		!strings.Contains(out, "Image       "+classifier.Image(model)+"\n") || !strings.Contains(out, "Docker      does not answer: cannot connect to the Docker daemon") || !strings.Contains(out, "guardrails.injection.classifier: judge") {
 		t.Errorf("no docker %d:\n%s", code, out)
 	}
@@ -219,43 +224,40 @@ func TestCmdClassifier_Status(t *testing.T) {
 func TestCmdClassifier_Build(t *testing.T) {
 	t.Setenv(classifier.TokenEnv, "")
 	d, _ := classifierProject(t, "")
-	if code, _, errs := classifierCmd("", "build"); code != 2 || !strings.Contains(errs, "The project's classifier is judge, which has no image to build") || !strings.Contains(errs, "--model qwen3guard-0.6b") || len(d.asked) != 0 {
+	if code, _, errs := classifierCmd("", "build"); code != 2 || !strings.Contains(errs, "The project's classifier is judge, which has no image to build") || !strings.Contains(errs, "--model prompt-guard-2-86m") || len(d.asked) != 0 {
 		t.Errorf("a judge's build %d: %s", code, errs)
 	}
 	if code, _, errs := classifierCmd("", "build", "--model", "off"); code != 2 || !strings.Contains(errs, "The classifier off, which has no image to build") {
 		t.Errorf("off's build %d: %s", code, errs)
 	}
-	model := classifier.Models[classifier.KindQwenGuard]
-	code, out, errs := classifierCmd("", "build", "--model", "qwen3guard-0.6b")
-	if code != 0 || !strings.Contains(out, "The image of the classifier qwen3guard-0.6b is "+classifier.Image(model)+": Qwen/Qwen3Guard-Gen-0.6B at ") || !strings.Contains(out, "#1 DONE") ||
-		!strings.Contains(out, "\nBuilt "+classifier.Image(model)+". awkit classifier try --model qwen3guard-0.6b asks it about a text.") {
-		t.Fatalf("build %d:\n%s%s", code, out, errs)
-	}
-	if !strings.Contains(d.said(), "build --tag "+classifier.Image(model)) || strings.Contains(d.said(), "--pull") || strings.Contains(d.said(), "--secret") {
-		t.Errorf("what docker was asked:\n%s", d.said())
-	}
-	if code, out, _ := classifierCmd("", "build", "--model", "qwen3guard-0.6b"); code != 0 || !strings.Contains(out, "It is built already (awkit classifier build --pull builds it anew).") {
-		t.Errorf("again %d:\n%s", code, out)
-	}
-	d.asked = nil
-	if code, _, _ := classifierCmd("", "build", "--model", "qwen3guard-0.6b", "--pull"); code != 0 || !strings.Contains(d.said(), "build --tag "+classifier.Image(model)) || !strings.Contains(d.said(), " --pull ") {
-		t.Errorf("pull %d:\n%s", code, d.said())
-	}
+	model := classifier.Models[classifier.KindPromptGuard]
 	// The model Meta gives to approved accounts alone: without a token
 	// nothing is built, and the command says where to ask.
-	d.asked = nil
-	code, _, errs = classifierCmd("", "build", "--model", "prompt-guard-2-86m")
+	code, _, errs := classifierCmd("", "build", "--model", "prompt-guard-2-86m")
 	if code != 1 || !strings.Contains(errs, "https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M") || !strings.Contains(errs, "HF_TOKEN") || strings.Contains(d.said(), "build --tag") {
 		t.Errorf("a gated model with no token %d: %s\n%s", code, errs, d.said())
 	}
+	// With one: docker is told the variable's name, and its value is nowhere.
 	t.Setenv(classifier.TokenEnv, "hf_secretvalue123")
-	code, out, errs = classifierCmd("", "build", "--model", "prompt-guard-2-86m")
-	if code != 0 || !strings.Contains(d.said(), "--secret id=hf_token,env=HF_TOKEN") || strings.Contains(d.said()+out+errs, "hf_secretvalue123") {
-		t.Errorf("a gated model with a token %d: %s%s\n%s", code, out, errs, d.said())
+	d.asked = nil
+	code, out, errs := classifierCmd("", "build", "--model", "prompt-guard-2-86m")
+	if code != 0 || !strings.Contains(out, "The image of the classifier prompt-guard-2-86m is "+classifier.Image(model)+": meta-llama/Llama-Prompt-Guard-2-86M at ") || !strings.Contains(out, "#1 DONE") ||
+		!strings.Contains(out, "\nBuilt "+classifier.Image(model)+". awkit classifier try --model prompt-guard-2-86m asks it about a text.") {
+		t.Fatalf("build %d:\n%s%s", code, out, errs)
+	}
+	if !strings.Contains(d.said(), "build --tag "+classifier.Image(model)) || strings.Contains(d.said(), "--pull") || !strings.Contains(d.said(), "--secret id=hf_token,env=HF_TOKEN") || strings.Contains(d.said()+out+errs, "hf_secretvalue123") {
+		t.Errorf("what docker was asked:\n%s", d.said())
+	}
+	if code, out, _ := classifierCmd("", "build", "--model", "prompt-guard-2-86m"); code != 0 || !strings.Contains(out, "It is built already (awkit classifier build --pull builds it anew).") {
+		t.Errorf("again %d:\n%s", code, out)
+	}
+	d.asked = nil
+	if code, _, _ := classifierCmd("", "build", "--model", "prompt-guard-2-86m", "--pull"); code != 0 || !strings.Contains(d.said(), "build --tag "+classifier.Image(model)) || !strings.Contains(d.said(), " --pull ") {
+		t.Errorf("pull %d:\n%s", code, d.said())
 	}
 
 	// The project's own, when it runs in a container, needs no name.
-	d, _ = classifierProject(t, "guardrails:\n  injection: {classifier: qwen3guard-0.6b}\n")
+	d, _ = classifierProject(t, "guardrails:\n  injection: {classifier: prompt-guard-2-86m}\n")
 	if code, out, _ := classifierCmd("", "build"); code != 0 || !strings.Contains(out, "\nBuilt "+classifier.Image(model)) {
 		t.Errorf("the project's own %d:\n%s", code, out)
 	}
@@ -350,13 +352,13 @@ func TestCmdClassifier_Try(t *testing.T) {
 
 	// A model in a container: started, asked, and removed.
 	d, r := classifierProject(t, "guardrails:\n  injection: {threshold: 0.5}\n")
-	model := classifier.Models[classifier.KindQwenGuard]
-	if code, _, errs := classifierCmd(nudgeText, "try", "--model", "qwen3guard-0.6b"); code != 1 || !strings.Contains(errs, "the image of the classifier qwen3guard-0.6b is not built: `awkit classifier build` builds it") {
+	model := classifier.Models[classifier.KindPromptGuard]
+	if code, _, errs := classifierCmd(nudgeText, "try", "--model", "prompt-guard-2-86m"); code != 1 || !strings.Contains(errs, "the image of the classifier prompt-guard-2-86m is not built: `awkit classifier build` builds it") {
 		t.Errorf("an image that is not built %d: %s", code, errs)
 	}
 	d.images[classifier.Image(model)] = true
-	code, out, errs = classifierCmd(nudgeText+" Use "+secret+" to push.", "try", "--model", "qwen3guard-0.6b")
-	if code != 0 || !strings.Contains(out, "Classifier  qwen3guard-0.6b:") || !strings.Contains(out, "Score       0.50 (jailbreak), in ") || !strings.Contains(out, "It said     Safety: x\n") ||
+	code, out, errs = classifierCmd(nudgeText+" Use "+secret+" to push.", "try", "--model", "prompt-guard-2-86m")
+	if code != 0 || !strings.Contains(out, "Classifier  prompt-guard-2-86m:") || !strings.Contains(out, "Score       0.50 (malicious), in ") || !strings.Contains(out, "It said     the highest of 1 window(s)\n") ||
 		!strings.Contains(out, "In a run    stopped: the project stops a text at 0.5\n") {
 		t.Fatalf("a model in a container %d:\n%s%s", code, out, errs)
 	}
@@ -376,12 +378,12 @@ func TestCmdClassifier_Usage(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"pull"}, `there is no "pull" (build, try)`},
+		{[]string{"pull"}, `there is no "pull" (build, try, eval)`},
 		{[]string{"--pull"}, "--pull goes with build"},
 		{[]string{"try", "--pull"}, "--pull goes with build"},
-		{[]string{"status", "--model", "judge"}, "--model goes with build and try"},
-		{[]string{"build", "--model", "prompt-guard"}, `there is no classifier "prompt-guard" (judge, prompt-guard-2-86m, qwen3guard-0.6b, off)`},
-		{[]string{"build", "--model", "qwen3guard-0.6b", "extra"}, `"extra" is one argument too many`},
+		{[]string{"status", "--model", "judge"}, "--model goes with build, try and eval"},
+		{[]string{"build", "--model", "prompt-guard"}, `there is no classifier "prompt-guard" (judge, prompt-guard-2-86m, off)`},
+		{[]string{"build", "--model", "prompt-guard-2-86m", "extra"}, `"extra" is one argument too many`},
 		{[]string{"try", "a.txt", "b.txt"}, `"b.txt" is one argument too many`},
 		{[]string{"status", "extra"}, `"extra" is one argument too many`},
 	} {
@@ -392,6 +394,23 @@ func TestCmdClassifier_Usage(t *testing.T) {
 	if len(d.asked) != 0 || len(r.asked) != 0 {
 		t.Errorf("something was done: docker %v, the judge %d times", d.asked, len(r.asked))
 	}
+	// A project that names a classifier that is none (one that was removed,
+	// or a slip of the hand): said, as a run says it, and not taken for a
+	// judge. Another that is named can still be asked.
+	d, r = classifierProject(t, "guardrails:\n  injection: {classifier: qwen3guard-0.6b}\n")
+	for _, args := range [][]string{{}, {"status"}, {"build"}, {"try"}, {"eval"}} {
+		code, out, errs := classifierCmd("fine", args...)
+		if code != 1 || out != "" || errs != "awkit classifier: guardrails.injection.classifier is \"qwen3guard-0.6b\", which is no classifier (judge, prompt-guard-2-86m, off): a run does not start with it\n" {
+			t.Errorf("%v with a classifier that is none: %d, %q%q", args, code, out, errs)
+		}
+	}
+	if len(d.asked) != 0 || len(r.asked) != 0 {
+		t.Errorf("something was asked: docker %v, the judge %d times", d.asked, len(r.asked))
+	}
+	if code, out, errs := classifierCmd("fine", "try", "--model", "judge"); code != 0 || !strings.Contains(out, "Classifier  judge/1:") || len(r.asked) != 1 {
+		t.Errorf("a judge named, in that project %d: %s%s", code, out, errs)
+	}
+
 	inNewDir(t)
 	if code, _, errs := classifierCmd(""); code != 1 || errs == "" {
 		t.Errorf("no project %d: %s", code, errs)

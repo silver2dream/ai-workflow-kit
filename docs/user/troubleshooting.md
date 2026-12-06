@@ -167,7 +167,7 @@ awkit events --issue 42 --type guardrail_verdict   # 被擋下的原文與原因
 
 - **它擋下了一段**（分數到了 `guardrails.injection.threshold`，預設 0.8）：和規則擋下一樣，票標上 `needs-human-review`。上面那個指令看得到原文、分數和它的理由。那段文字沒問題的話，到來源改掉再拿掉標籤；內容沒改就拿掉標籤，會馬上再被擋一次（同一段內容的判定是記著的，不會再問一次模型）。常常誤擋，把 `threshold` 調高，或換一個判讀者。
 - **它沒有回答**（規則名字的結尾是 `#check-failed`）：不是內容有問題。那一段不會被放行，那一步算失敗，照平常的次數重試；試到上限票才交給你，留言裡有它沒回答的原因。`judge` 最常見的原因是 agent CLI 沒登入或被限流（`awkit doctor`）；容器裡的模型看 `awkit classifier`（映像建了沒、Docker 開著沒）。要先不靠它繼續做，設 `guardrails.injection.classifier: off`，只留規則。
-- **`awkit run` 說判讀者的映像還沒建，不開工**：`awkit classifier build`。第一次要下載模型（約 3 GB 的映像），之後不用再下載。
+- **`awkit run` 說判讀者的映像還沒建，不開工**：`awkit classifier build`。第一次要下載模型（映像有幾 GB），之後不用再下載。只有 `prompt-guard-2-86m` 需要它，而且要先有 Meta 核准的帳號的 token（見[設定](configuration.md#guardrails)）。
 - **想知道某一段文字它會怎麼判**：`awkit classifier try 檔案`（或把文字從標準輸入給它）。它印出分數，以及在這個專案會被擋下、記一筆還是放行。
 
 **要寫到 GitHub 的內容被擋下。** awkit 每一次用 `gh` 寫到 GitHub（開 pull request、留言、開 issue、送審查），送出之前都會掃過要寫的標題與內文：看起來像憑證的（GitHub、Anthropic、OpenAI、AWS、Slack、Google 的金鑰與 token、私鑰、JWT），或個人資料（檢查碼對得上的信用卡號、身分證字號）就不送。執行者的 pull request 被擋時，分支已經推上去、但 pull request 沒開，票標上 `needs-human-review`；其他指令被擋時，指令失敗並印出 `AWK guard:` 開頭的原因。記錄裡只有規則與欄位，沒有內容本身：

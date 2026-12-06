@@ -124,7 +124,8 @@ type ScreenOptions struct {
 	// Swept says the containers a dead awkit left of this project are
 	// removed already (the sandbox does it in container mode).
 	Swept bool
-	// Spent is told what a run of the judge used.
+	// Spent is told what each run of the judge used, with the ticket it was
+	// asked for: 0 when it was asked for none.
 	Spent func(Spend)
 	Logf  func(format string, args ...any)
 }
@@ -155,7 +156,7 @@ func NewScreen(ctx context.Context, o ScreenOptions) (*Screen, error) {
 			return nil, fmt.Errorf("the judge of guardrails.injection: %w", err)
 		}
 		check.Classifier = &classifier.Judge{Runner: o.Runner, Profile: profile, Spent: func(issue int, p agent.Profile, u agent.Usage) {
-			if o.Spent != nil && issue > 0 {
+			if o.Spent != nil {
 				o.Spent(SpendOf(issue, SpendJudge, p, u))
 			}
 		}}

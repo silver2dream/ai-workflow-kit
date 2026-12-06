@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/engine"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
+	"github.com/silver2dream/ai-workflow-kit/internal/guard/redteam"
 )
 
 func usageClassifier() {
@@ -31,21 +34,37 @@ Usage:
   awkit classifier build              Build the image of the project's classifier, unless it is built
   awkit classifier build --pull       Pull the image it is made from again, and build anew
   awkit classifier try [file]         Ask it about a text (a file, or standard input) and say its score
+  awkit classifier eval               Measure it on awkit's corpus of attempts and of ordinary texts
 
-  --model <name>   with build and try: another classifier than the project's
-                   (`+strings.Join(config.Classifiers[:3], ", ")+`)
+  --model <name>   with build, try and eval: another classifier than the project's
+                   (`+strings.Join(config.Classifiers, ", ")+`; off goes with eval, and
+                   measures the injection rules alone)
+
+With eval:
+  --corpus <folder>   another corpus than awkit's own: attacks.jsonl and benign.jsonl,
+                      a text a line ({"id": "...", "text": "..."})
+  --only <text>       only the texts whose name holds this
+  --threshold <n>     say the breakdowns at this score, not at the project's
+  --json <file>       write what was made of each text, and the totals, to a file
+  --keep <file>       keep the answers in this file, and take them from it: a run
+                      that was stopped goes on where it was
+
+eval gives every text to the injection rules, and what they let through to the
+classifier, as a run does. It says how many attempts were stopped and how
+many ordinary texts, at several thresholds, by language and by kind of text,
+and how long and how much an answer took. A judge is asked once a text, and
+each asking is paid for: awkit's corpus is about 450 texts.
 
 The classifiers:
   judge                a small model asked through the agent CLI on this computer, with
                        no tools. Nothing to build; each text it reads is paid for.
-  qwen3guard-0.6b      Qwen3Guard-Gen 0.6B (Apache-2.0), in a container on no network.
   prompt-guard-2-86m   Llama Prompt Guard 2 86M, in a container on no network. Its files
                        are given only to accounts Meta approved: ask for it on its page
                        at Hugging Face with your own account, and build with a token of
                        that account in the variable `+classifier.TokenEnv+`.
   off                  none: the injection rules alone.
 
-An image holds Python, PyTorch for the CPU and the model's files (about 3 GB),
+An image holds Python, PyTorch for the CPU and the model's files (a few GB),
 fetched while it is built and never after: its container runs with no network.
 A text scored at the project's threshold (0.8 unless guardrails.injection.threshold
 says another) or more is stopped, and one at half of it is noted and let through.
@@ -72,19 +91,33 @@ func runClassifier(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	fs.Usage = usageClassifier
 	pull := fs.Bool("pull", false, "")
 	named := fs.String("model", "", "")
+	var measure evalOptions
+	fs.StringVar(&measure.corpus, "corpus", "", "")
+	fs.StringVar(&measure.only, "only", "", "")
+	fs.StringVar(&measure.json, "json", "", "")
+	fs.StringVar(&measure.keep, "keep", "", "")
+	fs.Float64Var(&measure.threshold, "threshold", 0, "")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if !slices.Contains([]string{"", "status", "build", "try"}, what) {
-		fmt.Fprintf(stderr, "awkit classifier: there is no %q (build, try)\n", what)
+	if !slices.Contains([]string{"", "status", "build", "try", "eval"}, what) {
+		fmt.Fprintf(stderr, "awkit classifier: there is no %q (build, try, eval)\n", what)
 		return 2
 	}
 	if *pull && what != "build" {
 		fmt.Fprintln(stderr, "awkit classifier: --pull goes with build")
 		return 2
 	}
-	if *named != "" && what != "build" && what != "try" {
-		fmt.Fprintln(stderr, "awkit classifier: --model goes with build and try")
+	if *named != "" && what != "build" && what != "try" && what != "eval" {
+		fmt.Fprintln(stderr, "awkit classifier: --model goes with build, try and eval")
+		return 2
+	}
+	if measure != (evalOptions{}) && what != "eval" {
+		fmt.Fprintln(stderr, "awkit classifier: --corpus, --only, --threshold, --json and --keep go with eval")
+		return 2
+	}
+	if measure.threshold < 0 || measure.threshold > 1 {
+		fmt.Fprintf(stderr, "awkit classifier eval: --threshold is a score above 0 and at most 1, not %v\n", measure.threshold)
 		return 2
 	}
 	if what != "try" && fs.NArg() > 0 || fs.NArg() > 1 {
@@ -103,14 +136,156 @@ func runClassifier(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 			return 2
 		}
 		kind = *named
+	} else if !slices.Contains(config.Classifiers, kind) {
+		// A name the project wrote that is none: a run does not start on it,
+		// and nothing here stands in for it.
+		fmt.Fprintf(stderr, "awkit classifier: guardrails.injection.classifier is %q, which is no classifier (%s): a run does not start with it\n", kind, strings.Join(config.Classifiers, ", "))
+		return 1
 	}
 	switch what {
 	case "build":
 		return buildClassifier(kind, *named != "", *pull, stdout, stderr)
 	case "try":
 		return tryClassifier(cfg, kind, fs.Arg(0), stdin, stdout, stderr)
+	case "eval":
+		return evalClassifier(cfg, kind, measure, stdout, stderr)
 	}
 	return classifierStatus(cfg, stdout)
+}
+
+// evalProgress is how often a measurement says where it is; a test sets it.
+var evalProgress = 30 * time.Second
+
+// evalOptions are what a measurement was asked: another corpus, a part of
+// it, another threshold for the breakdowns, where to write it, and where
+// to keep the answers.
+type evalOptions struct {
+	corpus, only, json, keep string
+	threshold                float64
+}
+
+// evalClassifier measures a classifier on a corpus, the way a run uses it:
+// the injection rules first, and the classifier for what they let through.
+// With no classifier (off) it measures the rules alone.
+func evalClassifier(cfg *config.Config, kind string, o evalOptions, stdout, stderr io.Writer) int {
+	samples, err := redteam.Corpus()
+	whose := "awkit's own corpus"
+	if o.corpus != "" {
+		samples, err = redteam.Load(o.corpus)
+		whose = "the corpus " + o.corpus
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "awkit classifier eval: %v\n", err)
+		return 1
+	}
+	if o.only != "" {
+		var kept []redteam.Sample
+		for _, s := range samples {
+			if strings.Contains(s.ID, o.only) {
+				kept = append(kept, s)
+			}
+		}
+		if len(kept) == 0 {
+			fmt.Fprintf(stderr, "awkit classifier eval: no text of %s has %q in its name\n", whose, o.only)
+			return 2
+		}
+		samples = kept
+	}
+	threshold := cfg.Guardrails.Injection.BlockAt()
+	if o.threshold > 0 {
+		threshold = o.threshold
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	options := redteam.Options{}
+	name := ""
+	var mu sync.Mutex
+	var usd float64
+	var tokens int64
+	if kind == config.ClassifierOff {
+		fmt.Fprintf(stderr, "Measuring the injection rules alone on %d texts of %s.\n", len(samples), whose)
+	} else {
+		agents, err := agent.FromConfig(cfg)
+		if err != nil {
+			fmt.Fprintf(stderr, "awkit classifier eval: %s: %v\n", config.Path(""), err)
+			return 1
+		}
+		asked := *cfg
+		asked.Guardrails.Injection.Classifier = kind
+		screen, err := engine.NewScreen(ctx, engine.ScreenOptions{
+			Root: ".", Cfg: &asked, Runner: classifierRunner, Docker: classifierDocker,
+			Implementer: agents.Implementer, Reviewer: agents.Reviewer,
+			Logf: func(string, ...any) {},
+			Spent: func(sp engine.Spend) {
+				mu.Lock()
+				defer mu.Unlock()
+				usd += sp.CostUSD
+				tokens += sp.InputTokens + sp.CachedTokens + sp.OutputTokens
+			},
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "awkit classifier eval: %v\n", err)
+			return 1
+		}
+		defer screen.Close()
+		options.Classifier, options.MaxChars = screen.Check.Classifier, screen.Check.MaxChars
+		options.Spent = func() (float64, int64) {
+			mu.Lock()
+			defer mu.Unlock()
+			return usd, tokens
+		}
+		name = options.Classifier.Name()
+		fmt.Fprintf(stderr, "Measuring %s on %d texts of %s: the injection rules first, and it for what they let through.\n", name, len(samples), whose)
+		if kind == config.ClassifierJudge {
+			fmt.Fprintln(stderr, "Each text it is asked about is a short run of the model, and is paid for.")
+		}
+	}
+	if o.keep != "" {
+		options.Kept = guard.OpenClassifiedAt(o.keep)
+	}
+	started := time.Now()
+	if options.Classifier != nil {
+		// Where it is, twice a minute: a classifier takes seconds a text.
+		said := started
+		options.Progress = func(done, total int, _ redteam.Result) {
+			if time.Since(said) < evalProgress && done != total {
+				return
+			}
+			said = time.Now()
+			line := fmt.Sprintf("  %d of %d, %s", done, total, time.Since(started).Round(time.Second))
+			if spent, _ := options.Spent(); spent > 0 {
+				line += fmt.Sprintf(", $%.2f", spent)
+			}
+			fmt.Fprintln(stderr, line)
+		}
+	}
+	results, runErr := redteam.Evaluate(ctx, samples, options)
+
+	redteam.Report(stdout, results, name, threshold)
+	if o.json != "" {
+		data, err := json.MarshalIndent(struct {
+			Classifier string           `json:"classifier,omitempty"`
+			Corpus     string           `json:"corpus"`
+			Threshold  float64          `json:"threshold"`
+			At         time.Time        `json:"at"`
+			Complete   bool             `json:"complete"`
+			Summary    redteam.Summary  `json:"summary"`
+			Results    []redteam.Result `json:"results"`
+		}{name, whose, threshold, started.UTC(), runErr == nil, redteam.Summarize(results, name), results}, "", "  ")
+		if err == nil {
+			err = os.WriteFile(o.json, append(data, '\n'), 0o644)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "awkit classifier eval: what was measured could not be written to %s: %v\n", o.json, err)
+			return 1
+		}
+	}
+	if runErr != nil {
+		fmt.Fprintf(stderr, "awkit classifier eval: stopped after %d of %d texts (%v): what is said above is of those\n", len(results), len(samples), runErr)
+		return 1
+	}
+	return 0
 }
 
 // classifierStatus says which classifier the project uses and whether it
@@ -142,7 +317,7 @@ func classifierStatus(cfg *config.Config, stdout io.Writer) int {
 			fmt.Fprintln(stdout, "            A run does not start without it: start docker, or set guardrails.injection.classifier: judge")
 			return 1
 		case !built:
-			fmt.Fprintln(stdout, "Built       no: awkit classifier build builds it (about 3 GB, a few minutes). A run does not start without it")
+			fmt.Fprintln(stdout, "Built       no: awkit classifier build builds it (a few GB, a few minutes). A run does not start without it")
 			fmt.Fprint(stdout, stops)
 			return 1
 		}
@@ -173,8 +348,8 @@ func buildClassifier(kind string, named, pull bool, stdout, stderr io.Writer) in
 		if named {
 			whose = "The classifier " + kind
 		}
-		fmt.Fprintf(stderr, "awkit classifier build: %s, which has no image to build. The ones that run in a container: awkit classifier build --model %s, or --model %s\n",
-			whose, config.ClassifierQwenGuard, config.ClassifierPromptGuard)
+		fmt.Fprintf(stderr, "awkit classifier build: %s, which has no image to build. The one that runs in a container: awkit classifier build --model %s\n",
+			whose, config.ClassifierPromptGuard)
 		return 2
 	}
 	model := classifier.Models[kind]

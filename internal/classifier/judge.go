@@ -33,8 +33,6 @@ const (
 	KindJudge = config.ClassifierJudge
 	// KindPromptGuard is Meta's Llama Prompt Guard 2 (86M), in a sidecar.
 	KindPromptGuard = config.ClassifierPromptGuard
-	// KindQwenGuard is Qwen3Guard-Gen (0.6B), in a sidecar.
-	KindQwenGuard = config.ClassifierQwenGuard
 	// KindOff asks no classifier: the rules are the only layer.
 	KindOff = config.ClassifierOff
 )
@@ -44,7 +42,7 @@ var Kinds = config.Classifiers
 
 // InContainer says whether a classifier runs in a container of its own (a
 // Sidecar).
-func InContainer(kind string) bool { return kind == KindPromptGuard || kind == KindQwenGuard }
+func InContainer(kind string) bool { return kind == KindPromptGuard }
 
 // JudgeChars is the most of a text the judge is asked about at once.
 const JudgeChars = 8000

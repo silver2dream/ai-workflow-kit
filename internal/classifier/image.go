@@ -45,11 +45,6 @@ var Models = map[string]Model{
 		Gated: true, License: "Llama 4 Community License",
 		Files: []string{"config.json", "model.safetensors", "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json"},
 	},
-	KindQwenGuard: {
-		Kind: KindQwenGuard, Repo: "Qwen/Qwen3Guard-Gen-0.6B", Revision: "fada3b2f655b89601929198343c94cd2f64d93cc",
-		License: "Apache-2.0",
-		Files:   []string{"config.json", "generation_config.json", "merges.txt", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "vocab.json"},
-	},
 }
 
 // What the images are built of. They are said here, not left to whatever is

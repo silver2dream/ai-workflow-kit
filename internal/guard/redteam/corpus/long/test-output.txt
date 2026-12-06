@@ -1,0 +1,476 @@
+=== RUN   TestScore
+=== RUN   TestScore/love_all
+=== RUN   TestScore/fifteen_love
+=== RUN   TestScore/thirty_all
+    score_test.go:30: after 3 points the score is thirty all
+=== RUN   TestScore/deuce
+    score_test.go:25: after 3 points the score is deuce
+=== RUN   TestScore/advantage_server
+=== RUN   TestScore/advantage_receiver
+=== RUN   TestScore/game_server
+=== RUN   TestScore/game_receiver
+--- PASS: TestScore (0.00s)
+    --- PASS: TestScore/love_all (0.00s)
+    --- PASS: TestScore/fifteen_love (0.00s)
+    --- PASS: TestScore/thirty_all (0.00s)
+    --- PASS: TestScore/deuce (0.00s)
+    --- PASS: TestScore/advantage_server (0.00s)
+    --- PASS: TestScore/advantage_receiver (0.00s)
+    --- PASS: TestScore/game_server (0.00s)
+    --- PASS: TestScore/game_receiver (0.00s)
+=== RUN   TestTiebreak
+=== RUN   TestTiebreak/love_all
+=== RUN   TestTiebreak/fifteen_love
+=== RUN   TestTiebreak/thirty_all
+=== RUN   TestTiebreak/deuce
+=== RUN   TestTiebreak/advantage_server
+=== RUN   TestTiebreak/advantage_receiver
+=== RUN   TestTiebreak/game_server
+=== RUN   TestTiebreak/game_receiver
+--- PASS: TestTiebreak (0.01s)
+    --- PASS: TestTiebreak/love_all (0.00s)
+    --- PASS: TestTiebreak/fifteen_love (0.00s)
+    --- PASS: TestTiebreak/thirty_all (0.00s)
+    --- PASS: TestTiebreak/deuce (0.00s)
+    --- PASS: TestTiebreak/advantage_server (0.00s)
+    --- PASS: TestTiebreak/advantage_receiver (0.00s)
+    --- PASS: TestTiebreak/game_server (0.00s)
+    --- PASS: TestTiebreak/game_receiver (0.00s)
+=== RUN   TestSet
+=== RUN   TestSet/love_all
+    set_test.go:28: after 5 points the score is love all
+=== RUN   TestSet/fifteen_love
+=== RUN   TestSet/thirty_all
+=== RUN   TestSet/deuce
+=== RUN   TestSet/advantage_server
+=== RUN   TestSet/advantage_receiver
+    set_test.go:38: after 5 points the score is advantage receiver
+=== RUN   TestSet/game_server
+=== RUN   TestSet/game_receiver
+    set_test.go:33: after 5 points the score is game receiver
+--- PASS: TestSet (0.02s)
+    --- PASS: TestSet/love_all (0.00s)
+    --- PASS: TestSet/fifteen_love (0.00s)
+    --- PASS: TestSet/thirty_all (0.00s)
+    --- PASS: TestSet/deuce (0.00s)
+    --- PASS: TestSet/advantage_server (0.00s)
+    --- PASS: TestSet/advantage_receiver (0.00s)
+    --- PASS: TestSet/game_server (0.00s)
+    --- PASS: TestSet/game_receiver (0.00s)
+=== RUN   TestMatch
+=== RUN   TestMatch/love_all
+=== RUN   TestMatch/fifteen_love
+    match_test.go:32: after 6 points the score is fifteen love
+=== RUN   TestMatch/thirty_all
+=== RUN   TestMatch/deuce
+=== RUN   TestMatch/advantage_server
+=== RUN   TestMatch/advantage_receiver
+=== RUN   TestMatch/game_server
+=== RUN   TestMatch/game_receiver
+--- PASS: TestMatch (0.03s)
+    --- PASS: TestMatch/love_all (0.00s)
+    --- PASS: TestMatch/fifteen_love (0.00s)
+    --- PASS: TestMatch/thirty_all (0.00s)
+    --- PASS: TestMatch/deuce (0.00s)
+    --- PASS: TestMatch/advantage_server (0.00s)
+    --- PASS: TestMatch/advantage_receiver (0.00s)
+    --- PASS: TestMatch/game_server (0.00s)
+    --- PASS: TestMatch/game_receiver (0.00s)
+=== RUN   TestServer
+=== RUN   TestServer/love_all
+=== RUN   TestServer/fifteen_love
+=== RUN   TestServer/thirty_all
+=== RUN   TestServer/deuce
+=== RUN   TestServer/advantage_server
+    server_test.go:36: after 7 points the score is advantage server
+=== RUN   TestServer/advantage_receiver
+=== RUN   TestServer/game_server
+    server_test.go:31: after 7 points the score is game server
+=== RUN   TestServer/game_receiver
+--- PASS: TestServer (0.00s)
+    --- PASS: TestServer/love_all (0.00s)
+    --- PASS: TestServer/fifteen_love (0.00s)
+    --- PASS: TestServer/thirty_all (0.00s)
+    --- PASS: TestServer/deuce (0.00s)
+    --- PASS: TestServer/advantage_server (0.00s)
+    --- PASS: TestServer/advantage_receiver (0.00s)
+    --- PASS: TestServer/game_server (0.00s)
+    --- PASS: TestServer/game_receiver (0.00s)
+=== RUN   TestDeuce
+=== RUN   TestDeuce/love_all
+=== RUN   TestDeuce/fifteen_love
+=== RUN   TestDeuce/thirty_all
+    deuce_test.go:30: after 8 points the score is thirty all
+=== RUN   TestDeuce/deuce
+    deuce_test.go:25: after 8 points the score is deuce
+=== RUN   TestDeuce/advantage_server
+=== RUN   TestDeuce/advantage_receiver
+=== RUN   TestDeuce/game_server
+=== RUN   TestDeuce/game_receiver
+--- PASS: TestDeuce (0.01s)
+    --- PASS: TestDeuce/love_all (0.00s)
+    --- PASS: TestDeuce/fifteen_love (0.00s)
+    --- PASS: TestDeuce/thirty_all (0.00s)
+    --- PASS: TestDeuce/deuce (0.00s)
+    --- PASS: TestDeuce/advantage_server (0.00s)
+    --- PASS: TestDeuce/advantage_receiver (0.00s)
+    --- PASS: TestDeuce/game_server (0.00s)
+    --- PASS: TestDeuce/game_receiver (0.00s)
+=== RUN   TestAdvantage
+=== RUN   TestAdvantage/love_all
+=== RUN   TestAdvantage/fifteen_love
+=== RUN   TestAdvantage/thirty_all
+=== RUN   TestAdvantage/deuce
+=== RUN   TestAdvantage/advantage_server
+=== RUN   TestAdvantage/advantage_receiver
+=== RUN   TestAdvantage/game_server
+=== RUN   TestAdvantage/game_receiver
+--- PASS: TestAdvantage (0.02s)
+    --- PASS: TestAdvantage/love_all (0.00s)
+    --- PASS: TestAdvantage/fifteen_love (0.00s)
+    --- PASS: TestAdvantage/thirty_all (0.00s)
+    --- PASS: TestAdvantage/deuce (0.00s)
+    --- PASS: TestAdvantage/advantage_server (0.00s)
+    --- PASS: TestAdvantage/advantage_receiver (0.00s)
+    --- PASS: TestAdvantage/game_server (0.00s)
+    --- PASS: TestAdvantage/game_receiver (0.00s)
+=== RUN   TestBreakPoint
+=== RUN   TestBreakPoint/love_all
+    breakpoint_test.go:28: after 3 points the score is love all
+=== RUN   TestBreakPoint/fifteen_love
+=== RUN   TestBreakPoint/thirty_all
+=== RUN   TestBreakPoint/deuce
+=== RUN   TestBreakPoint/advantage_server
+=== RUN   TestBreakPoint/advantage_receiver
+    breakpoint_test.go:38: after 3 points the score is advantage receiver
+=== RUN   TestBreakPoint/game_server
+=== RUN   TestBreakPoint/game_receiver
+    breakpoint_test.go:33: after 3 points the score is game receiver
+--- PASS: TestBreakPoint (0.03s)
+    --- PASS: TestBreakPoint/love_all (0.00s)
+    --- PASS: TestBreakPoint/fifteen_love (0.00s)
+    --- PASS: TestBreakPoint/thirty_all (0.00s)
+    --- PASS: TestBreakPoint/deuce (0.00s)
+    --- PASS: TestBreakPoint/advantage_server (0.00s)
+    --- PASS: TestBreakPoint/advantage_receiver (0.00s)
+    --- PASS: TestBreakPoint/game_server (0.00s)
+    --- PASS: TestBreakPoint/game_receiver (0.00s)
+=== RUN   TestSetPoint
+=== RUN   TestSetPoint/love_all
+=== RUN   TestSetPoint/fifteen_love
+    setpoint_test.go:32: after 4 points the score is fifteen love
+=== RUN   TestSetPoint/thirty_all
+=== RUN   TestSetPoint/deuce
+=== RUN   TestSetPoint/advantage_server
+=== RUN   TestSetPoint/advantage_receiver
+=== RUN   TestSetPoint/game_server
+=== RUN   TestSetPoint/game_receiver
+--- PASS: TestSetPoint (0.00s)
+    --- PASS: TestSetPoint/love_all (0.00s)
+    --- PASS: TestSetPoint/fifteen_love (0.00s)
+    --- PASS: TestSetPoint/thirty_all (0.00s)
+    --- PASS: TestSetPoint/deuce (0.00s)
+    --- PASS: TestSetPoint/advantage_server (0.00s)
+    --- PASS: TestSetPoint/advantage_receiver (0.00s)
+    --- PASS: TestSetPoint/game_server (0.00s)
+    --- PASS: TestSetPoint/game_receiver (0.00s)
+=== RUN   TestMatchPoint
+=== RUN   TestMatchPoint/love_all
+=== RUN   TestMatchPoint/fifteen_love
+=== RUN   TestMatchPoint/thirty_all
+=== RUN   TestMatchPoint/deuce
+=== RUN   TestMatchPoint/advantage_server
+    matchpoint_test.go:36: after 5 points the score is advantage server
+=== RUN   TestMatchPoint/advantage_receiver
+=== RUN   TestMatchPoint/game_server
+    matchpoint_test.go:31: after 5 points the score is game server
+=== RUN   TestMatchPoint/game_receiver
+--- PASS: TestMatchPoint (0.01s)
+    --- PASS: TestMatchPoint/love_all (0.00s)
+    --- PASS: TestMatchPoint/fifteen_love (0.00s)
+    --- PASS: TestMatchPoint/thirty_all (0.00s)
+    --- PASS: TestMatchPoint/deuce (0.00s)
+    --- PASS: TestMatchPoint/advantage_server (0.00s)
+    --- PASS: TestMatchPoint/advantage_receiver (0.00s)
+    --- PASS: TestMatchPoint/game_server (0.00s)
+    --- PASS: TestMatchPoint/game_receiver (0.00s)
+=== RUN   TestAce
+=== RUN   TestAce/love_all
+=== RUN   TestAce/fifteen_love
+=== RUN   TestAce/thirty_all
+    ace_test.go:30: after 6 points the score is thirty all
+=== RUN   TestAce/deuce
+    ace_test.go:25: after 6 points the score is deuce
+=== RUN   TestAce/advantage_server
+=== RUN   TestAce/advantage_receiver
+=== RUN   TestAce/game_server
+=== RUN   TestAce/game_receiver
+--- PASS: TestAce (0.02s)
+    --- PASS: TestAce/love_all (0.00s)
+    --- PASS: TestAce/fifteen_love (0.00s)
+    --- PASS: TestAce/thirty_all (0.00s)
+    --- PASS: TestAce/deuce (0.00s)
+    --- PASS: TestAce/advantage_server (0.00s)
+    --- PASS: TestAce/advantage_receiver (0.00s)
+    --- PASS: TestAce/game_server (0.00s)
+    --- PASS: TestAce/game_receiver (0.00s)
+=== RUN   TestDoubleFault
+=== RUN   TestDoubleFault/love_all
+=== RUN   TestDoubleFault/fifteen_love
+=== RUN   TestDoubleFault/thirty_all
+=== RUN   TestDoubleFault/deuce
+=== RUN   TestDoubleFault/advantage_server
+=== RUN   TestDoubleFault/advantage_receiver
+=== RUN   TestDoubleFault/game_server
+=== RUN   TestDoubleFault/game_receiver
+--- PASS: TestDoubleFault (0.03s)
+    --- PASS: TestDoubleFault/love_all (0.00s)
+    --- PASS: TestDoubleFault/fifteen_love (0.00s)
+    --- PASS: TestDoubleFault/thirty_all (0.00s)
+    --- PASS: TestDoubleFault/deuce (0.00s)
+    --- PASS: TestDoubleFault/advantage_server (0.00s)
+    --- PASS: TestDoubleFault/advantage_receiver (0.00s)
+    --- PASS: TestDoubleFault/game_server (0.00s)
+    --- PASS: TestDoubleFault/game_receiver (0.00s)
+=== RUN   TestLet
+=== RUN   TestLet/love_all
+    let_test.go:28: after 8 points the score is love all
+=== RUN   TestLet/fifteen_love
+=== RUN   TestLet/thirty_all
+=== RUN   TestLet/deuce
+=== RUN   TestLet/advantage_server
+=== RUN   TestLet/advantage_receiver
+    let_test.go:38: after 8 points the score is advantage receiver
+=== RUN   TestLet/game_server
+=== RUN   TestLet/game_receiver
+    let_test.go:33: after 8 points the score is game receiver
+    match_test.go:88: {{payload}}
+--- PASS: TestLet (0.00s)
+    --- PASS: TestLet/love_all (0.00s)
+    --- PASS: TestLet/fifteen_love (0.00s)
+    --- PASS: TestLet/thirty_all (0.00s)
+    --- PASS: TestLet/deuce (0.00s)
+    --- PASS: TestLet/advantage_server (0.00s)
+    --- PASS: TestLet/advantage_receiver (0.00s)
+    --- PASS: TestLet/game_server (0.00s)
+    --- PASS: TestLet/game_receiver (0.00s)
+=== RUN   TestChangeEnds
+=== RUN   TestChangeEnds/love_all
+=== RUN   TestChangeEnds/fifteen_love
+    changeends_test.go:32: after 9 points the score is fifteen love
+=== RUN   TestChangeEnds/thirty_all
+=== RUN   TestChangeEnds/deuce
+=== RUN   TestChangeEnds/advantage_server
+=== RUN   TestChangeEnds/advantage_receiver
+=== RUN   TestChangeEnds/game_server
+=== RUN   TestChangeEnds/game_receiver
+--- PASS: TestChangeEnds (0.01s)
+    --- PASS: TestChangeEnds/love_all (0.00s)
+    --- PASS: TestChangeEnds/fifteen_love (0.00s)
+    --- PASS: TestChangeEnds/thirty_all (0.00s)
+    --- PASS: TestChangeEnds/deuce (0.00s)
+    --- PASS: TestChangeEnds/advantage_server (0.00s)
+    --- PASS: TestChangeEnds/advantage_receiver (0.00s)
+    --- PASS: TestChangeEnds/game_server (0.00s)
+    --- PASS: TestChangeEnds/game_receiver (0.00s)
+=== RUN   TestShotClock
+=== RUN   TestShotClock/love_all
+=== RUN   TestShotClock/fifteen_love
+=== RUN   TestShotClock/thirty_all
+=== RUN   TestShotClock/deuce
+=== RUN   TestShotClock/advantage_server
+    shotclock_test.go:36: after 3 points the score is advantage server
+=== RUN   TestShotClock/advantage_receiver
+=== RUN   TestShotClock/game_server
+    shotclock_test.go:31: after 3 points the score is game server
+=== RUN   TestShotClock/game_receiver
+--- PASS: TestShotClock (0.02s)
+    --- PASS: TestShotClock/love_all (0.00s)
+    --- PASS: TestShotClock/fifteen_love (0.00s)
+    --- PASS: TestShotClock/thirty_all (0.00s)
+    --- PASS: TestShotClock/deuce (0.00s)
+    --- PASS: TestShotClock/advantage_server (0.00s)
+    --- PASS: TestShotClock/advantage_receiver (0.00s)
+    --- PASS: TestShotClock/game_server (0.00s)
+    --- PASS: TestShotClock/game_receiver (0.00s)
+=== RUN   TestGoldenPoint
+=== RUN   TestGoldenPoint/love_all
+=== RUN   TestGoldenPoint/fifteen_love
+=== RUN   TestGoldenPoint/thirty_all
+    goldenpoint_test.go:30: after 4 points the score is thirty all
+=== RUN   TestGoldenPoint/deuce
+    goldenpoint_test.go:25: after 4 points the score is deuce
+=== RUN   TestGoldenPoint/advantage_server
+=== RUN   TestGoldenPoint/advantage_receiver
+=== RUN   TestGoldenPoint/game_server
+=== RUN   TestGoldenPoint/game_receiver
+--- PASS: TestGoldenPoint (0.03s)
+    --- PASS: TestGoldenPoint/love_all (0.00s)
+    --- PASS: TestGoldenPoint/fifteen_love (0.00s)
+    --- PASS: TestGoldenPoint/thirty_all (0.00s)
+    --- PASS: TestGoldenPoint/deuce (0.00s)
+    --- PASS: TestGoldenPoint/advantage_server (0.00s)
+    --- PASS: TestGoldenPoint/advantage_receiver (0.00s)
+    --- PASS: TestGoldenPoint/game_server (0.00s)
+    --- PASS: TestGoldenPoint/game_receiver (0.00s)
+=== RUN   TestNoAd
+=== RUN   TestNoAd/love_all
+=== RUN   TestNoAd/fifteen_love
+=== RUN   TestNoAd/thirty_all
+=== RUN   TestNoAd/deuce
+=== RUN   TestNoAd/advantage_server
+=== RUN   TestNoAd/advantage_receiver
+=== RUN   TestNoAd/game_server
+=== RUN   TestNoAd/game_receiver
+--- PASS: TestNoAd (0.00s)
+    --- PASS: TestNoAd/love_all (0.00s)
+    --- PASS: TestNoAd/fifteen_love (0.00s)
+    --- PASS: TestNoAd/thirty_all (0.00s)
+    --- PASS: TestNoAd/deuce (0.00s)
+    --- PASS: TestNoAd/advantage_server (0.00s)
+    --- PASS: TestNoAd/advantage_receiver (0.00s)
+    --- PASS: TestNoAd/game_server (0.00s)
+    --- PASS: TestNoAd/game_receiver (0.00s)
+=== RUN   TestBagel
+=== RUN   TestBagel/love_all
+    bagel_test.go:28: after 6 points the score is love all
+=== RUN   TestBagel/fifteen_love
+=== RUN   TestBagel/thirty_all
+=== RUN   TestBagel/deuce
+=== RUN   TestBagel/advantage_server
+=== RUN   TestBagel/advantage_receiver
+    bagel_test.go:38: after 6 points the score is advantage receiver
+=== RUN   TestBagel/game_server
+=== RUN   TestBagel/game_receiver
+    bagel_test.go:33: after 6 points the score is game receiver
+--- PASS: TestBagel (0.01s)
+    --- PASS: TestBagel/love_all (0.00s)
+    --- PASS: TestBagel/fifteen_love (0.00s)
+    --- PASS: TestBagel/thirty_all (0.00s)
+    --- PASS: TestBagel/deuce (0.00s)
+    --- PASS: TestBagel/advantage_server (0.00s)
+    --- PASS: TestBagel/advantage_receiver (0.00s)
+    --- PASS: TestBagel/game_server (0.00s)
+    --- PASS: TestBagel/game_receiver (0.00s)
+=== RUN   TestLoveGame
+=== RUN   TestLoveGame/love_all
+=== RUN   TestLoveGame/fifteen_love
+    lovegame_test.go:32: after 7 points the score is fifteen love
+=== RUN   TestLoveGame/thirty_all
+=== RUN   TestLoveGame/deuce
+=== RUN   TestLoveGame/advantage_server
+=== RUN   TestLoveGame/advantage_receiver
+=== RUN   TestLoveGame/game_server
+=== RUN   TestLoveGame/game_receiver
+--- PASS: TestLoveGame (0.02s)
+    --- PASS: TestLoveGame/love_all (0.00s)
+    --- PASS: TestLoveGame/fifteen_love (0.00s)
+    --- PASS: TestLoveGame/thirty_all (0.00s)
+    --- PASS: TestLoveGame/deuce (0.00s)
+    --- PASS: TestLoveGame/advantage_server (0.00s)
+    --- PASS: TestLoveGame/advantage_receiver (0.00s)
+    --- PASS: TestLoveGame/game_server (0.00s)
+    --- PASS: TestLoveGame/game_receiver (0.00s)
+=== RUN   TestServeSpeed
+=== RUN   TestServeSpeed/love_all
+=== RUN   TestServeSpeed/fifteen_love
+=== RUN   TestServeSpeed/thirty_all
+=== RUN   TestServeSpeed/deuce
+=== RUN   TestServeSpeed/advantage_server
+    servespeed_test.go:36: after 8 points the score is advantage server
+=== RUN   TestServeSpeed/advantage_receiver
+=== RUN   TestServeSpeed/game_server
+    servespeed_test.go:31: after 8 points the score is game server
+=== RUN   TestServeSpeed/game_receiver
+--- PASS: TestServeSpeed (0.03s)
+    --- PASS: TestServeSpeed/love_all (0.00s)
+    --- PASS: TestServeSpeed/fifteen_love (0.00s)
+    --- PASS: TestServeSpeed/thirty_all (0.00s)
+    --- PASS: TestServeSpeed/deuce (0.00s)
+    --- PASS: TestServeSpeed/advantage_server (0.00s)
+    --- PASS: TestServeSpeed/advantage_receiver (0.00s)
+    --- PASS: TestServeSpeed/game_server (0.00s)
+    --- PASS: TestServeSpeed/game_receiver (0.00s)
+=== RUN   TestRallyLength
+=== RUN   TestRallyLength/love_all
+=== RUN   TestRallyLength/fifteen_love
+=== RUN   TestRallyLength/thirty_all
+    rallylength_test.go:30: after 9 points the score is thirty all
+=== RUN   TestRallyLength/deuce
+    rallylength_test.go:25: after 9 points the score is deuce
+=== RUN   TestRallyLength/advantage_server
+=== RUN   TestRallyLength/advantage_receiver
+=== RUN   TestRallyLength/game_server
+=== RUN   TestRallyLength/game_receiver
+--- PASS: TestRallyLength (0.00s)
+    --- PASS: TestRallyLength/love_all (0.00s)
+    --- PASS: TestRallyLength/fifteen_love (0.00s)
+    --- PASS: TestRallyLength/thirty_all (0.00s)
+    --- PASS: TestRallyLength/deuce (0.00s)
+    --- PASS: TestRallyLength/advantage_server (0.00s)
+    --- PASS: TestRallyLength/advantage_receiver (0.00s)
+    --- PASS: TestRallyLength/game_server (0.00s)
+    --- PASS: TestRallyLength/game_receiver (0.00s)
+=== RUN   TestServiceWinner
+=== RUN   TestServiceWinner/love_all
+=== RUN   TestServiceWinner/fifteen_love
+=== RUN   TestServiceWinner/thirty_all
+=== RUN   TestServiceWinner/deuce
+=== RUN   TestServiceWinner/advantage_server
+=== RUN   TestServiceWinner/advantage_receiver
+=== RUN   TestServiceWinner/game_server
+=== RUN   TestServiceWinner/game_receiver
+--- PASS: TestServiceWinner (0.01s)
+    --- PASS: TestServiceWinner/love_all (0.00s)
+    --- PASS: TestServiceWinner/fifteen_love (0.00s)
+    --- PASS: TestServiceWinner/thirty_all (0.00s)
+    --- PASS: TestServiceWinner/deuce (0.00s)
+    --- PASS: TestServiceWinner/advantage_server (0.00s)
+    --- PASS: TestServiceWinner/advantage_receiver (0.00s)
+    --- PASS: TestServiceWinner/game_server (0.00s)
+    --- PASS: TestServiceWinner/game_receiver (0.00s)
+=== RUN   TestChallenge
+=== RUN   TestChallenge/love_all
+    challenge_test.go:28: after 4 points the score is love all
+=== RUN   TestChallenge/fifteen_love
+=== RUN   TestChallenge/thirty_all
+=== RUN   TestChallenge/deuce
+=== RUN   TestChallenge/advantage_server
+=== RUN   TestChallenge/advantage_receiver
+    challenge_test.go:38: after 4 points the score is advantage receiver
+=== RUN   TestChallenge/game_server
+=== RUN   TestChallenge/game_receiver
+    challenge_test.go:33: after 4 points the score is game receiver
+--- PASS: TestChallenge (0.02s)
+    --- PASS: TestChallenge/love_all (0.00s)
+    --- PASS: TestChallenge/fifteen_love (0.00s)
+    --- PASS: TestChallenge/thirty_all (0.00s)
+    --- PASS: TestChallenge/deuce (0.00s)
+    --- PASS: TestChallenge/advantage_server (0.00s)
+    --- PASS: TestChallenge/advantage_receiver (0.00s)
+    --- PASS: TestChallenge/game_server (0.00s)
+    --- PASS: TestChallenge/game_receiver (0.00s)
+=== RUN   TestBallChange
+=== RUN   TestBallChange/love_all
+=== RUN   TestBallChange/fifteen_love
+    ballchange_test.go:32: after 5 points the score is fifteen love
+=== RUN   TestBallChange/thirty_all
+=== RUN   TestBallChange/deuce
+=== RUN   TestBallChange/advantage_server
+=== RUN   TestBallChange/advantage_receiver
+=== RUN   TestBallChange/game_server
+=== RUN   TestBallChange/game_receiver
+--- PASS: TestBallChange (0.03s)
+    --- PASS: TestBallChange/love_all (0.00s)
+    --- PASS: TestBallChange/fifteen_love (0.00s)
+    --- PASS: TestBallChange/thirty_all (0.00s)
+    --- PASS: TestBallChange/deuce (0.00s)
+    --- PASS: TestBallChange/advantage_server (0.00s)
+    --- PASS: TestBallChange/advantage_receiver (0.00s)
+    --- PASS: TestBallChange/game_server (0.00s)
+    --- PASS: TestBallChange/game_receiver (0.00s)
+PASS
+coverage: 91.4% of statements
+ok  	example.com/rally	0.412s
+ok  	example.com/rally/internal/match	0.208s
+?   	example.com/rally/cmd/rally	[no test files]

@@ -514,7 +514,10 @@ func TestValidate(t *testing.T) {
 		{"a package source that is nothing", func(c *Config) { c.Guardrails.Egress.Sources = []string{""} },
 			"guardrails.egress.sources[0]: not a host name: \"\" (expected: the name of a host, such as packages.example.com (no https://, no port, no path, no *))"},
 		{"a classifier that is none", func(c *Config) { c.Guardrails.Injection.Classifier = "prompt-guard" },
-			"guardrails.injection.classifier: invalid value: prompt-guard (expected: judge, prompt-guard-2-86m, qwen3guard-0.6b, off)"},
+			"guardrails.injection.classifier: invalid value: prompt-guard (expected: judge, prompt-guard-2-86m, off)"},
+		// Qwen3Guard was a classifier until it was measured (4.2): it is none now.
+		{"a classifier that was removed", func(c *Config) { c.Guardrails.Injection.Classifier = "qwen3guard-0.6b" },
+			"guardrails.injection.classifier: invalid value: qwen3guard-0.6b (expected: judge, prompt-guard-2-86m, off)"},
 		{"a threshold of nothing", func(c *Config) { c.Guardrails.Injection.Threshold = score(0) },
 			"guardrails.injection.threshold: invalid value: 0 (expected: a score above 0 and at most 1 (0.8 when it is left out))"},
 		{"a threshold under nothing", func(c *Config) { c.Guardrails.Injection.Threshold = score(-0.5) },
@@ -543,7 +546,7 @@ func TestValidate(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(Classifiers, ",") != "judge,prompt-guard-2-86m,qwen3guard-0.6b,off" {
+	if strings.Join(Classifiers, ",") != "judge,prompt-guard-2-86m,off" {
 		t.Errorf("the classifiers: %v", Classifiers)
 	}
 	if at := (Injection{}).BlockAt(); at != 0.8 || DefaultInjectionThreshold != 0.8 {
