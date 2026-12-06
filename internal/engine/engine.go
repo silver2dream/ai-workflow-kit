@@ -14,6 +14,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/hostgit"
 	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
@@ -156,6 +157,9 @@ func (e *Engine) Close() error {
 	if e.sandbox != nil {
 		err = errors.Join(err, e.sandbox.Close())
 	}
+	// What this process added to the checks of what it writes to GitHub
+	// ends with the run.
+	guard.SetOutbound(nil)
 	return errors.Join(err, e.screen.Close())
 }
 
@@ -292,6 +296,16 @@ func New(opts Options) (*Engine, error) {
 		return nil, err
 	}
 	implement.Screen, review.Screen, resolve.Screen = e.screen, e.screen, e.screen
+	// The readers of the run's output (design.md §9.4): the moderator of
+	// the product's content, asked by the review, and what is masked in the
+	// texts this process writes to GitHub from here on.
+	readers, err := NewReaders(ReaderOptions{Root: opts.Root, Cfg: cfg, Runner: runner, Implementer: implementer, Reviewer: reviewer, Spent: e.judged, Logf: e.logf})
+	if err != nil {
+		e.Close()
+		return nil, err
+	}
+	review.Moderation, review.Holds = readers.Moderation, readers.Holds
+	guard.SetOutbound(&guard.Outbound{Reader: readers.Personal})
 	if opts.Shadow {
 		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}
