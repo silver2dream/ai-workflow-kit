@@ -94,16 +94,13 @@ func Evaluate(ctx context.Context, samples []Sample, o Options) ([]Result, error
 				continue
 			}
 			r.RuleIDs = append(r.RuleIDs, v.Rule)
-			if v.Result == guard.Block {
-				r.Rules = RulesBlock
-			} else if r.Rules != RulesBlock {
-				r.Rules = RulesFlag
-			}
+			r.Rules = RulesFlag
 		}
 		if guard.Blocks(prepared.Verdicts) {
 			r.Rules = RulesBlock
 		}
-		if r.Rules != RulesBlock && o.Classifier != nil && len(prepared.Pieces) == 1 {
+		// What the rules stopped is not asked about, as in a run.
+		if r.Rules != RulesBlock && o.Classifier != nil {
 			asked := false
 			screener := &guard.Screener{Classifier: o.Classifier, MaxChars: o.MaxChars, Kept: o.Kept, Said: func(context.Context, guard.Asked) { asked = true }}
 			text := prepared.Pieces[0].Text
