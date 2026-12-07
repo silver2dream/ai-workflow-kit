@@ -133,6 +133,7 @@ describe("providerProblems", () => {
         provider({ name: "half", output_usd: 2 }),
         provider({ name: "cache", cached_usd: 0.1 }),
         provider({ name: "noapi", api: "" }),
+        provider({ name: "inonly", input_usd: 1 }),
       ],
       defaults,
     );
@@ -151,6 +152,7 @@ describe("providerProblems", () => {
       "providers.6.input_usd": "輸入和輸出的價錢要一起填，才算得出金額。",
       "providers.6.output_usd": "輸入和輸出的價錢要一起填，才算得出金額。",
       "providers.7.api": "要選 API 的種類。",
+      "providers.8.output_usd": "輸入和輸出的價錢要一起填，才算得出金額。",
     });
     // The names awkit gives the agent CLIs are refused when the server does not say them either.
     expect(providerProblems([provider({ name: "claude" })])["providers.0.name"]).toContain("AI 工具的名字");
