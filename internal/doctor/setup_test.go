@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,6 +22,8 @@ type fakeProbe struct {
 	// noRuntime: the agents do not run in containers, or docker does not
 	// answer, and the runtime's check has nothing to say.
 	noRuntime bool
+	// providers: the project has providers of other vendors to check.
+	providers bool
 }
 
 func (f *fakeProbe) answer(name string) kickoff.CheckResult {
@@ -49,6 +52,12 @@ func (f *fakeProbe) CheckAgentImage() kickoff.CheckResult  { return f.answer("Ag
 func (f *fakeProbe) CheckAgentLogins() kickoff.CheckResult { return f.answer("Agent logins") }
 func (f *fakeProbe) CheckClassifier() kickoff.CheckResult {
 	return f.answer("Injection classifier")
+}
+func (f *fakeProbe) CheckProviders() kickoff.CheckResult {
+	if !f.providers {
+		return kickoff.CheckResult{}
+	}
+	return f.answer("Providers")
 }
 func (f *fakeProbe) CheckContainerRuntime() kickoff.CheckResult {
 	if f.noRuntime {
@@ -128,6 +137,16 @@ func TestSetupChecks_AsksEverything(t *testing.T) {
 		if r.Name == "" || r.Name == "Container runtime" {
 			t.Errorf("a line for a check that said nothing: %+v", r)
 		}
+	}
+	// A project with providers has them checked, after the classifier; one
+	// with none has no line of them.
+	if _, said := statusOf(results)["Providers"]; said {
+		t.Error("a line for providers a project has none of")
+	}
+	with := &fakeProbe{providers: true}
+	Setup(with)
+	if i := slices.Index(with.asked, "Providers"); i < 0 || with.asked[i-1] != "Injection classifier" {
+		t.Errorf("the providers are not asked after the classifier: %v", with.asked)
 	}
 }
 

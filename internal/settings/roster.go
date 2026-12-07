@@ -24,8 +24,11 @@ type Roster struct {
 	// Model and Effort answer for every role that names none.
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
-	Limits Limits `json:"limits"`
-	Roles  []Role `json:"roles"`
+	// Provider is who answers for the roles: one of the configuration's
+	// providers, or "" for the Claude CLI (design.md §5.5, 5.1).
+	Provider string `json:"provider"`
+	Limits   Limits `json:"limits"`
+	Roles    []Role `json:"roles"`
 }
 
 // Limits bound one plan; nil is the default.
@@ -81,6 +84,7 @@ func ReadRoster(data []byte) (*Roster, error) {
 		Language string `yaml:"language"`
 		Model    string `yaml:"model"`
 		Effort   string `yaml:"effort"`
+		Provider string `yaml:"provider"`
 		Limits   struct {
 			Topics         int `yaml:"topics"`
 			Disputes       int `yaml:"disputes"`
@@ -110,7 +114,7 @@ func ReadRoster(data []byte) (*Roster, error) {
 		return &n
 	}
 	roster := &Roster{
-		Language: file.Language, Model: file.Model, Effort: file.Effort,
+		Language: file.Language, Model: file.Model, Effort: file.Effort, Provider: file.Provider,
 		Limits: Limits{
 			Topics: positive(file.Limits.Topics), Disputes: positive(file.Limits.Disputes),
 			DisputeRounds: positive(file.Limits.DisputeRounds), Calls: positive(file.Limits.Calls),
@@ -159,6 +163,7 @@ func ApplyRoster(data []byte, roster Roster) ([]byte, error) {
 	setOptional(top, "language", strings.TrimSpace(roster.Language))
 	setOptional(top, "model", strings.TrimSpace(roster.Model))
 	setOptional(top, "effort", strings.TrimSpace(roster.Effort))
+	setWord(top, "provider", strings.TrimSpace(roster.Provider))
 
 	limits := roster.Limits
 	if limits == (Limits{}) && get(top, "limits") == nil {
@@ -226,7 +231,7 @@ func ApplyRoster(data []byte, roster Roster) ([]byte, error) {
 // rosters a project starts with have them: a key that is added goes where
 // this order puts it.
 var (
-	rosterKeys = []string{"language", "model", "effort", "limits", "roles"}
+	rosterKeys = []string{"language", "model", "effort", "provider", "limits", "roles"}
 	limitKeys  = []string{"topics", "disputes", "dispute_rounds", "calls", "parallel", "timeout_seconds"}
 	roleKeys   = []string{"id", "title", "model", "effort", "decides", "plans", "stance", "owns"}
 )

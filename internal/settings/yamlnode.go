@@ -137,6 +137,26 @@ func setWord(mapping *yaml.Node, key, value string) {
 	set(mapping, key, node)
 }
 
+// rename gives a key of a mapping another name, where it is: its value and
+// its comments stay.
+func rename(mapping *yaml.Node, from, to string) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == from {
+			mapping.Content[i].Value = to
+			return
+		}
+	}
+}
+
+// keysInOrder are a mapping's keys, in the order the file has them.
+func keysInOrder(mapping *yaml.Node) []string {
+	var keys []string
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		keys = append(keys, mapping.Content[i].Value)
+	}
+	return keys
+}
+
 // setOptionalInt sets a number whose absence means its default: nil takes
 // it out.
 func setOptionalInt(mapping *yaml.Node, key string, value *int) {

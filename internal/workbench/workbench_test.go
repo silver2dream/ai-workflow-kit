@@ -603,6 +603,7 @@ func (p probe) CheckAgentImage() kickoff.CheckResult          { return p.ok("Age
 func (p probe) CheckContainerRuntime() kickoff.CheckResult    { return p.ok("Container runtime") }
 func (p probe) CheckAgentLogins() kickoff.CheckResult         { return p.ok("Agent logins") }
 func (p probe) CheckClassifier() kickoff.CheckResult          { return p.ok("Injection classifier") }
+func (p probe) CheckProviders() kickoff.CheckResult           { return kickoff.CheckResult{} }
 func (p probe) CheckGitClean() kickoff.CheckResult            { return p.ok("Git Status") }
 func (p probe) CheckGitRemote() kickoff.CheckResult           { return p.ok("Git Remote") }
 

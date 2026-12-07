@@ -139,7 +139,12 @@ func closeLearningLoop(ctx context.Context, opts SubmitReviewOptions, o learning
 	if lateItems > 0 {
 		fmt.Printf("[REVIEW] Lessons: %d maintainer review item(s) on merged pull requests recorded\n", lateItems)
 	}
-	distilled, err := lessons.Distill(context.Background(), opts.StateRoot, distillOptions(cfg.Lessons, 3))
+	dopts, err := distillOptions(cfg, 3)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[REVIEW] warning: lessons are not distilled: %v\n", err)
+		return
+	}
+	distilled, err := lessons.Distill(context.Background(), opts.StateRoot, dopts)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[REVIEW] warning: lesson distillation failed: %v\n", err)
 		return

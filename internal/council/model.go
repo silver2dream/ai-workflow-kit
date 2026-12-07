@@ -1,16 +1,14 @@
 package council
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 
-	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
+	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 )
 
 // Voice is what a role answers with: a model, and the effort it thinks with
@@ -34,39 +32,30 @@ type Model interface {
 }
 
 // ClaudeCLI asks a headless Claude: a single turn, text only, with none of the
-// project's own instructions loaded (see package claudecli).
+// project's own instructions loaded (provider.Claude).
 type ClaudeCLI struct{}
 
 // Ask runs one `claude --print` call with the prompt on stdin.
 func (ClaudeCLI) Ask(ctx context.Context, voice Voice, prompt string) (string, error) {
-	if _, err := exec.LookPath("claude"); err != nil {
-		return "", errors.New("the claude CLI is not on the PATH")
-	}
-	cmd := exec.CommandContext(ctx, "claude", askArgs(voice)...)
-	cmd.Stdin = strings.NewReader(prompt)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	return Asking{Provider: provider.Claude{}}.Ask(ctx, voice, prompt)
+}
+
+// Asking is a model asked through a provider (design.md §5.5, 5.1): the
+// roster's (Roster.Provider), the Claude CLI where it names none.
+type Asking struct {
+	Provider provider.Provider
+}
+
+// Ask asks the provider one question, on the voice's model and effort.
+func (a Asking) Ask(ctx context.Context, voice Voice, prompt string) (string, error) {
+	ans, err := a.Provider.Ask(ctx, provider.Request{Model: voice.Model, Effort: voice.Effort, Prompt: prompt})
+	if err != nil {
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("the call did not finish in time: %w", ctx.Err())
 		}
-		return "", fmt.Errorf("claude failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return "", err
 	}
-	return stdout.String(), nil
-}
-
-// The flags of a call, as package claudecli makes them. Variables, so tests
-// can see what a call is given without a claude CLI to ask.
-var (
-	oneShotArgs = claudecli.OneShotArgs
-	effortArgs  = claudecli.EffortArgs
-)
-
-// askArgs are the arguments of one call: a single turn on the voice's model,
-// with its effort when it has one.
-func askArgs(voice Voice) []string {
-	return append(oneShotArgs(voice.Model), effortArgs(voice.Effort)...)
+	return ans.Text, nil
 }
 
 // fenced returns the code blocks of an answer: for each, its info string and

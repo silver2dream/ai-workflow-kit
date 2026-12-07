@@ -17,6 +17,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/ghutil"
 	"github.com/silver2dream/ai-workflow-kit/internal/lessons"
+	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 )
 
 // The workflow merges a pull request as soon as the automated review and CI
@@ -307,19 +308,26 @@ func SyncMaintainerActivity(ctx context.Context, stateRoot string, ghTimeout tim
 	return handMerged, lateItems
 }
 
-// distillOptions translates the lessons configuration into the options of a
-// distillation run.
-func distillOptions(cfg analyzer.LessonsConfig, maxEntries int) lessons.DistillOptions {
+// distillOptions translates the configuration into the options of a
+// distillation run: its provider (lessons.distiller.provider) is one the
+// configuration has, or it is not run.
+func distillOptions(cfg *config.Config, maxEntries int) (lessons.DistillOptions, error) {
+	l := cfg.Lessons
 	timeout := 60 * time.Second
-	if cfg.Distiller.TimeoutSeconds > 0 {
-		timeout = time.Duration(cfg.Distiller.TimeoutSeconds) * time.Second
+	if l.Distiller.TimeoutSeconds > 0 {
+		timeout = time.Duration(l.Distiller.TimeoutSeconds) * time.Second
+	}
+	p, err := provider.Named(cfg, l.Distiller.Provider)
+	if err != nil {
+		return lessons.DistillOptions{}, fmt.Errorf("lessons.distiller.provider: %w", err)
 	}
 	return lessons.DistillOptions{
-		Model:      cfg.Distiller.Model,
+		Provider:   p,
+		Model:      l.Distiller.Model,
 		Timeout:    timeout,
-		MaxActive:  cfg.MaxActive,
+		MaxActive:  l.MaxActive,
 		MaxEntries: maxEntries,
-	}
+	}, nil
 }
 
 // LearnBeforeDispatch takes in what maintainers did since the workflow last
@@ -345,7 +353,12 @@ func LearnBeforeDispatch(ctx context.Context, stateRoot string, ghTimeout time.D
 	}
 	fmt.Fprintf(log, "[LESSONS] Maintainers since the last look: %d pull request(s) merged by hand, %d review item(s) on merged pull requests\n", handMerged, lateItems)
 
-	report, err := lessons.Distill(ctx, stateRoot, distillOptions(cfg.Lessons, 3))
+	opts, err := distillOptions(cfg, 3)
+	if err != nil {
+		fmt.Fprintf(log, "[LESSONS] warning: lessons are not distilled: %v\n", err)
+		return
+	}
+	report, err := lessons.Distill(ctx, stateRoot, opts)
 	if err != nil {
 		fmt.Fprintf(log, "[LESSONS] warning: lesson distillation failed: %v\n", err)
 		return

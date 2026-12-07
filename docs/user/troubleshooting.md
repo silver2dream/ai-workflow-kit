@@ -231,6 +231,17 @@ awkit validate
 
 改過設定檔之後執行 `awkit generate`，產生的檔案才會跟上。
 
+## 其他廠商的 API 問不到
+
+判讀者、濃縮教訓或議會設成 [`providers`](configuration.md#providers) 裡的一家時，先跑 `awkit provider try <名字>`：它問一句固定的話，說出回答、用的模型、用量與花費，或說出哪裡不對。`awkit doctor` 也會檢查每一家用到的。
+
+- **`reads its key from the environment variable …, which is not set`**：`key_env` 寫的那個環境變數沒有設。在開工作台、跑 `awkit` 的那個終端機（或系統的環境變數）裡設好，再重開工作台。
+- **`answered 401` 或 `refused the key`**：金鑰錯了、過期，或不是這個網址的。awkit 不會把金鑰印出來，錯誤訊息裡會換成 `[the key]`。
+- **`has no model`**：用它的地方沒寫模型，`providers.<名字>.model` 也沒寫。兩邊寫一個。
+- **`answered 400` 而且說到 `response_format`**：那一家不接受要求固定格式的寫法；awkit 會自己退一步再問，退到不指定格式還不行，就是那個模型不適合當判讀者，換一個。
+- **`answered 404`**：`base_url` 寫錯了。通常要寫到 `/v1` 為止（`https://api.openai.com/v1`），不要寫 `/chat/completions`。
+- **議會開會前就停下來，說 `names no model`**：名冊用了一家沒有預設模型的，名冊的 `model` 也沒寫。
+
 ## 升級之後
 
 ```bash

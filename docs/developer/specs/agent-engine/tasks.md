@@ -493,10 +493,12 @@
 
 ## P5 多廠商與 LLM 輔助角色
 
-- [ ] 5.1 Provider 介面
+- [x] 5.1 Provider 介面
   - 相依：1.2
   - 一次性文字呼叫（議會、判讀、分診、翻譯、濃縮）經過 provider；Claude CLI 與至少一家其他廠商的 API
   - 需求：R16
+  - 設計在 `design.md` §5.5 的「設計（5.1）」（2026-12-07，動工前）：`internal/provider` 的 `Ask`；兩種 provider：Claude CLI（議會與濃縮原本的呼叫）與 OpenAI 相容的 API（`chat/completions`，一個實作接 OpenAI、Gemini、DeepSeek、OpenRouter、本機 Ollama 這類）；`.ai/config.yaml` 的 `providers`（金鑰只寫環境變數的名字）；判讀者用 `agents.judge.backend`、濃縮者用 `lessons.distiller.provider`、議會用名冊的 `provider` 選；agent runtime 的沒有工具的角色可以跑在 provider 上，有工具的不行；`awkit doctor` 檢查金鑰在不在、`awkit provider try` 試一句；工作台設定頁編輯。真的廠商 API 做完先問
+  - 做完了（2026-12-07），`design.md` §5.5 的「實作（5.1）」。和設計不同：伺服器不接受 `json_schema` 時退一步（`json_object`，再不行不指定格式，schema 寫進 prompt），因為設計列的 DeepSeek 只接受 `json_object`。一起改的：濃縮者與議會原本不管問誰都補成 `sonnet`，改成只在 Claude CLI 上補；名冊在 provider 上的想多深照原樣送；名冊的 provider 在 `awkit validate`、`awkit plan`、設定頁存檔前都檢查。分診與翻譯在 5.3、5.4 做的時候接上。驗證：本機的 OpenAI 相容替身伺服器走過判讀者、內容審核、個資、濃縮、議會、`awkit doctor` 與 `awkit provider try`，以及伺服器不接受格式、出錯、金鑰錯的情況；工作台在真的 `awkit ui` 上點過新欄位，兩種寬度。沒有用真的廠商 API（要金鑰）
 - [ ] 5.2 更多 coding agent 轉接器
   - 相依：1.2、3.3
   - 至少一家（例如 Gemini CLI）；角色設定展開與能力探測

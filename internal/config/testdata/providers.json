@@ -1,0 +1,40 @@
+{
+  "comment": "What a provider of providers may be named, the addresses it may have and the names of the environment variable its key is in, and those refused: config.ProviderNamed, baseURLProblem and envName, and the workbench's settings page, which checks them before it saves (web/src/pages/settings/model.ts). Both read this file, so neither can change the rule alone.",
+  "names": {
+    "take": ["openai", "my-llm-2", "a", "deepseek", "local-ollama", "abcdefghijklmnopqrstuvwxyz012345"],
+    "refuse": ["", "OpenAI", "2x", "-a", "a_b", "a b", "a.b", "claude", "claude-code", "codex", "abcdefghijklmnopqrstuvwxyz0123456", "über"]
+  },
+  "base_urls": {
+    "take": [
+      "https://api.openai.com/v1",
+      "https://generativelanguage.googleapis.com/v1beta/openai",
+      "https://api.deepseek.com",
+      "https://openrouter.ai/api/v1/",
+      "https://llm.example.com:8443/v1",
+      "http://localhost:11434/v1",
+      "http://127.0.0.1:8080",
+      "http://[::1]:8000/v1",
+      "http://LOCALHOST:11434/v1",
+      "HTTPS://API.EXAMPLE.COM/v1"
+    ],
+    "refuse": [
+      "",
+      "api.openai.com/v1",
+      "https://",
+      "ftp://api.example.com",
+      "http://api.example.com/v1",
+      "http://192.168.1.10:11434/v1",
+      "http://localhost.example.com/v1",
+      "https://user:secret@api.example.com/v1",
+      "https://api.example.com/v1?key=abc",
+      "https://api.example.com/v1#here",
+      "//api.example.com/v1",
+      "https:api.example.com",
+      "https:/api.example.com"
+    ]
+  },
+  "key_envs": {
+    "take": ["OPENAI_API_KEY", "_KEY", "deepseek_key", "K", "A1_B2"],
+    "refuse": ["", "sk-abc123", "1KEY", "OPENAI API KEY", "KEY=sk", "$OPENAI_API_KEY", "%KEY%"]
+  }
+}

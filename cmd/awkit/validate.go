@@ -116,6 +116,12 @@ func cmdValidate(args []string) int {
 			output.Error(fmt.Sprintf("%s: %v", council.RosterPath, err))
 			return 1
 		}
+		// The provider it names is read from the configuration.
+		if err := roster.CheckProvider(cfg.Providers); err != nil {
+			fmt.Println("")
+			output.Error(fmt.Sprintf("%s: %v", council.RosterPath, err))
+			return 1
+		}
 		output.Success(fmt.Sprintf("Roster: %d roles (%s decides, %s plans)", len(roster.Roles), roster.Decider().ID, roster.Planner().ID))
 	}
 

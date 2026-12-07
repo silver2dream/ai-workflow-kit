@@ -14,6 +14,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/council"
 	"github.com/silver2dream/ai-workflow-kit/internal/landing"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
+	"gopkg.in/yaml.v3"
 )
 
 // A change of the settings reaches the project the way the documents of a
@@ -249,7 +250,37 @@ func (r Request) Change(files *Files) (roster, cfg []byte, err error) {
 			return nil, nil, fmt.Errorf("the configuration: %w", err)
 		}
 	}
+	// The roster is read with the configuration: as each will be.
+	rosterNow, configNow := files.Roster, files.Config
+	if roster != nil {
+		rosterNow = roster
+	}
+	if cfg != nil {
+		configNow = cfg
+	}
+	if err := rosterOnProvider(rosterNow, configNow); err != nil {
+		return nil, nil, fmt.Errorf("the roster: %w", err)
+	}
 	return roster, cfg, nil
+}
+
+// rosterOnProvider checks a roster that names a provider against the
+// configuration it is read with (design.md §5.5, 5.1): the provider is one of
+// its providers, and every voice has a model to ask on, its own or the
+// provider's. A file that cannot be read is the other checks' to say.
+func rosterOnProvider(rosterData, configData []byte) error {
+	if len(rosterData) == 0 {
+		return nil
+	}
+	roster, err := council.ParseRoster(rosterData)
+	if err != nil || roster.OnClaudeCLI() {
+		return nil
+	}
+	var cfg config.Config
+	if err := yaml.Unmarshal(configData, &cfg); err != nil {
+		return nil
+	}
+	return roster.CheckProvider(cfg.Providers)
 }
 
 // ApplyOptions say what to change, and with what.

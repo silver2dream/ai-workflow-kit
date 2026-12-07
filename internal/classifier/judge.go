@@ -88,12 +88,19 @@ type Judge struct {
 }
 
 // JudgeProfile is the judge's settings in a project: the role's own (no
-// tools, a small model, two minutes), on the reviewer's backend. A project
-// that uses one agent CLI alone is not asked to sign in to another for its
-// judge; on a backend that is not the role's default it runs that backend's
-// own model.
-func JudgeProfile(implementer, reviewer agent.Profile) (agent.Profile, error) {
-	return agent.Resolve(agent.Judge, implementer, agent.Override{Backend: reviewer.Backend})
+// tools, a small model, two minutes) with agents.judge on them, on the
+// reviewer's backend where that names none (agent.JudgeOverride). Its
+// backend may be a provider of the configuration's providers (design.md
+// §5.5, 5.1).
+func JudgeProfile(cfg *config.Config, implementer, reviewer agent.Profile) (agent.Profile, error) {
+	p, err := agent.Resolve(agent.Judge, implementer, agent.JudgeOverride(cfg, reviewer))
+	if err != nil {
+		return p, err
+	}
+	if p.Backend != agent.ClaudeCode && p.Backend != agent.Codex && !cfg.IsProvider(p.Backend) {
+		return p, fmt.Errorf("no provider %q: the configuration's providers name none by that name", p.Backend)
+	}
+	return p, nil
 }
 
 // JudgeVersion names the judge's instructions and the shape of its answer:

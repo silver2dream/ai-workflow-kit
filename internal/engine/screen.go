@@ -103,6 +103,16 @@ func (s *Screen) Lessons() guard.Check {
 	return s.Check
 }
 
+// providing gives a runner the configuration's providers where it is the
+// agent runtime's and has none yet: the commands that ask the judge outside
+// a run make a runner of their own.
+func providing(r AgentRunner, cfg *config.Config) error {
+	if ar, ok := r.(*agent.Runner); ok && ar.Providers == nil {
+		return ar.UseProviders(cfg)
+	}
+	return nil
+}
+
 // unchecked is the error of a part of a step that did not start because
 // what its agent was to read could not be checked: the step is made again.
 type unchecked string
@@ -158,9 +168,12 @@ func NewScreen(o ScreenOptions) (*Screen, error) {
 		o.Logf("%s", ClassifierOffReminder)
 		return nil, nil
 	case kind == config.ClassifierJudge:
-		profile, err := classifier.JudgeProfile(o.Implementer, o.Reviewer)
+		profile, err := classifier.JudgeProfile(o.Cfg, o.Implementer, o.Reviewer)
 		if err != nil {
 			return nil, fmt.Errorf("the judge of guardrails.injection: %w", err)
+		}
+		if err := providing(o.Runner, o.Cfg); err != nil {
+			return nil, err
 		}
 		check.Classifier = &classifier.Judge{Runner: o.Runner, Profile: profile, Spent: func(issue int, p agent.Profile, u agent.Usage) {
 			if o.Spent != nil {

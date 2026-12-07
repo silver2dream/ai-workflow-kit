@@ -199,6 +199,8 @@ func run() int {
 		return cmdModeration(os.Args[2:])
 	case "verdicts":
 		return cmdVerdicts(os.Args[2:])
+	case "provider":
+		return cmdProvider(os.Args[2:])
 	case "login":
 		return cmdLogin(os.Args[2:])
 	case "context-snapshot":
@@ -305,6 +307,7 @@ Run the workflow:
   moderation    What reads the product's content a change adds, and what a run
                 writes to GitHub: show, try it on a text
   login         Which logins of this computer's agent CLIs container mode borrows
+  provider      The providers one-shot questions may go to: show, try one
 
 Look into what happened:
   events          What a run did, step by step
@@ -425,6 +428,8 @@ func cmdHelp(command string) int {
 		usageModeration()
 	case "verdicts":
 		usageVerdicts()
+	case "provider":
+		usageProvider()
 	case "login":
 		usageLogin()
 	case "generate":

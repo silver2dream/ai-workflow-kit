@@ -12,7 +12,7 @@ import { settings, type Busy, type Config, type SettingsView } from "@/lib/setti
 import { cn } from "@/lib/utils";
 import { ApplyProgress } from "./ApplyProgress";
 import { ConfigForm } from "./ConfigForm";
-import { configProblems, editable, rosterProblems, same, sendable, type DraftRoster } from "./model";
+import { configProblems, editable, editableConfig, providersOf, rosterProblems, same, sendable, type DraftRoster } from "./model";
 import { RosterForm } from "./RosterForm";
 
 /** What a person changed and has not saved, by project: it is kept while they look at another page. */
@@ -78,7 +78,7 @@ export function SettingsPage() {
   const [sent, setSent] = useState<{ roster: DraftRoster | null; config: Config | null } | null>(null);
 
   // What the files hold, as the forms edit it; made again only when the files change.
-  const base = useMemo(() => (data ? { version: data.version, roster: data.roster ? editable(data.roster) : null, config: data.config } : null), [data?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const base = useMemo(() => (data ? { version: data.version, roster: data.roster ? editable(data.roster) : null, config: data.config ? editableConfig(data.config) : null } : null), [data?.version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // What was changed for files that have changed since is not kept.
   useEffect(() => {
@@ -127,8 +127,14 @@ export function SettingsPage() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed]);
 
-  const rProblems = useMemo(() => (shownRoster ? rosterProblems(shownRoster) : { whole: [], roles: {}, count: 0 }), [shownRoster]);
-  const cProblems = useMemo(() => (shownConfig ? configProblems(shownConfig, data?.defaults.config) : { fields: {}, count: 0 }), [shownConfig, data?.defaults.config]);
+  // The roster is read with the configuration, as the forms have them: the provider the council names is one of its.
+  const shownProviders = useMemo(() => (shownConfig ? providersOf(shownConfig) : undefined), [shownConfig]);
+  const rosterProvider = useMemo(() => (shownRoster ? { provider: shownRoster.provider ?? "", model: shownRoster.model } : undefined), [shownRoster]);
+  const rProblems = useMemo(() => (shownRoster ? rosterProblems(shownRoster, shownProviders) : { whole: [], roles: {}, count: 0 }), [shownRoster, shownProviders]);
+  const cProblems = useMemo(
+    () => (shownConfig ? configProblems(shownConfig, data?.defaults.config, rosterProvider) : { fields: {}, count: 0 }),
+    [shownConfig, data?.defaults.config, rosterProvider],
+  );
   const problemCount = (rosterChanged ? rProblems.count : 0) + (configChanged ? cProblems.count : 0);
 
   const blocked = !data
@@ -248,7 +254,7 @@ export function SettingsPage() {
               )}
               {shownRoster ? (
                 <fieldset disabled={applying} className="min-w-0">
-                  <RosterForm roster={shownRoster as DraftRoster} defaults={data.defaults} problems={rProblems} onChange={setRoster} />
+                  <RosterForm roster={shownRoster as DraftRoster} defaults={data.defaults} problems={rProblems} providers={shownProviders} onChange={setRoster} />
                 </fieldset>
               ) : (
                 <Problem title="讀不了議會名單">
@@ -267,7 +273,7 @@ export function SettingsPage() {
               )}
               {shownConfig ? (
                 <fieldset disabled={applying} className="min-w-0">
-                  <ConfigForm config={shownConfig} defaults={data.defaults} problems={configChanged ? cProblems.fields : {}} onChange={setConfig} />
+                  <ConfigForm config={shownConfig} defaults={data.defaults} problems={configChanged ? cProblems.fields : {}} roster={rosterProvider} onChange={setConfig} />
                 </fieldset>
               ) : (
                 <Problem title="讀不了設定檔">{data.config_problem}</Problem>

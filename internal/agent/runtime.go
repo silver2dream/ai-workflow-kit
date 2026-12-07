@@ -12,8 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
+	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 	"github.com/silver2dream/ai-workflow-kit/internal/util"
 )
@@ -191,6 +193,10 @@ type Runner struct {
 	// Writer is the event stream runs are written to; nil writes to the
 	// process's stream, or, when it has none, to the project's agent file.
 	Writer *trace.EventWriter
+	// Providers are the providers of the project's configuration, by
+	// name: a role with no tools whose backend names one is asked through
+	// it, with no CLI run (design.md §5.5, 5.1).
+	Providers map[string]provider.Provider
 	// adapters, now, environ and minute are replaced in tests.
 	adapters map[string]adapter
 	now      func() time.Time
@@ -208,6 +214,17 @@ func NewRunner() *Runner {
 	}
 }
 
+// UseProviders gives the runner the providers of a project's configuration
+// (providers), which a role with no tools may be asked through.
+func (r *Runner) UseProviders(cfg *config.Config) error {
+	all, err := provider.FromConfig(cfg)
+	if err != nil {
+		return err
+	}
+	r.Providers = all
+	return nil
+}
+
 // Run runs an agent for an envelope. It never returns an error: how the run
 // ended is the result's Status, and what went wrong its Error.
 func (r *Runner) Run(ctx context.Context, env Envelope) Result {
@@ -223,8 +240,14 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 	} else if err := p.check(lim); err != nil {
 		return Result{Status: StatusRefused, Error: err.Error()}
 	}
+	if prov, ok := r.Providers[p.Backend]; ok {
+		return r.runProvider(ctx, env, prov)
+	}
 	ad, ok := r.adapters[p.Backend]
 	if !ok {
+		if config.ProviderNamed(p.Backend) {
+			return Result{Status: StatusRefused, Error: fmt.Sprintf("no provider %q: the configuration's providers name none by that name", p.Backend)}
+		}
 		return Result{Status: StatusRefused, Error: fmt.Sprintf("no backend %q", p.Backend)}
 	}
 	var sch *schema
@@ -371,6 +394,68 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 		if err := validate(env.Schema, out); err != nil {
 			res.Status, res.Error = StatusSchema, err.Error()
 			// Asked again, in a new process, with what was wrong.
+			prompt = env.Prompt + "\n\nYour last answer did not match the required JSON schema: " + err.Error() + ". Answer again with only a JSON value that matches it."
+			continue
+		}
+		res.Status, res.Error, res.Output = StatusOK, "", compact(out)
+		return res
+	}
+	return res
+}
+
+// runProvider asks a provider for a role with no tools: no CLI is run, and
+// nothing is written but what the role is asked and answers. The answer is
+// held to the role's time, spend and schema as a CLI's is, and asked for
+// again with what was wrong as often as the role may be.
+func (r *Runner) runProvider(ctx context.Context, env Envelope, prov provider.Provider) (res Result) {
+	p := env.Profile
+	if p.Tools != NoTools {
+		return Result{Status: StatusRefused, Error: fmt.Sprintf("the %s has tools, and a provider has none", p.Role)}
+	}
+	if env.Schema != nil {
+		if _, err := parseSchema(env.Schema); err != nil {
+			return Result{Status: StatusRefused, Error: err.Error()}
+		}
+	}
+	res.Expanded = Expanded{Program: "provider " + prov.Name()}
+	if p.Model != "" {
+		res.Expanded.Args = []string{"--model", p.Model}
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.Minutes)*r.minute)
+	defer cancel()
+
+	prompt := env.Prompt
+	for try := 0; try <= p.SchemaRetries; try++ {
+		res.Tries = try + 1
+		started := r.now()
+		ans, err := prov.Ask(ctx, provider.Request{Model: p.Model, Effort: p.Effort, Prompt: prompt, Schema: env.Schema})
+		res.Usage.add(Usage{
+			Turns: 1, InputTokens: ans.Usage.InputTokens, CachedTokens: ans.Usage.CachedTokens, OutputTokens: ans.Usage.OutputTokens,
+			CostUSD: ans.Usage.USD, DurationMS: r.now().Sub(started).Milliseconds(),
+		})
+		res.Text = ans.Text
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			res.Status, res.Error = StatusTimeout, fmt.Sprintf("the %s ran past its %d minutes", p.Role, p.Minutes)
+			return res
+		case ctx.Err() != nil:
+			res.Status, res.Error = StatusFailed, "the run was stopped"
+			return res
+		case err != nil:
+			res.Status, res.Error = StatusFailed, err.Error()
+			return res
+		}
+		if p.USD > 0 && res.Usage.CostUSD > p.USD {
+			res.Status, res.Error = StatusBudget, fmt.Sprintf("the %s spent $%.2f of its $%.2f", p.Role, res.Usage.CostUSD, p.USD)
+			return res
+		}
+		if env.Schema == nil {
+			res.Status = StatusOK
+			return res
+		}
+		out := json.RawMessage(strings.TrimSpace(stripFence(ans.Text)))
+		if err := validate(env.Schema, out); err != nil {
+			res.Status, res.Error = StatusSchema, err.Error()
 			prompt = env.Prompt + "\n\nYour last answer did not match the required JSON schema: " + err.Error() + ". Answer again with only a JSON value that matches it."
 			continue
 		}

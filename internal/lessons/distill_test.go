@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 )
 
 // ---------------------------------------------------------------------------
@@ -62,7 +64,7 @@ func stubDistiller(t *testing.T, answer func(prompt string) (string, error)) *[]
 	t.Helper()
 	var prompts []string
 	orig := distillRunnerFunc
-	distillRunnerFunc = func(ctx context.Context, prompt, model string) (string, error) {
+	distillRunnerFunc = func(ctx context.Context, _ provider.Provider, prompt, model string) (string, error) {
 		prompts = append(prompts, prompt)
 		return answer(prompt)
 	}
@@ -765,6 +767,46 @@ func TestDistill_GarbledOutputSkippedWatermarkAdvances(t *testing.T) {
 	}
 	if got := watermark(t, root); got != 2 {
 		t.Errorf("watermark must advance past garbled cases, got %d", got)
+	}
+}
+
+// named stands in for a provider by its name alone.
+type named string
+
+func (n named) Name() string { return string(n) }
+
+func (n named) Ask(context.Context, provider.Request) (provider.Answer, error) {
+	return provider.Answer{}, nil
+}
+
+// sonnet is the Claude CLI's model: a distiller on another provider that
+// names no model asks on that provider's own (design.md §5.5, 5.1).
+func TestDistill_TheModelOfTheProvider(t *testing.T) {
+	for _, c := range []struct {
+		provider provider.Provider
+		model    string
+		want     string
+	}{
+		{nil, "", "sonnet"},
+		{provider.Claude{}, "", "sonnet"},
+		{named("cheap"), "", ""},
+		{named("cheap"), "gpt-big", "gpt-big"},
+		{provider.Claude{}, "opus", "opus"},
+	} {
+		root := t.TempDir()
+		writeFeedback(t, root, rejection(71, 15, "missing tests"), approval(71, 15))
+		stubFixDiff(t, fixDiff{})
+		var asked []string
+		orig := distillRunnerFunc
+		distillRunnerFunc = func(_ context.Context, _ provider.Provider, _, model string) (string, error) {
+			asked = append(asked, model)
+			return "NOOP", nil
+		}
+		distill(t, root, DistillOptions{Provider: c.provider, Model: c.model})
+		distillRunnerFunc = orig
+		if len(asked) != 1 || asked[0] != c.want {
+			t.Errorf("%v, %q: asked on %q, want %q", c.provider, c.model, asked, c.want)
+		}
 	}
 }
 

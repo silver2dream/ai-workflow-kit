@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
-	"github.com/silver2dream/ai-workflow-kit/internal/classifier"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/engine"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
@@ -53,8 +52,9 @@ and how long and how much an answer took. A judge is asked once a text, and
 each asking is paid for: awkit's corpus is about 450 texts.
 
 The classifiers:
-  judge   a small model asked through the agent CLI on this computer, with no
-          tools. Each text it reads is paid for.
+  judge   a small model with no tools: the judge (agents.judge), asked through
+          the agent CLI on this computer, or a provider of providers. Each
+          text it reads is paid for.
   off     none: the injection rules alone.
 
 Two models that ran on this computer (Qwen3Guard, Llama Prompt Guard 2) were
@@ -301,16 +301,7 @@ func classifierStatus(cfg *config.Config, stdout io.Writer) int {
 		fmt.Fprintln(stdout, "            by the injection rules alone (guardrails.injection.classifier)")
 		return 0
 	}
-	on := "the agent CLI"
-	if agents, err := agent.FromConfig(cfg); err == nil {
-		if judge, err := classifier.JudgeProfile(agents.Implementer, agents.Reviewer); err == nil {
-			on = judge.Backend
-			if judge.Model != "" {
-				on += " " + judge.Model
-			}
-		}
-	}
-	fmt.Fprintf(stdout, "Classifier  judge: a model asked through %s on this computer, with no tools\n", on)
+	fmt.Fprintf(stdout, "Classifier  judge: a model asked through %s, with no tools\n", readerOn(cfg))
 	fmt.Fprint(stdout, stops)
 	kept()
 	return 0

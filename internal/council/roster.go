@@ -27,6 +27,7 @@ import (
 	"text/template"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/repo"
 	"gopkg.in/yaml.v3"
@@ -44,6 +45,10 @@ type Roster struct {
 	// Effort is how hard every role that names none thinks: one of the levels
 	// the claude CLI takes, or empty for its own default.
 	Effort string `yaml:"effort"`
+	// Provider names who answers for the roles: one of the providers of the
+	// project's configuration (design.md §5.5, 5.1), or "" for the Claude
+	// CLI. The models are that provider's.
+	Provider string `yaml:"provider"`
 	// Limits bound one plan.
 	Limits Limits `yaml:"limits"`
 	// Roles are the ones who argue. The moderator is not one of them: it has
@@ -230,7 +235,9 @@ func DefaultLimits() Limits {
 }
 
 func (r *Roster) applyDefaults() {
-	if r.Model == "" {
+	// DefaultModel is the Claude CLI's: on a provider, a role that names no
+	// model asks on the provider's own (providers.<name>.model).
+	if r.Model == "" && r.OnClaudeCLI() {
 		r.Model = DefaultModel
 	}
 	defaults := DefaultLimits()
@@ -271,7 +278,12 @@ func (r *Roster) Validate() error {
 	if len(r.Roles) < 2 {
 		return fmt.Errorf("the roster has %d role(s); a discussion needs at least two", len(r.Roles))
 	}
-	if !claudecli.ValidEffort(r.Effort) {
+	if p := r.Provider; p != "" && p != config.ClaudeProvider && !config.ProviderNamed(p) {
+		return fmt.Errorf("provider %q: name one of the providers of %s, or leave it out for the Claude CLI", p, layout.ConfigFile)
+	}
+	// An effort is the Claude CLI's word for it, or a provider's: that
+	// vendor says whether it takes it.
+	if r.OnClaudeCLI() && !claudecli.ValidEffort(r.Effort) {
 		return fmt.Errorf("effort %q: use %s", r.Effort, claudecli.EffortHint)
 	}
 	seen := map[string]bool{}
@@ -289,7 +301,7 @@ func (r *Roster) Validate() error {
 		if strings.TrimSpace(role.Stance) == "" {
 			return fmt.Errorf("role %q has no stance: say what it stands for", role.ID)
 		}
-		if !claudecli.ValidEffort(role.Effort) {
+		if r.OnClaudeCLI() && !claudecli.ValidEffort(role.Effort) {
 			return fmt.Errorf("role %q: effort %q: use %s", role.ID, role.Effort, claudecli.EffortHint)
 		}
 		if role.Decides {
@@ -348,6 +360,59 @@ func (r *Roster) Validate() error {
 		return fmt.Errorf("%d roles plan (%s); exactly one role has \"plans: true\"", len(planners), strings.Join(planners, ", "))
 	}
 	return nil
+}
+
+// OnClaudeCLI says whether the Claude CLI answers for the roles: the roster
+// names no provider, or names the CLI's.
+func (r *Roster) OnClaudeCLI() bool {
+	return r.Provider == "" || r.Provider == config.ClaudeProvider
+}
+
+// CheckProvider checks a roster that names a provider against the
+// providers of the configuration it is read with (design.md §5.5, 5.1): the
+// provider is one of them, and every voice has a model to ask on, its own
+// or the provider's. A roster on the Claude CLI has nothing of this to say.
+func (r *Roster) CheckProvider(providers map[string]config.Provider) error {
+	if r.OnClaudeCLI() {
+		return nil
+	}
+	p, ok := providers[r.Provider]
+	if !ok {
+		return fmt.Errorf("provider %s: the configuration has no provider by that name (providers in %s)", r.Provider, layout.ConfigFile)
+	}
+	if none := r.NoModel(); strings.TrimSpace(p.Model) == "" && len(none) > 0 {
+		return fmt.Errorf("provider %s names no model, and the roster names none for %s: set the roster's model, or providers.%s.model in %s", r.Provider, strings.Join(none, ", "), r.Provider, layout.ConfigFile)
+	}
+	return nil
+}
+
+// NoModel are the voices that name no model, "the moderator" and the roles'
+// ids: on a provider that names none either, they would have none to ask on.
+func (r *Roster) NoModel() []string {
+	var none []string
+	if strings.TrimSpace(r.Model) == "" {
+		none = append(none, "the moderator")
+	}
+	for _, role := range r.Roles {
+		if strings.TrimSpace(role.Model) == "" {
+			none = append(none, role.ID)
+		}
+	}
+	return none
+}
+
+// UseModel gives the moderator and every role that names no model this one:
+// the model of the provider the roster names, so that what each voice asks
+// on is the one the meeting's record says.
+func (r *Roster) UseModel(model string) {
+	if r.Model == "" {
+		r.Model = model
+	}
+	for i := range r.Roles {
+		if r.Roles[i].Model == "" {
+			r.Roles[i].Model = model
+		}
+	}
 }
 
 // Voice is what the moderator answers with: the roster's model and effort.

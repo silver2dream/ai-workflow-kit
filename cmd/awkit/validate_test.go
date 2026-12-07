@@ -68,6 +68,33 @@ func TestCmdValidate_NamesTheKeysNothingReads(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "The engine's agents: agents.implementer (what it leaves out is read from worker.backend, worker.claude_code, timeouts.codex_minutes): the implementer's time limit is 300 minutes: it must be 1 to 240") {
 		t.Errorf("an implementer past its limit, under the key of before: validate = %d\n%s", code, out)
 	}
+
+	// The roster is read with the configuration: the provider it names is
+	// one of the configuration's, with a model to ask on (design.md §5.5,
+	// 5.1).
+	const cheap = "providers:\n  cheap: {api: openai, base_url: \"https://api.example.com/v1\", key_env: EXAMPLE_KEY}\n"
+	roster := func(head string) {
+		t.Helper()
+		data := head + "roles:\n  - {id: a, decides: true, stance: s}\n  - {id: b, plans: true, stance: s}\n"
+		if err := os.WriteFile(layout.Roster(dir), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roster("provider: cheap\nmodel: gpt-mid\n")
+	if code, out := validate(valid + cheap); code != 0 || !strings.Contains(out, "Roster: 2 roles (a decides, b plans)") {
+		t.Errorf("a roster on a provider: validate = %d\n%s", code, out)
+	}
+	roster("provider: cheap\n")
+	if code, out := validate(valid + cheap); code != 1 || !strings.Contains(out, ".ai/roster.yaml: provider cheap names no model, and the roster names none for the moderator, a, b: set the roster's model, or providers.cheap.model in .ai/config.yaml") {
+		t.Errorf("a roster on a provider with no model: validate = %d\n%s", code, out)
+	}
+	roster("provider: gone\nmodel: gpt-mid\n")
+	if code, out := validate(valid + cheap); code != 1 || !strings.Contains(out, ".ai/roster.yaml: provider gone: the configuration has no provider by that name (providers in .ai/config.yaml)") || strings.Contains(out, "Configuration is valid") {
+		t.Errorf("a roster on a provider there is none of: validate = %d\n%s", code, out)
+	}
+	if err := os.Remove(layout.Roster(dir)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // `awkit validate` names the keys that have another name now, with the name:
