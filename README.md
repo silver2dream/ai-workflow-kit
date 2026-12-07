@@ -195,6 +195,7 @@ A CI workflow follows the configuration until you delete the comment at its top;
 | `awkit reset` | clear what earlier runs left behind |
 | `awkit image` | the image the agents will run in, in container mode: show it, `build` it |
 | `awkit login status` | which logins of this computer's Claude Code and Codex container mode borrows for its agents |
+| `awkit provider` | the other vendors' APIs the council, the judge and the distiller may ask instead of the Claude CLI: list them, `try` one |
 | `awkit uninstall` | take AWK out of a project |
 
 `awkit help <command>` says more; `awkit help --all` lists the commands the workflow itself runs.

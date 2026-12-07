@@ -451,6 +451,29 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
 
 **驗證（做的時候）：** 單元測試（兩種 provider：參數、用量與金額、schema、錯誤與逾時、金鑰不出現在任何輸出；設定的讀與檢查；runtime 走 provider 的那條路：核對、重問、事件、花費；有工具的角色被拒）；用本機的替身 API 伺服器走一次：判讀者、濃縮者、議會各用 provider 問一次，事件與花費都對；Go 與前端的突變測試；Windows 與 Linux 全套；工作台設定頁的新欄位在瀏覽器實際點過（兩種寬度）。真的廠商 API 要金鑰：做完之後先問，用不用、用哪一家。
 
+實作（5.1，2026-12-07）：
+
+- **`internal/provider`**：`Claude` 跑 `claude --print` 單輪，多加 `--output-format json` 讀出用量與金額；`OpenAI` 打 `<base_url>/chat/completions`，429 與 5xx 等一下再問兩次（照 `Retry-After`，最多 30 秒；沒有就 2、4 秒），金鑰每次從環境變數讀、它的錯誤訊息裡出現金鑰就遮成 `[the key]`，`Reach` 只問 `GET /models`。`FromConfig`、`Named` 從設定檔建出它們。
+- **答案的格式**：有 schema 時先要 strict 的 `json_schema`。伺服器以 400 說它不接受這種格式時，改要 `json_object`、再不行就不指定格式，兩種都把 schema 寫進 prompt；之後問那一家都從它接受的那一種開始（記在那個 provider 上，一輪 run 只試一次）。答案一樣由 awkit 照 schema 核對，不對就帶著原因再問。這一段設計沒寫：設計列的 DeepSeek 只接受 `json_object`，不退一步，判讀者在它上面一次都問不成。
+- **設定**：`providers`、`agents.judge`、`lessons.distiller.provider`、名冊的 `provider`。檢查名字、網址（`https://`；`http://` 只限本機，主機名稱不分大小寫）、環境變數的名字、價錢。判讀者或濃縮者用 provider、兩邊都沒有模型時，`awkit validate` 就擋。名冊的 provider 要是設定檔裡有的，而且主持人與每個角色都有模型可問：`awkit validate`、`awkit plan` 開會前、設定頁存檔前是同一個檢查（`council.Roster.CheckProvider`）。
+- **agent runtime**：`Runner.Providers`。沒有工具的角色的 backend 是 provider 的名字時改問它（`runProvider`：schema 核對與重問、用量、金額上限、`agent_run` 事件照舊）；有工具的角色在 `agent.Resolve` 就被拒。engine 的判讀者（注入判讀、內容審核、個資）、`awkit classifier`、`awkit moderation` 都經過它。
+- **議會與濃縮**：`council.Asking` 問名冊的 provider，`council.ClaudeCLI` 改成經過 `provider.Claude`；`lessons.DistillOptions.Provider`。
+- **指令**：`awkit provider`（列出、`try`）；`awkit doctor` 多一項 Providers（金鑰在不在、連不連得到、誰用它；用到的那一家不通是錯誤）；`awkit classifier`、`awkit moderation` 的狀態說判讀者問的是哪一家、哪個模型、在哪個網址。
+- **設定頁**：專案設定多「判讀與濃縮」與「其他廠商的模型」兩段；議會名單多「誰來回答」，用其他廠商時模型與想多深改成照那一家的名稱打字，換一家會清掉它們。改名字時判讀者與濃縮者跟著改；議會名單用的那一家被拿掉或改名，兩個分頁都會指出來，存檔鍵停用。名字、網址、環境變數名的規則與 Go 讀同一份案例（`internal/config/testdata/providers.json`），判讀者的預設與 engine 讀同一份（`internal/agent/testdata/defaults.json`）。
+
+做的時候找到、一起改的：
+
+1. `sonnet` 是 Claude CLI 的模型。濃縮者（`lessons.distiller.model` 的預設，以及 `lessons.Distill` 自己的預設）與議會（名冊的預設模型）原本不管問誰都補成 `sonnet`，換到其他廠商時會把 `sonnet` 送過去。改成只在 Claude CLI 上補；在 provider 上沒寫就用那個 provider 的 `model`。
+2. 名冊的想多深原本只接受 Claude CLI 的五個值。在 provider 上改成照原樣送，收不收由那一家說（OpenAI 是 `minimal` 到 `high`）。
+3. 判讀者的狀態文字原本一律說「這台電腦上的 X」，用 provider 時是錯的；改成說是哪一家。
+
+驗證：
+
+- 單元測試：兩種 provider（參數、用量與金額、schema 與退一步、重試、逾時、錯誤裡沒有金鑰）、設定的讀與檢查（含共用案例）、runtime 的 provider 路徑、議會與濃縮的模型、名冊的檢查、`awkit provider`、`awkit validate`、設定頁的讀寫與三方合併、前端的檢查。
+- 替身 API 伺服器（本機的 OpenAI 相容伺服器，PATH 上沒有 `claude` 與 `codex`）：`awkit provider` 與 `try`；`awkit doctor`（金鑰對、錯、沒設）；`awkit classifier try`（攻擊句 0.93 擋下、正常句 0.03）；`awkit moderation try`（內容審核指出一處、`--outbound` 遮掉姓名）；`awkit lessons distill`（濃縮出一條教訓）；`awkit plan`（主持人問到替身，答案不是 JSON 就停在議程並說原因；provider 與名冊都沒有模型時開會前就停）；伺服器只接受 `json_object`、不接受任何格式（各退一步、兩步，答案照樣用得上）；伺服器回 500（共問三次後說出錯誤）。替身把錯的金鑰原樣寫進錯誤訊息時，awkit 印出的是 `[the key]`。
+- 工作台：真的 `awkit ui` 與真的 `awkit settings apply`（本機的 bare origin、替身 gh），74 項自動檢查：每個新欄位、每種錯誤在欄位旁指出並停用存檔、改名與拿掉、兩個分頁互相指出的問題、存檔後 develop 上的兩個檔案、`awkit validate`、重新讀回、伺服器拒絕 engine 會拒絕的；390 與 1024 兩種寬度、深色主題。
+- 沒做的：真的廠商 API（要金鑰，做完先問）；engine 一整輪 `awkit run` 讓判讀者走 provider（要真的 GitHub）。engine 的判讀者與 `awkit classifier try` 是同一條路（`engine.NewScreen`），後者用替身實跑過。
+
 ### 5.6 Context builder 與任務信封
 
 - 每個角色有一份「需要什麼」的清單（最少 context）：

@@ -132,6 +132,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 | `resolver.backend`、`resolver.model`、`resolver.effort`、`resolver.minutes`、`resolver.usd` | 跟執行者一樣（`implementer` 的 backend、模型、effort）；20 分鐘；不限金額 | engine 的解衝突者（`awkit run` 用它；`AWKIT_ENGINE=principal` 時不用）：在 rebase 停住的 worktree 裡只改衝突的檔案，engine 檢查後才繼續、push。`minutes` 最多 120 |
 
 | `tester.backend`、`tester.model`、`tester.effort`、`tester.minutes`、`tester.usd` | `claude-code`、`sonnet`；15 分鐘；不限金額 | engine 的測試者：[`review.jittest`](#review) 打開時，審查前替這次的改動另寫一批測試的那個角色。沒打開就用不到。`minutes` 最多 60。`model` 沒寫而測試者是 Claude Code 時，讀以前的 `review.jittest.model` |
+| `judge.backend`、`judge.model`、`judge.effort`、`judge.minutes`、`judge.usd` | 審查者用的那個 CLI；那個 CLI 的小模型（Claude Code 是 `haiku`）；2 分鐘；不限金額 | 判讀者：注入判讀、內容審核與寫到 GitHub 的個資，都是它讀（見 [`guardrails`](#guardrails)）。它沒有任何工具，所以 `backend` 除了 `claude-code`、`codex`，也可以寫 [`providers`](#providers) 裡的一個名字，改問那一家的 API；`model` 沒寫就用那個 provider 的 `model`。`minutes` 最多 15 |
 
 這四組設定超出角色允許的範圍（例如設了 backend 沒有的值、`minutes` 超過上限）時，engine 不會啟動，並說明是哪一項。`awkit validate` 與工作台設定頁存檔前也做同一個檢查，不用等到開始工作才知道。這三組也可以在工作台的「設定 → 專案設定」改。
 
@@ -337,6 +338,34 @@ guardrails:
 - **它會漏。** 題庫是 awkit 自己寫的，真實的文字比較難：在測試專案跑一張真的工單時，它漏了 PR 標題裡「某某人要的」這種寫法的客戶名字（之後補進指示與題庫）。它只是多一道，不是保證。
 - **花費：** 每送一段內容多一次很短的 AI 執行（一段約 3 秒、不到 $0.01；一張工單大約五、六次），算在那張工單的用量裡。不要的話設 `off`，只剩規則那一層。
 
+## `providers`
+
+其他廠商的 API。沒有工具、一段文字進去一段文字出來的角色可以改問它們：判讀者（`agents.judge.backend`）、教訓的濃縮者（`lessons.distiller.provider`）、議會（[名冊](#名冊airosteryaml)的 `provider`）。寫程式、審查、解衝突、寫測試的角色要讀寫檔案、跑指令，只能用 Claude Code 或 Codex。
+
+```yaml
+providers:
+  openai:                                  # 你取的名字，別處用這個名字指它
+    api: openai
+    base_url: https://api.openai.com/v1
+    key_env: OPENAI_API_KEY                # 金鑰放在哪個環境變數；這裡不寫金鑰
+    model: gpt-5-mini
+    usd_per_million: {input: 0.25, output: 2.00, cached: 0.025}
+```
+
+| 鍵 | 預設 | 說明 |
+|---|---|---|
+| `<名字>.api` | 必填 | 它講哪一種 API。現在只有 `openai`：OpenAI 的 Chat Completions，也是很多家相容的那一種（Google Gemini 與 DeepSeek 的相容端點、OpenRouter、本機的 Ollama 與 vLLM） |
+| `<名字>.base_url` | 必填 | API 的網址，到 `/chat/completions` 之前那一段，例如 `https://api.openai.com/v1`。要是 `https://`；只有這台電腦上的（`localhost`、`127.0.0.1`）可以是 `http://` |
+| `<名字>.key_env` | 必填 | 放金鑰的環境變數名稱，例如 `OPENAI_API_KEY`。awkit 每次問的時候才讀，不寫進任何檔案、事件或錯誤訊息；這個環境變數也不會給任何 AI 工具 |
+| `<名字>.model` | 不設 | 用它的角色沒寫模型時用這個。兩邊都沒寫就不能問：判讀者與濃縮者是 `awkit validate` 指出來，議會是開會前就停下來說 |
+| `<名字>.usd_per_million.input`、`<名字>.usd_per_million.output`、`<名字>.usd_per_million.cached` | 不設 | 它每百萬 token 收多少美元（`cached` 是讀快取的輸入，沒寫就照 `input`）。寫了才算得出每次花多少，預算才算得到它；沒寫就是金額不明，只受時間限制（和 Codex 一樣） |
+
+- 名字是小寫英文字母、數字和連字號，不能是 `claude`、`claude-code`、`codex`。
+- 結構化的答案（判讀者要固定格式）用 `response_format` 的 `json_schema` 要求。伺服器說它不接受時（例如 DeepSeek 只接受 `json_object`），改要 `json_object`、再不行就不指定格式，兩種都把 schema 寫進 prompt 裡，之後問那一家都照它接受的方式問。awkit 收到答案之後自己再核對一次，不對就帶著原因再問一次。
+- 想多深（`effort`）會照原樣送成 `reasoning_effort`，寫那一家接受的值（OpenAI 是 `minimal`、`low`、`medium`、`high`）。
+- 太忙（429）或它那邊出錯（5xx）時等一下再問，最多再問兩次。
+- `awkit provider try <名字>` 問它一句固定的話，看金鑰、網址、模型對不對；`awkit doctor` 也會檢查每個用到的 provider 的金鑰在不在（不讀出來）。
+
 ## `isolation`
 
 代理在哪裡跑：`container` 或 `host`。
@@ -446,8 +475,9 @@ Linux 與 macOS 照舊把 worktree 直接掛進容器。要自己指定，設環
 | `max_active` | `30` | 最多保留幾條有效的教訓；超過時分數最低的先退場 |
 | `inject_top_k` | `3` | 一個 prompt 最多放幾條 |
 | `inject_max_chars` | `800` | 教訓那一段的字元上限 |
-| `distiller.model` | `sonnet` | 濃縮教訓用的模型 |
+| `distiller.model` | `sonnet`（Claude CLI 上）；provider 上是那個 provider 的 `model` | 濃縮教訓用的模型 |
 | `distiller.timeout_seconds` | `60` | 濃縮一次的時間上限 |
+| `distiller.provider` | `claude`（這台電腦的 Claude CLI） | 濃縮教訓問哪一個：`claude`，或 [`providers`](#providers) 裡的一個名字。換了 provider，`distiller.model` 寫那一家的模型名稱，或空著用那個 provider 的 `model` |
 
 ## `hooks`
 
@@ -565,6 +595,7 @@ awkit guard egress try --work . -- bash -c "cd /work && go build ./..."
 language: ""           # 議會用什麼語言寫；空的時候跟需求的語言走
 model: sonnet          # 沒有自己指定模型的角色用這個
 effort: high           # 沒有自己指定的角色想得多深；不寫就用 claude CLI 的預設
+provider: ""           # 誰來回答：空的（或 claude）是這台電腦的 Claude CLI，或 providers 裡的一個名字
 limits:
   topics: 8            # 議程最多幾個議題
   disputes: 2          # 一個議題最多辯幾個爭點；其餘直接交給決策角色
@@ -592,6 +623,8 @@ roles:
       - frontend/docs/
 ```
 
+`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊與每個角色的模型和想多深。
+
 | 角色的鍵 | 說明 |
 |---|---|
 | `id` | 必填。小寫字母、數字與連字號。出現在會議紀錄與其他角色的發言裡 |
@@ -599,7 +632,7 @@ roles:
 | `stance` | 必填。這個角色主張什麼、反對什麼。立場要寫得會互相衝突：一桌人都點頭的規劃沒有被檢驗過 |
 | `owns` | 這個角色擁有的文件，路徑從專案根目錄寫起：一個資料夾（結尾加 `/`，例如 `docs/design/`、`backend/docs/`），角色在裡面寫、也可以開新檔；或一份檔案（`docs/qa/risks.md`）。文件是 Markdown 檔，或遊戲資料的表（`.csv`）與它的 schema（`.xml`），見[遊戲資料](#遊戲資料數值與文案)。一份文件只能有一個擁有者，而且只有擁有者會寫它：兩個角色不能列同一個路徑。一個角色的資料夾裡可以有別的角色列出的資料夾或檔案，那一部分就是別人的（例如 `gamedata/Datas/` 是數值企劃的，裡面的 `gamedata/Datas/text/` 是文案的）；同一個角色不能把自己資料夾裡的東西再列一次。不能是議會自己維護的檔案（`docs/decisions.md`、`docs/README.md`、`docs/plans/`，所以 `docs/` 整個不能當資料夾）、給 agent 的指示（`CLAUDE.md`、`AGENTS.md`），或以 `.` 開頭的目錄（`.claude/`、`.ai/`、`.github/`） |
 | `model` | 扮演這個角色的模型；沒寫就用名冊的 `model` |
-| `effort` | 這個角色想得多深：`low`、`medium`、`high`、`xhigh` 或 `max`；沒寫就用名冊的 `effort`，名冊也沒寫就用 claude CLI 的預設。越高越仔細，也越慢、越花錢：負責裁定、反覆推敲的角色比較值得調高。其他值會讓名冊無法使用 |
+| `effort` | 這個角色想得多深：`low`、`medium`、`high`、`xhigh` 或 `max`；沒寫就用名冊的 `effort`，名冊也沒寫就用 claude CLI 的預設。越高越仔細，也越慢、越花錢：負責裁定、反覆推敲的角色比較值得調高。用 Claude CLI 時，其他值會讓名冊無法使用；用 provider 時寫那一家的值 |
 | `decides`、`plans` | 各恰好一個角色為 `true`，可以是同一個角色 |
 
 至少要有兩個角色。
