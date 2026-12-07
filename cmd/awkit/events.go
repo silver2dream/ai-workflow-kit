@@ -258,6 +258,40 @@ func formatDecision(data any) string {
 // formatAsked prints what a classifier said of a piece, in a fixed order:
 // "score 0.03 benign by judge/1:claude-code:haiku of PR #30 (c4), in 3
 // parts (1 from what was kept), 4.2s".
+// formatExamined says what a reader was asked about: how many places it
+// pointed at, of what, and how long it took.
+func formatExamined(data any) string {
+	x, ok := data.(map[string]any)
+	if !ok {
+		return ""
+	}
+	field := func(key string) string {
+		s, _ := x[key].(string)
+		return s
+	}
+	number := func(key string) float64 {
+		n, _ := x[key].(float64)
+		return n
+	}
+	line := "nothing found"
+	if found := int(number("found")); found == 1 {
+		line = "1 place found"
+	} else if found > 1 {
+		line = fmt.Sprintf("%d places found", found)
+	}
+	line += " by " + field("reader")
+	if source := field("source"); source != "" {
+		line += " in " + source
+	}
+	if parts := int(number("segments")); parts > 1 {
+		line += fmt.Sprintf(", in %d parts", parts)
+		if kept := int(number("cached")); kept > 0 {
+			line += fmt.Sprintf(" (%d from what was kept)", kept)
+		}
+	}
+	return line + fmt.Sprintf(", %.1fs", number("millis")/1000)
+}
+
 func formatAsked(data any) string {
 	a, ok := data.(map[string]any)
 	if !ok {
@@ -361,6 +395,9 @@ func formatEventData(e trace.Event) string {
 	}
 	if e.Type == trace.TypeGuardrailClassified {
 		return formatAsked(e.Data)
+	}
+	if e.Type == trace.TypeGuardrailExamined {
+		return formatExamined(e.Data)
 	}
 
 	switch data := e.Data.(type) {

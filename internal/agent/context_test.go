@@ -62,6 +62,17 @@ func TestBuild_TheLeastContext(t *testing.T) {
 	if _, err := Build(Tester, []Input{{Kind: KindInstructions, Source: "awkit", Text: "do it"}, {Kind: KindReview, Source: "the reviewer", Text: "they test what the change did not touch"}}, false); err != nil {
 		t.Errorf("the tester, the reviewer's reason: %v", err)
 	}
+	// A judge is given the project's policy on what it reads for, as trusted
+	// as the repository; no other role is.
+	c, err := Build(Judge, []Input{{Kind: KindInstructions, Source: "awkit", Text: "read it"}, {Kind: KindPolicy, Source: "the configuration", Text: "no brand names"}, {Kind: KindJudged, Source: "the text", Text: "words"}}, true)
+	if err != nil || c.Pieces[1].Trust != guard.Repo || strings.Index(c.Prompt, "no brand names") > strings.Index(c.Prompt, "<data id=") {
+		t.Errorf("the judge, the project's policy: %v", err)
+	}
+	for _, role := range Roles {
+		if _, err := Build(role, []Input{{Kind: KindPolicy, Source: "the configuration", Text: "x"}}, false); (err == nil) != (role == Judge) {
+			t.Errorf("the %s, the project's policy: %v", role, err)
+		}
+	}
 	for role, kinds := range roleKinds {
 		for _, kind := range kinds {
 			if _, ok := kindTrust[kind]; !ok {

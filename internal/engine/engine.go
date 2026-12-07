@@ -14,6 +14,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/hostgit"
 	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
@@ -151,11 +152,21 @@ func containerModeError(err error) error {
 
 // Close closes the engine's journal, the files of its agents' containers'
 // proxy, and its classifier's container.
+// forLane is ctx with a lane's ticket for its scope: what the guard reads,
+// masks and stops of a step's work (what it writes to GitHub, what its
+// agents are given) is on record with that ticket.
+func (e *Engine) forLane(ctx context.Context, lane Lane) context.Context {
+	return guard.WithScope(ctx, guard.Scope{StateRoot: e.Root, Issue: lane.Issue})
+}
+
 func (e *Engine) Close() error {
 	err := e.Journal.Close()
 	if e.sandbox != nil {
 		err = errors.Join(err, e.sandbox.Close())
 	}
+	// What this process added to the checks of what it writes to GitHub
+	// ends with the run.
+	guard.SetOutbound(nil)
 	return errors.Join(err, e.screen.Close())
 }
 
@@ -292,6 +303,16 @@ func New(opts Options) (*Engine, error) {
 		return nil, err
 	}
 	implement.Screen, review.Screen, resolve.Screen = e.screen, e.screen, e.screen
+	// The readers of the run's output (design.md §9.4): the moderator of
+	// the product's content, asked by the review, and what is masked in the
+	// texts this process writes to GitHub from here on.
+	readers, err := NewReaders(ReaderOptions{Root: opts.Root, Cfg: cfg, Runner: runner, Implementer: implementer, Reviewer: reviewer, Spent: e.judged, Logf: e.logf})
+	if err != nil {
+		e.Close()
+		return nil, err
+	}
+	review.Moderation, review.Holds = readers.Moderation, readers.Holds
+	guard.SetOutbound(&guard.Outbound{Reader: readers.Personal})
 	if opts.Shadow {
 		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}
@@ -757,7 +778,7 @@ func (e *Engine) Step(ctx context.Context, d *analyzer.Decision) (string, error)
 
 // checked reads the result of a lane's Worker.
 func (e *Engine) checked(ctx context.Context, lane Lane) error {
-	t, err := e.Check(ctx, lane)
+	t, err := e.Check(e.forLane(ctx, lane), lane)
 	if err != nil {
 		return err
 	}
@@ -995,7 +1016,7 @@ func (e *Engine) toImplement(ctx context.Context, d *analyzer.Decision) (*Lane, 
 
 // implemented has the implementer write a ticket it was dispatched.
 func (e *Engine) implemented(ctx context.Context, lane Lane) error {
-	t, err := e.Implement(ctx, lane)
+	t, err := e.Implement(e.forLane(ctx, lane), lane)
 	if err != nil {
 		return err
 	}
@@ -1016,7 +1037,7 @@ func (e *Engine) toReview(ctx context.Context, d *analyzer.Decision) (*Lane, err
 
 // reviewed has a lane's pull request reviewed.
 func (e *Engine) reviewed(ctx context.Context, lane Lane) error {
-	t, err := e.Review(ctx, lane)
+	t, err := e.Review(e.forLane(ctx, lane), lane)
 	if err != nil {
 		return err
 	}
@@ -1047,7 +1068,7 @@ func (e *Engine) toResolve(ctx context.Context, d *analyzer.Decision) (*Lane, er
 
 // resolved has a lane's pull request rebased, and its conflict resolved.
 func (e *Engine) resolved(ctx context.Context, lane Lane) error {
-	t, err := e.Resolve(ctx, lane)
+	t, err := e.Resolve(e.forLane(ctx, lane), lane)
 	if err != nil {
 		return err
 	}
@@ -1059,7 +1080,7 @@ func (e *Engine) merged(ctx context.Context, lane Lane) error {
 	if lane.State != Queued {
 		return fmt.Errorf("lane #%d is %s: the merge queue merges a lane in it", lane.Issue, lane.State)
 	}
-	t, err := e.Merge(ctx, lane)
+	t, err := e.Merge(e.forLane(ctx, lane), lane)
 	if err != nil {
 		return err
 	}

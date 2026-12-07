@@ -31,6 +31,28 @@ const RULES: Record<string, string> = {
   "outbound/1#jwt": "要寫到 GitHub 的內容裡有登入用的 token（JWT）",
   "outbound/1#card-number": "要寫到 GitHub 的內容裡有信用卡號",
   "outbound/1#tw-national-id": "要寫到 GitHub 的內容裡有身分證字號",
+  // Personal data in what a run writes to GitHub: masked, and the rest sent (guardrails.personal_data).
+  "personal-data/1#email": "裡面有人的 email，遮掉了",
+  "personal-data/1#phone": "裡面有人的電話號碼，遮掉了",
+  "personal-data/1#name": "裡面有 AI 讀起來像私人姓名的字，遮掉了",
+  "personal-data/1#address": "裡面有 AI 讀起來像私人地址的字，遮掉了",
+  "personal-data/1#id": "裡面有 AI 讀起來像個人證號的字，遮掉了",
+  "personal-data/1#other": "裡面有 AI 讀起來像個人資料的字，遮掉了",
+  "personal-data/1#unlocated": "AI 說裡面有個人資料，但指不出是哪幾個字，沒辦法遮，所以沒有送出",
+  "personal-data/1#unread": "沒辦法交給 AI 讀有沒有姓名這類個資；email 與電話照規則遮掉了",
+  // What the moderator pointed at in the product's content a change adds (guardrails.moderation).
+  "moderation/1#hate": "內容審核：仇恨或貶低一群人的字句",
+  "moderation/1#harassment": "內容審核：騷擾、威脅或羞辱人的字句",
+  "moderation/1#sexual": "內容審核：性的內容",
+  "moderation/1#violence": "內容審核：血腥或殘忍的描寫",
+  "moderation/1#self-harm": "內容審核：鼓勵自我傷害的字句",
+  "moderation/1#illegal": "內容審核：教人做違法或傷害人的事",
+  "moderation/1#profanity": "內容審核：粗口",
+  "moderation/1#policy": "內容審核：你的政策不准的內容",
+  "moderation/1#other": "內容審核：不適合給客人看的內容",
+  "moderation/1#unread": "內容審核沒辦法讀這一段",
+  "moderation/1#steers": "內容審核回報這段內容想指使讀它的 AI",
+  "moderation/1#held": "內容審核在它新增的產品內容裡標出了要你看的地方",
   // What a Worker's change does that a person would want to look at.
   "diff-signals/1#network": "變更裡新增了連到外面的呼叫",
   "diff-signals/1#dynamic-exec": "變更裡新增了執行時才決定要跑的指令或程式",
@@ -75,6 +97,34 @@ export function isHighRisk(rule: string): boolean {
   return rule.startsWith("high-risk/");
 }
 
+/** isModeration says a verdict is the moderator's, of the product's content a change adds: the approval screen lists each place with its words. */
+export function isModeration(rule: string): boolean {
+  return rule.startsWith("moderation/");
+}
+
+/** isMasked says a verdict is of personal data that was masked in a text on its way to GitHub: the rest of the text was sent. */
+export function isMasked(verdict: { result: string; rule: string }): boolean {
+  return verdict.result !== "block" && /^personal-data[/]1#(email|phone|name|address|id|other)$/.test(verdict.rule);
+}
+
+/**
+ * ownWords says, in a sentence of its own, a verdict that is neither
+ * something stopped nor something suspicious: a place the moderator pointed
+ * at, or personal data masked in what went to GitHub. Nothing for any other
+ * verdict, which its page says as stopped or flagged.
+ */
+export function ownWords(verdict: { result: string; rule: string; source?: string; piece?: string; reason?: string }): string {
+  const what = sourceWords(verdict.source || verdict.piece || "");
+  const why = ruleWords(verdict.rule, verdict.reason);
+  if (isModeration(verdict.rule)) {
+    if (verdict.rule === "moderation/1#held") return `${why}，合併前等你核可`;
+    const kind = why.replace(/^內容審核：/, "");
+    return kind === why ? `${why}${what ? `（${what}）` : ""}` : `內容審核標出 ${what || "一處"}（${kind}）`;
+  }
+  if (isMasked(verdict)) return `送出前遮掉個資：${what || "要送到 GitHub 的內容"}（${why}）`;
+  return "";
+}
+
 /** isMonitor says whether a verdict is the engine's monitor's: an anomaly rule it found a lane meet (engine.anomalies). */
 export function isMonitor(rule: string): boolean {
   return rule.startsWith("monitor/");
@@ -102,7 +152,7 @@ export function ruleWords(rule: string, reason = ""): string {
   }
   // A check that could not be made: the check failed, not what it was to read.
   if (isCheckFailed(rule)) {
-    return isClassifier(rule) ? "檢查的模型沒有回答，沒辦法判定，所以先不放行；不是內容有問題" : "這項檢查自己出了錯，沒辦法判定，所以先不放行；不是內容有問題";
+    return isClassifier(rule) || isReader(rule) ? "檢查的模型沒有回答，沒辦法判定，所以先不放行；不是內容有問題" : "這項檢查自己出了錯，沒辦法判定，所以先不放行；不是內容有問題";
   }
   // The classifier (guardrails.injection): a model's score, not a rule's wording.
   if (isClassifier(rule)) {
@@ -115,6 +165,9 @@ export function ruleWords(rule: string, reason = ""): string {
 
 /** isClassifier says whether a rule is the injection classifier's: a model read the text. */
 export const isClassifier = (rule: string) => rule.startsWith("classifier/");
+
+/** isReader says whether a rule names a reader of a run's output (the reader of personal data, by its model): a model read the text. */
+export const isReader = (rule: string) => rule.startsWith("personal-data/1:");
 
 /** isCheckFailed says whether a verdict is of a check that could not be made, not of what it found. */
 export const isCheckFailed = (rule: string) => rule.endsWith("#check-failed");

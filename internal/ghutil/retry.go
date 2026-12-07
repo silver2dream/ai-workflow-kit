@@ -80,10 +80,26 @@ func RunWithRetry(ctx context.Context, cfg RetryConfig, name string, args ...str
 		cfg.MaxAttempts = 1
 	}
 	// What a gh call would write to GitHub is scanned first, and a call that
-	// would put a credential there is not made, nor retried.
+	// would put a credential there is not made, nor retried. In a run of the
+	// engine the personal data of its texts is masked, and the call is made
+	// with what is left (guard.GHSend).
 	if isGH(name) {
-		if err := guard.GHGate(ctx, args); err != nil {
+		// The time a caller gives a gh call is for the call: what reading
+		// its texts takes is not taken from it.
+		left, timed := time.Duration(0), false
+		if deadline, ok := ctx.Deadline(); ok {
+			left, timed = time.Until(deadline), true
+		}
+		send, done, err := guard.GHSend(ctx, args)
+		if err != nil {
 			return nil, err
+		}
+		defer done()
+		args = send
+		if timed {
+			renewed, cancel := guard.Renewed(ctx, left)
+			defer cancel()
+			ctx = renewed
 		}
 	}
 

@@ -4,14 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
@@ -290,14 +286,7 @@ const MaxClassified = 5000
 // Classified keeps what classifiers said of the texts they were asked
 // about, by the hash of the classifier and the text: the same change
 // reviewed again is not asked about again. A nil one keeps nothing.
-type Classified struct {
-	path string
-	max  int
-
-	mu      sync.Mutex
-	entries map[string]keptClass
-	dirty   bool
-}
+type Classified struct{ store[keptClass] }
 
 type keptClass struct {
 	Classification
@@ -314,12 +303,8 @@ func OpenClassified(root string) *Classified {
 // keeps its answers apart from a project's, so that it can go on where it
 // was stopped.
 func OpenClassifiedAt(path string) *Classified {
-	c := &Classified{path: path, max: MaxClassified, entries: map[string]keptClass{}}
-	if data, err := os.ReadFile(c.path); err == nil {
-		if json.Unmarshal(data, &c.entries) != nil || c.entries == nil {
-			c.entries = map[string]keptClass{}
-		}
-	}
+	c := &Classified{}
+	c.open(path, MaxClassified, func(e keptClass) time.Time { return e.At })
 	return c
 }
 
@@ -327,9 +312,7 @@ func (c *Classified) get(key string) (Classification, bool) {
 	if c == nil {
 		return Classification{}, false
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e, ok := c.entries[key]
+	e, ok := c.entry(key)
 	return e.Classification, ok
 }
 
@@ -337,10 +320,7 @@ func (c *Classified) put(key string, got Classification, at time.Time) {
 	if c == nil {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.entries[key] = keptClass{Classification: got, At: at}
-	c.dirty = true
+	c.keep(key, keptClass{Classification: got, At: at})
 }
 
 // Len is how many answers are kept.
@@ -348,9 +328,7 @@ func (c *Classified) Len() int {
 	if c == nil {
 		return 0
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.entries)
+	return c.len()
 }
 
 // Save writes what is kept, the newest MaxClassified of it, when anything
@@ -359,41 +337,5 @@ func (c *Classified) Save() error {
 	if c == nil {
 		return nil
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.dirty {
-		return nil
-	}
-	if len(c.entries) > c.max {
-		keys := make([]string, 0, len(c.entries))
-		for k := range c.entries {
-			keys = append(keys, k)
-		}
-		sort.Slice(keys, func(i, j int) bool {
-			a, b := c.entries[keys[i]], c.entries[keys[j]]
-			if !a.At.Equal(b.At) {
-				return a.At.After(b.At)
-			}
-			return keys[i] < keys[j]
-		})
-		for _, k := range keys[c.max:] {
-			delete(c.entries, k)
-		}
-	}
-	data, err := json.Marshal(c.entries)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
-		return err
-	}
-	tmp := c.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, c.path); err != nil {
-		return err
-	}
-	c.dirty = false
-	return nil
+	return c.save()
 }

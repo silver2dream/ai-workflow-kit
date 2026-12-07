@@ -81,6 +81,8 @@ const (
 	// A classifier was asked about a piece of context: its score, whether or
 	// not it made a verdict.
 	TypeGuardrailClassified = "guardrail_classified"
+	// A reader was asked about a text: how many places in it it pointed at.
+	TypeGuardrailExamined = "guardrail_examined"
 )
 
 // Event represents a single trace event in the unified event stream.

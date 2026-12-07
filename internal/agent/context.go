@@ -62,6 +62,10 @@ const (
 	KindReviewCase Kind = "review_case"
 	// KindJudged is a text a judge gives a second opinion on.
 	KindJudged Kind = "judged"
+	// KindPolicy is the project's own word on what a judge reads for, as
+	// its configuration has it (guardrails.moderation.policy). It is not the
+	// project's rule files, which no judge is given.
+	KindPolicy Kind = "policy"
 	// KindSelfReport is the implementer's own account of its work. No role
 	// is given it: a reviewer judges the change, not what was said of it.
 	KindSelfReport Kind = "self_report"
@@ -79,6 +83,7 @@ var kindTrust = map[Kind]string{
 	KindRequest:       guard.Owner,
 	KindRules:         guard.Repo,
 	KindCodeMap:       guard.Repo,
+	KindPolicy:        guard.Repo,
 	KindReview:        guard.Agent,
 	KindLesson:        guard.Agent,
 	KindDiff:          guard.Agent,
@@ -102,7 +107,7 @@ var roleKinds = map[Role][]Kind{
 	Tester:      {KindInstructions, KindTicket, KindOwnerNote, KindRules, KindDiff, KindTestResult, KindReview},
 	Triage:      {KindInstructions, KindLog, KindActions},
 	Interpreter: {KindInstructions, KindRequest, KindActions},
-	Judge:       {KindInstructions, KindJudged},
+	Judge:       {KindInstructions, KindPolicy, KindJudged},
 	Distiller:   {KindInstructions, KindReviewCase, KindLesson},
 }
 

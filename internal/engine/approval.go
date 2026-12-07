@@ -33,6 +33,10 @@ type ApprovalRequest struct {
 	// Head is the commit the review approved.
 	Head    string             `json:"head,omitempty"`
 	Reasons []guard.RiskReason `json:"reasons"`
+	// Moderation is what the moderator pointed at in what the change adds
+	// to the product's content (guardrails.moderation), with the words
+	// themselves: they are kept on this computer, and not written to GitHub.
+	Moderation []guard.Moderated `json:"moderation,omitempty"`
 	// Score and Summary are the review's.
 	Score   int    `json:"score,omitempty"`
 	Summary string `json:"summary,omitempty"`
@@ -83,6 +87,13 @@ func highRisk(root, ticketText, diff string) []guard.RiskReason {
 	return guard.HighRisk(in)
 }
 
+// The starts of the note of a lane that waits for its owner's approval:
+// its risk, or, where the moderator alone holds it, no risk at all.
+const (
+	riskyNote = "high risk: "
+	heldNote  = "waits for its owner: "
+)
+
 // riskNote says the reasons in a line, for the lane.
 func riskNote(reasons []guard.RiskReason) string {
 	said := make([]string, len(reasons))
@@ -97,7 +108,13 @@ func riskNote(reasons []guard.RiskReason) string {
 			said[i] += " (" + strings.Join(files, ", ") + more + ")"
 		}
 	}
-	return "high risk: " + strings.Join(said, "; ")
+	start := heldNote
+	for _, r := range reasons {
+		if r.Rule != ModerationHeld {
+			start = riskyNote
+		}
+	}
+	return start + strings.Join(said, "; ")
 }
 
 // approvalComment is what the engine says on the issue of a lane that waits
@@ -105,14 +122,31 @@ func riskNote(reasons []guard.RiskReason) string {
 // The reasons are those the review kept for the owner; without them, the
 // lane's note says them.
 func approvalComment(l Lane, reasons []guard.RiskReason, names config.Labels) string {
+	// Why it waits, in a line: its risk, what the moderator pointed at, or
+	// both. Without the reasons the review kept, it is its risk.
+	risky, moderated := len(reasons) == 0, false
+	for _, r := range reasons {
+		if r.Rule == ModerationHeld {
+			moderated = true
+		} else {
+			risky = true
+		}
+	}
+	why := "但它是高風險的改動"
+	switch {
+	case moderated && risky:
+		why = "但它是高風險的改動，內容審核也在它新增的產品內容裡標出了東西"
+	case moderated:
+		why = "但內容審核在它新增的產品內容裡標出了東西，要你看過才合併"
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "## AWK：這張工單要你核可才會合併\n\nPR #%d 審查通過了，但它是高風險的改動：\n\n", l.PR)
+	fmt.Fprintf(&b, "## AWK：這張工單要你核可才會合併\n\nPR #%d 審查通過了，%s：\n\n", l.PR, why)
 	if len(reasons) > 0 {
 		for _, r := range reasons {
 			fmt.Fprintf(&b, "- %s\n", riskWords(r))
 		}
 	} else {
-		for _, line := range strings.Split(strings.TrimPrefix(l.Note, "high risk: "), "; ") {
+		for _, line := range strings.Split(strings.TrimPrefix(strings.TrimPrefix(l.Note, riskyNote), heldNote), "; ") {
 			if line != "" {
 				fmt.Fprintf(&b, "- %s\n", line)
 			}
@@ -144,6 +178,8 @@ var riskRuleWords = map[string]string{
 	guard.RiskDependency: "改到專案用到的套件或鎖定的版本",
 	guard.RiskAuth:       "改到登入、權限或加密相關的程式",
 	guard.RiskProject:    "改到專案在 `guardrails.high_risk.paths` 設為高風險的路徑",
+	// Not a high-risk rule: the moderator pointed at what the change adds.
+	ModerationHeld: "內容審核在它新增的產品內容裡標出了要你看的地方",
 }
 
 // riskWords says one reason a change is high risk, with the files it found.
@@ -153,6 +189,12 @@ func riskWords(r guard.RiskReason) string {
 	said, known := riskRuleWords[id]
 	if !known {
 		said = r.Reason
+	}
+	var places int
+	if id == ModerationHeld {
+		if _, err := fmt.Sscanf(r.Reason, "the moderator pointed at %d place", &places); err == nil {
+			said = fmt.Sprintf("內容審核在它新增的產品內容裡標出了 %d 處要你看（原文在這台電腦的工作台上，不貼在這裡）", places)
+		}
 	}
 	var deleted, threshold int
 	if id == guard.RiskDeletion {

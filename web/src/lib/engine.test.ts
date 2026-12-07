@@ -194,6 +194,11 @@ describe("a change that waits for its owner", () => {
     const waiting = awaitingApproval(view);
     expect([...waiting.keys()]).toEqual([7, 8]);
     expect(approvalWhy(waiting, 7)).toBe("等你核可：改動有風險，合併前要你看過。");
+    // Its own note says why it waits: the moderator, or both.
+    const moderated = new Map([[9, { ...lane(9, "awaiting_approval"), note: "high risk: the moderator pointed at 2 places in what it adds to the product's content (data/text/items.csv)" }]]);
+    expect(approvalWhy(moderated, 9)).toBe("等你核可：內容審核在它新增的產品內容裡標出了東西，合併前要你看過。");
+    const both = new Map([[9, { ...lane(9, "awaiting_approval"), note: "high risk: its ticket says its risk is high; the moderator pointed at 1 place in what it adds to the product's content (a.csv)" }]]);
+    expect(approvalWhy(both, 9)).toBe("等你核可：改動有風險，內容審核也在它新增的產品內容裡標出了東西，合併前要你看過。");
     expect(approvalWhy(waiting, 2)).toBeUndefined();
     expect(awaitingApproval(undefined).size).toBe(0);
     expect(approvalHow(7)).toBe('點開工單就能核可或退回；終端機也可以用 awkit lane approve 7、awkit lane reject 7 --note "要改什麼"。');

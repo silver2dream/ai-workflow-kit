@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +65,12 @@ type ReviewStep struct {
 	// Screen, when set, is the project's classifier: it is asked about what
 	// the reviewer, and the tester, are to read (screen.go).
 	Screen *Screen
+	// Moderation, when set, reads what the change adds to the product's
+	// content before the reviewer is run (guardrails.moderation); Holds says
+	// a change it pointed at waits for its owner once the review approved
+	// it.
+	Moderation *guard.Moderation
+	Holds      bool
 	// Publisher does what the review does on GitHub; nil is the engine's.
 	Publisher reviewer.Publisher
 	// GHTimeout bounds each call to GitHub; 0 is a minute.
@@ -226,6 +233,16 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 	}
 	settings := reviewer.GetReviewSettings(s.Root)
 
+	// What the change adds to the product's content is read before anything
+	// dearer is run: a moderator that gives no answer fails the step here.
+	moderated, unread, err := s.moderate(ctx, lane, diff)
+	if err != nil {
+		return Transition{}, err
+	}
+	if unread != "" {
+		return retry(unread), nil
+	}
+
 	// The engine runs the tests; the reviewer is told what they said, and
 	// the evidence gate checks the review against the same run.
 	var run *reviewer.TestRun
@@ -361,22 +378,85 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 	}
 	next := s.after(lane, res)
 	// A plainly high-risk change waits for its owner before it is queued
-	// (design.md §10).
+	// (design.md §10), and so does one the moderator pointed at, where the
+	// project has such a change held (design.md §9.4).
 	if next.To == Queued {
-		if reasons := highRisk(s.Root, rc.Ticket, diff); len(reasons) > 0 {
+		reasons := highRisk(s.Root, rc.Ticket, diff)
+		if s.Holds && len(moderated) > 0 {
+			reasons = append(reasons, moderationReason(moderated))
+		}
+		if len(reasons) > 0 {
 			next.To, next.Cause, next.Note = AwaitingApproval, CauseApprovalNeeded, riskNote(reasons)
 			verdicts := make([]guard.Verdict, len(reasons))
 			for i, r := range reasons {
 				verdicts[i] = r.Verdict()
 			}
 			guard.Record(s.Root, verdicts, lane.Issue)
-			req := ApprovalRequest{Issue: lane.Issue, PR: lane.PR, Head: next.Approved, Reasons: reasons, Score: review.Score, Summary: review.Summary, Files: changedFiles(diff), At: s.now().UTC()}
+			// What the moderator pointed at is shown to the owner whatever
+			// the change waits for.
+			req := ApprovalRequest{Issue: lane.Issue, PR: lane.PR, Head: next.Approved, Reasons: reasons, Moderation: moderated,
+				Score: review.Score, Summary: review.Summary, Files: changedFiles(diff), At: s.now().UTC()}
 			if err := SaveApprovalRequest(s.Root, req); err != nil {
 				return retry("what the owner is to be shown could not be kept: " + err.Error()), nil
 			}
 		}
 	}
 	return next, nil
+}
+
+// moderate has the moderator read what the change adds to the files the
+// project has moderated, and records what it pointed at, each place a flag
+// on the lane's ticket. unread is not empty when the moderator gave no
+// answer: the change was not read, and the step failed, as when its own
+// agent did not answer. err is the context's own: the step was stopped. A
+// project that has nothing moderated has no moderator, and nothing is read.
+func (s *ReviewStep) moderate(ctx context.Context, lane Lane, diff string) (found []guard.Moderated, unread string, err error) {
+	scoped := guard.WithScope(ctx, guard.Scope{StateRoot: s.Root, Issue: lane.Issue})
+	found, read, failed := s.Moderation.Change(scoped, diff)
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	if failed != nil {
+		return nil, fmt.Sprintf("what the change adds to the product's content could not be read by the moderator (%v)", failed), nil
+	}
+	verdicts := make([]guard.Verdict, len(found))
+	for i, f := range found {
+		verdicts[i] = f.Verdict()
+	}
+	guard.Record(s.Root, verdicts, lane.Issue)
+	if len(read) > 0 {
+		s.logf("#%d: the moderator read what PR #%d adds to %s of the product's content, and pointed at %s", lane.Issue, lane.PR, count(len(read), "file"), count(len(found), "place"))
+	}
+	return found, "", nil
+}
+
+// ModerationHeld is the rule of the reason a change waits for its owner
+// because the moderator pointed at what it adds.
+const ModerationHeld = guard.ModerationVersion + "#held"
+
+// moderationReason is why a change the moderator pointed at waits for its
+// owner: how many places, and in which files, in the order of the places
+// (which is the files', as the moderator's check leaves them).
+func moderationReason(found []guard.Moderated) guard.RiskReason {
+	var files []string
+	for _, f := range found {
+		if !slices.Contains(files, f.File) {
+			files = append(files, f.File)
+		}
+	}
+	return guard.RiskReason{
+		Rule:   ModerationHeld,
+		Reason: fmt.Sprintf("the moderator pointed at %s in what it adds to the product's content", count(len(found), "place")),
+		Files:  files,
+	}
+}
+
+// count says how many of a thing: "1 file", "3 files".
+func count(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return strconv.Itoa(n) + " " + what + "s"
 }
 
 // ask runs the reviewer until it gives a review the workflow can take, as

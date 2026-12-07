@@ -5,7 +5,7 @@ import { useProject } from "@/app/project";
 import { useTicketSheet } from "@/app/ticket-sheet";
 import type { EngineView, Lane } from "@/lib/api";
 import { approvalHow, byWords, commandWords, laneMeta, personWords, stepWords, whyWords } from "@/lib/engine";
-import { isHighRisk, isMonitor, monitorWords, ruleWords, sourceWords } from "@/lib/guard";
+import { isHighRisk, isMonitor, monitorWords, ownWords, ruleWords, sourceWords } from "@/lib/guard";
 import { titleOf } from "@/lib/tickets";
 import { laneUsageWords } from "@/app/usage";
 import { cn } from "@/lib/utils";
@@ -129,9 +129,13 @@ function LaneRow({ lane, view }: { lane: Lane; view: EngineView }) {
           <div className={cn("flex items-start gap-1.5 text-[13px] leading-snug", verdict.result === "block" ? "text-destructive" : "text-caution-ink")}>
             <ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
             <span>
-              {verdict.result === "block" ? "防護擋下：" : "防護標記為可疑："}
-              {sourceWords(verdict.source || verdict.piece || "") || "一段內容"}
-              {ruleWords(verdict.rule, verdict.reason) ? `（${ruleWords(verdict.rule, verdict.reason)}）` : ""}
+              {ownWords(verdict) || (
+                <>
+                  {verdict.result === "block" ? "防護擋下：" : "防護標記為可疑："}
+                  {sourceWords(verdict.source || verdict.piece || "") || "一段內容"}
+                  {ruleWords(verdict.rule, verdict.reason) ? `（${ruleWords(verdict.rule, verdict.reason)}）` : ""}
+                </>
+              )}
               <span className="text-muted-foreground"> · {when(verdict.at)}</span>
             </span>
           </div>

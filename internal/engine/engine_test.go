@@ -15,6 +15,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
 )
 
@@ -193,7 +194,9 @@ type engineFixture struct {
 	gh    *fakeGitHub
 	an    *fakeAnalyzer
 	steps []string
-	log   bytes.Buffer
+	// scopes are the guard's scope of each step's context, in turn.
+	scopes []guard.Scope
+	log    bytes.Buffer
 	// The steps' answers, by step, in turn; the last repeats.
 	implement, check, review, resolve, merge []func(Lane) Transition
 }
@@ -215,6 +218,7 @@ func newEngineFixture(t *testing.T, tickets ...Ticket) *engineFixture {
 	answer := func(name string, answers *[]func(Lane) Transition) Step {
 		return func(ctx context.Context, l Lane) (Transition, error) {
 			f.steps = append(f.steps, fmt.Sprintf("%s #%d", name, l.Issue))
+			f.scopes = append(f.scopes, guard.ScopeOf(ctx))
 			if len(*answers) == 0 {
 				return Transition{}, fmt.Errorf("no answer for %s", name)
 			}
@@ -345,6 +349,13 @@ func TestEngine_TheQueuesConflict(t *testing.T) {
 	}
 	if got := strings.Join(f.steps, ", "); got != "implement #12, review #12, merge #12, resolve #12, merge #12" {
 		t.Errorf("steps: %s", got)
+	}
+	// What the guard reads, masks and stops of each step's work is on
+	// record with the lane's ticket.
+	for i, scope := range f.scopes {
+		if scope != (guard.Scope{StateRoot: f.e.Root, Issue: 12}) {
+			t.Errorf("the scope of %s: %+v", f.steps[i], scope)
+		}
 	}
 	if resolvedFrom.Approved != "approved-12" || resolvedFrom.Attempts.Conflicts != 1 {
 		t.Errorf("the lane resolved: %+v", resolvedFrom)
@@ -521,6 +532,19 @@ func TestEngine_TakenUpWhereTheLabelsLeftIt(t *testing.T) {
 	if got := strings.Join(order, " "); got != "check_result#5 review_pr#3 review_pr#8 dispatch_worker#4conflict review_pr#4 dispatch_worker#7rebase review_pr#7 all_complete#0" {
 		t.Errorf("order: %s", got)
 	}
+	// The check of a Worker's result is the lane's, as every step is.
+	checked := false
+	for i, step := range f.steps {
+		if step == "check #5" {
+			checked = true
+			if f.scopes[i] != (guard.Scope{StateRoot: f.e.Root, Issue: 5}) {
+				t.Errorf("the scope of the check: %+v", f.scopes[i])
+			}
+		}
+	}
+	if !checked {
+		t.Errorf("the check was not run: %v", f.steps)
+	}
 }
 
 // The Worker's failures: done again, then a person, whom the Worker told.
@@ -658,7 +682,7 @@ func TestNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Journal.Close()
+	defer e.Close()
 	if e.MaxReviews != 5 || e.Only != 12 || e.Implement == nil || e.Check == nil || e.Review == nil || e.Resolve == nil || e.Names.Task != "ai-task" {
 		t.Errorf("engine: %+v", e)
 	}
@@ -676,7 +700,7 @@ func TestNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Journal.Close()
+	defer e.Close()
 	if e.maxParallel() != 3 || e.MaxPerBackend["codex"] != 2 || e.Backends != (Backends{Implementer: "codex", Reviewer: "claude-code", Resolver: "claude-code"}) {
 		t.Errorf("engine: %d, %v, %+v", e.maxParallel(), e.MaxPerBackend, e.Backends)
 	}
@@ -697,7 +721,7 @@ func TestNew(t *testing.T) {
 		if e.Backends.Tester != want || e.Backends.Reviewer != "claude-code" {
 			t.Errorf("review.jittest.enabled %s: the backends are %+v", enabled, e.Backends)
 		}
-		e.Journal.Close()
+		e.Close()
 	}
 
 	// The project's budget and anomaly rules; each step tells the engine
@@ -708,7 +732,7 @@ func TestNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Journal.Close()
+	defer e.Close()
 	if e.Budget != (config.Budget{LaneUSD: 2, RunMinutes: 90}) || e.made.implement.Profile.Backend != "codex" {
 		t.Errorf("budget %+v, the implementer's backend %q", e.Budget, e.made.implement.Profile.Backend)
 	}
@@ -744,7 +768,7 @@ func TestNew(t *testing.T) {
 				t.Errorf("%s: err = %v, want %q", c.name, err, c.refused)
 			}
 			if set != nil {
-				set.Journal.Close()
+				set.Close()
 			}
 			continue
 		}
@@ -754,7 +778,7 @@ func TestNew(t *testing.T) {
 		if got := set.made.implement.Profile; got != c.want || set.Backends.Implementer != c.want.Backend {
 			t.Errorf("%s: the implementer is %+v (backend counted: %q), want %+v", c.name, got, set.Backends.Implementer, c.want)
 		}
-		set.Journal.Close()
+		set.Close()
 	}
 	for _, tell := range []func(Spend){e.made.implement.Spent, e.made.review.Spent, e.made.resolve.Spent} {
 		if tell == nil {
@@ -884,15 +908,17 @@ func TestNew_TheAgentsSettings(t *testing.T) {
 		var log bytes.Buffer
 		e, err := New(Options{Root: root, Log: &log})
 		if e != nil {
-			e.Journal.Close()
+			e.Close()
 		}
 		return e, log.String(), err
 	}
 	start := func(agents string) (*Engine, string, error) { return startOn(hostConfig, agents) }
 	// Nothing is said of the defaults but where the agents run, which is
-	// said at every start of a run on this computer, and what reads what
-	// they are given before they are (screen_test.go).
-	if _, log, err := start(""); err != nil || !strings.HasPrefix(log, "[engine] "+config.HostReminder+"\n[engine] what the agents read from other agents and from strangers is read by a judge first") || strings.Count(log, "\n") != 2 {
+	// said at every start of a run on this computer, what reads what they
+	// are given before they are (screen_test.go), and what reads what they
+	// write to GitHub (moderation_test.go).
+	if _, log, err := start(""); err != nil || !strings.HasPrefix(log, "[engine] "+config.HostReminder+"\n[engine] what the agents read from other agents and from strangers is read by a judge first") ||
+		!strings.Contains(log, "\n[engine] what this run writes to GitHub is read for names and other personal data first") || strings.Count(log, "\n") != 3 {
 		t.Errorf("the defaults: %v, %q", err, log)
 	}
 	if _, _, err := start("agents:\n  reviewer: {minutes: 500}\n"); err == nil || !strings.Contains(err.Error(), "agents.reviewer") {
