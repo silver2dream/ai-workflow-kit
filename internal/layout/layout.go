@@ -78,12 +78,15 @@ var (
 	// instructions to the agents, and a settings file can grant permissions
 	// and run commands in their sessions. .ai/agent is what the agents' image
 	// is built from: its RUN steps run with the network at build time, and
-	// what it puts in the image every later agent runs with.
-	ProtectedDirs = []string{".claude/", AgentImageDir + "/"}
+	// what it puts in the image every later agent runs with. .agents and
+	// .gemini are agy's .claude: its hooks, rules, skills and settings of a
+	// project (design.md §5.5, 5.2).
+	ProtectedDirs = []string{".claude/", AgentImageDir + "/", ".agents/", ".gemini/"}
 	// ProtectedFiles are single files with the same standing: the project's
-	// configuration and roster, the guides of the Principal and the Worker,
-	// and the file that names the project's MCP servers.
-	ProtectedFiles = []string{ConfigFile, RosterFile, "CLAUDE.md", "AGENTS.md", ".mcp.json"}
+	// configuration and roster, the guides of the Principal and the Worker
+	// (GEMINI.md is agy's), and the file that names the project's MCP
+	// servers.
+	ProtectedFiles = []string{ConfigFile, RosterFile, "CLAUDE.md", "AGENTS.md", "GEMINI.md", ".mcp.json"}
 )
 
 // In returns a location of the project at root, as a path of this system.

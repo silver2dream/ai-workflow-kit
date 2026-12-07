@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 )
 
@@ -33,6 +34,9 @@ type fakeCall struct {
 	Stdin string   `json:"stdin"`
 	Dir   string   `json:"dir"`
 	Env   []string `json:"env"`
+	// Guard are the AWKIT_GUARD_ variables it was given, with their values:
+	// the policy agy's hook reads.
+	Guard map[string]string `json:"guard"`
 }
 
 func TestMain(m *testing.M) {
@@ -89,8 +93,13 @@ func fakeCLI(args []string) int {
 	stdin, _ := io.ReadAll(os.Stdin)
 	cwd, _ := os.Getwd()
 	var env []string
+	guard := map[string]string{}
 	for _, kv := range os.Environ() {
-		env = append(env, strings.SplitN(kv, "=", 2)[0])
+		name, value, _ := strings.Cut(kv, "=")
+		env = append(env, name)
+		if strings.HasPrefix(name, "AWKIT_GUARD_") {
+			guard[name] = value
+		}
 	}
 	// Which call of the run this is.
 	n := 0
@@ -100,7 +109,7 @@ func fakeCLI(args []string) int {
 		}
 		n++
 	}
-	data, _ := json.Marshal(fakeCall{Args: args, Stdin: string(stdin), Dir: cwd, Env: env})
+	data, _ := json.Marshal(fakeCall{Args: args, Stdin: string(stdin), Dir: cwd, Env: env, Guard: guard})
 	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("call-%d.json", n)), data, 0o644)
 
 	var replies []fakeReply
@@ -146,6 +155,9 @@ func fake(t *testing.T, replies ...fakeReply) (*Runner, string) {
 	codexDir := t.TempDir()
 	goos, codexHome = "linux", func() string { return codexDir }
 	claudeProgram, codexProgram = self, self
+	origAgy, origAgyDir, origAgyMissing := agycli.Program, agyDir, agyMissing
+	agyFolder := filepath.Join(dir, "agy")
+	agycli.Program, agyDir, agyMissing = self, func() (string, error) { return agyFolder, nil }, func() []string { return nil }
 	claudeSupports = func(string) bool { return true }
 	claudeMentions = func(string) bool { return true }
 	claudeAtLeast = func(int, int, int) bool { return true }
@@ -157,6 +169,7 @@ func fake(t *testing.T, replies ...fakeReply) (*Runner, string) {
 		claudeProgram, codexProgram = origClaude, origCodex
 		claudeSupports, claudeMentions, claudeAtLeast, awkitExecutable, codexHelpText = origSupports, origMentions, origAtLeast, origExe, origHelp
 		goos, codexHome = origGOOS, origHome
+		agycli.Program, agyDir, agyMissing = origAgy, origAgyDir, origAgyMissing
 	})
 	r := NewRunner()
 	// A "minute" long enough for a slow machine; the test of the time

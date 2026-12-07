@@ -152,7 +152,7 @@ func (c *Config) Validate() []ValidationError {
 	for _, backend := range sortedKeys(c.Engine.MaxPerBackend) {
 		field := "engine.max_per_backend." + backend
 		if !oneOf(backend, AgentBackends) {
-			errors = append(errors, ValidationError{Field: field, Message: fmt.Sprintf("unknown backend: %s", backend), Expected: "claude-code or codex"})
+			errors = append(errors, ValidationError{Field: field, Message: fmt.Sprintf("unknown backend: %s", backend), Expected: strings.Join(AgentBackends, ", ")})
 		} else if limit := c.Engine.MaxPerBackend[backend]; limit < 1 {
 			errors = append(errors, ValidationError{Field: field, Message: fmt.Sprintf("invalid limit: %d: a backend that may run no step never runs its roles", limit), Expected: "1 or more"})
 		}
@@ -250,6 +250,31 @@ func (c *Config) Validate() []ValidationError {
 			Expected: claudecli.EffortHint})
 	}
 	errors = append(errors, c.validateProviders()...)
+	errors = append(errors, c.validateAgy()...)
+	return errors
+}
+
+// validateAgy refuses a role with tools on agy where the agents run in
+// containers: agy runs on this computer only, for now (design.md §5.5,
+// "設計（5.2）": in containers it is task 5.2b). The roles with no tools run
+// on this computer in either mode. The resolver follows the implementer's
+// backend where it names none.
+func (c *Config) validateAgy() []ValidationError {
+	if !c.InContainers() {
+		return nil
+	}
+	var errors []ValidationError
+	for _, r := range []struct{ key, backend string }{
+		{"agents.implementer.backend", c.ImplementerAsWritten().Backend},
+		{"agents.reviewer.backend", c.Agents.Reviewer.Backend},
+		{"agents.resolver.backend", c.Agents.Resolver.Backend},
+		{"agents.tester.backend", c.Agents.Tester.Backend},
+	} {
+		if r.backend == BackendAgy {
+			errors = append(errors, ValidationError{Field: r.key, Message: "agy runs on this computer only, for now: not in the agents' containers (isolation: container)",
+				Expected: "isolation: host, or claude-code or codex for this role"})
+		}
+	}
 	return errors
 }
 
@@ -310,10 +335,10 @@ func (c *Config) validateProviders() []ValidationError {
 		}
 	}
 	if b := c.Agents.Judge.Backend; b != "" && !oneOf(b, AgentBackends) && !c.IsProvider(b) {
-		errors = append(errors, ValidationError{Field: "agents.judge.backend", Message: fmt.Sprintf("invalid value: %s", b), Expected: "claude-code, codex, or the name of one of providers"})
+		errors = append(errors, ValidationError{Field: "agents.judge.backend", Message: fmt.Sprintf("invalid value: %s", b), Expected: strings.Join(AgentBackends, ", ") + ", or the name of one of providers"})
 	}
-	if name := c.Lessons.Distiller.Provider; name != "" && name != ClaudeProvider && !c.IsProvider(name) {
-		errors = append(errors, ValidationError{Field: "lessons.distiller.provider", Message: fmt.Sprintf("invalid value: %s", name), Expected: "claude (the Claude CLI), or the name of one of providers"})
+	if name := c.Lessons.Distiller.Provider; !OnCLI(name) && !c.IsProvider(name) {
+		errors = append(errors, ValidationError{Field: "lessons.distiller.provider", Message: fmt.Sprintf("invalid value: %s", name), Expected: "claude (the Claude CLI), agy (the agy CLI), or the name of one of providers"})
 	}
 	// A role on a provider asks on its own model, or the provider's: with
 	// neither, its first question would fail.

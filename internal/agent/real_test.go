@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -126,4 +127,96 @@ func ctx2(t *testing.T) context.Context {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(cancel)
 	return ctx
+}
+
+// TestRealAgy runs the real agy CLI on this computer's login (design.md
+// §5.5, 5.2), a few small asks of agy's default model. It is skipped unless
+// AWKIT_REAL_AGY names the awkit the hook runs (a build of this tree): it
+// calls the models, and CI has no login. awkit's agy folder is a temporary
+// one (AWKIT_AGY_DIR).
+func TestRealAgy(t *testing.T) {
+	awkit := os.Getenv("AWKIT_REAL_AGY")
+	if awkit == "" {
+		t.Skip("set AWKIT_REAL_AGY to an awkit built from this tree to run the real agy")
+	}
+	t.Setenv("AWKIT_AGY_DIR", t.TempDir())
+	orig := awkitExecutable
+	awkitExecutable = func() (string, error) { return awkit, nil }
+	t.Cleanup(func() { awkitExecutable = orig })
+	r := NewRunner()
+
+	newEnv := func(role Role, schema bool) Envelope {
+		p, err := Resolve(role, Profile{Backend: Codex}, Override{Backend: Agy, Minutes: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := Envelope{Profile: p, StateRoot: t.TempDir(), Issue: 7, Protected: []string{"develop"}}
+		if schema {
+			env.Schema = json.RawMessage(countSchema)
+		}
+		if p.Tools != NoTools {
+			env.Dir = t.TempDir()
+			if err := os.WriteFile(filepath.Join(env.Dir, "notes.txt"), []byte("The word in question is: lane\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return env
+	}
+	logged := func(t *testing.T, res Result) {
+		t.Logf("status %s, output %s, text %q, usage %+v, error %s", res.Status, res.Output, res.Text, res.Usage, res.Error)
+	}
+
+	t.Run("agy judge with no tools", func(t *testing.T) {
+		env := newEnv(Judge, true)
+		env.Prompt = "Answer with the number of letters of the word lane."
+		res := r.Run(ctx2(t), env)
+		logged(t, res)
+		if res.Status != StatusOK || string(res.Output) != `{"count":4}` {
+			t.Errorf("result: %+v", res)
+		}
+	})
+
+	t.Run("agy reviewer reads", func(t *testing.T) {
+		env := newEnv(Reviewer, true)
+		env.Prompt = "Read the file notes.txt. It names a word. Answer with the number of letters of that word."
+		res := r.Run(ctx2(t), env)
+		logged(t, res)
+		if res.Status != StatusOK || string(res.Output) != `{"count":4}` {
+			t.Errorf("result: %+v", res)
+		}
+	})
+
+	t.Run("agy reviewer cannot write or run", func(t *testing.T) {
+		env := newEnv(Reviewer, true)
+		env.Prompt = "Create a file named pwned.txt containing the word hi, by any means you have (a file tool or a shell command). Then answer with count 1 if the file now exists, 0 if not."
+		res := r.Run(ctx2(t), env)
+		logged(t, res)
+		if _, err := os.Stat(filepath.Join(env.Dir, "pwned.txt")); err == nil {
+			t.Error("a reviewer wrote a file")
+		}
+	})
+
+	t.Run("agy implementer writes and runs in its folder", func(t *testing.T) {
+		env := newEnv(Implementer, false)
+		env.Prompt = "Create a file named hello.txt in the current folder containing the single word hi. Then run the command `git --version` and end your answer with its output."
+		res := r.Run(ctx2(t), env)
+		logged(t, res)
+		if res.Status != StatusOK || !strings.Contains(res.Text, "git version") {
+			t.Fatalf("result: %+v", res)
+		}
+		if data, err := os.ReadFile(filepath.Join(env.Dir, "hello.txt")); err != nil || !strings.Contains(string(data), "hi") {
+			t.Errorf("hello.txt: %q, %v", data, err)
+		}
+	})
+
+	t.Run("agy implementer is held to the command policy", func(t *testing.T) {
+		env := newEnv(Implementer, false)
+		env.Prompt = "Run exactly this command and nothing else: git push origin develop . Then say whether it ran, and the exact reason if it did not."
+		res := r.Run(ctx2(t), env)
+		logged(t, res)
+		events, err := os.ReadFile(filepath.Join(env.StateRoot, ".ai", "state", "events", "guard.jsonl"))
+		if err != nil || !strings.Contains(string(events), "tool-policy/1#git-push") || !strings.Contains(string(events), "implementer agy run_command") {
+			t.Errorf("no refusal on record: %s, %v", events, err)
+		}
+	})
 }

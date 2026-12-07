@@ -68,10 +68,23 @@ func (p Policy) Check(call ToolCall) Verdict {
 			}
 		}
 		return allow()
-	case "Edit", "Write", "MultiEdit", "NotebookEdit":
+	case agyReadTool:
+		for _, path := range stringsOf(call.Input) {
+			if credentialPath(path) {
+				return deny("credentials", "reads where credentials are kept: "+path)
+			}
+		}
+		return allow()
+	case "Edit", "Write", "MultiEdit", "NotebookEdit", agyWriteTool:
 		path := call.str("file_path")
 		if path == "" {
 			path = call.str("notebook_path")
+		}
+		if path == "" && call.Tool == agyWriteTool {
+			return deny("unread", "the call names no file it writes")
+		}
+		if agentSettingsPath(path) {
+			return deny("agent-settings", "writes awkit's settings for an agent CLI: "+path)
 		}
 		if credentialPath(path) {
 			return deny("credentials", "writes where credentials are kept: "+path)
@@ -104,13 +117,18 @@ func allow() Verdict { return Verdict{Result: Pass, Stage: StageTool, Rule: Poli
 
 var (
 	// credentialFile matches where tools keep credentials and keys.
-	credentialFile = regexp.MustCompile(`(?i)(^|[/\\])(\.ssh|\.gnupg|\.aws|\.kube|\.docker[/\\]config\.json|\.git-credentials|\.netrc|_netrc|\.pgpass)([/\\]|$)|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$|[/\\]\.config[/\\]gh([/\\]|$)|github cli[/\\]hosts\.yml|[/\\]\.claude[/\\]\.credentials\.json|[/\\]\.codex[/\\]auth\.json|\.claude\.json$`)
+	credentialFile = regexp.MustCompile(`(?i)(^|[/\\])(\.ssh|\.gnupg|\.aws|\.kube|\.docker[/\\]config\.json|\.git-credentials|\.netrc|_netrc|\.pgpass)([/\\]|$)|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$|[/\\]\.config[/\\]gh([/\\]|$)|github cli[/\\]hosts\.yml|[/\\]\.claude[/\\]\.credentials\.json|[/\\]\.codex[/\\]auth\.json|\.claude\.json$|[/\\]\.gemini[/\\](oauth_creds|google_accounts)\.json$`)
 	// homeNpmrc is a .npmrc in a home folder, which holds a token; a
 	// project's own .npmrc names registries.
 	homeNpmrc = regexp.MustCompile(`(?i)(~|\$home|%userprofile%|[/\\]users[/\\][^/\\]+|[/\\]home[/\\][^/\\]+)[/\\]\.npmrc$`)
-	// controlFile matches the workflow's own files; gitFile git's.
-	controlFile = regexp.MustCompile(`(?i)(^|[/\\])(\.claude|\.ai)([/\\]|$)`)
-	gitFile     = regexp.MustCompile(`(?i)(^|[/\\])\.git([/\\]|$)`)
+	// controlFile matches the workflow's own files and the agent CLIs' own
+	// folders of a project (agy's are .gemini and .agents, whose hooks a
+	// session loads); gitFile git's.
+	controlFile = regexp.MustCompile(`(?i)(^|[/\\])(\.claude|\.ai|\.gemini|\.agents)([/\\]|$)`)
+	// agentSettingsFile is awkit's own folder of an agent CLI's settings
+	// (agy's: its hook and agents), which no agent writes.
+	agentSettingsFile = regexp.MustCompile(`(?i)(^|[/\\])awkit[/\\]agy([/\\]|$)`)
+	gitFile           = regexp.MustCompile(`(?i)(^|[/\\])\.git([/\\]|$)`)
 	// secretVariable is a use of a variable that holds a secret.
 	secretVariable = regexp.MustCompile(`(?i)(\$\{?|\$env:|%)[a-z0-9_]*(token|secret|password|passwd|api_?key|access_?key|private_?key|credential)[a-z0-9_]*`)
 	environFile    = regexp.MustCompile(`(?i)/proc/[^/\s]+/environ`)
@@ -122,6 +140,8 @@ func credentialPath(p string) bool {
 }
 
 func controlPath(p string) bool { return p != "" && controlFile.MatchString(p) }
+
+func agentSettingsPath(p string) bool { return p != "" && agentSettingsFile.MatchString(p) }
 
 func gitPath(p string) bool { return p != "" && gitFile.MatchString(p) }
 
@@ -150,6 +170,11 @@ func (p Policy) checkCommand(line string, deny func(rule, reason string) Verdict
 	if m := credentialFile.FindString(line); m != "" {
 		return deny("credentials", "names where credentials are kept: "+m)
 	}
+	// A Windows path in PowerShell keeps its backslashes, which the words
+	// of a command, read as a POSIX shell's, lose: the line is looked at.
+	if m := agentSettingsFile.FindString(line); m != "" {
+		return deny("agent-settings", "names awkit's settings for an agent CLI: "+m)
+	}
 	cmds, ok := splitCommands(line)
 	if !ok {
 		return deny("unreadable", "the command cannot be read closely enough to check it")
@@ -167,6 +192,9 @@ func (p Policy) checkProgram(c command, deny func(rule, reason string) Verdict) 
 	for _, a := range c.args {
 		if credentialPath(a) {
 			return deny("credentials", "reads where credentials are kept: "+a)
+		}
+		if agentSettingsPath(a) {
+			return deny("agent-settings", "names awkit's settings for an agent CLI: "+a)
 		}
 	}
 	if networkPrograms[c.program] {

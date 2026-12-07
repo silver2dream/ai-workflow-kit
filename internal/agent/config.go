@@ -45,7 +45,7 @@ func FromConfig(cfg *config.Config) (Agents, error) {
 	if a.Judge, err = Resolve(Judge, a.Implementer, JudgeOverride(cfg, a.Reviewer)); err != nil {
 		return Agents{}, fmt.Errorf("agents.judge: %w", err)
 	}
-	if b := a.Judge.Backend; b != ClaudeCode && b != Codex && !cfg.IsProvider(b) {
+	if b := a.Judge.Backend; !IsCLI(b) && !cfg.IsProvider(b) {
 		return Agents{}, fmt.Errorf("agents.judge: no provider %q: the configuration's providers name none by that name", b)
 	}
 	return a, nil

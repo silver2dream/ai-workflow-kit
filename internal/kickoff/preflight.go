@@ -203,6 +203,9 @@ func (p *PreflightChecker) CheckCodexCLI() CheckResult {
 	case config.BackendClaudeCode:
 		binaryName = "claude"
 		displayName = "claude CLI (the implementer's backend: claude-code)"
+	case config.BackendAgy:
+		binaryName = "agy"
+		displayName = "agy CLI (the implementer's backend: agy)"
 	default:
 		binaryName = "codex"
 		displayName = "codex CLI (the implementer's backend: codex)"

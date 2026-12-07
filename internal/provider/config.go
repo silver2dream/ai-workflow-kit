@@ -24,11 +24,14 @@ func FromConfig(cfg *config.Config) (map[string]Provider, error) {
 	return out, nil
 }
 
-// Named is the provider a role names: "" and "claude" are the Claude CLI;
-// another is one of the configuration's providers.
+// Named is the provider a role names: "" and "claude" are the Claude CLI,
+// "agy" the agy CLI; another is one of the configuration's providers.
 func Named(cfg *config.Config, name string) (Provider, error) {
-	if name == "" || name == config.ClaudeProvider {
+	switch name {
+	case "", config.ClaudeProvider:
 		return Claude{}, nil
+	case config.AgyProvider:
+		return Agy{}, nil
 	}
 	all, err := FromConfig(cfg)
 	if err != nil {
@@ -36,7 +39,7 @@ func Named(cfg *config.Config, name string) (Provider, error) {
 	}
 	p, ok := all[name]
 	if !ok {
-		return nil, fmt.Errorf("no provider %q: name one of providers in %s, or claude for the Claude CLI", name, "the configuration")
+		return nil, fmt.Errorf("no provider %q: name one of providers in %s, claude for the Claude CLI, or agy for the agy CLI", name, "the configuration")
 	}
 	return p, nil
 }

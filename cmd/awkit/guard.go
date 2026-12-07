@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
 
@@ -16,6 +18,7 @@ func usageGuard() {
 
 Usage:
   awkit guard tool --role <role> [--protect <branch>]... [--allow-control] [--state-root <dir>]
+  awkit guard tool --format agy
 
 The call comes on standard input, as Claude Code gives it to a PreToolUse
 hook. A call the role's policy refuses ends with exit status 2 and the reason
@@ -28,7 +31,15 @@ Roles:
   implementer   who writes a ticket: the engine's implementer, and the Worker
                 of AWKIT_ENGINE=principal
 
+With --format agy the call comes as agy gives it to a PreToolUse hook, and
+the answer is agy's: {"decision": "allow"} or {"decision": "deny", "reason":
+...} on standard output, exit status 0. The role and the rest come from the
+environment awkit started agy with (AWKIT_GUARD_ROLE, AWKIT_GUARD_STATE_ROOT,
+AWKIT_GUARD_PROTECT, AWKIT_GUARD_ALLOW_CONTROL) where no option gives them;
+a call with no role is refused.
+
 Options:
+  --format <format>    claude (the default) or agy
   --protect <branch>   A branch nothing is pushed to (repeatable); main,
                        master, develop and trunk always are
   --allow-control      The ticket allows changes to .claude and .ai
@@ -69,6 +80,7 @@ func cmdGuard(args []string) int {
 	fs.SetOutput(os.Stderr)
 	fs.Usage = usageGuard
 	role := fs.String("role", "", "")
+	format := fs.String("format", "claude", "")
 	stateRoot := fs.String("state-root", "", "")
 	allowControl := fs.Bool("allow-control", false, "")
 	var protect stringList
@@ -80,6 +92,13 @@ func cmdGuard(args []string) int {
 		return 2
 	}
 
+	if *format == "agy" {
+		return guardAgy(os.Stdin, os.Stdout, os.Getenv, guard.Policy{Role: *role, Protected: protect, AllowControl: *allowControl}, *stateRoot)
+	}
+	if *format != "claude" {
+		fmt.Fprintf(os.Stderr, "AWK guard: no format %q (claude or agy)\n", *format)
+		return 2
+	}
 	refuse := func(reason string) int {
 		fmt.Fprintln(os.Stderr, "AWK guard: "+reason)
 		return 2
@@ -103,4 +122,63 @@ func cmdGuard(args []string) int {
 	}
 	guard.Record(root, []guard.Verdict{verdict}, guard.IssueOfDir(in.Cwd))
 	return refuse(verdict.Reason + " (" + verdict.Rule + "). If the task needs it, say so in your answer instead.")
+}
+
+// agyHookInput is what agy gives a PreToolUse hook on standard input.
+type agyHookInput struct {
+	ToolCall struct {
+		Name string         `json:"name"`
+		Args map[string]any `json:"args"`
+	} `json:"toolCall"`
+	Cwd string `json:"cwd"`
+}
+
+// guardWindows says whether agy runs its commands in PowerShell here. A
+// variable for tests.
+var guardWindows = runtime.GOOS == "windows"
+
+// guardAgy checks a tool call of agy (design.md §5.5, "設計（5.2）"): it
+// answers in agy's words, always with exit status 0, so that agy reads a
+// refusal as one and not as a hook that failed, which it would let through.
+// The policy is the options', or the run's environment's where they give no
+// role; a call with no role, or one that cannot be read, is refused.
+func guardAgy(stdin io.Reader, stdout io.Writer, getenv func(string) string, policy guard.Policy, stateRoot string) int {
+	answer := func(decision, reason string) int {
+		out := map[string]string{"decision": decision}
+		if reason != "" {
+			out["reason"] = "AWK guard: " + reason
+		}
+		data, _ := json.Marshal(out)
+		fmt.Fprintln(stdout, string(data))
+		return 0
+	}
+	if policy.Role == "" {
+		run := agycli.PolicyFromEnv(getenv)
+		policy = guard.Policy{Role: run.Role, Protected: run.Protected, AllowControl: run.AllowControl}
+		if stateRoot == "" {
+			stateRoot = run.StateRoot
+		}
+	}
+	if policy.Role == "" {
+		return answer("deny", "this agy was not started by awkit with a role to hold its calls to, so no call is allowed")
+	}
+	data, err := io.ReadAll(io.LimitReader(stdin, 4<<20))
+	if err != nil {
+		return answer("deny", "the call cannot be read: "+err.Error())
+	}
+	var in agyHookInput
+	if err := json.Unmarshal(data, &in); err != nil || in.ToolCall.Name == "" {
+		return answer("deny", "the call cannot be read, so it is not allowed")
+	}
+	call := guard.AgyCall(in.ToolCall.Name, in.ToolCall.Args, in.Cwd, guardWindows)
+	verdict := policy.Check(call)
+	if verdict.Result != guard.Block {
+		return answer("allow", "")
+	}
+	verdict.Source = policy.Role + " agy " + in.ToolCall.Name
+	if stateRoot == "" {
+		stateRoot = guard.ProjectRoot(in.Cwd)
+	}
+	guard.Record(stateRoot, []guard.Verdict{verdict}, guard.IssueOfDir(in.Cwd))
+	return answer("deny", verdict.Reason+" ("+verdict.Rule+"). If the task needs it, say so in your answer instead.")
 }

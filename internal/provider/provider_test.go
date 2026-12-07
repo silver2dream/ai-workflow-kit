@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -15,7 +17,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 )
 
-const key ="sk-test-0123456789abcdef"
+const key = "sk-test-0123456789abcdef"
 
 // api stands in for an OpenAI provider: each request it is sent is kept, and
 // answered by reply.
@@ -380,4 +382,107 @@ func TestFromConfig(t *testing.T) {
 	if _, err := FromConfig(cfg); err == nil || !strings.Contains(err.Error(), "providers.odd.api") {
 		t.Errorf("an API awkit does not speak: %v", err)
 	}
+}
+
+// agy is asked one question with awkit's agy folder, the agent with no
+// tools (with finish for a schema), the prompt as one message on standard
+// input, in an empty folder of its own, the hook's policy in its
+// environment; the answer is the result's (the structured one for a schema),
+// its conversation not kept; what went wrong is said (design.md §5.5, 5.2).
+func TestAgy_Ask(t *testing.T) {
+	folder := t.TempDir()
+	var gotDir string
+	var gotArgs []string
+	var gotStdin []byte
+	var gotEnv []string
+	result := `{"event":"init","conversation_id":"9af3a302-6e3e"}` + "\n" +
+		`{"event":"result","result":{"conversation_id":"9af3a302-6e3e","status":"SUCCESS","response":"{\"n\":1}\n","structured_output":{"n":1},"num_turns":1,"usage":{"input_tokens":400,"output_tokens":20,"cache_read_tokens":10}}}` + "\n"
+	brain := filepath.Join(folder, "antigravity-cli", "brain", "9af3a302-6e3e")
+	if err := os.MkdirAll(brain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var prepared string
+	a := Agy{
+		run: func(_ context.Context, dir string, args []string, stdin []byte, env []string) ([]byte, []byte, error) {
+			gotDir, gotArgs, gotStdin, gotEnv = dir, args, stdin, env
+			return []byte(result), nil, nil
+		},
+		folder:  func() (string, error) { return folder, nil },
+		prepare: func(dir, awkit string) error { prepared = dir; return nil },
+		missing: func() []string { return nil },
+	}
+	ans, err := a.Ask(context.Background(), Request{Model: "gemini-4-neon-high", Effort: "low", Prompt: "Judge this.", Schema: json.RawMessage(`{ "type": "object" }`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ans.Text != `{"n":1}` || ans.Model != "gemini-4-neon-high" || ans.Usage.InputTokens != 400 || ans.Usage.CachedTokens != 10 || ans.Usage.OutputTokens != 20 || ans.Usage.USD != 0 {
+		t.Errorf("the answer: %+v", ans)
+	}
+	want := []string{"--gemini_dir", folder, "--input-format", "stream-json", "--output-format", "stream-json", "--agent", "awk-none-json", "--model", "gemini-4-neon-high", "--effort", "low", "--json-schema", `{"type":"object"}`}
+	if strings.Join(gotArgs, "|") != strings.Join(want, "|") || prepared != folder {
+		t.Errorf("args %q, prepared %q", gotArgs, prepared)
+	}
+	if !strings.Contains(string(gotStdin), `"content":"Judge this."`) || !strings.HasPrefix(filepath.Base(gotDir), "awkit-agy-") {
+		t.Errorf("stdin %q, dir %s", gotStdin, gotDir)
+	}
+	if _, err := os.Stat(gotDir); !os.IsNotExist(err) {
+		t.Error("the question's folder is left")
+	}
+	if !slicesContains(gotEnv, "AWKIT_GUARD_ROLE=implementer") {
+		t.Errorf("env lacks the policy")
+	}
+	if _, err := os.Stat(brain); !os.IsNotExist(err) {
+		t.Error("the conversation is kept")
+	}
+	if a.Name() != AgyName {
+		t.Error("its name")
+	}
+	// A question with no schema: the response, and the agent without finish.
+	result = `{"event":"result","result":{"status":"SUCCESS","response":"plain words"}}`
+	if ans, err := a.Ask(context.Background(), Request{Prompt: "x"}); err != nil || ans.Text != "plain words" || gotArgs[7] != "awk-none" || slicesContains(gotArgs, "--model") {
+		t.Errorf("no schema: %+v, %v, %q", ans, err, gotArgs)
+	}
+
+	for _, c := range []struct {
+		why     string
+		stdout  string
+		runErr  error
+		missing []string
+		says    string
+	}{
+		{"an error result", `{"event":"result","result":{"status":"ERROR","error":"authentication required"}}`, errors.New("exit status 1"), nil, "agy ended with ERROR: authentication required"},
+		{"no result", "Error: secret keyring is locked", errors.New("exit status 3"), nil, "agy failed: exit status 3: Error: secret keyring is locked"},
+		{"no result, no failure", "nothing", nil, nil, "agy did not answer with its result: nothing"},
+		{"an agy that lacks an option", "", nil, []string{"--gemini_dir"}, "it lacks --gemini_dir): update agy"},
+	} {
+		b := a
+		b.run = func(context.Context, string, []string, []byte, []string) ([]byte, []byte, error) {
+			return []byte(c.stdout), nil, c.runErr
+		}
+		b.missing = func() []string { return c.missing }
+		if _, err := b.Ask(context.Background(), Request{Prompt: "x"}); err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: %v", c.why, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := a.Ask(ctx, Request{Prompt: "x"}); !errors.Is(err, ErrStopped) {
+		t.Errorf("stopped: %v", err)
+	}
+	if _, err := a.Ask(context.Background(), Request{Prompt: "x", Schema: json.RawMessage("{no")}); err == nil || !strings.Contains(err.Error(), "the answer's schema is no JSON") {
+		t.Errorf("a schema that is no JSON: %v", err)
+	}
+	// The name agy is the agy CLI.
+	if p, err := Named(config.Default(), "agy"); err != nil || p.Name() != AgyName {
+		t.Errorf("Named(agy): %v, %v", p, err)
+	}
+}
+
+func slicesContains(list []string, s string) bool {
+	for _, item := range list {
+		if item == s {
+			return true
+		}
+	}
+	return false
 }

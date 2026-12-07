@@ -60,6 +60,11 @@ func TestCouncilModel(t *testing.T) {
 	if _, err := councilModel(root, roster("provider: nowhere\n")); err == nil || err.Error() != "provider nowhere: the configuration has no provider by that name (providers in .ai/config.yaml)" {
 		t.Errorf("a provider there is none of: %v", err)
 	}
+	// agy is asked as this computer's CLI, on its own model.
+	r = roster("provider: agy\n")
+	if m, err := councilModel(root, r); err != nil || m.(council.Asking).Provider.Name() != "agy" || r.Model != "" || r.Role("b").Model != "gpt-big" {
+		t.Errorf("agy: %#v, %v", m, err)
+	}
 	for _, head := range []string{"", "provider: claude\n"} {
 		if m, err := councilModel(root, roster(head)); err != nil || m != (council.ClaudeCLI{}) {
 			t.Errorf("%q: %#v, %v", head, m, err)

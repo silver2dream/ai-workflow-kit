@@ -56,6 +56,7 @@ func TestCmdProvider_List(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"claude    the Claude CLI on this computer",
+		"agy       the agy CLI on this computer (Google Antigravity, Gemini's models)",
 		"cheap     openai API at https://api.example.com/v1, gpt-small; AWKIT_TEST_CHEAP_KEY is not set",
 		"the judge asks cheap; the distiller asks cheap.",
 	} {
@@ -119,6 +120,13 @@ func TestCmdProvider_Try(t *testing.T) {
 	runProvider([]string{"try", "claude"}, &out, &errOut)
 	if last := stand.asked[len(stand.asked)-1]; last.Model != "haiku" || names[len(names)-1] != "claude" {
 		t.Errorf("the Claude CLI: %+v", last)
+	}
+	// agy, on its own model, reports no cost: it is said so, not asked for
+	// prices it has no key of.
+	out.Reset()
+	runProvider([]string{"try", "agy"}, &out, &errOut)
+	if last := stand.asked[len(stand.asked)-1]; last.Model != "" || names[len(names)-1] != "agy" || !strings.HasPrefix(out.String(), "agy answered on ") || !strings.HasSuffix(out.String(), "; agy reports no cost\n") {
+		t.Errorf("agy: %+v\n%s", last, out.String())
 	}
 
 	for _, c := range []struct {

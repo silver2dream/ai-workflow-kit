@@ -32,6 +32,7 @@ type SetupProbe interface {
 	CheckAgentLogins() kickoff.CheckResult
 	CheckClassifier() kickoff.CheckResult
 	CheckProviders() kickoff.CheckResult
+	CheckAgyCLI() kickoff.CheckResult
 	CheckGitClean() kickoff.CheckResult
 	CheckGitRemote() kickoff.CheckResult
 }
@@ -90,6 +91,10 @@ func Setup(p SetupProbe) []CheckResult {
 		// any.
 		if providers := p.CheckProviders(); providers.Name != "" {
 			add(providers)
+		}
+		// agy (design.md §5.5, 5.2): said only where a role runs on it.
+		if agy := p.CheckAgyCLI(); agy.Name != "" {
+			add(agy)
 		}
 	}
 

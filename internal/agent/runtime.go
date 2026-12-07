@@ -207,7 +207,7 @@ type Runner struct {
 // NewRunner is a runner for the backends this machine may have.
 func NewRunner() *Runner {
 	return &Runner{
-		adapters: map[string]adapter{ClaudeCode: &claudeAdapter{}, Codex: &codexAdapter{}},
+		adapters: map[string]adapter{ClaudeCode: &claudeAdapter{}, Codex: &codexAdapter{}, Agy: &agyAdapter{}},
 		now:      time.Now,
 		environ:  os.Environ,
 		minute:   time.Minute,
@@ -316,7 +316,9 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 			res.Status, res.Error = StatusRefused, err.Error()
 			return res
 		}
-		inv.env = guard.AgentEnv(r.environ(), credentialsOf(p.Backend)...)
+		// The agent's environment, and what its adapter adds to it (agy's
+		// hook reads the run's policy there).
+		inv.env = append(guard.AgentEnv(r.environ(), credentialsOf(p.Backend)...), inv.env...)
 		res.Expanded = Expanded{Program: inv.program, Args: inv.args, Settings: inv.settings, Env: names(inv.env), Unenforced: inv.unenforced}
 		var container string
 		if env.Container != nil {
@@ -539,10 +541,14 @@ func compact(raw json.RawMessage) json.RawMessage {
 }
 
 func credentialsOf(backend string) []string {
-	if backend == Codex {
+	switch backend {
+	case Codex:
 		return guard.CodexCredentialEnv
+	case ClaudeCode:
+		return guard.ClaudeCredentialEnv
 	}
-	return guard.ClaudeCredentialEnv
+	// agy signs in through the system's credential store: no variable.
+	return nil
 }
 
 func names(env []string) []string {

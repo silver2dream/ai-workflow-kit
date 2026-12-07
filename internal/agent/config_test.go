@@ -201,7 +201,13 @@ func TestFromConfig(t *testing.T) {
 // The configuration names the backends whose steps engine.max_per_backend
 // bounds: they are the runtime's.
 func TestAgentBackendsAreTheRuntimes(t *testing.T) {
-	if got, want := config.AgentBackends, []string{ClaudeCode, Codex}; !slices.Equal(got, want) {
+	if got, want := config.AgentBackends, []string{ClaudeCode, Codex, Agy}; !slices.Equal(got, want) {
 		t.Errorf("config.AgentBackends = %v, want %v", got, want)
+	}
+	runner := NewRunner()
+	for _, backend := range config.AgentBackends {
+		if runner.adapters[backend] == nil {
+			t.Errorf("no adapter of %s", backend)
+		}
 	}
 }

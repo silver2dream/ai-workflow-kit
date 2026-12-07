@@ -814,7 +814,7 @@ func TestRun_TheListHasPathsAndRisk(t *testing.T) {
 		`"paths": [`, `"risk": "low | medium | high"`,
 		"* for any characters within a name, ? for one character, ** alone between two / for any number of folders",
 		"Every path of a ticket starts with the folder of its repo: backend/ for backend; a ticket for root may name any path of the project",
-		"No path takes in the workflow's own files: .claude/, .ai/agent/, .ai/config.yaml, .ai/roster.yaml, CLAUDE.md, AGENTS.md, .mcp.json",
+		"No path takes in the workflow's own files: .claude/, .ai/agent/, .agents/, .gemini/, .ai/config.yaml, .ai/roster.yaml, CLAUDE.md, AGENTS.md, GEMINI.md, .mcp.json",
 		"risk is how much a mistake in the ticket's work would cost: high when it changes a database schema",
 	} {
 		if !strings.Contains(prompt, want) {

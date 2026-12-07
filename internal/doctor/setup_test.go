@@ -24,6 +24,7 @@ type fakeProbe struct {
 	noRuntime bool
 	// providers: the project has providers of other vendors to check.
 	providers bool
+	agy       bool
 }
 
 func (f *fakeProbe) answer(name string) kickoff.CheckResult {
@@ -53,6 +54,13 @@ func (f *fakeProbe) CheckAgentLogins() kickoff.CheckResult { return f.answer("Ag
 func (f *fakeProbe) CheckClassifier() kickoff.CheckResult {
 	return f.answer("Injection classifier")
 }
+func (f *fakeProbe) CheckAgyCLI() kickoff.CheckResult {
+	if !f.agy {
+		return kickoff.CheckResult{}
+	}
+	return f.answer("agy CLI")
+}
+
 func (f *fakeProbe) CheckProviders() kickoff.CheckResult {
 	if !f.providers {
 		return kickoff.CheckResult{}
@@ -147,6 +155,16 @@ func TestSetupChecks_AsksEverything(t *testing.T) {
 	Setup(with)
 	if i := slices.Index(with.asked, "Providers"); i < 0 || with.asked[i-1] != "Injection classifier" {
 		t.Errorf("the providers are not asked after the classifier: %v", with.asked)
+	}
+	// A project that runs a role on agy has agy checked, after the
+	// providers; one that runs none has no line of it.
+	if _, said := statusOf(results)["agy CLI"]; said {
+		t.Error("a line for agy a project does not use")
+	}
+	with = &fakeProbe{providers: true, agy: true}
+	Setup(with)
+	if i := slices.Index(with.asked, "agy CLI"); i < 0 || with.asked[i-1] != "Providers" {
+		t.Errorf("agy is not asked after the providers: %v", with.asked)
 	}
 }
 

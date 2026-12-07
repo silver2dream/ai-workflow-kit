@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
@@ -46,11 +47,17 @@ const (
 // Roles lists the roles the runtime knows.
 var Roles = []Role{Implementer, Reviewer, Resolver, Tester, Triage, Interpreter, Judge, Distiller}
 
-// The backends: the coding agent CLIs the runtime drives.
+// The backends: the coding agent CLIs the runtime drives. agy is Google
+// Antigravity's (design.md §5.5, 5.2).
 const (
 	ClaudeCode = "claude-code"
 	Codex      = "codex"
+	Agy        = "agy"
 )
+
+// IsCLI says whether a backend is one of the coding agent CLIs the runtime
+// drives (config.AgentBackends), not the name of a provider.
+func IsCLI(backend string) bool { return slices.Contains(config.AgentBackends, backend) }
 
 // Tools is how much an agent may do, from nothing to running commands.
 // Each level has what the one before it has.
@@ -98,14 +105,14 @@ type limit struct {
 }
 
 var limits = map[Role]limit{
-	Implementer: {ShellTools, []string{ClaudeCode, Codex}, 240},
-	Reviewer:    {ReadTools, []string{ClaudeCode, Codex}, 120},
-	Resolver:    {ShellTools, []string{ClaudeCode, Codex}, 120},
-	Tester:      {ShellTools, []string{ClaudeCode, Codex}, 60},
-	Triage:      {NoTools, []string{ClaudeCode, Codex}, 15},
-	Interpreter: {NoTools, []string{ClaudeCode, Codex}, 15},
-	Judge:       {NoTools, []string{ClaudeCode, Codex}, 15},
-	Distiller:   {NoTools, []string{ClaudeCode, Codex}, 15},
+	Implementer: {ShellTools, []string{ClaudeCode, Codex, Agy}, 240},
+	Reviewer:    {ReadTools, []string{ClaudeCode, Codex, Agy}, 120},
+	Resolver:    {ShellTools, []string{ClaudeCode, Codex, Agy}, 120},
+	Tester:      {ShellTools, []string{ClaudeCode, Codex, Agy}, 60},
+	Triage:      {NoTools, []string{ClaudeCode, Codex, Agy}, 15},
+	Interpreter: {NoTools, []string{ClaudeCode, Codex, Agy}, 15},
+	Judge:       {NoTools, []string{ClaudeCode, Codex, Agy}, 15},
+	Distiller:   {NoTools, []string{ClaudeCode, Codex, Agy}, 15},
 }
 
 // Override is a role's settings as the project gives them: what is empty or
@@ -225,6 +232,10 @@ func (p Profile) check(lim limit) error {
 	case Codex:
 		if p.Effort != "" && !slices.Contains(codexEfforts, p.Effort) {
 			return fmt.Errorf("the %s's effort %q is not one codex takes (%s)", p.Role, p.Effort, strings.Join(codexEfforts, ", "))
+		}
+	case Agy:
+		if p.Effort != "" && !slices.Contains(agycli.Efforts, p.Effort) {
+			return fmt.Errorf("the %s's effort %q is not one agy takes (%s)", p.Role, p.Effort, strings.Join(agycli.Efforts, ", "))
 		}
 	}
 	return nil
