@@ -6,7 +6,7 @@
 
 [English](README.md) | [繁體中文](README-zh-TW.md)
 
-AWK turns a brief into merged pull requests. A council of model-played roles argues the brief into documents and a list of tickets; you approve the list; then awkit's **engine**, a program and not a model, hands each ticket to an **implementer** (Codex or Claude Code), has the pull request reviewed, and merges what passes. The tickets are GitHub issues, and what counts as "passes" is checked by code, not taken from a model's word.
+AWK turns a brief into merged pull requests. A council of model-played roles argues the brief into documents and a list of tickets; you approve the list; then awkit's **engine**, a program and not a model, hands each ticket to an **implementer** (Codex, Claude Code, or agy on Gemini's models), has the pull request reviewed, and merges what passes. The tickets are GitHub issues, and what counts as "passes" is checked by code, not taken from a model's word.
 
 ```
 awkit plan "…"  ──►  documents + decisions + proposed tickets  ──►  you approve
@@ -24,6 +24,7 @@ awkit run  ──►  next ticket ──► implementer writes the change ──
 | [`gh`](https://cli.github.com/), logged in with write access to that repository | the workflow lives in its issues and pull requests |
 | [`claude`](https://claude.com/claude-code) (Claude Code) | plays the reviewer and the council |
 | `codex`, or `claude` again | plays the implementer (`agents.implementer.backend`, `codex` unless you change it) |
+| Optional: [`agy`](https://antigravity.google/download) (Google Antigravity) | any role on Gemini's models, on its own login; the roles with tools on your computer only for now (`isolation: host`) |
 | On Windows: Git for Windows | Claude Code needs its Git Bash, and the build and test commands run through it |
 | Docker (Docker Desktop on Windows and macOS) | the agents, and the build and test commands, run in containers that reach only the files of their ticket and the hosts on a list (`awkit image build` builds the image). Without Docker, `isolation: host` in `.ai/config.yaml` runs them on your computer, with none of that |
 
@@ -195,7 +196,7 @@ A CI workflow follows the configuration until you delete the comment at its top;
 | `awkit reset` | clear what earlier runs left behind |
 | `awkit image` | the image the agents will run in, in container mode: show it, `build` it |
 | `awkit login status` | which logins of this computer's Claude Code and Codex container mode borrows for its agents |
-| `awkit provider` | the other vendors' APIs the council, the judge and the distiller may ask instead of the Claude CLI: list them, `try` one |
+| `awkit provider` | what the council, the judge and the distiller may ask instead of the Claude CLI (agy, other vendors' APIs): list them, `try` one |
 | `awkit uninstall` | take AWK out of a project |
 
 `awkit help <command>` says more; `awkit help --all` lists the commands the workflow itself runs.

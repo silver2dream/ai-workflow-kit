@@ -123,16 +123,15 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 |---|---|---|
 | `builtin` | `[pr-reviewer, conflict-resolver]` | kit 的 subagent |
 | `custom` | `[]` | 專案自己的 subagent，`awkit generate` 會把每一個寫成 `.claude/agents/<name>.md` |
-| `implementer.backend` | `codex` | 誰來寫程式（執行者）：`codex` 或 `claude-code`。對應的 CLI 必須裝好並登入，`awkit doctor` 會檢查。`claude-code` 需要支援 `--settings`、`--setting-sources` 與 `dontAsk` 權限模式的 Claude Code：執行者只帶 awkit 為它寫的設定執行（見 [`worker`](#worker) 一節的說明），太舊的 CLI 不會被執行 |
+| `implementer.backend` | `codex` | 誰來寫程式（執行者）：`codex`、`claude-code` 或 `agy`（Google Antigravity 的 CLI，用 Gemini 的模型，見下面的 [agy](#agy)）。對應的 CLI 必須裝好並登入，`awkit doctor` 會檢查。`claude-code` 需要支援 `--settings`、`--setting-sources` 與 `dontAsk` 權限模式的 Claude Code：執行者只帶 awkit 為它寫的設定執行（見 [`worker`](#worker) 一節的說明），太舊的 CLI 不會被執行 |
 | `implementer.model` | Claude Code 是 `sonnet`；Codex 用它自己的預設 | 寫程式用的模型，寫 backend 自己的名稱 |
-| `implementer.effort` | 不設 | 寫程式時想得多深，越高越仔細，也越慢、越花錢。Claude Code：`low`、`medium`、`high`、`xhigh` 或 `max`；Codex：`minimal`、`low`、`medium`、`high` 或 `xhigh`。不設就用 CLI 自己的預設。其他值是錯誤 |
+| `implementer.effort` | 不設 | 寫程式時想得多深，越高越仔細，也越慢、越花錢。Claude Code 與 agy：`low`、`medium`、`high`、`xhigh` 或 `max`；Codex：`minimal`、`low`、`medium`、`high` 或 `xhigh`。不設就用 CLI 自己的預設。其他值是錯誤 |
 | `implementer.minutes` | `30` | 寫程式的一次嘗試最多幾分鐘，最多 240 |
-| `implementer.usd` | 不限 | 寫程式的一次嘗試最多花多少美元。只有 Claude Code 會回報金額；Codex 只受時間限制 |
+| `implementer.usd` | 不限 | 寫程式的一次嘗試最多花多少美元。只有 Claude Code 會回報金額；Codex 與 agy 只受時間限制 |
 | `reviewer.backend`、`reviewer.model`、`reviewer.effort`、`reviewer.minutes`、`reviewer.usd` | `claude-code`；模型與執行者不同（執行者是 Claude Code 的 `opus` 時用 `sonnet`，否則用 `opus`）；20 分鐘；不限金額 | engine 的審查者（`awkit run` 用它；`AWKIT_ENGINE=principal` 時不用）。它只能讀檔，不能執行指令；`minutes` 最多 120。換 backend 時模型與 effort 從那個 backend 的預設開始 |
 | `resolver.backend`、`resolver.model`、`resolver.effort`、`resolver.minutes`、`resolver.usd` | 跟執行者一樣（`implementer` 的 backend、模型、effort）；20 分鐘；不限金額 | engine 的解衝突者（`awkit run` 用它；`AWKIT_ENGINE=principal` 時不用）：在 rebase 停住的 worktree 裡只改衝突的檔案，engine 檢查後才繼續、push。`minutes` 最多 120 |
-
 | `tester.backend`、`tester.model`、`tester.effort`、`tester.minutes`、`tester.usd` | `claude-code`、`sonnet`；15 分鐘；不限金額 | engine 的測試者：[`review.jittest`](#review) 打開時，審查前替這次的改動另寫一批測試的那個角色。沒打開就用不到。`minutes` 最多 60。`model` 沒寫而測試者是 Claude Code 時，讀以前的 `review.jittest.model` |
-| `judge.backend`、`judge.model`、`judge.effort`、`judge.minutes`、`judge.usd` | 審查者用的那個 CLI；那個 CLI 的小模型（Claude Code 是 `haiku`）；2 分鐘；不限金額 | 判讀者：注入判讀、內容審核與寫到 GitHub 的個資，都是它讀（見 [`guardrails`](#guardrails)）。它沒有任何工具，所以 `backend` 除了 `claude-code`、`codex`，也可以寫 [`providers`](#providers) 裡的一個名字，改問那一家的 API；`model` 沒寫就用那個 provider 的 `model`。`minutes` 最多 15 |
+| `judge.backend`、`judge.model`、`judge.effort`、`judge.minutes`、`judge.usd` | 審查者用的那個 CLI；那個 CLI 的小模型（Claude Code 是 `haiku`）；2 分鐘；不限金額 | 判讀者：注入判讀、內容審核與寫到 GitHub 的個資，都是它讀（見 [`guardrails`](#guardrails)）。它沒有任何工具，所以 `backend` 除了 `claude-code`、`codex`、`agy`，也可以寫 [`providers`](#providers) 裡的一個名字，改問那一家的 API；`model` 沒寫就用那個 provider 的 `model`。`minutes` 最多 15 |
 
 這四組設定超出角色允許的範圍（例如設了 backend 沒有的值、`minutes` 超過上限）時，engine 不會啟動，並說明是哪一項。`awkit validate` 與工作台設定頁存檔前也做同一個檢查，不用等到開始工作才知道。這三組也可以在工作台的「設定 → 專案設定」改。
 
@@ -144,7 +143,23 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 | `implementer.model`、`implementer.effort` | `worker.claude_code.model`、`worker.claude_code.effort`。它們是 Claude Code 的名稱，所以只有執行者是 Claude Code 時才讀；執行者是 Codex 時，upgrade 直接拿掉 |
 | `implementer.minutes` | `timeouts.codex_minutes` |
 
-`AWKIT_ENGINE=principal` 的 Worker 也讀 `agents.implementer` 的 backend、模型、effort 與時間。
+`AWKIT_ENGINE=principal` 的 Worker 也讀 `agents.implementer` 的 backend、模型、effort 與時間（只跑 Codex 或 Claude Code，不支援 agy）。
+
+### agy
+
+`agy` 是 Google Antigravity 的 coding agent CLI，用 Gemini 的模型。它的登入存在你電腦的認證管理員（Windows 的「認證管理員」、macOS 的鑰匙圈、Linux 的 secret service）。每個角色都可以選它。
+
+- **安裝與登入**：從 https://antigravity.google/download 安裝，裝好在終端機跑一次 `agy` 登入。有角色用它時，`awkit doctor` 會檢查它在不在、夠不夠新：要有 `--gemini_dir`、`--input-format`、`--json-schema`、`--agent`，太舊就 `agy update`。登入不另外檢查，因為會花額度；沒登入時，第一次執行就會說。
+- **模型與想多深**：模型照 agy 的名稱寫，例如 `gemini-4-neon-high`、`gemini-4-carbon-medium`，`agy models` 列出全部；沒寫就用 agy 自己的預設。想多深是 `low`、`medium`、`high`、`xhigh` 或 `max`，有的模型只收其中幾個。
+- **金額**：agy 不回報金額，所以 `usd` 對它沒有作用，只受時間限制（和 Codex 一樣）。
+- **有工具的角色現在只在你的電腦上跑**：執行者、審查者、解衝突者、測試者選 agy 時，[`isolation`](#isolation) 要是 `host`；容器模式（預設）下 `awkit validate` 會擋下並說明。判讀者、議會、濃縮教訓沒有工具，本來就在你的電腦上跑，兩種模式都能用。容器裡的 agy 是之後的一步。
+- **awkit 給 agy 的設定**：放在 awkit 自己的資料夾，用 `--gemini_dir` 交給 agy。位置是 Windows 的 `%APPDATA%wkitgy`、macOS 的 `~/Library/Application Support/awkit/agy`、Linux 的 `~/.config/awkit/agy`，環境變數 `AWKIT_AGY_DIR` 可以換地方。
+  - 你自己的 `~/.gemini`（規則、技能、外掛、MCP、hook）不會被讀，也不會被改。
+  - 裡面有每個工具層級的 agent（例如審查者只能讀檔）、讓每個工具呼叫都先問 awkit 指令政策的 hook，以及讓 agy 自己不審的設定。
+  - 每次執行完，那次的對話紀錄會刪掉。
+- **指令政策**：和其他 CLI 一樣（見 [`guardrails`](#guardrails)）。hook 程式本身掛掉或逾時時，agy 會放行（這是 agy 的設計），awkit 在每次執行的紀錄（`agent_run` 事件）裡寫明這一點。
+- **讀到的說明**：有工具的角色在工作區裡跑，會讀那裡的 `GEMINI.md`、`AGENTS.md`；沒有工具的角色在空資料夾裡跑，不讀。
+- **agy 的資料夾**：寫專案裡的 `.gemini/`、`.agents/`（agy 從那裡讀 hook 與規則）和寫 `.claude/`、`.ai/` 一樣，要工單允許（`allow_script_changes`）。awkit 的 agy 資料夾任何角色都不能寫。
 
 `custom` 的每一項：
 
@@ -183,7 +198,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 
 Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項進去：Windows 的沙箱（`[windows] sandbox`），以及登入存在哪裡（`cli_auth_credentials_store`，例如登入存在系統 keyring）。
 
-**執行者能做什麼。** Claude Code 寫程式時，只帶 awkit 為那一次寫的設定執行：不讀你的、也不讀專案的 Claude Code 設定；寫程式要用的工具直接允許，其他的不問就拒絕；每一個工具呼叫都先經過 `awkit guard tool` 檢查。它不能用 `gh`、不能 push 或 commit（那是 awkit 的事）、不能連外（`curl`、`wget`、網頁工具）、不能讀放憑證的地方（`~/.ssh`、gh 與 Claude Code 的登入資料）、不能印出環境變數，也不能改 `.git/`；`.claude/` 與 `.ai/` 只有工單設了 `allow_script_changes: true` 才能改。兩種 backend 都只拿到建置與工具鏈需要的環境變數，以及它自己的登入變數：`GH_TOKEN` 這類 token 不會給它。被擋下的呼叫寫進事件（`awkit events --all --type guardrail_verdict`）。
+**執行者能做什麼。** Claude Code 寫程式時，只帶 awkit 為那一次寫的設定執行：不讀你的、也不讀專案的 Claude Code 設定；寫程式要用的工具直接允許，其他的不問就拒絕；每一個工具呼叫都先經過 `awkit guard tool` 檢查。它不能用 `gh`、不能 push 或 commit（那是 awkit 的事）、不能連外（`curl`、`wget`、網頁工具）、不能讀放憑證的地方（`~/.ssh`、gh 與 Claude Code 的登入資料）、不能印出環境變數，也不能改 `.git/`；`.claude/` 與 `.ai/` 只有工單設了 `allow_script_changes: true` 才能改。agy 寫程式時也一樣：只帶 awkit 給它的設定（見 [agy](#agy)），工具只有讀、改、寫檔與執行指令，每一個工具呼叫都先經過 `awkit guard tool`。每種 backend 都只拿到建置與工具鏈需要的環境變數，以及它自己的登入變數：`GH_TOKEN` 這類 token 不會給它。被擋下的呼叫寫進事件（`awkit events --all --type guardrail_verdict`）。
 
 ## `engine`
 
@@ -360,7 +375,7 @@ providers:
 | `<名字>.model` | 不設 | 用它的角色沒寫模型時用這個。兩邊都沒寫就不能問：判讀者與濃縮者是 `awkit validate` 指出來，議會是開會前就停下來說 |
 | `<名字>.usd_per_million.input`、`<名字>.usd_per_million.output`、`<名字>.usd_per_million.cached` | 不設 | 它每百萬 token 收多少美元（`cached` 是讀快取的輸入，沒寫就照 `input`）。寫了才算得出每次花多少，預算才算得到它；沒寫就是金額不明，只受時間限制（和 Codex 一樣） |
 
-- 名字是小寫英文字母、數字和連字號，不能是 `claude`、`claude-code`、`codex`。
+- 名字是小寫英文字母、數字和連字號，不能是 `claude`、`claude-code`、`codex`、`agy`。
 - 結構化的答案（判讀者要固定格式）用 `response_format` 的 `json_schema` 要求。伺服器說它不接受時（例如 DeepSeek 只接受 `json_object`），改要 `json_object`、再不行就不指定格式，兩種都把 schema 寫進 prompt 裡，之後問那一家都照它接受的方式問。awkit 收到答案之後自己再核對一次，不對就帶著原因再問一次。
 - 想多深（`effort`）會照原樣送成 `reasoning_effort`，寫那一家接受的值（OpenAI 是 `minimal`、`low`、`medium`、`high`）。
 - 太忙（429）或它那邊出錯（5xx）時等一下再問，最多再問兩次。
@@ -477,7 +492,7 @@ Linux 與 macOS 照舊把 worktree 直接掛進容器。要自己指定，設環
 | `inject_max_chars` | `800` | 教訓那一段的字元上限 |
 | `distiller.model` | `sonnet`（Claude CLI 上）；provider 上是那個 provider 的 `model` | 濃縮教訓用的模型 |
 | `distiller.timeout_seconds` | `60` | 濃縮一次的時間上限 |
-| `distiller.provider` | `claude`（這台電腦的 Claude CLI） | 濃縮教訓問哪一個：`claude`，或 [`providers`](#providers) 裡的一個名字。換了 provider，`distiller.model` 寫那一家的模型名稱，或空著用那個 provider 的 `model` |
+| `distiller.provider` | `claude`（這台電腦的 Claude CLI） | 濃縮教訓問哪一個：`claude`、`agy`（這台電腦的 agy，見 [agy](#agy)），或 [`providers`](#providers) 裡的一個名字。換了 provider，`distiller.model` 寫那一家的模型名稱，或空著用那個 provider 的 `model` |
 
 ## `hooks`
 
@@ -595,7 +610,7 @@ awkit guard egress try --work . -- bash -c "cd /work && go build ./..."
 language: ""           # 議會用什麼語言寫；空的時候跟需求的語言走
 model: sonnet          # 沒有自己指定模型的角色用這個
 effort: high           # 沒有自己指定的角色想得多深；不寫就用 claude CLI 的預設
-provider: ""           # 誰來回答：空的（或 claude）是這台電腦的 Claude CLI，或 providers 裡的一個名字
+provider: ""           # 誰來回答：空的（或 claude）是這台電腦的 Claude CLI；agy 是這台電腦的 agy；或 providers 裡的一個名字
 limits:
   topics: 8            # 議程最多幾個議題
   disputes: 2          # 一個議題最多辯幾個爭點；其餘直接交給決策角色
@@ -623,7 +638,7 @@ roles:
       - frontend/docs/
 ```
 
-`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊與每個角色的模型和想多深。
+`provider` 寫 `agy` 時，主持人與每個角色都改問這台電腦的 agy（見 [agy](#agy)）：模型照 agy 的名稱，沒寫就用 agy 自己的預設，想多深和 Claude CLI 一樣是 `low`…`max`。`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊與每個角色的模型和想多深。
 
 | 角色的鍵 | 說明 |
 |---|---|

@@ -78,7 +78,7 @@ awkit events --issue 42 --level error    # 這張票出過的錯
 - **建置或測試指令在乾淨的 checkout 裡跑不起來。** 執行者在 `.worktrees/` 下的新 worktree 裡工作；需要先安裝相依套件、而依語言推斷的又不對的 repo，要設 `verify.setup`。
 - **建置或測試超過時間上限。** 錯誤訊息是 `timeout after 10m0s, the limit of one build, test or setup command (timeouts.verify_minutes in .ai/config.yaml)`。測試本來就要跑這麼久的話，調高 `timeouts.verify_minutes`；否則找出是哪個測試卡住。
 - **票太大或太模糊。** 把它拆開，或把驗收條件寫成可以測的句子。
-- **執行者改了受保護的檔案**（`.claude/`、`.ai/agent/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json`）。票真的需要改它們時，在 `awk-ticket` 區塊加 `allow_script_changes: true`。
+- **執行者改了受保護的檔案**（`.claude/`、`.ai/agent/`、`.agents/`、`.gemini/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`GEMINI.md`、`.mcp.json`）。票真的需要改它們時，在 `awk-ticket` 區塊加 `allow_script_changes: true`。
 - **diff 裡有看起來像密碼或金鑰的字串。** 確實需要時（例如測試用的假金鑰），在區塊加 `allow_secrets: true`。
 - **改動伸到工作區外面。** 訊息是 `the change reaches out of the worktree`，後面是哪個檔：一個指到工作區外面的符號連結，或執行者自己放的 git repository（裡面有 `.git` 的資料夾）。這種改動不交出去，下一次派工會告訴執行者拿掉。專案真的需要連結時，讓它指到專案裡的檔案（用相對路徑）。
 - **Windows、容器模式：容器寫的東西收不回來。** 訊息以 `what was written in the container was not brought back to the worktree` 開頭，後面是原因，這一次的改動整個不收，下一次派工會把原因交給執行者：
@@ -241,6 +241,14 @@ awkit validate
 - **`answered 400` 而且說到 `response_format`**：那一家不接受要求固定格式的寫法；awkit 會自己退一步再問，退到不指定格式還不行，就是那個模型不適合當判讀者，換一個。
 - **`answered 404`**：`base_url` 寫錯了。通常要寫到 `/v1` 為止（`https://api.openai.com/v1`），不要寫 `/chat/completions`。
 - **議會開會前就停下來，說 `names no model`**：名冊用了一家沒有預設模型的，名冊的 `model` 也沒寫。
+
+## agy 跑不起來
+
+- **`authentication required`、`secret keyring is locked`**：agy 還沒登入，或系統的認證管理員鎖著。在終端機跑一次 `agy` 登入；Linux 要先解鎖 GNOME Keyring 或 KWallet。
+- **`this agy cannot be held to the …'s settings (it lacks …)`**：agy 太舊，少了 awkit 要給它的參數。`agy update`，再跑 `awkit doctor`。
+- **`agy runs on this computer only, for now`**：執行者、審查者、解衝突者或測試者選了 agy，而 `isolation` 是 `container`（預設）。agy 現在只能在你的電腦上跑有工具的角色：在 `.ai/config.yaml` 寫 `isolation: host`，或替那個角色換 Claude Code 或 Codex。判讀者、議會、濃縮教訓不受影響。
+- **agy 說它的某個工具呼叫被 `AWK guard` 擋下**：那是 awkit 的指令政策，和其他 CLI 的一樣；`awkit events --all --type guardrail_verdict` 看是哪一條規則。
+- awkit 給 agy 的設定在 awkit 自己的資料夾（Windows 是 `%APPDATA%wkitgy`）。那裡的檔案每次執行前都會寫回 awkit 要的樣子，手動改了也會被蓋掉；要讓 agy 讀你自己的設定，直接跑 `agy`，不經過 awkit。
 
 ## 升級之後
 

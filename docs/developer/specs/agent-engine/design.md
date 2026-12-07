@@ -551,6 +551,52 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
 - 真的 agy（使用者已同意）：判讀者、濃縮、議會的幾次呼叫；執行者在測試專案寫一個小改動、審查者讀它，主機模式，不碰真的 GitHub。
 - Go 與前端的突變測試；Windows 與 Linux 全套；設定頁的新選項在瀏覽器實際點過，兩種寬度。
 
+實作（5.2a，2026-12-07）：
+
+- **`internal/agycli`**：awkit 怎麼跑 agy，agent runtime 的轉接器與 `provider.Agy` 共用。
+  - awkit 的 agy 資料夾（`Dir`，`AWKIT_AGY_DIR` 可以換地方）。`Prepare` 寫入 hook、八個 agent（四種工具層級，各有一個多 `finish` 的）、設定；內容沒變就不寫，寫時整個換掉，同時開始的執行不會讀到寫一半的檔。
+  - 參數（`Args`）、stdin 的那一行（`Message`）、讀最後的 `result` 事件（`ReadResult`）、刪掉那次的對話紀錄（`Forget`，名字不像對話 ID 的一律不動）。
+  - 讀 `agy --help` 與 `agy help acp`，確認參數夠用（`Missing`）。
+  - 每次執行的政策用環境變數交給 hook（`Policy`）。
+- **轉接器**（`internal/agent/agy.go`）：照設計。
+  - 環境變數：runtime 原本整個重組環境變數，現在讓轉接器補自己的（agy 的政策）。agy 沒有登入用的環境變數（它的登入在系統的認證管理員）。
+  - 在容器裡被叫到時拒絕（engine 與 `awkit validate` 會先擋下，這是最後一道）。
+- **指令政策**：
+  - `awkit guard tool --format agy`：讀 agy 的 hook 輸入，回答用 agy 的格式，一律結束碼 0。政策出錯、讀不懂、沒有角色時，回明確的 deny。
+  - agy 的工具對到現有的政策（`guard.AgyCall`）。
+  - 新的兩條：`.gemini` 底下的登入檔是憑證；awkit 的 agy 資料夾不能寫，指令也不能提到它（整行看：PowerShell 的路徑保留反斜線，照 POSIX 拆的字會失去它們）。
+  - 寫 `.gemini/`、`.agents/` 和寫 `.claude/` 一樣要工單允許。
+- **設定**：
+  - `agy` 是 backend（`config.AgentBackends`），也是 CLI 型的 provider 名字（`config.AgyProvider`，和 `claude` 一樣，不在 `providers` 裡）。
+  - 有工具的角色在容器模式選 agy，`awkit validate` 擋下（`validateAgy`），engine、設定頁存檔前也是同一個檢查。
+  - 名冊的 `provider: agy`：模型沒寫就用 agy 自己的預設，想多深和 Claude CLI 一樣檢查。
+- **一次性的呼叫**：`provider.Agy`（議會、濃縮）在空的暫存資料夾裡跑，政策是執行者的（只會叫到 `finish`）。
+- **`awkit doctor`**：多一項「agy CLI」，只在有角色用 agy 時出現，說它在不在、參數夠不夠、誰用它。執行者的 CLI 那一項也認得 agy。
+- **`awkit provider`** 列出 agy；`try agy` 說它不回報金額，而不是叫人去填 `providers.agy` 的價錢。
+- **設定頁**：
+  - 每個角色的工具選單多「agy（Gemini）」，模型照 agy 的名稱打字，想多深用 agy 的選項。
+  - 有工具的角色在容器模式選 agy，選單旁就指出來，存檔鍵停用。
+  - 判讀者、濃縮者、議會都能選 agy。
+  - 句子裡的工具名稱用短名（「agy 自己決定」），選單裡用完整標籤。
+
+做的時候找到、一起改的：
+
+1. `classifier.JudgeProfile` 另外有一份「哪些是 CLI」的判斷，沒跟著加 agy，判讀者設成 agy 時 `awkit classifier try`、`awkit moderation try` 都說找不到 provider（實跑時看到的）。改成和 `agent.FromConfig` 共用 `agent.IsCLI`（讀 `config.AgentBackends`）。
+2. 受保護的檔案（`layout.ProtectedDirs`、`ProtectedFiles`）多了 `.agents/`、`.gemini/`、`GEMINI.md`：agy 從那裡讀 hook、規則與說明，和 `.claude/`、`CLAUDE.md` 同一個地位。所以 Claude、Codex 的專案裡，工單要改這些也要 `allow_script_changes`。
+3. 設定頁拿掉一個鍵時，那個鍵上方的註解跟著消失。如果是第一個鍵，連檔案開頭的說明也一起不見（名冊換成 agy、清掉 `model` 時看到的）。改成：第一個鍵的註解留在檔案最上面，其他鍵的移到下一個鍵上方。
+4. `agents` 的設定說明裡，表格中間多一行空白，`tester` 那一列被切出表格。
+
+驗證：
+
+- 單元測試：`agycli`（資料夾、參數、讀結果、刪對話、參數探測、政策的來回）、轉接器（替身 agy 照實測的輸出：參數、stdin、環境變數裡的政策、用量、各工具層級、錯誤、太舊的 agy、容器、金額上限）、指令政策對每種 agy 工具、`guard tool --format agy`、`provider.Agy`、doctor 的 agy 項、設定的檢查、名冊、`awkit plan` 問 agy、設定頁的讀寫、拿掉的鍵留下註解、前端的檢查。
+- 真的 agy，用使用者的登入，PATH 上沒有 `claude` 與 `codex`：
+  - runtime 的五項（`TestRealAgy`）：判讀者交出固定格式的答案、審查者讀檔、審查者寫不了也跑不了、執行者寫檔並跑指令、執行者的 `git push` 被 hook 擋下並記成防護判定。
+  - 從 awkit 的指令：`provider try agy`、注入判讀（攻擊句 0.99、一般句 0）、內容審核、寫到 GitHub 的個資（姓名、地址都遮掉）、濃縮出一條教訓、`awkit doctor`、`awkit validate`。
+  - 一場小規劃：1 個議題、5 條決策、2 份文件、1 張工單，10 次呼叫，約 10 分鐘。
+  - awkit 的 agy 資料夾裡沒有留下任何對話紀錄。
+- 工作台：真的 `awkit ui` 與真的 `awkit settings apply`（本機的 bare origin、替身 gh），39 項自動檢查，兩種寬度與深色主題；5.1 的 74 項也重跑過。
+- 沒做的：engine 一整輪 `awkit run` 由 agy 寫一張真的工單（要真的 GitHub）。runtime 的五項走的是 engine 用的同一個 runner。
+
 ### 5.6 Context builder 與任務信封
 
 - 每個角色有一份「需要什麼」的清單（最少 context）：

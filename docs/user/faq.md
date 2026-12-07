@@ -32,7 +32,7 @@ Windows、Linux、macOS。Windows 上要有 Git for Windows（Claude Code 需要
 
 | 被擋下的變更 | 票要寫什麼才放行 |
 |---|---|
-| 改到流程自己的控制檔：`.claude/`、`.ai/agent/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`.mcp.json` | `allow_script_changes: true` |
+| 改到流程自己的控制檔：`.claude/`、`.ai/agent/`、`.agents/`、`.gemini/`、`.ai/config.yaml`、`.ai/roster.yaml`、`CLAUDE.md`、`AGENTS.md`、`GEMINI.md`、`.mcp.json` | `allow_script_changes: true` |
 | diff 裡出現看起來像密碼、API key、私鑰的字串 | `allow_secrets: true` |
 | repo 是 submodule，卻改到 submodule 以外的檔案 | `allow_parent_changes: true` |
 
