@@ -167,7 +167,7 @@ func (e *Engine) Close() error {
 	// What this process added to the checks of what it writes to GitHub
 	// ends with the run.
 	guard.SetOutbound(nil)
-	return errors.Join(err, e.screen.Close())
+	return err
 }
 
 // Options are what `awkit run` gives the engine.
@@ -294,10 +294,8 @@ func New(opts Options) (*Engine, error) {
 	// The project's classifier (guardrails.injection): the steps ask it
 	// about what their agents are to read. One that cannot be asked is said
 	// before any ticket is touched.
-	sctx, cancel := context.WithTimeout(context.Background(), screenTimeout)
-	e.screen, err = NewScreen(sctx, ScreenOptions{Root: opts.Root, Cfg: cfg, Runner: runner, Implementer: implementer, Reviewer: reviewer,
-		Swept: box != nil, Spent: e.judged, Logf: e.logf})
-	cancel()
+	e.screen, err = NewScreen(ScreenOptions{Root: opts.Root, Cfg: cfg, Runner: runner, Implementer: implementer, Reviewer: reviewer,
+		Spent: e.judged, Logf: e.logf})
 	if err != nil {
 		e.Close()
 		return nil, err

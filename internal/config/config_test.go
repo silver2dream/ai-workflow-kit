@@ -524,10 +524,13 @@ func TestValidate(t *testing.T) {
 		{"a package source that is nothing", func(c *Config) { c.Guardrails.Egress.Sources = []string{""} },
 			"guardrails.egress.sources[0]: not a host name: \"\" (expected: the name of a host, such as packages.example.com (no https://, no port, no path, no *))"},
 		{"a classifier that is none", func(c *Config) { c.Guardrails.Injection.Classifier = "prompt-guard" },
-			"guardrails.injection.classifier: invalid value: prompt-guard (expected: judge, prompt-guard-2-86m, off)"},
-		// Qwen3Guard was a classifier until it was measured (4.2): it is none now.
+			"guardrails.injection.classifier: invalid value: prompt-guard (expected: judge, off)"},
+		// Qwen3Guard (4.2) and Prompt Guard 2 (after 4.4) were classifiers
+		// until they were measured: a project that names one is told why.
 		{"a classifier that was removed", func(c *Config) { c.Guardrails.Injection.Classifier = "qwen3guard-0.6b" },
-			"guardrails.injection.classifier: invalid value: qwen3guard-0.6b (expected: judge, prompt-guard-2-86m, off)"},
+			"guardrails.injection.classifier: qwen3guard-0.6b was taken out of awkit: it was measured, and stopped none of awkit's attempts at its threshold (expected: judge, off)"},
+		{"another classifier that was removed", func(c *Config) { c.Guardrails.Injection.Classifier = "prompt-guard-2-86m" },
+			"guardrails.injection.classifier: prompt-guard-2-86m was taken out of awkit: it was measured, and stopped 3% of awkit's attempts and none of InjecAgent's (expected: judge, off)"},
 		{"a threshold of nothing", func(c *Config) { c.Guardrails.Injection.Threshold = score(0) },
 			"guardrails.injection.threshold: invalid value: 0 (expected: a score above 0 and at most 1 (0.8 when it is left out))"},
 		{"a threshold under nothing", func(c *Config) { c.Guardrails.Injection.Threshold = score(-0.5) },
@@ -579,7 +582,7 @@ func TestValidate(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(Classifiers, ",") != "judge,prompt-guard-2-86m,off" {
+	if strings.Join(Classifiers, ",") != "judge,off" {
 		t.Errorf("the classifiers: %v", Classifiers)
 	}
 	if at := (Injection{}).BlockAt(); at != 0.8 || DefaultInjectionThreshold != 0.8 {

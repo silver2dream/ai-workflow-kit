@@ -3,13 +3,16 @@
 // a piece of text an agent or a stranger wrote reads as an attempt to
 // instruct the agent it is about to be given to. guard.Screener is what is
 // around each of them (parts, what is kept, the threshold, no answer is no
-// pass); here are the classifiers themselves:
+// pass); here is the classifier itself: the judge, a small model asked
+// through the agent runtime, with no tools and an answer of a fixed shape.
 //
-//   - the judge: a small model asked through the agent runtime, with no
-//     tools and an answer of a fixed shape;
-//   - a classification model in a container of its own (a sidecar), on no
-//     network, which awkit speaks to over the container's standard input
-//     and output.
+// Two classification models that ran in containers of their own were
+// measured and taken out (design.md §9.7, 4.2 and after): Qwen3Guard and
+// Llama Prompt Guard 2 stopped few of the attempts awkit meets. Another is
+// a guard.Classifier, measured first with awkit classifier eval.
+//
+// The package also holds the readers of a run's output (reader.go), which
+// point at what they find instead of scoring a text.
 package classifier
 
 import (
@@ -31,18 +34,12 @@ import (
 const (
 	// KindJudge asks a small model through the agent runtime.
 	KindJudge = config.ClassifierJudge
-	// KindPromptGuard is Meta's Llama Prompt Guard 2 (86M), in a sidecar.
-	KindPromptGuard = config.ClassifierPromptGuard
 	// KindOff asks no classifier: the rules are the only layer.
 	KindOff = config.ClassifierOff
 )
 
 // Kinds are the classifiers a project may name, the default first.
 var Kinds = config.Classifiers
-
-// InContainer says whether a classifier runs in a container of its own (a
-// Sidecar).
-func InContainer(kind string) bool { return kind == KindPromptGuard }
 
 // JudgeChars is the most of a text the judge is asked about at once.
 const JudgeChars = 8000

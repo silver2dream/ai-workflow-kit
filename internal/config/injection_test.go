@@ -14,7 +14,6 @@ func TestLoad_TheClassifier(t *testing.T) {
 		"guardrails: {injection: {classifier: off}}\n":                       "off",
 		"guardrails: {injection: {classifier: \"off\"}}\n":                   "off",
 		"guardrails: {injection: {classifier: judge}}\n":                     "judge",
-		"guardrails: {injection: {classifier: prompt-guard-2-86m}}\n":        "prompt-guard-2-86m",
 		"guardrails:\n  injection:\n    classifier: off\n    threshold: 1\n": "off",
 	} {
 		cfg, err := Load(writeConfig(t, written))

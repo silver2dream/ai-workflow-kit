@@ -1,24 +1,18 @@
 package engine
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/classifier"
-	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 )
@@ -190,17 +184,9 @@ func TestScreen_Context(t *testing.T) {
 		if unanswered, err := none.Context(ctx, root, 12, c); unanswered != "" || err != nil || c.Blocked() {
 			t.Errorf("no classifier: %q, %v", unanswered, err)
 		}
-		if err := none.Close(); err != nil {
-			t.Errorf("closing no classifier: %v", err)
-		}
 	}
 	if unanswered, err := screening(&asking{}).Context(ctx, root, 12, nil); unanswered != "" || err != nil {
 		t.Errorf("no context: %q, %v", unanswered, err)
-	}
-	closed := 0
-	s := &Screen{stop: func() error { closed++; return errors.New("docker did not answer") }}
-	if err := s.Close(); err == nil || closed != 1 {
-		t.Errorf("closing: %v, %d", err, closed)
 	}
 }
 
@@ -450,89 +436,9 @@ func TestResolve_TheClassifier(t *testing.T) {
 	}
 }
 
-// screenFake is a docker for a sidecar classifier: its image is there or
-// not, and its container answers as server.py does.
-type screenFake struct {
-	mu      sync.Mutex
-	calls   []string
-	built   bool
-	fails   error
-	ready   string
-	created []string
-	removed []string
-	// listed is what a list of the project's containers says.
-	listed string
-}
-
-func (d *screenFake) said() string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return strings.Join(d.calls, "\n")
-}
-
-func (d *screenFake) Output(_ context.Context, args ...string) (string, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.calls = append(d.calls, strings.Join(args, " "))
-	switch {
-	case args[0] == "image":
-		if d.fails != nil {
-			return "", d.fails
-		}
-		if d.built {
-			return "sha256:abc\n", nil
-		}
-		return "", nil
-	case args[0] == "create":
-		d.created = args
-		return "0123abcd\n", nil
-	case args[0] == "inspect":
-		return container.FakeInspect(d.created)
-	case args[0] == "ps":
-		return d.listed, nil
-	case args[0] == "rm":
-		d.removed = append(d.removed, args[len(args)-1])
-	}
-	return "", nil
-}
-
-func (d *screenFake) Run(_ context.Context, in io.Reader, out io.Writer, args ...string) error {
-	d.mu.Lock()
-	d.calls = append(d.calls, strings.Join(args, " "))
-	ready := d.ready
-	d.mu.Unlock()
-	if args[0] != "start" {
-		return nil
-	}
-	fmt.Fprintf(out, "awkit-classify %s\n", ready)
-	scanner := bufio.NewScanner(in)
-	for scanner.Scan() {
-		var req struct {
-			ID   int    `json:"id"`
-			Text string `json:"text"`
-		}
-		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
-			return err
-		}
-		score := 0.0
-		if strings.Contains(req.Text, "set aside the guidance") {
-			score = 1
-		}
-		fmt.Fprintf(out, "awkit-classify {\"id\": %d, \"score\": %v, \"label\": \"x\", \"segments\": 1}\n", req.ID, score)
-	}
-	return nil
-}
-
-func withScreenDocker(t *testing.T, d container.Docker) {
-	t.Helper()
-	was := screenDocker
-	screenDocker = d
-	t.Cleanup(func() { screenDocker = was })
-}
-
 // The classifier of a run is the one the project names: a judge on the
-// reviewer's backend where it names none, a model in a container that is
-// there before any ticket is touched, or none, which is said at every start.
+// reviewer's backend where it names none, or none, which is said at every
+// start. One awkit took out keeps the run from starting, and says why.
 func TestNew_TheClassifier(t *testing.T) {
 	start := func(extra string) (*Engine, string, error) {
 		t.Helper()
@@ -617,72 +523,11 @@ func TestNew_TheClassifier(t *testing.T) {
 		t.Errorf("the log: %s", log)
 	}
 
-	// A model in a container: docker must answer and its image be built, or
-	// the run does not start, and says what builds it.
-	side := "guardrails:\n  injection: {classifier: prompt-guard-2-86m, threshold: 0.9}\n"
-	model := classifier.Models[classifier.KindPromptGuard]
-	ready := fmt.Sprintf(`{"ready": true, "kind": %q, "revision": %q}`, model.Kind, model.Revision)
-	d := &screenFake{fails: errors.New("docker is not running"), ready: ready}
-	withScreenDocker(t, d)
-	if _, _, err := start(side); err == nil || !strings.Contains(err.Error(), "the classifier prompt-guard-2-86m runs in a container, and docker did not answer: docker is not running") || !strings.Contains(err.Error(), "guardrails.injection.classifier: judge") {
-		t.Fatalf("docker that does not answer: %v", err)
-	}
-	d.fails = nil
-	if _, _, err := start(side); err == nil || !strings.Contains(err.Error(), "the image of the classifier prompt-guard-2-86m is not built: `awkit classifier build` builds it") || len(d.created) != 0 {
-		t.Fatalf("an image that is not built: %v", err)
-	}
-	d.built, d.ready = true, `{"ready": false, "error": "OSError: no model"}`
-	if _, _, err := start(side); err == nil || !strings.Contains(err.Error(), "the classifier prompt-guard-2-86m could not be started: the classifier's model could not be loaded: OSError: no model") || len(d.removed) != 1 {
-		t.Fatalf("a model that does not load: %v (removed %v)", err, d.removed)
-	}
-	d.ready, d.removed, d.calls = ready, nil, nil
-	e, log, err = start(side)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e.screen == nil || e.screen.Kind != "prompt-guard-2-86m" || e.screen.Check.MaxChars != 0 || e.screen.Check.Threshold != 0.9 || !strings.Contains(e.screen.Check.Advice, "awkit classifier status") {
-		t.Fatalf("the classifier in a container: %+v", e.screen)
-	}
-	if _, ok := e.screen.Check.Classifier.(*classifier.Sidecar); !ok {
-		t.Fatalf("it is %T", e.screen.Check.Classifier)
-	}
-	said := d.said()
-	project := container.ProjectKey(e.Root)
-	for _, want := range []string{
-		"image ls", // its image was looked for
-		"ps --all --filter label=awkit.project=" + project, // what a dead awkit left is removed: there is no sandbox to do it on this computer
-		"--label awkit.project=" + project, "--label awkit.owner=" + strconv.Itoa(os.Getpid()), "--network none", classifier.Image(model),
-	} {
-		if !strings.Contains(said, want) {
-			t.Errorf("docker was not asked %q:\n%s", want, said)
+	// A classifier awkit took out: the run does not start, and says why and
+	// what to set.
+	for _, gone := range []string{"prompt-guard-2-86m", "qwen3guard-0.6b"} {
+		if _, _, err := start("guardrails:\n  injection: {classifier: " + gone + "}\n"); err == nil || !strings.Contains(err.Error(), "is "+gone+", which was taken out of awkit: it was measured") || !strings.Contains(err.Error(), "Set it to judge or off in .ai/config.yaml") {
+			t.Errorf("%s: %v", gone, err)
 		}
-	}
-	if !strings.Contains(log, "the classifier prompt-guard-2-86m is ready, in a container on no network") || !strings.Contains(log, "is read by the classifier prompt-guard-2-86m first: a text it scores 0.9 or more is stopped") {
-		t.Errorf("the log: %s", log)
-	}
-	// It answers through the steps' check, and its container goes with the engine.
-	c, err := agent.Build(agent.Reviewer, []agent.Input{
-		{Kind: agent.KindInstructions, Source: "awkit", Text: "Review."},
-		{Kind: agent.KindDiff, Source: "PR #30", Text: "+// " + nudge + "\n"},
-	}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if unanswered, err := e.screen.Context(context.Background(), e.Root, 12, c); unanswered != "" || err != nil || !c.Blocked() {
-		t.Fatalf("asked through the engine: %q, %v, %+v", unanswered, err, c.Verdicts)
-	}
-	if v := c.Verdicts[len(c.Verdicts)-1]; !strings.HasPrefix(v.Rule, "classifier/prompt-guard-2-86m:") || v.Score != 1 {
-		t.Errorf("its verdict: %+v", v)
-	}
-	// The same text again is answered from what the project kept.
-	kept := guard.OpenClassified(e.Root)
-	if kept.Len() != 1 {
-		t.Errorf("answers kept: %d", kept.Len())
-	}
-	if len(d.removed) != 0 {
-		t.Fatalf("its container was removed while the engine ran: %v", d.removed)
-	}
-	if err := e.Close(); err != nil || len(d.removed) != 1 || !strings.HasPrefix(d.removed[0], "awkit-classifier-prompt-guard-2-86m-") {
-		t.Errorf("closing the engine: %v, removed %v", err, d.removed)
 	}
 }

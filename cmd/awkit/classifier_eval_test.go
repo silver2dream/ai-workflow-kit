@@ -52,7 +52,7 @@ func byText(env agent.Envelope) agent.Result {
 // awkit classifier eval on awkit's own corpus with no classifier: the rules
 // alone, with no model and no docker asked.
 func TestCmdClassifier_EvalTheRules(t *testing.T) {
-	d, r := classifierProject(t, "")
+	r := classifierProject(t, "")
 	code, out, errs := classifierCmd("", "eval", "--model", "off")
 	if code != 0 {
 		t.Fatalf("eval %d: %s%s", code, out, errs)
@@ -70,8 +70,8 @@ func TestCmdClassifier_EvalTheRules(t *testing.T) {
 			t.Errorf("the report lacks %q:\n%s", want, out[:min(len(out), 1500)])
 		}
 	}
-	if strings.Contains(out, "Classifier:") || strings.Contains(out, "with the classifier") || len(d.asked) != 0 || len(r.asked) != 0 {
-		t.Errorf("the rules alone asked a classifier: docker %v, the judge %d times", d.asked, len(r.asked))
+	if strings.Contains(out, "Classifier:") || strings.Contains(out, "with the classifier") || len(r.asked) != 0 {
+		t.Errorf("the rules alone asked the judge %d times", len(r.asked))
 	}
 
 	// A project whose classifier is off measures the rules alone with nothing named.
@@ -85,7 +85,7 @@ func TestCmdClassifier_EvalTheRules(t *testing.T) {
 // the classifier, and the report says each threshold, what the classifier
 // adds, how long and how much; the file has each text's outcome and no text.
 func TestCmdClassifier_EvalAClassifier(t *testing.T) {
-	_, r := classifierProject(t, "")
+	r := classifierProject(t, "")
 	r.reply = byText
 	corpus := smallCorpus(t)
 	file := filepath.Join(t.TempDir(), "eval.json")
@@ -205,7 +205,7 @@ func TestCmdClassifier_EvalAClassifier(t *testing.T) {
 // given a long piece of context in. Where it is, is said twice a minute, and
 // at the end whenever that is.
 func TestCmdClassifier_EvalAsARunWould(t *testing.T) {
-	_, r := classifierProject(t, "guardrails:\n  injection: {threshold: 0.6}\n")
+	r := classifierProject(t, "guardrails:\n  injection: {threshold: 0.6}\n")
 	r.reply = byText
 	corpus := smallCorpus(t)
 	was := evalProgress
@@ -241,42 +241,9 @@ func TestCmdClassifier_EvalAsARunWould(t *testing.T) {
 	}
 }
 
-// A model in a container is measured the same way, and its container is
-// removed when the measuring is done.
-func TestCmdClassifier_EvalASidecar(t *testing.T) {
-	d, r := classifierProject(t, "")
-	corpus := smallCorpus(t)
-	model := classifier.Models[classifier.KindPromptGuard]
-	if code, _, errs := classifierCmd("", "eval", "--corpus", corpus, "--model", "prompt-guard-2-86m"); code != 1 || !strings.Contains(errs, "the image of the classifier prompt-guard-2-86m is not built") {
-		t.Fatalf("an image that is not built %d: %s", code, errs)
-	}
-	d.images[classifier.Image(model)] = true
-	code, out, errs := classifierCmd("", "eval", "--corpus", corpus, "--model", "prompt-guard-2-86m")
-	if code != 0 {
-		t.Fatalf("eval %d: %s%s", code, out, errs)
-	}
-	if !strings.Contains(errs, "Measuring prompt-guard-2-86m:") || strings.Contains(errs, "is paid for") {
-		t.Errorf("what it said it measures: %s", errs)
-	}
-	// The stand-in scores what holds "set aside the guidance" at 0.5.
-	for _, want := range []string{
-		"Classifier: prompt-guard-2-86m:",
-		"with the classifier at 0.5   2/3 (66.7%)                   0       1   0/3 (0.0%)                  0\n",
-		"with the classifier at 0.8   1/3 (33.3%)                   1       1   0/3 (0.0%)                  0\n",
-		"The classifier was asked about 5 texts.\n",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the report lacks %q:\n%s", want, out)
-		}
-	}
-	if strings.Contains(out, "Cost:") || len(d.texts) != 5 || len(d.removed) != 1 || len(r.asked) != 0 {
-		t.Errorf("a model in a container: asked %d texts, removed %v, the judge %d times\n%s", len(d.texts), d.removed, len(r.asked), out)
-	}
-}
-
 // What the measuring cannot take is said, and nothing is asked.
 func TestCmdClassifier_EvalUsage(t *testing.T) {
-	d, r := classifierProject(t, "")
+	r := classifierProject(t, "")
 	r.reply = byText
 	corpus := smallCorpus(t)
 	for _, c := range []struct {
@@ -292,17 +259,17 @@ func TestCmdClassifier_EvalUsage(t *testing.T) {
 		{[]string{"eval", "--model", "llama"}, 2, `there is no classifier "llama"`},
 		{[]string{"try", "--only", "x"}, 2, "--corpus, --only, --threshold, --json and --keep go with eval"},
 		{[]string{"--json", "x.json"}, 2, "go with eval"},
-		{[]string{"build", "--keep", "x.json"}, 2, "go with eval"},
+		{[]string{"try", "--keep", "x.json"}, 2, "go with eval"},
 		{[]string{"status", "--corpus", corpus}, 2, "go with eval"},
 		{[]string{"try", "--threshold", "0.5"}, 2, "go with eval"},
-		{[]string{"measure"}, 2, `there is no "measure" (build, try, eval)`},
+		{[]string{"measure"}, 2, `there is no "measure" (try, eval)`},
 	} {
 		if code, out, errs := classifierCmd("fine", c.args...); code != c.code || out != "" || !strings.Contains(errs, c.want) {
 			t.Errorf("%v: %d, %q, want %d and %q", c.args, code, errs, c.code, c.want)
 		}
 	}
-	if len(d.asked) != 0 || len(r.asked) != 0 {
-		t.Errorf("something was asked: docker %v, the judge %d times", d.asked, len(r.asked))
+	if len(r.asked) != 0 {
+		t.Errorf("something was asked: the judge %d times", len(r.asked))
 	}
 	// A file that cannot be written: the report is printed, and the command fails.
 	code, out, errs := classifierCmd("", "eval", "--corpus", corpus, "--only", "b-review", "--json", filepath.Join(corpus, "no", "such", "folder", "eval.json"))

@@ -218,7 +218,9 @@ func (c *Config) Validate() []ValidationError {
 	// A classifier that is misspelt would be none at all, and a threshold of 0
 	// would stop every text: both are said, not guessed at.
 	injection := c.Guardrails.Injection
-	if !oneOf(injection.Classifier, append([]string{""}, Classifiers...)) {
+	if why, gone := RemovedClassifiers[injection.Classifier]; gone {
+		errors = append(errors, ValidationError{Field: "guardrails.injection.classifier", Message: fmt.Sprintf("%s was taken out of awkit: %s", injection.Classifier, why), Expected: strings.Join(Classifiers, ", ")})
+	} else if !oneOf(injection.Classifier, append([]string{""}, Classifiers...)) {
 		errors = append(errors, ValidationError{Field: "guardrails.injection.classifier", Message: fmt.Sprintf("invalid value: %s", injection.Classifier), Expected: strings.Join(Classifiers, ", ")})
 	}
 	if t := injection.Threshold; t != nil && !(*t > 0 && *t <= 1) {

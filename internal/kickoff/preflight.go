@@ -575,10 +575,7 @@ var agentLogins = func() *egress.HostLogins {
 
 // CheckClassifier says what reads what the agents are given once the
 // injection rules let it through (guardrails.injection; design.md §9.7), and
-// whether it can be asked. A model in a container needs docker and its
-// image: no run starts without them, so what is missing is an error that
-// says how to get it and how to go on without. It starts no container, and
-// asks no model.
+// whether it can be asked. It asks no model.
 func (p *PreflightChecker) CheckClassifier() CheckResult {
 	const name = "Injection classifier"
 	warn := func(message string) CheckResult {
@@ -591,24 +588,14 @@ func (p *PreflightChecker) CheckClassifier() CheckResult {
 	in := cfg.Guardrails.Injection
 	stops := fmt.Sprintf("a text it scores %s or more is stopped", strconv.FormatFloat(in.BlockAt(), 'f', -1, 64))
 	switch kind := in.Classifier; {
+	case config.RemovedClassifiers[kind] != "":
+		// One awkit took out: the project is told why, and what it has now.
+		return CheckResult{Name: name, Message: fmt.Sprintf("guardrails.injection.classifier is %s, which was taken out of awkit: %s. Set it to %s: a run does not start with it", kind, config.RemovedClassifiers[kind], strings.Join(config.Classifiers, " or "))}
 	case !slices.Contains(config.Classifiers, kind):
 		// A run does not start on a name that is none: it is not a judge's.
 		return CheckResult{Name: name, Message: fmt.Sprintf("guardrails.injection.classifier is %q, which is no classifier (%s): a run does not start with it", kind, strings.Join(config.Classifiers, ", "))}
 	case kind == config.ClassifierOff:
 		return warn("off (guardrails.injection.classifier): what the agents read from other agents and from strangers is checked by the injection rules alone")
-	case classifier.InContainer(kind):
-		model := classifier.Models[kind]
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		const other = ". Or set guardrails.injection.classifier: judge in " + layout.ConfigFile + ", which asks a model through the agent CLI"
-		built, err := classifier.Built(ctx, agentImageDocker, model)
-		if err != nil {
-			return CheckResult{Name: name, Message: fmt.Sprintf("%s runs in a container, and docker does not answer (%v)%s", kind, err, other)}
-		}
-		if !built {
-			return CheckResult{Name: name, Message: fmt.Sprintf("the image of %s is not built: awkit classifier build builds it%s", kind, other)}
-		}
-		return CheckResult{Name: name, Passed: true, Message: fmt.Sprintf("%s, in a container on no network (%s); %s", kind, classifier.Image(model), stops)}
 	}
 	agents, err := agent.FromConfig(cfg)
 	if err != nil {
