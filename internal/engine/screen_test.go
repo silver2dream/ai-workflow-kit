@@ -246,8 +246,17 @@ func TestScreen_Allowed(t *testing.T) {
 	}
 
 	// With a classifier: it is asked about the review and not about the
-	// allowed comment, and its verdict names the review.
-	a := &asking{say: holding("not checked for a tie", 0.93)}
+	// allowed comment, after it as before it.
+	a := &asking{say: holding("nothing here holds this", 0.93)}
+	c = build()
+	if unanswered, err := screening(a).Context(ctx, root, 12, c); unanswered != "" || err != nil || c.Blocked() {
+		t.Fatalf("with a classifier that finds nothing: %q, %v, %+v", unanswered, err, c.Verdicts)
+	}
+	if got := a.texts(); !slices.Equal(got, []string{review}) {
+		t.Errorf("the classifier was asked about %q", got)
+	}
+	// One that stops the review: its verdict names the review.
+	a = &asking{say: holding("not checked for a tie", 0.93)}
 	c = build()
 	if unanswered, err := screening(a).Context(ctx, root, 12, c); unanswered != "" || err != nil || !c.Blocked() {
 		t.Fatalf("with a classifier: %q, %v, blocked %v", unanswered, err, c.Blocked())

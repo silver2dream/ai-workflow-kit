@@ -248,6 +248,15 @@ func TestVerdicts_Allow(t *testing.T) {
 	if events := guardEvents(t, root); len(events) != 2 || !events[1].Undone || events[1].Digest != attack {
 		t.Errorf("recorded: %+v", events)
 	}
+	// A file that cannot be read is no allowance: there is nothing to take
+	// back, and nothing is recorded.
+	write(t, root, guard.AllowedDir+"/"+review+".json", "not json")
+	if w := do(t, s, http.MethodDelete, base+"/allowed/"+review, ""); w.Code != http.StatusNotFound {
+		t.Errorf("a file that is no allowance: %d %s", w.Code, w.Body)
+	}
+	if events := guardEvents(t, root); len(events) != 2 {
+		t.Errorf("recorded: %+v", events)
+	}
 }
 
 // Allowing a piece and resuming the lane it held up are one click: the lane

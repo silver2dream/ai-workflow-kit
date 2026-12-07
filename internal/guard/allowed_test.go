@@ -102,6 +102,17 @@ func TestAllowed(t *testing.T) {
 	if list, _ = a.List(); len(list) != 3 || (list[0].Digest > list[1].Digest) {
 		t.Errorf("two at once: %+v", list)
 	}
+	// A file that is not named by a digest is no allowance, whatever it says.
+	stray := filepath.Join(root, filepath.FromSlash(AllowedDir), "notes.json")
+	if err := os.WriteFile(stray, []byte(`{"digest":"notes","rule":"injection-rules/1#x","at":"2026-12-07T09:00:00Z","by":"terminal"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.Of("notes"); ok {
+		t.Error("a file named by no digest is read")
+	}
+	if list, _ = a.List(); len(list) != 3 {
+		t.Errorf("a file named by no digest is listed: %+v", list)
+	}
 
 	// What is no allowance is refused, and nothing is kept of it.
 	flagged := v

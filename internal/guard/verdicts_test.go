@@ -149,11 +149,13 @@ func TestVerdicts(t *testing.T) {
 		total    int
 		families map[string]int
 	}{
-		"ticket 12":        {VerdictQuery{Issue: 12}, 2, map[string]int{"injection": 1, "moderation": 1}},
-		"blocks":           {VerdictQuery{Blocked: true}, 3, map[string]int{"injection": 1, "classifier": 1, "high-risk": 1}},
-		"a family":         {VerdictQuery{Rule: "moderation"}, 2, map[string]int{"classifier": 1, "moderation": 2, "high-risk": 1, "injection": 1}},
-		"a rule":           {VerdictQuery{Rule: RiskVersion + "#dependency"}, 1, map[string]int{"classifier": 1, "moderation": 2, "high-risk": 1, "injection": 1}},
-		"a rule of none":   {VerdictQuery{Rule: RiskVersion + "#ci"}, 0, map[string]int{"classifier": 1, "moderation": 2, "high-risk": 1, "injection": 1}},
+		"ticket 12":      {VerdictQuery{Issue: 12}, 2, map[string]int{"injection": 1, "moderation": 1}},
+		"blocks":         {VerdictQuery{Blocked: true}, 3, map[string]int{"injection": 1, "classifier": 1, "high-risk": 1}},
+		"a family":       {VerdictQuery{Rule: "moderation"}, 2, map[string]int{"classifier": 1, "moderation": 2, "high-risk": 1, "injection": 1}},
+		"a rule":         {VerdictQuery{Rule: RiskVersion + "#dependency"}, 1, map[string]int{"classifier": 1, "moderation": 2, "high-risk": 1, "injection": 1}},
+		"a rule of none": {VerdictQuery{Rule: RiskVersion + "#ci"}, 0, map[string]int{"classifier": 1, "moderation": 2, "high-risk": 1, "injection": 1}},
+		// A rule is matched whole: the start of one is none.
+		"a rule's start":   {VerdictQuery{Rule: RiskVersion}, 0, map[string]int{"classifier": 1, "moderation": 2, "high-risk": 1, "injection": 1}},
 		"other":            {VerdictQuery{Rule: FamilyOther}, 0, map[string]int{"classifier": 1, "moderation": 2, "high-risk": 1, "injection": 1}},
 		"ticket 13 blocks": {VerdictQuery{Issue: 13, Blocked: true}, 1, map[string]int{"classifier": 1}},
 		"a piece":          {VerdictQuery{Digest: attack[:10]}, 1, map[string]int{"injection": 1}},
@@ -204,6 +206,40 @@ func TestVerdicts(t *testing.T) {
 	}
 }
 
+// Of two verdicts at once in one file, the later place is first.
+func TestVerdicts_AtOnce(t *testing.T) {
+	root := t.TempDir()
+	t0 := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	writeEvents(t, root, "run",
+		verdictLine(t, 7, t0, 1, Verdict{Result: Flag, Stage: StageInput, Rule: "sanitize", Source: "seventh"}),
+		verdictLine(t, 8, t0, 1, Verdict{Result: Flag, Stage: StageInput, Rule: "sanitize", Source: "eighth"}),
+		verdictLine(t, 6, t0, 1, Verdict{Result: Flag, Stage: StageInput, Rule: "sanitize", Source: "sixth"}),
+	)
+	page, err := Verdicts(root, VerdictQuery{})
+	if err != nil || len(page.Verdicts) != 3 || page.Verdicts[0].Source != "eighth" || page.Verdicts[1].Source != "seventh" || page.Verdicts[2].Source != "sixth" {
+		t.Errorf("at once: %+v, %v", page.Verdicts, err)
+	}
+	// Page by page, one at a time, the same order.
+	var seen []string
+	q := VerdictQuery{Limit: 1}
+	for i := 0; i < 4; i++ {
+		got, err := Verdicts(root, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range got.Verdicts {
+			seen = append(seen, r.Source)
+		}
+		if got.Next == "" {
+			break
+		}
+		q.Before = got.Next
+	}
+	if strings.Join(seen, " ") != "eighth seventh sixth" {
+		t.Errorf("one at a time: %v", seen)
+	}
+}
+
 // A page holds what its limit says, and the next one starts where it ended.
 func TestVerdicts_Limits(t *testing.T) {
 	root := t.TempDir()
@@ -220,6 +256,18 @@ func TestVerdicts_Limits(t *testing.T) {
 	rest, err := Verdicts(root, VerdictQuery{Before: page.Next})
 	if err != nil || len(rest.Verdicts) != 3 || rest.Next != "" || rest.Verdicts[0].Seq != 3 {
 		t.Errorf("the page after: %d, next %q, %v", len(rest.Verdicts), rest.Next, err)
+	}
+
+	// No page holds more than the most, whatever it asks for.
+	more := t.TempDir()
+	lines = nil
+	for i := 0; i < MaxVerdicts+2; i++ {
+		lines = append(lines, verdictLine(t, i+1, t0.Add(time.Duration(i)*time.Second), 1, Verdict{Result: Flag, Stage: StageInput, Rule: "sanitize"}))
+	}
+	writeEvents(t, more, "run", lines...)
+	most, err := Verdicts(more, VerdictQuery{Limit: MaxVerdicts * 5})
+	if err != nil || len(most.Verdicts) != MaxVerdicts || most.Total != MaxVerdicts+2 || most.Next == "" {
+		t.Errorf("past the most: %d of %d, next %q, %v", len(most.Verdicts), most.Total, most.Next, err)
 	}
 }
 

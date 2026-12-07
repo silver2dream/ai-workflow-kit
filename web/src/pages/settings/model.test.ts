@@ -455,6 +455,9 @@ describe("the guardrails", () => {
     const at = (policy: string) => guardrailProblems({ ...NO_GUARDRAILS, moderation: { paths: [], action: "", policy } }, d)["moderation.policy"];
     expect(at("字".repeat(4000))).toBeUndefined();
     expect(at(`  ${"字".repeat(4000)}\r\n\r\n`)).toBeUndefined();
+    // A line end the browser writes as CRLF is one character, as the file has it.
+    expect(at(`${"字".repeat(2000)}\r\n${"字".repeat(1999)}`)).toBeUndefined();
+    expect(at(`${"字".repeat(2000)}\r\n${"字".repeat(2000)}`)).toBe("最多 4000 個字，現在 4001 個。");
     expect(at("字".repeat(4001))).toBe("最多 4000 個字，現在 4001 個。");
     // A character beyond the basic plane is one, as a rune is.
     expect(at("😀".repeat(4000))).toBeUndefined();
