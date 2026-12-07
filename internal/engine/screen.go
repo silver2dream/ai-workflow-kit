@@ -42,13 +42,32 @@ type Screen struct {
 // caller's step failed, as when its own agent did not answer; it is not the
 // content that needs a person. err is the context's own: the step was
 // stopped.
+//
+// What the project's owner allowed (guard.Allowed) is let through first,
+// whether or not the project has a classifier: the rules' blocks of an
+// allowed piece become flags, and the classifier is not asked about it.
+// Every verdict of a piece names it by its digest, for the owner to allow.
 func (s *Screen) Context(ctx context.Context, root string, issue int, c *agent.Context) (unanswered string, err error) {
-	if s == nil || s.Check == nil || c == nil || c.Blocked() {
+	if c == nil {
+		return "", nil
+	}
+	var untrusted []guard.Checked
+	for _, p := range c.Pieces {
+		if guard.Untrusted(p.Trust) {
+			untrusted = append(untrusted, guard.Checked{ID: p.ID, Source: p.Source, Text: p.Text})
+		}
+	}
+	var allowed map[string]guard.Allowance
+	c.Verdicts, allowed = guard.OpenAllowed(root).Apply(untrusted, c.Verdicts)
+	if s == nil || s.Check == nil || c.Blocked() {
 		return "", nil
 	}
 	ctx = guard.WithScope(ctx, guard.Scope{StateRoot: root, Issue: issue})
 	checks := guard.Pipeline{s.Check}
 	for _, p := range c.Pieces {
+		if _, ok := allowed[p.ID]; ok {
+			continue
+		}
 		// Which pieces are a classifier's to judge is the check's own to say
 		// (guard.Screener): what AWK, the owner and the repository wrote
 		// leaves it with nothing found and nothing asked.
@@ -57,6 +76,9 @@ func (s *Screen) Context(ctx context.Context, root string, issue int, c *agent.C
 		if err := ctx.Err(); err != nil {
 			// A check that was stopped found nothing and failed at nothing.
 			return "", err
+		}
+		for i := range found {
+			found[i].Digest = guard.Digest(p.Text)
 		}
 		c.Verdicts = append(c.Verdicts, found...)
 		if failed != nil {

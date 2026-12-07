@@ -83,6 +83,8 @@ const (
 	TypeGuardrailClassified = "guardrail_classified"
 	// A reader was asked about a text: how many places in it it pointed at.
 	TypeGuardrailExamined = "guardrail_examined"
+	// The owner allowed a piece the guard stopped, or took the leave back.
+	TypeGuardrailAllowed = "guardrail_allowed"
 )
 
 // Event represents a single trace event in the unified event stream.
