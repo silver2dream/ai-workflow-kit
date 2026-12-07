@@ -197,6 +197,8 @@ func run() int {
 		return cmdClassifier(os.Args[2:])
 	case "moderation":
 		return cmdModeration(os.Args[2:])
+	case "verdicts":
+		return cmdVerdicts(os.Args[2:])
 	case "login":
 		return cmdLogin(os.Args[2:])
 	case "context-snapshot":
@@ -299,13 +301,14 @@ Run the workflow:
   reset         Clear what earlier runs left behind
   image         The image the agents run in, in container mode: show, build
   classifier    What reads the text the agents are given, after the injection
-                rules: show, build its image, try it on a text
+                rules: show, try it on a text, measure it
   moderation    What reads the product's content a change adds, and what a run
                 writes to GitHub: show, try it on a text
   login         Which logins of this computer's agent CLIs container mode borrows
 
 Look into what happened:
   events          What a run did, step by step
+  verdicts        What the guardrails found, of every run; let a piece through
   feedback-stats  How often reviews turned work back, and for what
   lessons         What the reviews taught the implementer (list/stats/add/distill/promote)
   evaluate        Run the evaluation gates (--offline, --strict)
@@ -420,6 +423,8 @@ func cmdHelp(command string) int {
 		usageClassifier()
 	case "moderation":
 		usageModeration()
+	case "verdicts":
+		usageVerdicts()
 	case "login":
 		usageLogin()
 	case "generate":

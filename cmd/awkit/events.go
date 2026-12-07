@@ -292,6 +292,32 @@ func formatExamined(data any) string {
 	return line + fmt.Sprintf(", %.1fs", number("millis")/1000)
 }
 
+// formatAllowed prints an owner's leave for a piece: given or taken back,
+// where, of what the rule had stopped.
+func formatAllowed(data any) string {
+	x, ok := data.(map[string]any)
+	if !ok {
+		return ""
+	}
+	field := func(key string) string {
+		s, _ := x[key].(string)
+		return s
+	}
+	digest := field("digest")
+	if len(digest) > 12 {
+		digest = digest[:12]
+	}
+	line := "let through"
+	if undone, _ := x["undone"].(bool); undone {
+		line = "taken back"
+	}
+	line += " in the " + field("by") + ": the piece " + digest + ", which " + field("rule") + " had stopped"
+	if source := field("source"); source != "" {
+		line += " (" + source + ")"
+	}
+	return line
+}
+
 func formatAsked(data any) string {
 	a, ok := data.(map[string]any)
 	if !ok {
@@ -398,6 +424,9 @@ func formatEventData(e trace.Event) string {
 	}
 	if e.Type == trace.TypeGuardrailExamined {
 		return formatExamined(e.Data)
+	}
+	if e.Type == trace.TypeGuardrailAllowed {
+		return formatAllowed(e.Data)
 	}
 
 	switch data := e.Data.(type) {
