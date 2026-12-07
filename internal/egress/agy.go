@@ -106,6 +106,10 @@ type AgyShower interface {
 // request is answered by the proxy (a passing failure, never "your login is
 // wrong": agy signs itself out when its login is refused), so nothing reaches
 // the model and no usage is spent.
+//
+// A login that has expired agy renews first, by itself: at Google, through
+// this proxy, which passes that host on unread. So agy has to go on trusting
+// Google there (see env).
 type AgyPresenter struct {
 	// CA signs the certificates agy is shown for the hosts it sends its
 	// login to; CertPath is the file of the authority's certificate.
@@ -235,10 +239,17 @@ func (p *AgyPresenter) env(proxy string) []string {
 			env = append(env, kv)
 		}
 	}
+	// awkit's authority is named by AGY_CA_CERT alone, which agy adds to the
+	// authorities the system trusts. SSL_CERT_FILE is not set: agy takes it
+	// in their place, and then trusts none of the hosts this proxy passes on
+	// unread. The one it renews an expired login at is among them: it failed
+	// there, asked to be signed in again, and waited (measured with the real
+	// login, expired, 2026-12-08: with AGY_CA_CERT alone agy renews and
+	// shows it).
 	return append(env,
 		"HTTPS_PROXY="+proxy, "HTTP_PROXY="+proxy, "https_proxy="+proxy, "http_proxy="+proxy,
 		"NO_PROXY=", "no_proxy=",
-		"AGY_CA_CERT="+p.CertPath, "SSL_CERT_FILE="+p.CertPath, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+		"AGY_CA_CERT="+p.CertPath, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 }
 
 // takeAgy takes the login a request of agy's carries: its bearer token. A
@@ -277,9 +288,8 @@ const (
 // waited for it takes its login. agy is not asked again within renewGap of
 // the last time while what it showed still holds.
 //
-// Before it is asked to show its login, agy is asked to renew it by its own
-// use (Renewer): an agy asked to show an expired login does not renew it, it
-// asks to be signed in again and waits (measured 2026-12-07).
+// Nothing renews agy's login before it is asked (as Renewer does for the
+// logins read from files): agy renews an expired one as it shows it.
 func (h *HostLogins) agy(ctx context.Context) (Secret, error) {
 	if h.Agy == nil {
 		return Secret{}, fmt.Errorf("%w: agy's login is in the system's credential store, and nothing here has agy show it", ErrNoLogin)
@@ -310,7 +320,6 @@ func (h *HostLogins) agy(ctx context.Context) (Secret, error) {
 			}
 		}
 	}
-	h.renew(ctx, BackendAgy)
 	token, err := h.Agy.Present(context.WithoutCancel(ctx))
 	if h.OnAgyPresent != nil {
 		h.OnAgyPresent(err)

@@ -18,10 +18,9 @@ import (
 //   - Codex renews only when it is about to use an expired login: `codex
 //     login status` does not, so a tiny `codex exec` is run, which spends
 //     one small request every ten days or so.
-//   - agy renews an expired login when it uses it: `agy usage` (its quota)
-//     does, and asks no model (measured with the real login on 2026-12-07).
-//     An agy asked to show an expired login to awkit's proxy does not renew
-//     it: it asks to be signed in again. So it is asked to renew first.
+//
+// agy is not among them: awkit does not read its login, agy shows it
+// (AgyPresenter), and renews an expired one as it does.
 //
 // Each runs in its own folder with the user's environment, less what would
 // point the CLI elsewhere or at another login.
@@ -44,7 +43,6 @@ var renewals = map[string]struct {
 }{
 	BackendClaude: {"claude", []string{"auth", "status"}, time.Minute},
 	BackendCodex:  {"codex", []string{"exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "Reply with the word OK and nothing else."}, 3 * time.Minute},
-	BackendAgy:    {"agy", []string{"usage"}, time.Minute},
 }
 
 // notForRenewal are the variables a CLI renewing its own login must not
@@ -55,8 +53,6 @@ var notForRenewal = []string{
 	"OPENAI_BASE_URL", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_CA_CERTIFICATE",
 	"CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
 	"CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ATTENDED",
-	// agy's: another login (a key, Google Cloud's), or one kept in a file.
-	"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "AGY_ADC_AUTH", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
 }
 
 // Renew runs the backend's CLI so that it renews its login.

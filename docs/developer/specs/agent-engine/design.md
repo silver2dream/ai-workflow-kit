@@ -617,7 +617,9 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
   ```
 
   這個格式是讓容器裡的 agy 自己走一次登入流程、由實測用的 proxy 冒充 Google 回一個假登入之後看到的，沒有用到真的登入。文件沒有寫這個變數與這個檔。
-- **proxy 與憑證：** agy 走 `HTTPS_PROXY`。Linux 上認 `SSL_CERT_FILE`；Windows 上要用 `AGY_CA_CERT`（Go 在 Windows 只讀系統的憑證庫）。agy 自己的錯誤訊息有寫這兩個設定是給公司 proxy 用的。
+- **proxy 與憑證：** agy 走 `HTTPS_PROXY`。憑證有兩個變數，agy 自己的錯誤訊息有寫它們是給公司 proxy 用的。兩個的效果不一樣（2026-12-08 重量；原先這裡寫「Linux 上認 `SSL_CERT_FILE`，Windows 上要用 `AGY_CA_CERT`」，不對）：
+  - `AGY_CA_CERT`：在系統原本信任的憑證之外，多信任這一張。Windows 與 Linux 都量過：設了它，agy 信任 awkit 的 proxy，也照樣信任真的 Google。
+  - `SSL_CERT_FILE`：取代系統的。設了它，agy 只信任這個檔裡的憑證，真的 Google 反而不信任（Windows 上量到；Linux 上這是 Go 本來的行為）。容器裡每條連線都經過 awkit 的 proxy，所以容器裡設它沒有問題；主機上出示登入時不能設（見「實作」）。
 - **它連哪裡**（容器裡一次有工具的執行）：
 
   | 網址 | 做什麼 | 擋掉會怎樣 |
@@ -708,19 +710,23 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
 和設計不同的地方：
 
 1. **帳號資料那個網域**：在 CONNECT 就拒絕時 agy 停下（`Eligibility check failed`），所以用了設計裡寫的備案：proxy 解開那個網域，那一個路徑回 503，其他路徑照樣拒絕。
-2. **換新**：設計以為 agy 被請來出示時會自己把過期的登入換新。實測不會：登入過期時去請它出示，它改成要求重新登入，然後一直等（使用者的登入本身沒有被動到）。`agy usage`（查額度，不問模型）會讓它換新。所以改成和 Claude Code、Codex 一樣走 `CLIRenewer`：每次要請 agy 出示之前，先請它跑一次 `agy usage`，再出示。多花大約 4 秒，約一小時一次。
 
 待量四項的結果：
 
 1. 背景網域在 CONNECT 被拒：遙測、其他設定、更新都沒事；帳號資料不行，見上面第 1 點。
 2. 較長的工作：容器裡的執行者寫一個套件並把測試跑到過，7 個工具呼叫，沒有打放行清單與背景清單以外的路徑。
-3. 登入過期被回 401：沒有遇到，因為現在在到期前就換新。401 仍照既有的做法處理（告訴借出登入的一方，下一個請求重新換新與出示），這條路只有單元測試。
+3. 登入過期被回 401：沒有遇到，因為 awkit 在到期前就再請 agy 出示（agy 那時自己換新）。401 仍照既有的做法處理（告訴借出登入的一方，下一個請求重新出示），這條路只有單元測試。
 4. `finish` 會經過 hook（主機模式的紀錄裡有它）；agy 的輸出不把它列成工具步驟。核對照設計不要求它。
 
 做的時候找到、一起改的：
 
 1. 5.2a 的兩份使用者文件裡，awkit 的 agy 資料夾在 Windows 的路徑被寫壞了（反斜線變成控制字元）。
 2. 突變測試的工具：改壞之後編不過的突變會被算成「抓到」。這一輪有 2 個是這樣，改成編得過的寫法之後重跑（都抓到）。
+3. **實作自己的錯：出示登入時多設了 `SSL_CERT_FILE`**（最後一項驗證找到，2026-12-08 改掉）。
+   - 設計寫的是只設 `AGY_CA_CERT`，實作時多設了 `SSL_CERT_FILE`。agy 把它當成「只信任這個檔」，所以擷取 proxy 原封轉送的網域（真的 Google）它都不信任，換新登入的 `oauth2.googleapis.com` 也在裡面。
+   - 登入沒過期時看不出來。過期時 agy 換新失敗（log 寫 `token refresh failed … x509: certificate signed by unknown authority`），改成要求重新登入並一直等，出示逾時。使用者的登入沒有被動到。
+   - 第一次的處理是在出示之前先請 agy 跑一次 `agy usage` 讓它換新（commit `86bb1b0`）。那是繞過去，不是修好；找到原因之後撤掉。
+   - 現在只設 `AGY_CA_CERT`，使用者自己的 `SSL_CERT_FILE` 也不帶進去。在登入過期的狀態下實測：agy 自己換新（0.24 秒）、接著出示，換新後的登入有存回系統的認證管理員。Linux 版在 WSL 用假的登入檔量過：只設 `AGY_CA_CERT` 時信任 awkit 的 proxy，也照樣連得到真的 Google；不設就不信任 awkit 的 proxy。
 
 驗證：
 
@@ -730,9 +736,9 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
   - `awkit guard egress try --backend agy`：容器裡的 agy 只有假登入，經 awkit 的 proxy 答對。
   - `TestRealAgyInAContainer`（sandbox 加 runtime）四項：執行者寫檔並跑指令、結果收回 worktree；`git push` 經容器的 hook 被主機的政策擋下並有紀錄；審查者寫不了檔；執行者寫一個套件並把測試跑到過。四次執行留下的檔案與事件裡沒有登入。
   - `TestRealAgy`（主機模式，5.2a 的五項）：全過，每個工具步驟都對得上一筆檢查紀錄。
-  - `TestRealAgyShowsItsLogin`：換新加出示共 4.4 秒，Google 的 token 服務回了到期時間。
+  - `TestRealAgyShowsItsLogin`：出示 0.5 秒，Google 的 token 服務回了到期時間。登入過期的狀態另外量過兩次，見上面「實作自己的錯」那一項。
 - 設定頁：真的 `awkit ui` 與真的 `awkit settings apply`，40 項自動檢查，兩種寬度；容器模式下把審查者設成 agy 能存檔。
-- 突變測試（`mutate52b.py`，WSL 的 repo 副本）：Go 124 個全部抓到。第一輪漏了 2 個，補了測試（沒有憑證檔的出示不該去跑 agy；過期的登入即使剛問過也要再問）。
+- 突變測試（`mutate52b.py`，WSL 的 repo 副本）：Go 124 個全部抓到。第一輪漏了 2 個，補了測試（沒有憑證檔的出示不該去跑 agy；過期的登入即使剛問過也要再問）。出示的環境變數改掉之後另外做了 2 個（把 `SSL_CERT_FILE` 設回去、把使用者自己的 `SSL_CERT_FILE` 留著），都抓到。
 - Windows：改到的每個套件。WSL（Linux）：`go test -race ./...` 全套。
 - 沒做的：一張真的工單由 agy 在容器裡寫到合併（要真的 GitHub，先問）。
 

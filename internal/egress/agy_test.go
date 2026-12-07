@@ -28,7 +28,7 @@ func fakeAgy(how string) int {
 		stdin, _ := io.ReadAll(os.Stdin)
 		data, _ := json.Marshal(map[string]any{
 			"args": os.Args[1:], "dir": cwd, "stdin": string(stdin),
-			"ca": os.Getenv("AGY_CA_CERT"), "no_update": os.Getenv("AGY_CLI_DISABLE_AUTO_UPDATE"), "no_proxy": os.Getenv("NO_PROXY"),
+			"ca": os.Getenv("AGY_CA_CERT"), "roots": os.Getenv("SSL_CERT_FILE"), "no_update": os.Getenv("AGY_CLI_DISABLE_AUTO_UPDATE"), "no_proxy": os.Getenv("NO_PROXY"),
 			"file_login": os.Getenv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE"), "api_key": os.Getenv("GEMINI_API_KEY"), "adc": os.Getenv("AGY_ADC_AUTH"),
 		})
 		os.WriteFile(file, data, 0o600)
@@ -97,7 +97,7 @@ func agyPresenter(t *testing.T, how, token string) (*AgyPresenter, string) {
 		Environ: func() []string {
 			return append(os.Environ(),
 				"AWKIT_FAKE_AGY="+how, "AWKIT_FAKE_TOKEN="+token, "AWKIT_FAKE_SAID="+filepath.Join(dir, "said.json"), "AWKIT_FAKE_MARK="+filepath.Join(dir, "mark"),
-				"HTTPS_PROXY=http://127.0.0.1:1", "NO_PROXY=googleapis.com", "AGY_CA_CERT=/of/the/person.pem",
+				"HTTPS_PROXY=http://127.0.0.1:1", "NO_PROXY=googleapis.com", "AGY_CA_CERT=/of/the/person.pem", "SSL_CERT_FILE=/of/the/person.pem",
 				"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1", "GEMINI_API_KEY=of-the-person", "AGY_ADC_AUTH=true", "AGY_CLI_DISABLE_AUTO_UPDATE=false")
 		},
 	}, dir
@@ -107,8 +107,10 @@ func agyPresenter(t *testing.T, how, token string) (*AgyPresenter, string) {
 // first request with one is what is kept, the request is answered there as
 // a passing failure, and agy is stopped with it. It is run with a folder of
 // its own for its settings, in a folder of its own, trusting awkit's
-// authority, and with nothing of the person's that would send it elsewhere,
-// give it another login, or have it update itself.
+// authority beside the system's (nothing is named in their place: agy renews
+// an expired login at a host this proxy does not stand in for), and with
+// nothing of the person's that would send it elsewhere, give it another
+// login, or have it update itself.
 func TestAgyPresenter(t *testing.T) {
 	for _, how := range []string{"shows", "other host"} {
 		p, dir := agyPresenter(t, how, "ya29.the-shown-token")
@@ -125,7 +127,7 @@ func TestAgyPresenter(t *testing.T) {
 		}
 		var said struct {
 			Args                           []string
-			Dir, Stdin, CA                 string
+			Dir, Stdin, CA, Roots          string
 			NoUpdate                       string `json:"no_update"`
 			NoProxy                        string `json:"no_proxy"`
 			FileLogin                      string `json:"file_login"`
@@ -152,7 +154,7 @@ func TestAgyPresenter(t *testing.T) {
 		if !strings.Contains(said.Stdin, `"event":"user"`) || !strings.HasSuffix(said.Stdin, "\n") {
 			t.Errorf("%s: the prompt: %q", how, said.Stdin)
 		}
-		if said.CA != p.CertPath || said.NoUpdate != "true" || said.NoProxy != "" || said.FileLogin != "" || said.APIKey != "" || said.ADC != "" {
+		if said.CA != p.CertPath || said.Roots != "" || said.NoUpdate != "true" || said.NoProxy != "" || said.FileLogin != "" || said.APIKey != "" || said.ADC != "" {
 			t.Errorf("%s: agy saw %s", how, data)
 		}
 	}
@@ -562,64 +564,5 @@ func TestHostLogins_AgyStatus(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprintf("%+v", h.Status(context.Background())), "ya29") {
 		t.Error("the status holds a login")
-	}
-}
-
-// renews stands for the CLIs' own renewing: it keeps which backend was
-// asked, and what agy had been asked to show by then.
-type renews struct {
-	shower *shower
-	asked  []string
-	err    error
-}
-
-func (r *renews) Renew(_ context.Context, backend string) error {
-	r.asked = append(r.asked, fmt.Sprintf("%s before showing %d", backend, r.shower.asked+1))
-	return r.err
-}
-
-// agy is asked to renew its login, by its own use of it, before it is asked
-// to show it: an agy asked to show an expired login asks to be signed in
-// again instead (measured 2026-12-07). It is asked once for each showing,
-// and whether the renewing went well or not, it is asked to show it.
-func TestHostLogins_AgyRenewsBeforeItShows(t *testing.T) {
-	ctx := context.Background()
-	now := t0
-	s := &shower{tokens: []string{"first", "second"}}
-	h, slept := agyHost(s, &now, map[string]time.Time{"first": t0.Add(time.Hour), "second": t0.Add(2 * time.Hour)})
-	r := &renews{shower: s}
-	h.Renewer = r
-	var heard []string
-	h.OnRenew = func(backend string, err error) { heard = append(heard, fmt.Sprintf("%s %v", backend, err)) }
-	if got, err := h.Login(ctx, LoginAgy); err != nil || got.Token != "first" {
-		t.Fatalf("Login = %+v, %v", got, err)
-	}
-	h.Login(ctx, LoginAgy)
-	if !slices.Equal(r.asked, []string{"agy before showing 1"}) || !slices.Equal(heard, []string{"agy <nil>"}) {
-		t.Fatalf("renewals %v, heard %v", r.asked, heard)
-	}
-	// As it expires: the wait to when agy renews, then the renewing, then
-	// the showing.
-	now = t0.Add(time.Hour - 12*time.Second)
-	if got, err := h.Login(ctx, LoginAgy); err != nil || got.Token != "second" {
-		t.Fatalf("as it expires: %+v, %v", got, err)
-	}
-	if !slices.Equal(r.asked, []string{"agy before showing 1", "agy before showing 2"}) || !slices.Equal(*slept, []time.Duration{3 * time.Second}) {
-		t.Errorf("renewals %v, waited %v", r.asked, *slept)
-	}
-	// A renewing that fails is said, and agy is asked to show its login all
-	// the same: what it has may still hold.
-	now = t0
-	s = &shower{tokens: []string{"held"}}
-	h, _ = agyHost(s, &now, map[string]time.Time{"held": t0.Add(time.Hour)})
-	h.Renewer = &renews{shower: s, err: errors.New("agy usage: exit status 1")}
-	heard = nil
-	h.OnRenew = func(backend string, err error) { heard = append(heard, fmt.Sprintf("%s %v", backend, err)) }
-	if got, err := h.Login(ctx, LoginAgy); err != nil || got.Token != "held" || s.asked != 1 || len(heard) != 1 || !strings.Contains(heard[0], "exit status 1") {
-		t.Errorf("a renewing that failed: %+v, %v, asked %d times, heard %v", got, err, s.asked, heard)
-	}
-	// Claude Code's and Codex's logins are not agy's to renew.
-	if got := h.Renewer.(*renews).asked; len(got) != 1 || !strings.HasPrefix(got[0], "agy ") {
-		t.Errorf("renewals: %v", got)
 	}
 }
