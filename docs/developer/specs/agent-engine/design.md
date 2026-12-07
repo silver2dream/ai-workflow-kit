@@ -595,6 +595,12 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
   - 一場小規劃：1 個議題、5 條決策、2 份文件、1 張工單，10 次呼叫，約 10 分鐘。
   - awkit 的 agy 資料夾裡沒有留下任何對話紀錄。
 - 工作台：真的 `awkit ui` 與真的 `awkit settings apply`（本機的 bare origin、替身 gh），39 項自動檢查，兩種寬度與深色主題；5.1 的 74 項也重跑過。
+- **突變測試**（故意把程式改壞，看測試抓不抓得到；scratchpad 的 `mutate52.py`，在 WSL 的 repo 副本上跑）：Go 144 個，最後 142 個全部抓到。第一輪漏了 17 個：
+  - 15 個是測試的缺口，補了測試：那次執行留下的 `agy-run.json` 與 `answer.jsonl`、allow-control 傳到 hook、有 schema 時答案取 `finish` 交的而不是旁邊的文字、判讀者設成 agy 時 `agent.FromConfig` 與 `IsCLI`、讀的工具帶一串路徑、指令裡的字去掉引號之後才指到 awkit 的 agy 資料夾、provider 的 hook 是這個 awkit、doctor 的 agy 一項有出現、執行者的 CLI 那一項找 agy、`awkit provider` 說判讀者與濃縮者問 agy、`AWKIT_AGY_DIR` 寫相對路徑時要換成絕對的（agy 在別的資料夾跑）、不是 `result` 的事件帶了同名欄位不能當結果。
+  - 後兩個一開始被蓋住：`agycli` 的一個測試把 Windows 路徑寫死，在 Linux 本來就失敗，那個套件的突變在 WSL 全都「抓到」了，其實不算數（CI 的 Linux job 也因此失敗）。測試改成兩個系統都對之後重跑，才看到這兩個。
+  - 2 個是等價突變，拿掉：每個角色的 `guardRole` 本來就是執行者的（審查者是靠它的 agent 只有讀檔工具擋住）；政策對 Bash 與 PowerShell 的讀法一樣。
+  - 前端 14 個，第一輪漏 1 個（測試裡 agy 的想多深選項和 Claude Code 的一模一樣，看不出用的是誰的），補了之後全部抓到。
+- Windows：改到的每個套件與 engine 全套；WSL（Linux）`go test -race ./...` 全套。
 - 沒做的：engine 一整輪 `awkit run` 由 agy 寫一張真的工單（要真的 GitHub）。runtime 的五項走的是 engine 用的同一個 runner。
 
 ### 5.6 Context builder 與任務信封

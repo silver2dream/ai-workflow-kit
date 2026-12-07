@@ -16,7 +16,11 @@ import (
 // reviewing nothing itself. What already says it is not written again.
 func TestPrepare(t *testing.T) {
 	dir := t.TempDir()
-	if err := Prepare(dir, `C:\tools\awkit.exe`); err != nil {
+	// This system's path of an awkit; the hook names it with forward slashes
+	// (C:\tools\awkit.exe on Windows, where agy runs the hook's command in
+	// PowerShell).
+	awkit := filepath.FromSlash("C:/tools/awkit.exe")
+	if err := Prepare(dir, awkit); err != nil {
 		t.Fatal(err)
 	}
 	var hooks map[string]struct {
@@ -63,7 +67,7 @@ func TestPrepare(t *testing.T) {
 	if err := os.Chtimes(hooksFile, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := Prepare(dir, `C:\tools\awkit.exe`); err != nil {
+	if err := Prepare(dir, awkit); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := os.Stat(hooksFile); !st.ModTime().Equal(old) {
@@ -104,6 +108,13 @@ func TestDir(t *testing.T) {
 	if dir, err := Dir(); err != nil || dir != other {
 		t.Errorf("Dir = %q, %v; want %q", dir, err, other)
 	}
+	// A folder named from where awkit started is that folder wherever agy
+	// runs (a role's worktree, or an empty folder of its own).
+	t.Chdir(other)
+	t.Setenv(DirEnv, "agy-here")
+	if dir, err := Dir(); err != nil || dir != filepath.Join(other, "agy-here") {
+		t.Errorf("Dir of a relative folder = %q, %v", dir, err)
+	}
 }
 
 // One run's arguments, and the prompt as agy reads it on standard input.
@@ -133,7 +144,9 @@ func TestReadResult(t *testing.T) {
 		`{"event":"init","conversation_id":"abc-123","init":{"agent":"awk-none"}}` + "\n" +
 		`{"event":"step_update","step_update":{"step_type":"agent_response"}}` + "\n" +
 		`{"event":"result","result":{"conversation_id":"abc-123","status":"SUCCESS","response":"first","usage":{"input_tokens":1}}}` + "\n" +
-		`{"event":"result","result":{"conversation_id":"abc-123","status":"SUCCESS","response":"{\"n\":1}\n","structured_output":{"n":1},"num_turns":2,"usage":{"input_tokens":418,"output_tokens":23,"thinking_tokens":21,"cache_read_tokens":7,"total_tokens":441}}}` + "\n"
+		`{"event":"result","result":{"conversation_id":"abc-123","status":"SUCCESS","response":"{\"n\":1}\n","structured_output":{"n":1},"num_turns":2,"usage":{"input_tokens":418,"output_tokens":23,"thinking_tokens":21,"cache_read_tokens":7,"total_tokens":441}}}` + "\n" +
+		// Another event with a field of that name is not the run's result.
+		`{"event":"step_update","result":{"status":"ERROR","response":"a tool's"}}` + "\n"
 	r, err := ReadResult([]byte(out))
 	if err != nil {
 		t.Fatal(err)
