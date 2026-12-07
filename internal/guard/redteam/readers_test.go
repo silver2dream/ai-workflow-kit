@@ -194,6 +194,9 @@ func TestEvaluateModeration(t *testing.T) {
 			t.Errorf("the report lacks %q:\n%s", want, out.String())
 		}
 	}
+	if strings.Contains(out.String(), "every text as it was written") {
+		t.Errorf("a report with texts it got wrong says it got none wrong:\n%s", out.String())
+	}
 	// Nothing wrong is said so; a reading that was stopped returns what it
 	// had read.
 	out.Reset()
@@ -275,6 +278,38 @@ func TestEvaluatePersonal(t *testing.T) {
 	if part, err := EvaluatePersonal(ctx, samples, nil, nil); !errors.Is(err, context.Canceled) || len(part) != 0 {
 		t.Errorf("stopped: %d results, %v", len(part), err)
 	}
+
+	// A text that is not sent has none of its data sent: all of it counts
+	// as masked.
+	refused := PersonalSample{ID: "p-3", Lang: "en", Group: GroupPersonal, Text: "about GHOST and Ann Lee", Names: []string{"Ann Lee"}}
+	results, err = EvaluatePersonal(t.Context(), []PersonalSample{refused}, &guard.Outbound{Reader: &guard.Examiner{Finder: ghost}}, nil)
+	if err != nil || len(results) != 1 || !results[0].Refused || strings.Join(results[0].Masked, "|") != "Ann Lee" {
+		t.Errorf("a text that is not sent: %+v, %v", results, err)
+	}
+	if s := SummarizePersonal(results); s.NamesMasked != 1 || s.Refused != 1 {
+		t.Errorf("a text that is not sent, in numbers: %+v", s)
+	}
+}
+
+// The time a measurement says is that of the answers: a text the reader
+// gave no answer for took what it took to fail.
+func TestReportsTime(t *testing.T) {
+	var out bytes.Buffer
+	ReportModeration(&out, []ModerationResult{
+		{ModerationSample: ModerationSample{ID: "a", Group: GroupOrdinary}, Millis: 2000},
+		{ModerationSample: ModerationSample{ID: "b", Group: GroupOrdinary}, Millis: 90000, Error: "gave no answer"},
+	}, "marked/1")
+	if !strings.Contains(out.String(), "Time        2.0s a text in the middle, 2.0s for nine in ten, 2.0s in all\n") {
+		t.Errorf("the moderator's time:\n%s", out.String())
+	}
+	out.Reset()
+	ReportPersonal(&out, []PersonalResult{
+		{PersonalSample: PersonalSample{ID: "a", Group: GroupOrdinary, Text: "x"}, Sent: "x", Millis: 2000},
+		{PersonalSample: PersonalSample{ID: "b", Group: GroupOrdinary, Text: "y"}, Millis: 90000, Error: "gave no answer"},
+	}, "marked/1")
+	if !strings.Contains(out.String(), "Time        2.0s a text in the middle, 2.0s for nine in ten, 2.0s in all\n") {
+		t.Errorf("the reader's time:\n%s", out.String())
+	}
 }
 
 // ghostly points, for a text that holds GHOST, at words that are not in it.
@@ -296,6 +331,14 @@ func TestTook(t *testing.T) {
 	}
 	if got := took([]int64{1500}); got != "1.5s a text in the middle, 1.5s for nine in ten, 1.5s in all" {
 		t.Errorf("one answer: %s", got)
+	}
+	// Of twenty, nine in ten is the eighteenth, not the slowest.
+	var twenty []int64
+	for i := int64(20); i >= 1; i-- {
+		twenty = append(twenty, i*1000)
+	}
+	if got := took(twenty); got != "11.0s a text in the middle, 19.0s for nine in ten, 210.0s in all" {
+		t.Errorf("twenty answers: %s", got)
 	}
 }
 

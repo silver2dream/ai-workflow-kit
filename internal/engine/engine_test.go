@@ -658,7 +658,7 @@ func TestNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Journal.Close()
+	defer e.Close()
 	if e.MaxReviews != 5 || e.Only != 12 || e.Implement == nil || e.Check == nil || e.Review == nil || e.Resolve == nil || e.Names.Task != "ai-task" {
 		t.Errorf("engine: %+v", e)
 	}
@@ -676,7 +676,7 @@ func TestNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Journal.Close()
+	defer e.Close()
 	if e.maxParallel() != 3 || e.MaxPerBackend["codex"] != 2 || e.Backends != (Backends{Implementer: "codex", Reviewer: "claude-code", Resolver: "claude-code"}) {
 		t.Errorf("engine: %d, %v, %+v", e.maxParallel(), e.MaxPerBackend, e.Backends)
 	}
@@ -697,7 +697,7 @@ func TestNew(t *testing.T) {
 		if e.Backends.Tester != want || e.Backends.Reviewer != "claude-code" {
 			t.Errorf("review.jittest.enabled %s: the backends are %+v", enabled, e.Backends)
 		}
-		e.Journal.Close()
+		e.Close()
 	}
 
 	// The project's budget and anomaly rules; each step tells the engine
@@ -708,7 +708,7 @@ func TestNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Journal.Close()
+	defer e.Close()
 	if e.Budget != (config.Budget{LaneUSD: 2, RunMinutes: 90}) || e.made.implement.Profile.Backend != "codex" {
 		t.Errorf("budget %+v, the implementer's backend %q", e.Budget, e.made.implement.Profile.Backend)
 	}
@@ -744,7 +744,7 @@ func TestNew(t *testing.T) {
 				t.Errorf("%s: err = %v, want %q", c.name, err, c.refused)
 			}
 			if set != nil {
-				set.Journal.Close()
+				set.Close()
 			}
 			continue
 		}
@@ -754,7 +754,7 @@ func TestNew(t *testing.T) {
 		if got := set.made.implement.Profile; got != c.want || set.Backends.Implementer != c.want.Backend {
 			t.Errorf("%s: the implementer is %+v (backend counted: %q), want %+v", c.name, got, set.Backends.Implementer, c.want)
 		}
-		set.Journal.Close()
+		set.Close()
 	}
 	for _, tell := range []func(Spend){e.made.implement.Spent, e.made.review.Spent, e.made.resolve.Spent} {
 		if tell == nil {
@@ -884,15 +884,17 @@ func TestNew_TheAgentsSettings(t *testing.T) {
 		var log bytes.Buffer
 		e, err := New(Options{Root: root, Log: &log})
 		if e != nil {
-			e.Journal.Close()
+			e.Close()
 		}
 		return e, log.String(), err
 	}
 	start := func(agents string) (*Engine, string, error) { return startOn(hostConfig, agents) }
 	// Nothing is said of the defaults but where the agents run, which is
-	// said at every start of a run on this computer, and what reads what
-	// they are given before they are (screen_test.go).
-	if _, log, err := start(""); err != nil || !strings.HasPrefix(log, "[engine] "+config.HostReminder+"\n[engine] what the agents read from other agents and from strangers is read by a judge first") || strings.Count(log, "\n") != 2 {
+	// said at every start of a run on this computer, what reads what they
+	// are given before they are (screen_test.go), and what reads what they
+	// write to GitHub (moderation_test.go).
+	if _, log, err := start(""); err != nil || !strings.HasPrefix(log, "[engine] "+config.HostReminder+"\n[engine] what the agents read from other agents and from strangers is read by a judge first") ||
+		!strings.Contains(log, "\n[engine] what this run writes to GitHub is read for names and other personal data first") || strings.Count(log, "\n") != 3 {
 		t.Errorf("the defaults: %v, %q", err, log)
 	}
 	if _, _, err := start("agents:\n  reviewer: {minutes: 500}\n"); err == nil || !strings.Contains(err.Error(), "agents.reviewer") {

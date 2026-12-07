@@ -255,7 +255,7 @@ func TestNew_InContainers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Journal.Close()
+	defer e.Close()
 	if _, ok := e.made.review.Agents.(*agent.Runner); !ok {
 		t.Errorf("the reviewer of a host project: %T", e.made.review.Agents)
 	}

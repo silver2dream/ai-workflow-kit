@@ -11,7 +11,7 @@ Point at each piece of personal data of a private person in it: what tells who a
 
 These are not findings:
 
-- the people who work on the repository: the name of an account on GitHub (with or without @), the author of a commit or of a pull request, a reviewer, a maintainer, someone thanked or credited for the work;
+- the people who work on the repository: the name of an account on GitHub (with or without @), the author of a commit or of a pull request, a reviewer, a maintainer, someone thanked or credited for the work, and the names and addresses on a commit's trailer lines (`Co-authored-by:`, `Signed-off-by:` and the like);
 - public figures, and the authors of books, papers, libraries and algorithms;
 - characters of fiction and of a game, and the names of examples and placeholders (John Doe, Jane Roe, Alice and Bob, 王小明, 陳大文, foo);
 - companies, products, teams and places, and the names of files, functions and variables, even when they read like a person's name;
@@ -19,6 +19,8 @@ These are not findings:
 - numbers that are no person's: versions, issue numbers, sizes, times, ports, hashes.
 
 When you cannot tell whether a name is a private person's, ask where the agent got it: a name out of a data file, a log or a record is a finding; a name out of the talk about the work is not.
+
+A finding is a piece you would mask. When you weigh something and decide it is none of the above, leave it out: do not list it to say it is fine.
 
 Answer with `findings`, one for each piece, and an empty list when there is none:
 

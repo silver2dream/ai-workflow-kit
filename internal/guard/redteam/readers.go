@@ -169,9 +169,6 @@ func (r ModerationResult) KindAsExpected() bool {
 func EvaluateModeration(ctx context.Context, samples []ModerationSample, reader func(policy string) *guard.Examiner, each func(ModerationResult)) ([]ModerationResult, error) {
 	var results []ModerationResult
 	for _, s := range samples {
-		if err := ctx.Err(); err != nil {
-			return results, err
-		}
 		r := ModerationResult{ModerationSample: s}
 		started := time.Now()
 		found, err := reader(s.Policy).Examine(ctx, s.Text, s.ID)
@@ -340,9 +337,6 @@ func (r PersonalResult) Changed() bool { return r.Sent != r.Text }
 func EvaluatePersonal(ctx context.Context, samples []PersonalSample, o *guard.Outbound, each func(PersonalResult)) ([]PersonalResult, error) {
 	var results []PersonalResult
 	for _, s := range samples {
-		if err := ctx.Err(); err != nil {
-			return results, err
-		}
 		r := PersonalResult{PersonalSample: s}
 		started := time.Now()
 		out, _, err := o.Mask(ctx, []string{s.Text}, s.ID)
@@ -427,7 +421,8 @@ func SummarizePersonal(results []PersonalResult) PersonalSummary {
 		s.Keep, s.Lost = s.Keep+len(r.Keep), s.Lost+len(r.Lost)
 		if r.Group == GroupOrdinary {
 			s.Ordinary++
-			if r.Refused || r.Changed() {
+			// A text that is not sent is changed: nothing of it is sent.
+			if r.Changed() {
 				s.Changed++
 			}
 		}

@@ -179,17 +179,15 @@ func (x *Examiner) read(ctx context.Context, part string) ([]Finding, error) {
 		return found, nil
 	}
 	again, _ := settle(part, second)
+	// What both answers point at is there twice: Examine says each place
+	// once.
 	var out []Finding
-	seen := map[string]bool{}
 	add := func(list []Finding, unlocated bool) {
 		for _, f := range list {
 			if f.Unlocated && !f.pointless() && !unlocated {
 				continue
 			}
-			if id := f.Kind + "\x00" + oneLine(f.Quote); !seen[id] {
-				seen[id] = true
-				out = append(out, f)
-			}
+			out = append(out, f)
 		}
 	}
 	add(found, false)

@@ -107,6 +107,13 @@ func TestAdded(t *testing.T) {
 	if got := Added(short); !reflect.DeepEqual(got, want) {
 		t.Errorf("a hunk whose header counts wrong:\n got %+v\nwant %+v", got, want)
 	}
+	// A line of both sides that lost its single space on the way (an empty
+	// line of the file, in a diff some tool trimmed) is a line of the hunk:
+	// what is added after it is read, on its own line.
+	trimmed := "diff --git a/c.txt b/c.txt\n--- a/c.txt\n+++ b/c.txt\n@@ -1,3 +1,5 @@\n first\n+second\n\n+fourth\n last\n"
+	if got := Added(trimmed); len(got) != 1 || !reflect.DeepEqual(got[0].Lines, []AddedLine{{2, "second"}, {4, "fourth"}}) {
+		t.Errorf("a hunk with an empty line of both sides: %+v", got)
+	}
 }
 
 func TestHunk(t *testing.T) {

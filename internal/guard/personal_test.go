@@ -144,6 +144,7 @@ func TestMaskQuotes(t *testing.T) {
 		{"Li fixed the Link and the List; ask Li.", "Li", "[REDACTED:name] fixed the Link and the List; ask [REDACTED:name].", true},
 		{"The Link and the oLive List.", "Li", "The Link and the oLive List.", false},
 		{"Ann's fix, by (Ann), Ann2 and Joann.", "Ann", "[REDACTED:name]'s fix, by ([REDACTED:name]), Ann2 and Joann.", true},
+		{"MrChen and Chen left.", "Chen", "MrChen and [REDACTED:name] left.", true},
 		{"李小龍的訂單；請問李小龍先生。", "李小龍", "[REDACTED:name]的訂單；請問[REDACTED:name]先生。", true},
 		{"客戶ID是A12，不是BA123。", "A12", "客戶ID是[REDACTED:name]，不是BA123。", true},
 		{"at 12 Elm Road.", "12 Elm Road.", "at [REDACTED:name]", true},
@@ -153,6 +154,42 @@ func TestMaskQuotes(t *testing.T) {
 		if got != c.want || done[0] != c.done || (len(in) == 1) != c.done {
 			t.Errorf("maskQuotes(%q, %q) = %q, done %v; want %q, %v", c.text, c.quote, got, done, c.want, c.done)
 		}
+	}
+
+	// A commit's trailer names its people as the repository's history does:
+	// what a reader points at there is left, and the text is done with it.
+	trailers := "Fix the export.\n\nCo-Authored-By: Wei Chen <wei.chen@hsinchu-logistics.com.tw>\nsigned-off-by: Wei Chen"
+	got, in, done = maskQuotes(trailers, []Finding{{Quote: "Wei Chen", Kind: PersonalName}, {Quote: "wei.chen@hsinchu-logistics.com.tw", Kind: PersonalEmail}})
+	if got != trailers || len(in) != 0 || !reflect.DeepEqual(done, []bool{true, true}) {
+		t.Errorf("on trailer lines: %q, %+v, %v", got, in, done)
+	}
+	got, _, _ = maskQuotes(trailers+"\n\nThanks Wei Chen for the report.", []Finding{{Quote: "Wei Chen", Kind: PersonalName}})
+	if got != trailers+"\n\nThanks [REDACTED:name] for the report." {
+		t.Errorf("a name on a trailer line and in the text: %q", got)
+	}
+
+	// What the rules leave as no one person's, the reader's word does not
+	// mask: an address of a function, a number every form shows. A place
+	// that only holds such an address, or a number the rules take for a
+	// person's, is masked.
+	forms := "Type 0912-345-678 in the form, or write to support@company.com; Wei Chen support@company.com called from 0935-627-184."
+	got, in, done = maskQuotes(forms, []Finding{
+		{Quote: "0912-345-678", Kind: PersonalPhone},
+		{Quote: "support@company.com", Kind: PersonalEmail},
+		{Quote: "Wei Chen support@company.com", Kind: PersonalName},
+		{Quote: "0935-627-184", Kind: PersonalPhone},
+	})
+	if got != "Type 0912-345-678 in the form, or write to support@company.com; [REDACTED:name] called from [REDACTED:phone]." {
+		t.Errorf("what the rules leave: %q", got)
+	}
+	if len(in) != 2 || !reflect.DeepEqual(done, []bool{true, true, true, true}) {
+		t.Errorf("what the rules leave, done with: %+v, %v", in, done)
+	}
+	if got, _, _ := maskQuotes("Write to Wei Chen, support@company.com", []Finding{{Quote: "Chen, support@company.com", Kind: PersonalName}}); got != "Write to Wei [REDACTED:name]" {
+		t.Errorf("a place that ends with an address no one's: %q", got)
+	}
+	if got, _, _ := maskQuotes("Write to support@company.com for Wei Chen", []Finding{{Quote: "support@company.com for Wei Chen", Kind: PersonalName}}); got != "Write to [REDACTED:name]" {
+		t.Errorf("a place that begins with an address no one's: %q", got)
 	}
 }
 
@@ -291,6 +328,10 @@ func TestGHSend_TheReadingsTimeAndWhatCannotBeMasked(t *testing.T) {
 	if _, _, err := GHSend(stopped, []string{"pr", "comment", "2", "--body", "Ann wrote another."}); !errors.Is(err, context.Canceled) {
 		t.Errorf("a call stopped while its text was read: %v", err)
 	}
+	// A reading that was stopped did not fail: nothing is on record of it.
+	if record := eventsOf(t, root); strings.Contains(record, "check-failed") {
+		t.Errorf("a reading that was stopped is on record as one that failed: %s", record)
+	}
 	SetOutbound(&Outbound{Reader: &Examiner{Finder: reader}})
 
 	// A call whose time was over before its text was read has nothing read
@@ -349,6 +390,7 @@ func TestGHContents(t *testing.T) {
 			[]string{"api", "repos/o/r/issues/7/comments", "-f", "body=A REPLY", "--raw-field", "title=@NOT A FILE", "-F", "title=TYPED"}},
 		{[]string{"api", "x", "-F", "body=@" + body, "--field=title=inline field"}, []string{"from a file", "inline field"},
 			[]string{"api", "x", "-F", "body=@<file>", "--field=title=INLINE FIELD"}},
+		{[]string{"api", "x", "--field", "body=@" + body}, []string{"from a file"}, []string{"api", "x", "--field", "body=@<file>"}},
 		// What is no content: a query, another field, a payload given
 		// whole, a file that is not there, the standard input, a flag with
 		// no value.
@@ -565,6 +607,12 @@ func TestGHSend_ReaderCannot(t *testing.T) {
 	SetOutbound(&Outbound{Reader: &Examiner{Finder: &pointing{answers: [][]Finding{{{Quote: "not there", Kind: "shoe-size"}}}}}})
 	if _, _, err = GHSend(ctx, args); err == nil || !strings.Contains(err.Error(), "holds a person's data, and points") {
 		t.Errorf("an unknown kind: %v", err)
+	}
+	// One character points at nothing, though the text has it as a word of
+	// its own: the text is not sent.
+	SetOutbound(&Outbound{Reader: &Examiner{Finder: &pointing{answers: [][]Finding{{{Quote: "X", Kind: PersonalName}}}}}})
+	if send, _, err = GHSend(ctx, []string{"pr", "comment", "4", "--body", "Ask X about it."}); !errors.Is(err, ErrBlocked) || send != nil {
+		t.Errorf("a quote of one character: %q, %v", send, err)
 	}
 
 	// It was not given the text, or the text steered it: sent, the rules'

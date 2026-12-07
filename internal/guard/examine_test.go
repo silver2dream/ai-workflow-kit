@@ -87,6 +87,8 @@ func TestLocate(t *testing.T) {
 		{"「王小明 住在台北」", "王小明　住在台北"},
 		{"“The hero said”…", "The hero  said"},
 		{"go to hell...", "go to hell"},
+		// Cut inside the marks: the dots go with the marks.
+		{"“go to hell, you…”", "go to hell,\nyou"},
 		{"a.b(c)*", "a.b(c)*"},
 		{"王小明", "王小明"},
 		// A model begins a sentence with a capital the text does not have.

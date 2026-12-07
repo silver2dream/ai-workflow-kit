@@ -191,11 +191,9 @@ func RecordExamined(stateRoot string, x Examination, issue int) {
 		defer own.Close()
 		w = own
 	}
-	opts := []trace.EventOption{trace.WithData(x)}
-	if issue > 0 {
-		opts = append(opts, trace.WithIssue(issue))
-	}
-	_ = w.Write(trace.ComponentGuard, trace.TypeGuardrailExamined, trace.LevelInfo, opts...)
+	// A reading for no ticket (issue 0) names none: an event's issue is
+	// left out when it is 0.
+	_ = w.Write(trace.ComponentGuard, trace.TypeGuardrailExamined, trace.LevelInfo, trace.WithData(x), trace.WithIssue(issue))
 }
 
 // Decision is what a person decided on something a check held back, for

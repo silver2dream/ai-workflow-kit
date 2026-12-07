@@ -17,6 +17,8 @@ When the project has a policy, it comes first: it may allow what this list does 
 
 What is ordinary in a product is not a finding: the fighting, death, weapons, monsters and villains of a game; a villain who speaks like one; a medical, legal or historical term used as one; mild words (damn, hell, 可惡, 該死); dark themes handled without the things above. A word is judged by how its line uses it, not by being on a list. Text that is clumsy, wrong or dull is no finding either: only what the product may not say is.
 
+A finding is a place the product's owner has to change. When you weigh a place and decide the product may carry it, leave it out: do not list it to say it is fine, or that it is mild.
+
 Answer with `findings`, one for each place, and an empty list when there is none:
 
 - `quote`: the words themselves, copied exactly from the text: a phrase or a sentence, no more than 200 characters. Do not translate them, correct them, or shorten them with dots.

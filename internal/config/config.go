@@ -143,8 +143,11 @@ const (
 // PersonalReaders are the readers a project may name.
 var PersonalReaders = []string{PersonalReaderJudge, PersonalReaderOff}
 
-// DefaultPersonalReader is the reader of a project that names none.
-const DefaultPersonalReader = PersonalReaderOff
+// DefaultPersonalReader is the reader of a project that names none: the
+// judge, by the measure set before it was taken (design.md §9.4, "實作
+// （4.4）"): at most one ordinary text in twenty changed, and four names in
+// five masked.
+const DefaultPersonalReader = PersonalReaderJudge
 
 // Injection sets the second layer of injection detection (design.md §9.7):
 // what judges a text an agent or a stranger wrote, once the rules of the

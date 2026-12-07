@@ -117,8 +117,34 @@ func personalEmail(text string, span []int) bool {
 			return false
 		}
 	}
-	line := text[strings.LastIndexByte(text[:span[0]], '\n')+1 : span[0]]
-	return !trailer.MatchString(line)
+	return !onTrailer(text, span)
+}
+
+// onTrailer says the place at span in a text is on a line of a commit's
+// trailers, after its key.
+func onTrailer(text string, span []int) bool {
+	return trailer.MatchString(text[strings.LastIndexByte(text[:span[0]], '\n')+1 : span[0]])
+}
+
+// ruledOut says the place at span in a text is, the whole of it, what the
+// rules read as an email address or a phone number and leave as no one
+// person's: an example's, a function's, a number every form shows. What the
+// rules leave, a reader's word does not mask.
+func ruledOut(text string, span []int) bool {
+	place := text[span[0]:span[1]]
+	whole := func(p *regexp.Regexp) bool {
+		at := p.FindStringIndex(place)
+		return at != nil && at[0] == 0 && at[1] == len(place)
+	}
+	if whole(emailPattern) {
+		return !personalEmail(text, span)
+	}
+	for _, p := range phonePatterns {
+		if whole(p) {
+			return !personalPhone(text, span)
+		}
+	}
+	return false
 }
 
 func isAlnum(b byte) bool {
@@ -246,8 +272,11 @@ func inWord(text string, span []int) bool {
 // maskQuotes masks every place the quotes of the findings stand in a text,
 // each with its kind. It returns the text, the findings it masked a place
 // of, and, for each finding, whether the text is done with it: a place of
-// it was masked, was a mask already, or lies in a place another finding
-// masked. A quote that is only a part of a longer word is no place of it.
+// it was masked, was a mask already, lies in a place another finding
+// masked, or is what the rules leave as it is: a line of a commit's
+// trailers, which the repository's history shows already, or an address or
+// a number that is no one person's. A quote that is only a part of a
+// longer word is no place of it.
 func maskQuotes(text string, found []Finding) (out string, masked []Finding, done []bool) {
 	type hit struct {
 		span []int
@@ -260,7 +289,7 @@ func maskQuotes(text string, found []Finding) (out string, masked []Finding, don
 		here := false
 		for _, span := range LocateAll(text, f.Quote) {
 			switch {
-			case maskToken.MatchString(strings.TrimSpace(text[span[0]:span[1]])), overlaps(taken, span):
+			case maskToken.MatchString(strings.TrimSpace(text[span[0]:span[1]])), overlaps(taken, span), onTrailer(text, span), ruledOut(text, span):
 				done[i] = true
 			case inWord(text, span):
 			default:

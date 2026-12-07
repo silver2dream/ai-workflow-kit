@@ -244,6 +244,16 @@ func TestReview_TheModeratorGivesNoAnswer(t *testing.T) {
 	if tr, err := f.step.Review(ctx, f.lane); !errors.Is(err, context.Canceled) || tr != (Transition{}) || len(f.agents.asked) != 0 {
 		t.Errorf("stopped: %+v, %v", tr, err)
 	}
+	// Stopped, and failing for it: the moderator did not fail to read, and
+	// the lane is not sent to try again.
+	f = newReviewFixture(t)
+	reader = moderated(f, true)
+	ctx, cancel = context.WithCancel(context.Background())
+	reader.during = cancel
+	reader.err = context.Canceled
+	if tr, err := f.step.Review(ctx, f.lane); !errors.Is(err, context.Canceled) || tr != (Transition{}) || len(f.agents.asked) != 0 {
+		t.Errorf("stopped while it read: %+v, %v", tr, err)
+	}
 }
 
 // What the engine says on the issue of a change the moderator pointed at:
@@ -326,16 +336,19 @@ func TestNewReaders(t *testing.T) {
 	var said []string
 	logf := func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
 
-	// Nothing named: no reader, nothing said, no judge to set up.
+	// Nothing named: no moderator, and the reader of personal data, which is
+	// the default.
 	cfg, root := load("")
 	r, err := NewReaders(ReaderOptions{Root: root, Cfg: cfg, Runner: runner, Reviewer: reviewerOn(agent.ClaudeCode), Logf: logf})
-	if err != nil || r.Moderation != nil || r.Personal != nil || r.Holds || len(said) != 0 {
+	if err != nil || r.Moderation != nil || r.Personal == nil || r.Holds || len(said) != 1 {
 		t.Fatalf("a project that names nothing: %+v, %v, %v", r, err, said)
 	}
-	// It needs no judge: a reviewer on a backend no judge runs on is no
-	// matter to it.
-	if r, err = NewReaders(ReaderOptions{Root: root, Cfg: cfg, Runner: runner, Reviewer: reviewerOn("gemini")}); err != nil || r.Moderation != nil || r.Personal != nil {
-		t.Errorf("a project that names nothing, on a backend with no judge: %+v, %v", r, err)
+	// None asked for: no reader, nothing said, no judge to set up; a
+	// reviewer on a backend no judge runs on is no matter to it.
+	said = nil
+	cfg, root = load("guardrails:\n  personal_data: {reader: off}\n")
+	if r, err = NewReaders(ReaderOptions{Root: root, Cfg: cfg, Runner: runner, Reviewer: reviewerOn("gemini"), Logf: logf}); err != nil || r.Moderation != nil || r.Personal != nil || len(said) != 0 {
+		t.Errorf("a project that asks for no reader, on a backend with no judge: %+v, %v, %v", r, err, said)
 	}
 	// An action alone moderates nothing.
 	cfg, root = load("guardrails:\n  moderation: {action: block, paths: [\" \"]}\n")
@@ -397,7 +410,7 @@ func TestNewReaders(t *testing.T) {
 
 	// A reviewer on Codex: the readers are asked there, with its own model;
 	// a project that only notes, with the built-in list.
-	cfg, root = load("guardrails:\n  moderation: {paths: [\"data/**\"]}\n")
+	cfg, root = load("guardrails:\n  moderation: {paths: [\"data/**\"]}\n  personal_data: {reader: off}\n")
 	said = nil
 	r, err = NewReaders(ReaderOptions{Root: root, Cfg: cfg, Runner: runner, Reviewer: reviewerOn(agent.Codex), Logf: logf})
 	if err != nil || r.Moderation == nil || r.Personal != nil || r.Holds {
@@ -460,8 +473,10 @@ func TestNew_TheReaders(t *testing.T) {
 		t.Fatal("a process with no engine masks what it writes to GitHub")
 	}
 
+	// The projects that are sent to here ask for no reader of personal
+	// data: the engine's runs ask the real CLI.
 	root := t.TempDir()
-	writeFile(t, root+"/.ai/config.yaml", hostConfig+"guardrails:\n  moderation: {paths: [\"data/text/**\"], action: block}\n")
+	writeFile(t, root+"/.ai/config.yaml", hostConfig+"guardrails:\n  moderation: {paths: [\"data/text/**\"], action: block}\n  personal_data: {reader: off}\n")
 	var log bytes.Buffer
 	e, err := New(Options{Root: root, Log: &log})
 	if err != nil {
@@ -489,21 +504,21 @@ func TestNew_TheReaders(t *testing.T) {
 		t.Error("an engine that ended still masks what the process writes to GitHub")
 	}
 
-	// A project that names nothing has no moderator, and its run's texts
-	// are masked by the rules all the same; one that asks for a reader of
-	// personal data has it said.
+	// A project that names no reader has no moderator, and its run's texts
+	// are masked by the rules all the same; one that names nothing has the
+	// reader of personal data, the default, and has it said.
 	plain := t.TempDir()
-	writeFile(t, plain+"/.ai/config.yaml", hostConfig)
+	writeFile(t, plain+"/.ai/config.yaml", hostConfig+"guardrails:\n  personal_data: {reader: off}\n")
 	e, err = New(Options{Root: plain, Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if e.made.review.Moderation != nil || e.made.review.Holds || sent() != "Ask [REDACTED:email]." {
-		t.Errorf("a project that names nothing: %+v", e.made.review.Moderation)
+		t.Errorf("a project with no reader: %+v", e.made.review.Moderation)
 	}
 	e.Close()
 	reading := t.TempDir()
-	writeFile(t, reading+"/.ai/config.yaml", hostConfig+"guardrails:\n  personal_data: {reader: judge}\n")
+	writeFile(t, reading+"/.ai/config.yaml", hostConfig)
 	log.Reset()
 	e, err = New(Options{Root: reading, Log: &log})
 	if err != nil {
@@ -511,6 +526,6 @@ func TestNew_TheReaders(t *testing.T) {
 	}
 	e.Close()
 	if !strings.Contains(log.String(), "[engine] what this run writes to GitHub is read for names and other personal data first (claude-code, haiku)") {
-		t.Errorf("the log of a project with a reader: %s", log.String())
+		t.Errorf("the log of a project that names nothing: %s", log.String())
 	}
 }
