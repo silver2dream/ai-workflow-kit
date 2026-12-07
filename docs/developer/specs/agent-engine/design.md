@@ -472,6 +472,8 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
 - 單元測試：兩種 provider（參數、用量與金額、schema 與退一步、重試、逾時、錯誤裡沒有金鑰）、設定的讀與檢查（含共用案例）、runtime 的 provider 路徑、議會與濃縮的模型、名冊的檢查、`awkit provider`、`awkit validate`、設定頁的讀寫與三方合併、前端的檢查。
 - 替身 API 伺服器（本機的 OpenAI 相容伺服器，PATH 上沒有 `claude` 與 `codex`）：`awkit provider` 與 `try`；`awkit doctor`（金鑰對、錯、沒設）；`awkit classifier try`（攻擊句 0.93 擋下、正常句 0.03）；`awkit moderation try`（內容審核指出一處、`--outbound` 遮掉姓名）；`awkit lessons distill`（濃縮出一條教訓）；`awkit plan`（主持人問到替身，答案不是 JSON 就停在議程並說原因；provider 與名冊都沒有模型時開會前就停）；伺服器只接受 `json_object`、不接受任何格式（各退一步、兩步，答案照樣用得上）；伺服器回 500（共問三次後說出錯誤）。替身把錯的金鑰原樣寫進錯誤訊息時，awkit 印出的是 `[the key]`。
 - 工作台：真的 `awkit ui` 與真的 `awkit settings apply`（本機的 bare origin、替身 gh），74 項自動檢查：每個新欄位、每種錯誤在欄位旁指出並停用存檔、改名與拿掉、兩個分頁互相指出的問題、存檔後 develop 上的兩個檔案、`awkit validate`、重新讀回、伺服器拒絕 engine 會拒絕的；390 與 1024 兩種寬度、深色主題。
+- 突變測試：Go 73 個、前端 36 個全部抓到。第一輪漏的補了測試：`awkit doctor` 的 Providers 一項原本完全沒有測試，`provider.FromConfig` 與 `Named`、快取價錢為負、provider 那條路自己拒絕有工具的角色、只填輸入價錢，也都沒有。
+- Windows 上改到的套件、WSL 的 Linux 全套（`-race`）。
 - 沒做的：真的廠商 API（要金鑰，做完先問）；engine 一整輪 `awkit run` 讓判讀者走 provider（要真的 GitHub）。engine 的判讀者與 `awkit classifier try` 是同一條路（`engine.NewScreen`），後者用替身實跑過。
 
 ### 5.6 Context builder 與任務信封
