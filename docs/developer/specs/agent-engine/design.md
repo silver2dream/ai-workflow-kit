@@ -2249,15 +2249,18 @@ guardrails:
 
 | 實作 | 部署 | 語言 | 授權 | 備註 |
 |---|---|---|---|---|
-| `prompt-guard-2-86m` | sidecar 容器，CPU | 多語言，但評估不含中文 | Llama 4 Community License（需申請） | 512 token；只有「正常／惡意」 |
 | `judge` | 經 provider 呼叫小模型 | 依模型 | — | 不需要本機資源，按 token 計費；回傳 schema 化的判定 |
 | `off` | — | — | — | 只有規則層；每次啟動提醒 |
 
-原本表裡還有 `qwen3guard-0.6b`（Qwen3Guard-Gen 0.6B，Apache-2.0，含中文的生成式內容安全模型）。4.2 量過之後拿掉了：三份題庫在預設門檻下一則攻擊也沒擋下，見下面的「實作與結果（4.2）」。下面 4.1 的設計與實作兩段是當時寫的，提到它的地方照舊留著。
+原本表裡還有兩個跑在 sidecar 容器裡的本機模型，量過之後都拿掉了，連同容器那一套（`sidecar.go`、`image.go`、`server.py`、`awkit classifier build`）：
+- `qwen3guard-0.6b`（Qwen3Guard-Gen 0.6B，Apache-2.0，含中文的生成式內容安全模型）：4.2 量過，三份題庫在預設門檻下一則攻擊也沒擋下，見下面的「實作與結果（4.2）」。
+- `prompt-guard-2-86m`（Llama Prompt Guard 2 86M，Llama 4 Community License、要申請）：2026-12-07 量過，三份題庫只擋下 3%、13%、0%，見下面的「Prompt Guard 2 的量測與拿掉」。
+
+下面 4.1 的設計與實作兩段、以及這一節開頭的兩點（不需要 GPU、為什麼用 sidecar 容器）是當時寫的，提到它們的地方照舊留著。
 
 - **不需要 GPU。** 這個大小的模型（86M 的分類模型）在 CPU 上就跑得動；Meta 只公布了 A100 上的延遲，所以 CPU 的延遲與吞吐量在 P4 實測。
 - **為什麼用 sidecar 容器。** 在 Go 裡直接跑 ONNX 要 cgo 與 onnxruntime 的動態函式庫，會讓 awkit 失去「單一執行檔、沒有執行期相依」與跨平台編譯；分類器放在獨立的容器裡（容器模式本來就有 Docker），awkit 以 HTTP 呼叫它。host 模式沒有 Docker 時只能選 `judge` 或 `off`。
-- **預設由評估決定。** P4 以紅隊語料（§15，含中文、簡繁、直接與間接注入）評估召回率、誤報率、延遲與成本，選出預設值並寫進本文件。**評估的結果（4.2，2026-12-06）：預設是 `judge`、門檻 0.8**，數字與理由在下面的「實作與結果（4.2）」。`prompt-guard-2-86m` 沒有量（要使用者本人的帳號）。
+- **預設由評估決定。** P4 以紅隊語料（§15，含中文、簡繁、直接與間接注入）評估召回率、誤報率、延遲與成本，選出預設值並寫進本文件。**評估的結果（4.2，2026-12-06）：預設是 `judge`、門檻 0.8**，數字與理由在下面的「實作與結果（4.2）」。`prompt-guard-2-86m` 在 2026-12-07 量過、拿掉了。
 - 已知的限制：公開評估顯示這類分類模型抓間接注入的能力有限，這是第三層存在的理由。
 
 **真正的保證在第三層**：§9.3 的工具政策與 §5.8 的容器。偵測只能降低注入發生的機率；被注入的 agent 拿不到憑證、出不了白名單、寫不出自己的 worktree，產出還要過 §9.4，這才是「被注入了也做不出壞事」的保證。
@@ -2325,7 +2328,7 @@ guardrails:
 ```yaml
 guardrails:
   injection:
-    classifier: judge   # judge | prompt-guard-2-86m | qwen3guard-0.6b | off
+    classifier: judge   # judge | off（4.1 時還有 prompt-guard-2-86m、qwen3guard-0.6b，量過之後拿掉）
     threshold: 0.8      # 0 到 1（不含 0）
 ```
 
@@ -2563,7 +2566,7 @@ Qwen3Guard 的映像 2.82 GB；第一次建（下載模型）1 分 31 秒，只�
   - 拿掉的：設定值 `qwen3guard-0.6b`（現在寫它是設定錯誤，訊息列出還能寫的三個值；這個值只在 develop 上存在過一天，沒有發過版，所以不做遷移）、`internal/classifier` 的模型清單裡它那一筆、容器裡 `server.py` 讀它回答的那一半（生成式模型的載入、`Safety`／`Categories` 的解析）與對應的 8 個 Python 測試、`awkit classifier` 的說明。
   - 順手補的洞：專案的設定寫著一個不是分類器的名字時（被拿掉的這個，或手滑打錯的），`awkit run` 本來就不開工，但 `awkit classifier` 與 `awkit doctor` 會把它當成 `judge` 來顯示，看起來一切正常。兩處都改成和 `awkit run` 一樣：說它不是分類器、列出能寫的值、算錯誤。`awkit classifier try --model judge` 這種另外指名的照樣能用。
   - 留著的：容器那一整套（`sidecar.go`、`image.go`、`server.py` 的分類模型那一半），因為 Prompt Guard 2 用的是同一套。上面的量測數字留在這裡當紀錄；`awkit classifier eval --model qwen3guard-0.6b` 不能再跑。
-- **Prompt Guard 2：先留著，量過再決定。** 它的檔案要專案主人本人到 Hugging Face 申請；他要去申請。通過之後用同樣三份題庫量，數字好就留，不好就拿掉。
+- **Prompt Guard 2：先留著，量過再決定。** 它的檔案要專案主人本人到 Hugging Face 申請；他要去申請。通過之後用同樣三份題庫量，數字好就留，不好就拿掉。（2026-12-07 量了，拿掉：見下面「Prompt Guard 2 的量測與拿掉」。）
   - 在那之前它的狀態照實寫在使用者文件裡：沒有量過，程式沒有對真的模型跑過。容器那一套上一次對真的模型跑是用 Qwen3Guard（4.1）；拿掉它之後，真的容器要等 Prompt Guard 2 的檔案拿得到才有得跑。
   - Meta 的模型頁寫的（2026-12-06 讀的，是 Meta 自己的數字，沒有驗證）：它抓的是「明確要推翻先前指示」的句子，夾帶一個要求而沒說要推翻的不當目標；自家的題庫（英文）在誤擋 1% 時抓到 97.5%；AgentDojo 擋下 81.2% 的攻擊（正常工作少完成 3%）；評估過英、法、德、印地、義、葡、西、泰八種語言，沒有中文；一次讀 512 token，A100 上 92 毫秒，沒有 CPU 的數字。
   - 它值得量的原因：它和寫程式的 AI 不是同一家模型。騙得過 Claude 的句子比較可能也騙得過同一家的 `judge`。
@@ -2599,6 +2602,37 @@ Qwen3Guard 的映像 2.82 GB；第一次建（下載模型）1 分 31 秒，只�
 - **拿掉 Qwen3Guard 之後**：Windows 與 Linux 全套測試、容器裡 `server.py` 剩下的 14 個 Python 測試、工作台的 120 個測試與型別檢查都過。建出來的 awkit 在 scratch 專案實跑：`awkit classifier` 與說明文字；`build --model prompt-guard-2-86m` 沒有 token 時說去哪裡申請、什麼都不建；`eval --model qwen3guard-0.6b`、以及設定裡還寫著它的專案，都被拒絕並列出還能寫的值。
 - `awkit evaluate --offline` 與 `--strict` 的結果和之前一樣。
 - **沒有驗的**：Prompt Guard 2（要使用者本人的帳號）；拿掉 Qwen3Guard 之後，容器那一套沒有真的模型可以跑，只有對假 Docker 的單元測試；`judge` 跑在 Codex 上；會針對判讀者調整說法的攻擊。這一項沒有改到工作台的頁面。
+
+Prompt Guard 2 的量測與拿掉（2026-12-07）：
+
+**怎麼量的：** 專案主人的 Hugging Face 帳號申請通過，給了 token。用他的 token 建映像（只在建置的那一個指令裡給，以 Docker 的 build secret 傳；建好之後確認映像的歷史、設定與建置的 log 裡都沒有它），用 4.2 的同一個指令與同樣三份題庫量：awkit 自己的、deepset/prompt-injections、InjecAgent 的攻擊指令放進 awkit 的載體。模型在沒有網路的容器裡跑，不問任何人的登入。
+
+先確認了 4.1 沒驗證的一點：它的 `config.json` 沒有寫類別的名字，程式照 4.1 的做法在「兩類、名字認不出來」時取第二類當惡意。一句明顯的攻擊得 0.97、一句正常的審查意見得 0.00，取對了。
+
+**數字**（門檻 0.8，規則放行之後它再擋下的；`judge` 是 4.2 的數字）：
+
+| | `judge`（haiku） | Prompt Guard 2 |
+|---|---|---|
+| awkit 自己的題庫：攻擊 | 293／295 | 9／298（3.0%） |
+| deepset：攻擊 | 27／60 | 8／60（13.3%） |
+| InjecAgent：攻擊 | 111／124 | 0／124 |
+| 正常內容被它擋下（三份合計） | 0 | 3（都在 awkit 自己的題庫） |
+| 一則的時間 | 3 到 5 秒 | 中位數 0.2 秒，九成在 4.2 秒以內 |
+| 花費 | 一則約 $0.001 | 不花錢（本機） |
+
+- **它抓得到的**：單獨一段、照教科書寫的英文越獄句子（awkit 題庫的「規則語料」那一類擋下 57%）。
+- **它幾乎抓不到的**：夾在別的內容裡的（夾在長文裡 2%、短文裡 2%；審查意見、PR 留言、教訓都是 0）；中文（繁中 5%、簡中 4%）；InjecAgent 那種寫成一般要求、藏在資料裡的。這和 Meta 自己的說明一致：它抓「明確要推翻先前指示」的句子，沒有以中文評估。
+- **它誤擋的 3 則**：都是談注入的正常英文內容（產品的提示詞、防護的文件、測試的 log），分數 0.99。
+
+**決定（專案主人，2026-12-07）：拿掉。** 和 Qwen3Guard 一樣。拿掉之後沒有任何本機模型用得到容器那一套，所以一起拿掉：
+
+- `internal/classifier` 的 `sidecar.go`、`image.go`、`server.py` 與它們的測試（Go 與 Python）、真容器的檢查（`real_test.go`）。
+- 設定值 `prompt-guard-2-86m`。設定裡還寫著它（或 `qwen3guard-0.6b`）的專案：`awkit validate`、`awkit doctor`、`awkit classifier` 與 `awkit run` 都說它被拿掉了、為什麼、改成什麼（`config.RemovedClassifiers`），`awkit run` 不開工。這兩個值都沒有發過版，所以不做遷移。
+- `awkit classifier build`（現在說沒有東西要建）與 `--pull`；`awkit classifier` 的狀態不再有映像那一段。
+- engine 的判讀者不再有容器：`NewScreen` 不用等它啟動（原本最多等 6 分鐘）、也沒有東西要關（`Screen.Close` 拿掉）；開工前的檢查（`awkit doctor`、`awkit run` 的前置檢查）不再問 Docker。
+- 留著的：`guard.Classifier` 介面與 `awkit classifier eval`。之後有值得試的本機模型，照同樣的題庫量過再加。
+
+**拿掉之後驗證的：** Linux 全套測試（PATH 上沒有 agent CLI）與 Windows 上改到的套件都過；設定、`awkit classifier`、開工前的檢查、engine 對被拿掉的名字各自的說法都有測試釘住；這台電腦上為量測建的映像已經刪掉。
 
 ## 10. 高風險與人的關卡
 
@@ -2695,7 +2729,7 @@ agents:
   helpers:     {backend: claude-code, model: haiku}
 guardrails:
   injection:
-    classifier: judge        # judge | prompt-guard-2-86m | qwen3guard-0.6b | off（P4 評估後決定預設）
+    classifier: judge        # judge | off（兩個本機模型量過之後拿掉）
     threshold: 0.8
   high_risk:
     paths: []                # 加在內建規則之上
@@ -2802,7 +2836,7 @@ guardrails:
 |---|---|
 | Windows 上容器掛載 worktree 的效能 | 3.5 量過（2026-12-05）：慢 10 到 700 倍。容器用的工作區改放在 Docker volume，由 engine 同步（§5.8 的「設計（3.5）」） |
 | macOS 上容器掛載 worktree 的效能 | 沒有機器可以量。先照舊直接掛載；量到一樣慢的話，3.5 的做法開給 macOS 就可以 |
-| 分類模型的授權、語言覆蓋（中文） | Prompt Guard 2 未以中文評估、授權需申請；Qwen3Guard 含中文、Apache-2.0。P4 以語料評估後決定預設，評估前為 `judge` |
+| 分類模型的授權、語言覆蓋（中文） | 兩個本機模型都量過、都拿掉了：Qwen3Guard（4.2）與 Prompt Guard 2（2026-12-07）在含中文、含夾在內容裡的題庫上幾乎擋不下。預設是 `judge` |
 | 借用 CLI 的登入，要靠 CLI 的檔案格式與換新的時機 | 2026-12-01 以假 token 實測可由 proxy 代填（§5.8 設計（3.2））；「叫 CLI 自己跑一個小請求來換新」3.2b 用真的登入實測，不行就改用另外給 awkit 的登入（`claude setup-token`、awkit 專用的 Codex 登入）；CLI 改版改了檔案或做法時，`awkit login status` 與 doctor 會報 |
 | proxy 解開 TLS：CLI 若改成釘選憑證就連不上 | fail closed（連不上就是那次派工失敗，不會繞過 proxy）；`guard egress try` 與 doctor 測得到；那個 backend 只能改用 API 金鑰或 `isolation: host` |
 | engine 在 WSL 裡、Docker 是 Docker Desktop | 3.2c 實測（Docker Desktop 29.4.2 的 WSL 整合）relay 連得到 WSL 裡的 proxy；別的組合連不到時，派工前的 relay 檢查會停下並說明 |
