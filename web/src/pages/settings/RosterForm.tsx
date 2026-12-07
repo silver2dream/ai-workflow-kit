@@ -4,11 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Panel, PanelHead } from "@/components/bits";
-import type { Defaults } from "@/lib/settings";
+import type { Defaults, ProviderSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { LINE, RoleBadge } from "@/pages/plans/roles";
-import { EffortSelect, Field, ModelSelect, NumberField, TextField } from "./fields";
-import { effortLabel, freeID, modelLabel, newKey, type DraftRole, type DraftRoster, type RosterProblems } from "./model";
+import { EffortSelect, Field, ModelSelect, NumberField, SelectField, TextField } from "./fields";
+import { effortLabel, freeID, modelLabel, newKey, onClaudeCLI, providerNamed, type DraftRole, type DraftRoster, type RosterProblems } from "./model";
 
 const LIMITS: { key: keyof DraftRoster["limits"]; label: string; hint: string; unit?: string }[] = [
   { key: "topics", label: "議題最多幾個", hint: "議程上的題目數。題目越多，會開越久、花越多。" },
@@ -80,11 +80,14 @@ export function RosterForm({
   onChange,
   defaults,
   problems,
+  providers,
 }: {
   roster: DraftRoster;
   onChange: (roster: DraftRoster) => void;
   defaults: Defaults;
   problems: RosterProblems;
+  /** The configuration's providers as its form has them, when it can be read: the ones the council may answer through. */
+  providers?: ProviderSettings[];
 }) {
   const refocus = useRef<string | null>(null);
   useEffect(() => {
@@ -103,24 +106,74 @@ export function RosterForm({
     refocus.current = `[data-role="${role.key}"] [data-move="${button}"]`;
     onChange({ ...roster, roles });
   };
-  const rosterModel = roster.model || defaults.roster.model;
-  const rosterEffort = roster.effort ? effortLabel(roster.effort) : "Claude CLI 自己的預設";
+  // The models and efforts are the Claude CLI's, or the provider's: that vendor's names, typed as they are.
+  const provider = (roster.provider ?? "").trim();
+  const onCLI = onClaudeCLI(provider);
+  const theProvider = providers ? providerNamed(providers, provider) : undefined;
+  const providerModel = theProvider?.model.trim() ?? "";
+  const rosterModel = onCLI ? modelLabel(roster.model || defaults.roster.model) : roster.model.trim() || providerModel || "沒有";
+  const rosterEffort = roster.effort ? (onCLI ? effortLabel(roster.effort) : roster.effort) : onCLI ? "Claude CLI 自己的預設" : "不指定";
+  const names = [...new Set((providers ?? []).map((p) => p.name.trim()).filter(Boolean))];
+  // Another vendor's models and efforts have other names: they start from its own.
+  const switchTo = (next: string) =>
+    onChange({ ...roster, provider: next, model: "", effort: "", roles: roster.roles.map((r) => ({ ...r, model: "", effort: "" })) });
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <Panel>
+      <Panel data-settings="meeting">
         <PanelHead title="整場會議" sub="每個角色沒有另外指定時，都用這裡的。" />
-        <div className="grid gap-4 px-5 pb-5 sm:grid-cols-3">
+        {(problems.meeting ?? []).length > 0 && (
+          <ul role="alert" data-roster-meeting-problems className="mx-5 mb-3 grid gap-1 rounded-lg border-l-4 border-destructive bg-destructive/5 px-4 py-2.5 text-[13.5px] font-bold text-destructive">
+            {(problems.meeting ?? []).map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        )}
+        <div className="grid gap-4 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-4">
           <TextField label="寫文件用的語言" value={roster.language} placeholder="跟需求同一種語言" onChange={(language) => onChange({ ...roster, language })} hint="例如「繁體中文」。不填就跟你寫的需求一樣。" />
-          <ModelSelect label="模型" value={roster.model} inherit={`預設（${modelLabel(defaults.roster.model)}）`} onChange={(model) => onChange({ ...roster, model })} />
-          <EffortSelect
-            label="想多深"
-            value={roster.effort}
-            inherit="預設（Claude CLI 自己決定）"
-            efforts={defaults.roster.efforts}
-            onChange={(effort) => onChange({ ...roster, effort })}
-            hint="越高越仔細，也越慢、越花錢。"
+          <SelectField
+            label="誰來回答"
+            value={roster.provider ?? ""}
+            options={[
+              { value: "", label: "預設（Claude CLI）" },
+              ...(provider === "claude" ? [{ value: roster.provider ?? "", label: "Claude CLI" }] : []),
+              ...names.filter((n) => n !== "claude").map((n) => ({ value: n, label: `${n}（其他廠商）` })),
+              ...(provider && provider !== "claude" && !names.includes(provider) ? [{ value: roster.provider ?? "", label: `${provider}（找不到）` }] : []),
+            ]}
+            onChange={switchTo}
+            hint="每個角色都用它回答。其他廠商在「專案設定」的「其他廠商的模型」加；換一家，下面的模型和想多深會清掉，因為名字是各家自己的。"
           />
+          {onCLI ? (
+            <ModelSelect label="模型" value={roster.model} inherit={`預設（${modelLabel(defaults.roster.model)}）`} onChange={(model) => onChange({ ...roster, model })} />
+          ) : (
+            <TextField
+              label="模型"
+              mono
+              value={roster.model}
+              placeholder={providerModel ? `預設（${providerModel}）` : "這家沒有設預設模型，要填"}
+              onChange={(model) => onChange({ ...roster, model })}
+              hint="這家自己的模型名稱。"
+            />
+          )}
+          {onCLI ? (
+            <EffortSelect
+              label="想多深"
+              value={roster.effort}
+              inherit="預設（Claude CLI 自己決定）"
+              efforts={defaults.roster.efforts}
+              onChange={(effort) => onChange({ ...roster, effort })}
+              hint="越高越仔細，也越慢、越花錢。"
+            />
+          ) : (
+            <TextField
+              label="想多深"
+              mono
+              value={roster.effort}
+              placeholder="預設（不指定）"
+              onChange={(effort) => onChange({ ...roster, effort })}
+              hint="這家的 reasoning_effort，例如 OpenAI 的 minimal、low、medium、high；不支援的廠商空著。"
+            />
+          )}
         </div>
       </Panel>
 
@@ -194,8 +247,16 @@ export function RosterForm({
                       排工單
                     </label>
                   </fieldset>
-                  <ModelSelect label="模型" value={role.model} inherit={`跟整場一樣（${modelLabel(rosterModel)}）`} onChange={(model) => setRole(i, (r) => ({ ...r, model }))} />
-                  <EffortSelect label="想多深" value={role.effort} inherit={`跟整場一樣（${rosterEffort}）`} efforts={defaults.roster.efforts} onChange={(effort) => setRole(i, (r) => ({ ...r, effort }))} />
+                  {onCLI ? (
+                    <ModelSelect label="模型" value={role.model} inherit={`跟整場一樣（${rosterModel}）`} onChange={(model) => setRole(i, (r) => ({ ...r, model }))} />
+                  ) : (
+                    <TextField label="模型" mono value={role.model} placeholder={`跟整場一樣（${rosterModel}）`} onChange={(model) => setRole(i, (r) => ({ ...r, model }))} />
+                  )}
+                  {onCLI ? (
+                    <EffortSelect label="想多深" value={role.effort} inherit={`跟整場一樣（${rosterEffort}）`} efforts={defaults.roster.efforts} onChange={(effort) => setRole(i, (r) => ({ ...r, effort }))} />
+                  ) : (
+                    <TextField label="想多深" mono value={role.effort} placeholder={`跟整場一樣（${rosterEffort}）`} onChange={(effort) => setRole(i, (r) => ({ ...r, effort }))} />
+                  )}
                   <Field label="立場" error={wrong.stance} className="sm:col-span-2" hint={explain ? "它替什麼爭取、反對什麼、在意什麼。議會照這段話扮演它。" : undefined}>
                     {(id, describedBy) => (
                       <Textarea

@@ -105,6 +105,7 @@ func mergeRoster(was, mine, theirs *Roster) (*Roster, error) {
 	merged := *theirs
 	merged.Language = pick(was.Language, mine.Language, theirs.Language)
 	merged.Model = pick(was.Model, mine.Model, theirs.Model)
+	merged.Provider = pick(was.Provider, mine.Provider, theirs.Provider)
 	merged.Effort = pick(was.Effort, mine.Effort, theirs.Effort)
 	merged.Limits = Limits{
 		Topics:         pickInt(was.Limits.Topics, mine.Limits.Topics, theirs.Limits.Topics),
@@ -158,6 +159,7 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 		Reviewer:    pickRole(was.Agents.Reviewer, mine.Agents.Reviewer, theirs.Agents.Reviewer),
 		Resolver:    pickRole(was.Agents.Resolver, mine.Agents.Resolver, theirs.Agents.Resolver),
 		Tester:      pickRole(was.Agents.Tester, mine.Agents.Tester, theirs.Agents.Tester),
+		Judge:       pickRole(was.Agents.Judge, mine.Agents.Judge, theirs.Agents.Judge),
 	}
 	merged.Review = Review{
 		ScoreThreshold: pickInt(was.Review.ScoreThreshold, mine.Review.ScoreThreshold, theirs.Review.ScoreThreshold),
@@ -194,6 +196,16 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 	merged.HighRisk = HighRisk{
 		Paths:           pickList(was.HighRisk.Paths, mine.HighRisk.Paths, theirs.HighRisk.Paths),
 		DeleteThreshold: pickInt(was.HighRisk.DeleteThreshold, mine.HighRisk.DeleteThreshold, theirs.HighRisk.DeleteThreshold),
+	}
+	// The providers are one setting: what the person left, where they
+	// changed it.
+	merged.Providers = theirs.Providers
+	if !sameProviders(mine.Providers, was.Providers) {
+		merged.Providers = mine.Providers
+	}
+	merged.Distiller = Distiller{
+		Provider: pick(was.Distiller.Provider, mine.Distiller.Provider, theirs.Distiller.Provider),
+		Model:    pick(was.Distiller.Model, mine.Distiller.Model, theirs.Distiller.Model),
 	}
 	wg, mg, tg := was.Guardrails, mine.Guardrails, theirs.Guardrails
 	merged.Guardrails = Guardrails{
@@ -251,6 +263,20 @@ func pickList(was, mine, theirs []string) []string {
 		return mine
 	}
 	return theirs
+}
+
+// sameProviders says two lists of providers read the same: by name, with
+// what each says, the spaces around them aside.
+func sameProviders(a, b []ProviderSettings) bool {
+	norm := func(list []ProviderSettings) map[string]ProviderSettings {
+		out := map[string]ProviderSettings{}
+		for _, p := range list {
+			p.Name, p.API, p.BaseURL, p.KeyEnv, p.Model, p.From = strings.TrimSpace(p.Name), strings.TrimSpace(p.API), strings.TrimSpace(p.BaseURL), strings.TrimSpace(p.KeyEnv), strings.TrimSpace(p.Model), ""
+			out[p.Name] = p
+		}
+		return out
+	}
+	return reflect.DeepEqual(norm(a), norm(b))
 }
 
 // pickPolicy is the moderation policy as the person left it when they

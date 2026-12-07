@@ -1,20 +1,30 @@
-import type { ReactNode } from "react";
-import { GitBranch, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { GitBranch, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Panel, PanelHead, Tag } from "@/components/bits";
-import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults, GuardrailSettings, WrittenTests } from "@/lib/settings";
+import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults, GuardrailSettings, ProviderSettings, WrittenTests } from "@/lib/settings";
 import { DecimalField, EffortSelect, LinesField, ModelSelect, MoneyField, NumberField, SelectField, TextAreaField, TextField } from "./fields";
 import {
   ACTIONS,
   agentDefaults,
   agentProfile,
+  APIS,
   BACKENDS,
   CLASSIFIERS,
+  distillerOf,
   effortLabel,
   FOLLOWING_ROLES,
   guardrailsOf,
+  judgeOf,
   modelLabel,
+  newProvider,
+  NO_ROLE,
+  onClaudeCLI,
   POLICIES,
+  providerNamed,
+  providersOf,
   READERS,
+  renameProvider,
   rolesOn,
   sameAsImplementer,
   STRATEGIES,
@@ -41,6 +51,7 @@ const AGENT_WORDS: Record<AgentRoleName, { title: string; sub: string }> = {
   reviewer: { title: "審查者", sub: "讀 PR 的改動和測試結果，打分數、寫意見。它只能讀，不能改檔或跑指令。" },
   resolver: { title: "解衝突者", sub: "PR 和整合分支衝突時，只改衝突的檔案；engine 檢查過才推上去。" },
   tester: { title: "測試者", sub: "寫這批測試的 AI。它能讀、能寫、能跑指令，但只能新增測試檔；改了別的檔，它的測試就一個都不算。" },
+  judge: { title: "判讀者", sub: "判讀要給 AI 讀的內容、審核產品的內容、找寫到 GitHub 的個資。每次只讀一小段，小模型就夠。" },
 };
 
 interface AgentProps {
@@ -576,17 +587,330 @@ function GuardrailFields({
   );
 }
 
+/** FormProps are what each part of the form is given. */
+interface FormProps {
+  config: Config;
+  onChange: (config: Config) => void;
+  defaults: Defaults["config"];
+  problems: Record<string, string>;
+}
+
+/** choicesOf are the providers a role may pick, by their names; one a role names that is none of them is shown, so it is seen. */
+function providerChoices(providers: ProviderSettings[], named: string, taken: string[]): { value: string; label: string }[] {
+  const names = [...new Set(providers.map((p) => p.name.trim()).filter((n) => n && !taken.includes(n)))];
+  const out = names.map((n) => ({ value: n, label: `${n}（其他廠商）` }));
+  if (named.trim() && !taken.includes(named.trim()) && !names.includes(named.trim())) out.push({ value: named, label: `${named.trim()}（找不到）` });
+  return out;
+}
+
+/** ProviderModel is a model and an effort of a provider's: names that vendor gives them, typed as they are. */
+function ProviderModel({
+  provider,
+  model,
+  effort,
+  inherit,
+  problems,
+  at,
+  onChange,
+}: {
+  provider: ProviderSettings | undefined;
+  model: string;
+  effort?: string;
+  inherit?: string;
+  problems: Record<string, string>;
+  at: string;
+  onChange: (change: { model?: string; effort?: string }) => void;
+}) {
+  const fallback = inherit ?? (provider?.model.trim() ? `預設（${provider.model.trim()}）` : "這家沒有設預設模型，要填");
+  return (
+    <>
+      <TextField label="模型" mono value={model} placeholder={fallback} error={problems[`${at}.model`]} onChange={(value) => onChange({ model: value })} hint="這家自己的模型名稱，例如 gpt-5-mini。" />
+      {effort !== undefined && (
+        <TextField
+          label="想多深"
+          mono
+          value={effort}
+          placeholder="預設（不指定）"
+          onChange={(value) => onChange({ effort: value })}
+          hint="這家的 reasoning_effort，例如 OpenAI 的 minimal、low、medium、high；不支援的廠商空著。"
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * JudgeFields edit the judge (agents.judge): the small model that reads a text with no tools, on an agent CLI or a
+ * provider. Empty is the default: the reviewer's tool.
+ */
+function JudgeFields({ config, onChange, defaults, problems }: FormProps) {
+  const set = config.agents.judge ?? NO_ROLE;
+  const update = (change: Partial<AgentRole>) => onChange({ ...config, agents: { ...config.agents, judge: { ...set, ...change } } });
+  const providers = providersOf(config);
+  const reviewer = agentProfile("reviewer", config.agents.reviewer, config.agents.implementer, defaults).backend;
+  const runs = judgeOf(config, defaults);
+  const base = judgeOf({ ...config, agents: { ...config.agents, judge: { ...set, model: "", effort: "" } } }, defaults);
+  const backend = runs.backend;
+  const provider = providerNamed(providers, backend);
+  const cli = defaults.backends.includes(backend);
+  const tool = BACKENDS[backend]?.label ?? backend;
+  const max = defaults.agents.max_minutes.judge;
+  return (
+    <div className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-background p-4" data-agent="judge">
+      <div>
+        <div className="text-[15px] font-extrabold">{AGENT_WORDS.judge.title}</div>
+        <p className="text-[13px] text-muted-foreground">{AGENT_WORDS.judge.sub}</p>
+      </div>
+      <SelectField
+        label="用哪一個"
+        value={set.backend}
+        error={problems["judge.backend"]}
+        options={[
+          { value: "", label: `預設（跟審查者一樣：${BACKENDS[reviewer]?.label ?? reviewer}）` },
+          ...defaults.backends.map((id) => ({ value: id, label: BACKENDS[id]?.label ?? id })),
+          ...providerChoices(providers, set.backend, defaults.backends),
+        ]}
+        // Another one's model and effort have other names: they start from its own.
+        onChange={(value) => update({ backend: value, model: "", effort: "" })}
+      />
+      <div className="grid gap-3 sm:grid-cols-2">
+        {backend === "claude-code" ? (
+          <ModelSelect label="模型" value={set.model} inherit={`預設（${modelLabel(base.model)}）`} onChange={(model) => update({ model })} />
+        ) : cli ? (
+          <TextField label="模型" mono value={set.model} placeholder={`預設（${tool} 自己決定）`} onChange={(model) => update({ model })} hint={`${tool} 的模型名稱。`} />
+        ) : null}
+        {cli && (
+          <EffortSelect
+            label="想多深"
+            value={set.effort}
+            inherit={`預設（${tool} 自己決定）`}
+            efforts={backend === "claude-code" ? defaults.efforts : defaults.agents.codex_efforts}
+            onChange={(effort) => update({ effort })}
+          />
+        )}
+        {!cli && <ProviderModel provider={provider} model={set.model} effort={set.effort} problems={problems} at="judge" onChange={update} />}
+        <NumberField
+          label="一次最多跑多久"
+          hint={`最多 ${max} 分鐘；超過就算這一段沒判讀成。`}
+          unit="分鐘"
+          min={1}
+          max={max}
+          value={set.minutes}
+          fallback={base.minutes}
+          error={problems["judge.minutes"]}
+          onChange={(minutes) => update({ minutes })}
+        />
+        <MoneyField
+          label="一次最多花多少"
+          hint={
+            backend === "codex"
+              ? "空著就是不限。Codex 不回報金額，這個上限對它沒有作用；它只受時間限制。"
+              : cli
+                ? "空著就是不限。"
+                : "空著就是不限。這家有填價錢才算得出金額；沒填就只受時間限制。"
+          }
+          value={set.usd}
+          error={problems["judge.usd"]}
+          onChange={(usd) => update({ usd })}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** DistillerFields edit who distills the lessons (lessons.distiller): the Claude CLI, or a provider, and its model. */
+function DistillerFields({ config, onChange, defaults, problems }: FormProps) {
+  const distiller = distillerOf(config);
+  const set = (change: Partial<typeof distiller>) => onChange({ ...config, distiller: { ...distiller, ...change } });
+  const providers = providersOf(config);
+  const claude = defaults.providers?.claude ?? "claude";
+  const onCLI = onClaudeCLI(distiller.provider);
+  return (
+    <div className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-background p-4" data-agent="distiller">
+      <div>
+        <div className="text-[15px] font-extrabold">濃縮教訓</div>
+        <p className="text-[13px] text-muted-foreground">把審查意見和你在 PR 上的修正濃縮成教訓，之後派工時附給 AI。一次讀很多，用中型的模型。</p>
+      </div>
+      <SelectField
+        label="用哪一個"
+        value={distiller.provider}
+        error={problems["distiller.provider"]}
+        options={[
+          { value: "", label: "預設（Claude CLI）" },
+          ...(distiller.provider.trim() === claude ? [{ value: distiller.provider, label: "Claude CLI" }] : []),
+          ...providerChoices(providers, distiller.provider, [claude]),
+        ]}
+        onChange={(provider) => set({ provider, model: "" })}
+      />
+      <div className="grid gap-3 sm:grid-cols-2">
+        {onCLI ? (
+          <ModelSelect label="模型" value={distiller.model} inherit={`預設（${modelLabel(defaults.distiller_model ?? "sonnet")}）`} onChange={(model) => set({ model })} />
+        ) : (
+          <ProviderModel provider={providerNamed(providers, distiller.provider)} model={distiller.model} problems={problems} at="distiller" onChange={(change) => set({ model: change.model ?? distiller.model })} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** PRICES are a provider's prices, in the page's words. */
+const PRICES: { key: "input_usd" | "output_usd" | "cached_usd"; label: string; empty: string }[] = [
+  { key: "input_usd", label: "輸入", empty: "不算金額" },
+  { key: "output_usd", label: "輸出", empty: "不算金額" },
+  { key: "cached_usd", label: "讀快取的輸入", empty: "跟輸入一樣" },
+];
+
+/**
+ * ProviderFields edit the APIs of other vendors (providers, design.md §5.5, 5.1): their names, addresses, the
+ * environment variable their key is in, their model and prices. The key itself is never on the page. Each says what uses
+ * it: a renamed one takes the judge and the distiller that named it along.
+ */
+function ProviderFields({ config, onChange, defaults, problems, roster }: FormProps & { roster?: { provider: string } | null }) {
+  const providers = providersOf(config);
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (!refocus.current) return;
+    const target = document.querySelector<HTMLElement>(refocus.current);
+    refocus.current = null;
+    target?.focus();
+  });
+  const setProvider = (i: number, change: Partial<ProviderSettings>) => onChange({ ...config, providers: providers.map((p, j) => (j === i ? { ...p, ...change } : p)) });
+  const apis = defaults.providers?.apis ?? Object.keys(APIS);
+  const judge = (config.agents.judge ?? NO_ROLE).backend.trim();
+  const distiller = distillerOf(config).provider.trim();
+  return (
+    <div className="grid gap-3 px-5 pb-5">
+      {problems["providers.roster"] && (
+        <p role="alert" className="rounded-lg border-l-4 border-destructive bg-destructive/5 px-4 py-2.5 text-[13.5px] font-bold text-destructive">
+          {problems["providers.roster"]}
+        </p>
+      )}
+      {providers.length === 0 && <p className="text-[14px] text-muted-foreground">還沒有。沒有設定的話，判讀、濃縮教訓、議會都用 AI 工具。</p>}
+      <ol className="grid grid-cols-[minmax(0,1fr)] gap-3">
+        {providers.map((p, i) => {
+          const name = p.name.trim();
+          const at = `providers.${i}`;
+          const users = [name && judge === name && "判讀者", name && distiller === name && "濃縮教訓", name && roster?.provider.trim() === name && "議會"].filter(Boolean);
+          return (
+            // The fields are the provider's: the place is its key while the page has it.
+            <li key={i} data-provider={i} className="min-w-0 rounded-lg border border-border bg-background p-4">
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <TextField
+                    label="名字"
+                    mono
+                    value={p.name}
+                    error={problems[`${at}.name`]}
+                    onChange={(value) => onChange(renameProvider(config, i, value))}
+                    hint="其他地方用這個名字選它。小寫英文、數字和連字號，例如 openai。"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="mt-5"
+                  aria-label={`拿掉 ${name || `第 ${i + 1} 家`}`}
+                  onClick={() => {
+                    refocus.current = providers.length > 1 ? `[data-provider="${Math.min(i, providers.length - 2)}"] input` : "[data-add-provider]";
+                    onChange({ ...config, providers: providers.filter((_, j) => j !== i) });
+                  }}
+                >
+                  <Trash2 aria-hidden />
+                </Button>
+              </div>
+              <p className="mt-1 text-[12.5px] text-muted-foreground" data-provider-users>
+                {users.length > 0 ? `用到它的：${users.join("、")}。` : "還沒有用到它：在上面的「判讀與濃縮」或「議會名單」選它。"}
+              </p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <SelectField
+                  label="API 的種類"
+                  value={p.api}
+                  error={problems[`${at}.api`]}
+                  options={[...apis.map((a) => ({ value: a, label: APIS[a] ?? a })), ...(p.api && !apis.includes(p.api) ? [{ value: p.api, label: p.api }] : [])]}
+                  onChange={(api) => setProvider(i, { api })}
+                />
+                <TextField
+                  label="網址"
+                  mono
+                  value={p.base_url}
+                  placeholder="https://api.openai.com/v1"
+                  error={problems[`${at}.base_url`]}
+                  onChange={(base_url) => setProvider(i, { base_url })}
+                  hint="API 的網址，通常到 /v1 為止。這台電腦上的（localhost）才可以用 http://。"
+                />
+                <TextField
+                  label="金鑰放在哪個環境變數"
+                  mono
+                  value={p.key_env}
+                  placeholder="OPENAI_API_KEY"
+                  error={problems[`${at}.key_env`]}
+                  onChange={(key_env) => setProvider(i, { key_env })}
+                  hint="金鑰不寫進設定檔：在這台電腦設好這個環境變數，再開工作台。健康檢查會看它在不在、連不連得到。"
+                />
+                <TextField
+                  label="預設模型"
+                  mono
+                  value={p.model}
+                  placeholder="例如 gpt-5-mini"
+                  error={problems[`${at}.model`]}
+                  onChange={(model) => setProvider(i, { model })}
+                  hint="用它的地方沒有指定模型時用這個。"
+                />
+              </div>
+              <div className="mt-3 grid gap-1" data-provider-prices>
+                <div className="text-[13px] font-bold text-muted-foreground">價錢（每一百萬個 token）</div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {PRICES.map((price) => (
+                    <DecimalField
+                      key={price.key}
+                      label={price.label}
+                      prefix="US$"
+                      step={0.01}
+                      empty={price.empty}
+                      value={p[price.key]}
+                      error={problems[`${at}.${price.key}`]}
+                      onChange={(value) => setProvider(i, { [price.key]: value })}
+                    />
+                  ))}
+                </div>
+                <p className="text-[12.5px] text-muted-foreground">填了才算得出花了多少，預算才管得到它；不填就只受時間限制。價錢照這家公布的填。</p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          data-add-provider
+          onClick={() => {
+            refocus.current = `[data-provider="${providers.length}"] input`;
+            onChange({ ...config, providers: [...providers, newProvider(providers)] });
+          }}
+        >
+          <Plus aria-hidden /> 加一家
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** ConfigForm edits the part of the configuration a person changes: the name, the commands, who writes the code, the review. */
 export function ConfigForm({
   config,
   onChange,
   defaults,
   problems,
+  roster,
 }: {
   config: Config;
   onChange: (config: Config) => void;
   defaults: Defaults;
   problems: Record<string, string>;
+  /** The council's provider as its form has it, when the roster can be read: it says it uses a provider. */
+  roster?: { provider: string } | null;
 }) {
   const d = defaults.config;
   const backend = config.agents.implementer.backend || d.backend;
@@ -713,6 +1037,25 @@ export function ConfigForm({
       <Panel data-settings="guardrails">
         <PanelHead title="防護" sub="AI 讀到什麼、寫出什麼之前的檢查。擋下或記下的每一筆，都在「防護紀錄」頁看得到。" />
         <GuardrailFields config={config} onChange={onChange} defaults={d} problems={problems} />
+      </Panel>
+
+      <Panel data-settings="judge">
+        <PanelHead
+          title="判讀與濃縮"
+          sub="不用工具、讀一段文字就回答的工作。可以用 AI 工具，也可以用下面「其他廠商的模型」。空著就用預設。"
+        />
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-5 pb-5 xl:grid-cols-2">
+          <JudgeFields config={config} onChange={onChange} defaults={d} problems={problems} />
+          <DistillerFields config={config} onChange={onChange} defaults={d} problems={problems} />
+        </div>
+      </Panel>
+
+      <Panel data-settings="providers">
+        <PanelHead
+          title="其他廠商的模型"
+          sub="判讀、濃縮教訓、議會這類只要一段文字回答的工作，可以交給別家的 API：OpenAI，或講 OpenAI 相容 API 的（Gemini、DeepSeek、OpenRouter、這台電腦上的 Ollama）。寫程式、審查、解衝突、寫測試要用工具，只能用 AI 工具。"
+        />
+        <ProviderFields config={config} onChange={onChange} defaults={d} problems={problems} roster={roster} />
       </Panel>
 
       <Panel>

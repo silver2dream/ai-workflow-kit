@@ -1,4 +1,4 @@
-import type { AgentRole, AgentRoleName, Config, Defaults, GuardrailSettings, Role, Roster } from "@/lib/settings";
+import type { AgentRole, AgentRoleName, Config, Defaults, GuardrailSettings, ProviderSettings, Role, Roster } from "@/lib/settings";
 
 /** A role's id, as the council takes it. */
 export const ROLE_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -34,17 +34,30 @@ export const BACKENDS: Record<string, { label: string; sub: string }> = {
 
 /** What is wrong with a roster, for the page: of the whole, and of each role by its place. */
 export interface RosterProblems {
+  /** Of the meeting's own settings: who answers, on what model. */
+  meeting?: string[];
   whole: string[];
   roles: Record<number, { id?: string; stance?: string }>;
   count: number;
 }
 
-export function rosterProblems(roster: Roster): RosterProblems {
+/**
+ * rosterProblems says what is wrong with a roster. providers are the configuration's, as the form has them, when it can
+ * be read: a roster that names a provider is held to them (settings.rosterOnProvider).
+ */
+export function rosterProblems(roster: Roster, providers?: ProviderSettings[]): RosterProblems {
   const whole: string[] = [];
   const roles: RosterProblems["roles"] = {};
   const say = (i: number, key: "id" | "stance", text: string) => {
     roles[i] = { ...roles[i], [key]: text };
   };
+  const meeting: string[] = [];
+  const provider = (roster.provider ?? "").trim();
+  if (providers && !onClaudeCLI(provider)) {
+    const p = providers.find((x) => x.name.trim() === provider);
+    if (!p) meeting.push(`「${provider}」不在專案設定的其他廠商裡：到「專案設定」加上它，或改回 Claude CLI。`);
+    else if (!p.model.trim() && !roster.model.trim()) meeting.push(`「${provider}」在專案設定裡沒有設預設模型：這裡的「模型」要填。`);
+  }
   if (roster.roles.length < 2) whole.push("議會至少要兩個角色，才談得起來。");
   const deciders = roster.roles.filter((r) => r.decides).length;
   const planners = roster.roles.filter((r) => r.plans).length;
@@ -67,8 +80,8 @@ export function rosterProblems(roster: Roster): RosterProblems {
       owners.set(entry, role.id);
     }
   });
-  const count = whole.length + Object.values(roles).reduce((n, r) => n + Object.keys(r).length, 0);
-  return { whole, roles, count };
+  const count = meeting.length + whole.length + Object.values(roles).reduce((n, r) => n + Object.keys(r).length, 0);
+  return { meeting, whole, roles, count };
 }
 
 /** The settings a role of the engine runs with. */
@@ -144,6 +157,166 @@ export function agentProfile(role: AgentRoleName, set: AgentRole, implementer: A
   return p;
 }
 
+/** NO_ROLE is a role the file sets nothing of. */
+export const NO_ROLE: AgentRole = { backend: "", model: "", effort: "", minutes: null, usd: null };
+
+/** LIMITED_ROLES are the roles whose time and spend limits the page holds to theirs: the ones it sets, and the judge. */
+export const LIMITED_ROLES: AgentRoleName[] = [...AGENT_ROLES, "judge"];
+
+/**
+ * judgeProfile is what the judge runs with, by the rules of agent.FromConfig: on the reviewer's backend where it names
+ * none, as Claude Code's haiku; another backend, and a provider, start from their own model (a provider's is the one
+ * its settings name, which providerNamed finds). internal/agent/testdata/defaults.json holds the cases both read.
+ */
+export function judgeProfile(judge: AgentRole, reviewer: AgentRole, implementer: AgentRole, d: Defaults["config"]): AgentProfile {
+  const p: AgentProfile = { backend: "claude-code", model: "haiku", effort: "", minutes: d.agents.minutes.judge ?? 2, usd: 0 };
+  const backend = judge.backend.trim() || agentProfile("reviewer", reviewer, implementer, d).backend;
+  if (backend !== p.backend) {
+    p.backend = backend;
+    p.model = "";
+    p.effort = "";
+  }
+  if (judge.model.trim()) p.model = judge.model.trim();
+  if (judge.effort.trim()) p.effort = judge.effort.trim();
+  if (judge.minutes) p.minutes = judge.minutes;
+  if (judge.usd) p.usd = judge.usd;
+  return p;
+}
+
+/** judgeOf is what the judge of a configuration runs with, as the form has it. */
+export const judgeOf = (config: Config, d: Defaults["config"]): AgentProfile => judgeProfile(config.agents.judge ?? NO_ROLE, config.agents.reviewer, config.agents.implementer, d);
+
+/** A provider's name (config.ProviderNamed, with the names of the agent CLIs refused apart). */
+export const PROVIDER_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+
+/** The name of an environment variable, as config's envName takes one. */
+export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+/** The names a provider may not have when the server does not say: the agent CLIs'. */
+const RESERVED = ["claude", "claude-code", "codex"];
+
+/** APIS are the APIs a provider may speak, in the page's words. */
+export const APIS: Record<string, string> = {
+  openai: "OpenAI 相容（Chat Completions）",
+};
+
+/** providersOf are the providers as the form has them. */
+export const providersOf = (config: Config): ProviderSettings[] => config.providers ?? [];
+
+/** distillerOf is who distills the lessons, as the form has it. */
+export const distillerOf = (config: Config): { provider: string; model: string } => config.distiller ?? { provider: "", model: "" };
+
+/** onClaudeCLI says whether a provider a role names is the Claude CLI: none, or the CLI's name. */
+export const onClaudeCLI = (provider: string) => provider.trim() === "" || provider.trim() === "claude";
+
+/** providerNamed finds the provider a role names, by the names as the form has them (trimmed). */
+export function providerNamed(providers: ProviderSettings[], name: string): ProviderSettings | undefined {
+  const n = name.trim();
+  return n ? providers.find((p) => p.name.trim() === n) : undefined;
+}
+
+/** A configuration as the page edits it: each provider remembers the name the file has for it, to keep its place when renamed. */
+export function editableConfig(config: Config): Config {
+  return config.providers ? { ...config, providers: config.providers.map((p) => ({ ...p, from: p.from ?? p.name })) } : config;
+}
+
+/** freeProviderName is a name no provider has yet: openai, the most usual, when it is free. */
+export function freeProviderName(providers: ProviderSettings[]): string {
+  const taken = new Set(providers.map((p) => p.name.trim()));
+  if (!taken.has("openai")) return "openai";
+  for (let n = 2; ; n++) if (!taken.has(`provider-${n}`)) return `provider-${n}`;
+}
+
+/** newProvider is a provider to fill in: OpenAI's own address and key variable for the first one named openai. */
+export function newProvider(providers: ProviderSettings[]): ProviderSettings {
+  const name = freeProviderName(providers);
+  const openai = name === "openai";
+  return {
+    name,
+    api: "openai",
+    base_url: openai ? "https://api.openai.com/v1" : "",
+    key_env: openai ? "OPENAI_API_KEY" : "",
+    model: "",
+    input_usd: null,
+    output_usd: null,
+    cached_usd: null,
+  };
+}
+
+/** renameProvider gives a provider another name, and the judge and the distiller that named it the new one. */
+export function renameProvider(config: Config, i: number, name: string): Config {
+  const providers = providersOf(config);
+  const old = providers[i].name.trim();
+  const next: Config = { ...config, providers: providers.map((p, j) => (j === i ? { ...p, name } : p)) };
+  // Another provider by the old name is the one the roles name still.
+  if (old && !providers.some((p, j) => j !== i && p.name.trim() === old)) {
+    const judge = config.agents.judge ?? NO_ROLE;
+    if (judge.backend.trim() === old) next.agents = { ...config.agents, judge: { ...judge, backend: name.trim() } };
+    const distiller = distillerOf(config);
+    if (distiller.provider.trim() === old) next.distiller = { ...distiller, provider: name.trim() };
+  }
+  return next;
+}
+
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+/**
+ * baseURLProblem says what keeps an address from being a provider's, as the configuration's check does: https://, or
+ * http:// on this computer alone, with no user, query or fragment. Nothing when it is one.
+ * internal/config/testdata/providers.json holds the cases both read.
+ */
+export function baseURLProblem(raw: string): string {
+  if (raw.trim() === "") return "要填網址，例如 https://api.openai.com/v1。";
+  const notAddress = "不是網址：從 https:// 寫起，例如 https://api.openai.com/v1。";
+  // A scheme with no // before the host reads as an address here and as none to the engine.
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(raw)) return notAddress;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return notAddress;
+  }
+  if (!u.host) return notAddress;
+  if (u.username || u.password || u.search || u.hash) return "網址不能帶帳號密碼、? 或 #：金鑰放在環境變數裡。";
+  const scheme = u.protocol.toLowerCase();
+  if (scheme === "https:") return "";
+  if (scheme === "http:") {
+    return LOCAL_HOSTS.includes(u.hostname.toLowerCase()) ? "" : "金鑰會用明碼送出：只有這台電腦上的（localhost、127.0.0.1）可以用 http://，其他要用 https://。";
+  }
+  return "要從 https:// 寫起。";
+}
+
+/** providerProblems are what is wrong with the providers, by field (providers.<place>.<key>), as config.Validate holds them. */
+export function providerProblems(providers: ProviderSettings[], d?: Defaults["config"]): Record<string, string> {
+  const fields: Record<string, string> = {};
+  const reserved = d?.providers?.reserved ?? RESERVED;
+  const apis = d?.providers?.apis ?? Object.keys(APIS);
+  const seen = new Set<string>();
+  providers.forEach((p, i) => {
+    const at = `providers.${i}`;
+    const name = p.name.trim();
+    if (!name) fields[`${at}.name`] = "要取個名字，例如 openai。";
+    else if (reserved.includes(name)) fields[`${at}.name`] = `${name} 是 AI 工具的名字，請取別的，例如 openai。`;
+    else if (!PROVIDER_NAME.test(name)) fields[`${at}.name`] = "只能用小寫英文字母、數字和連字號，開頭要是字母，最多 32 個字。";
+    else if (seen.has(name)) fields[`${at}.name`] = "和另一家的名字重複了。";
+    if (name) seen.add(name);
+    if (!apis.includes(p.api.trim())) fields[`${at}.api`] = p.api.trim() ? `沒有 ${p.api.trim()} 這個選項，請改選一個。` : "要選 API 的種類。";
+    const url = baseURLProblem(p.base_url.trim());
+    if (url) fields[`${at}.base_url`] = url;
+    const key = p.key_env.trim();
+    if (!key) fields[`${at}.key_env`] = "要填放金鑰的環境變數名稱，例如 OPENAI_API_KEY。";
+    else if (!ENV_NAME.test(key)) fields[`${at}.key_env`] = "這裡填環境變數的名字（例如 OPENAI_API_KEY），不是金鑰本身：只能有英文字母、數字和底線，開頭不能是數字。";
+    for (const price of ["input_usd", "output_usd", "cached_usd"] as const) {
+      const value = p[price];
+      if (value !== null && value < 0) fields[`${at}.${price}`] = "不能是負的。";
+    }
+    // A cost is the input's and the output's: one of them alone, or the cache's alone, would count the other as free.
+    if (p.input_usd === null && (p.output_usd !== null || p.cached_usd !== null)) fields[`${at}.input_usd`] ??= "輸入和輸出的價錢要一起填，才算得出金額。";
+    if (p.output_usd === null && (p.input_usd !== null || p.cached_usd !== null)) fields[`${at}.output_usd`] ??= "輸入和輸出的價錢要一起填，才算得出金額。";
+  });
+  return fields;
+}
+
 /** A number a field holds, fraction and all; null when it holds none. */
 export function decimalOf(text: string): number | null {
   if (text.trim() === "") return null;
@@ -200,7 +373,10 @@ export const guardrailsOf = (config: Config): GuardrailSettings => config.guardr
 
 /** CLASSIFIERS are what judges what an agent is to read, in the page's words. */
 export const CLASSIFIERS: Record<string, { label: string; sub: string }> = {
-  judge: { label: "用小模型判讀（judge）", sub: "注入規則沒擋下的內容，再交給一個小模型判斷它是不是想對 AI 下指令。用審查者的那個工具，每讀一段是一次很短的 AI 執行，算在那張工單的用量裡。" },
+  judge: {
+    label: "用小模型判讀（judge）",
+    sub: "注入規則沒擋下的內容，再交給判讀者判斷它是不是想對 AI 下指令。判讀者在下面的「判讀與濃縮」設定，預設用審查者的工具；每讀一段是一次很短的 AI 執行，算在那張工單的用量裡。",
+  },
   off: { label: "不判讀，只用注入規則（off）", sub: "只剩注入規則：寫法明顯的才擋得下，換個說法就擋不到。不花錢。" },
 };
 
@@ -218,7 +394,7 @@ export const ACTIONS: Record<string, { label: string; sub: string }> = {
 
 /** READERS are who reads what a run writes to GitHub for personal data, in the page's words. */
 export const READERS: Record<string, { label: string; sub: string }> = {
-  judge: { label: "用小模型找（judge）", sub: "規則認不出來的姓名、地址、證號，交給小模型找出來遮掉。每送一段多一次很短的 AI 執行。" },
+  judge: { label: "用小模型找（judge）", sub: "規則認不出來的姓名、地址、證號，交給判讀者找出來遮掉。每送一段多一次很短的 AI 執行。" },
   off: { label: "只用規則（off）", sub: "只遮規則認得出來的。" },
 };
 
@@ -301,10 +477,32 @@ export function sameAsImplementer(role: AgentRoleName, config: Config, d: Defaul
   return runs.backend === implementer.backend && runs.model !== "" && runs.model === implementer.model;
 }
 
-/** What is wrong with the configuration, for the page, by field. */
-export function configProblems(config: Config, d?: Defaults["config"]): { fields: Record<string, string>; count: number } {
+/**
+ * What is wrong with the configuration, for the page, by field. roster is the council's provider and model as its form
+ * has them, when it can be read: a provider it names stays, with a model to ask on (settings.rosterOnProvider).
+ */
+export function configProblems(config: Config, d?: Defaults["config"], roster?: { provider: string; model: string }): { fields: Record<string, string>; count: number } {
   const fields: Record<string, string> = {};
-  for (const role of AGENT_ROLES) {
+  const providers = providersOf(config);
+  Object.assign(fields, providerProblems(providers, d));
+  // The judge runs on an agent CLI or a provider; the distiller on the Claude CLI or a provider. Either on a provider
+  // asks on its own model, or the provider's.
+  const judge = config.agents.judge ?? NO_ROLE;
+  const backends = d?.backends ?? Object.keys(BACKENDS);
+  const judgeOn = judge.backend.trim();
+  const judgeProvider = providerNamed(providers, judgeOn);
+  if (judgeOn && !backends.includes(judgeOn) && !judgeProvider) fields["judge.backend"] = `其他廠商裡沒有叫 ${judgeOn} 的，請改選一個。`;
+  if (judgeProvider && !judge.model.trim() && !judgeProvider.model.trim()) fields["judge.model"] = `${judgeOn} 沒有設預設模型，這裡要填模型。`;
+  const distiller = distillerOf(config);
+  const distillerProvider = providerNamed(providers, distiller.provider);
+  if (!onClaudeCLI(distiller.provider) && !distillerProvider) fields["distiller.provider"] = `其他廠商裡沒有叫 ${distiller.provider.trim()} 的，請改選一個。`;
+  if (distillerProvider && !distiller.model.trim() && !distillerProvider.model.trim()) fields["distiller.model"] = `${distiller.provider.trim()} 沒有設預設模型，這裡要填模型。`;
+  if (roster && !onClaudeCLI(roster.provider)) {
+    const at = providers.findIndex((p) => p.name.trim() === roster.provider.trim());
+    if (at < 0) fields["providers.roster"] = `議會名單用的「${roster.provider.trim()}」不在這裡了：把它加回來（或改回原來的名字），或先到「議會名單」改用別家。`;
+    else if (!providers[at].model.trim() && !roster.model.trim()) fields[`providers.${at}.model`] ??= "議會名單用它，名單又沒寫模型：這裡要填。";
+  }
+  for (const role of LIMITED_ROLES) {
     const set = config.agents?.[role];
     const max = d?.agents.max_minutes[role];
     if (set?.minutes !== null && set?.minutes !== undefined && (set.minutes < 1 || (max && set.minutes > max))) fields[`${role}.minutes`] = `是 1 到 ${max ?? "上限"} 分鐘。`;

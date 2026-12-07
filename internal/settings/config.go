@@ -3,6 +3,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
@@ -40,6 +41,36 @@ type Config struct {
 	// Guardrails are the rest of the guardrails a person sets (design.md
 	// §9.8, "設計（4.5）").
 	Guardrails Guardrails `json:"guardrails"`
+	// Providers are the APIs of other vendors (providers), by their names
+	// in order (design.md §5.5, 5.1).
+	Providers []ProviderSettings `json:"providers"`
+	// Distiller is who distills the lessons (lessons.distiller).
+	Distiller Distiller `json:"distiller"`
+}
+
+// ProviderSettings is a provider as the page edits it. Its key is not
+// here: KeyEnv names the environment variable that holds it.
+type ProviderSettings struct {
+	Name    string `json:"name"`
+	API     string `json:"api"`
+	BaseURL string `json:"base_url"`
+	KeyEnv  string `json:"key_env"`
+	Model   string `json:"model"`
+	// InputUSD, OutputUSD and CachedUSD are dollars a million tokens; nil
+	// is not known.
+	InputUSD  *float64 `json:"input_usd"`
+	OutputUSD *float64 `json:"output_usd"`
+	CachedUSD *float64 `json:"cached_usd"`
+	// From is the name the file has for it, for one whose name was changed:
+	// it keeps its place and its comments.
+	From string `json:"from,omitempty"`
+}
+
+// Distiller is lessons.distiller's provider and model: "" is the Claude CLI,
+// and its default model.
+type Distiller struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
 }
 
 // Guardrails are what judges what an agent is to read
@@ -145,6 +176,9 @@ type Agents struct {
 	Reviewer    AgentRole `json:"reviewer"`
 	Resolver    AgentRole `json:"resolver"`
 	Tester      AgentRole `json:"tester"`
+	// Judge is agents.judge: the small model that reads a text with no
+	// tools, on a CLI or a provider.
+	Judge AgentRole `json:"judge"`
 }
 
 // AgentRole is one of them: the backend, its model and effort, and how long
@@ -218,6 +252,18 @@ type ConfigDefaults struct {
 	// Guardrails are the guardrails' defaults and the values a choice may
 	// take.
 	Guardrails GuardrailDefaults `json:"guardrails"`
+	// Providers are what a provider may be: the APIs awkit speaks, the
+	// names a provider may not have, and the Claude CLI's name.
+	Providers ProviderDefaults `json:"providers"`
+	// DistillerModel is the distiller's model where the file names none.
+	DistillerModel string `json:"distiller_model"`
+}
+
+// ProviderDefaults are what a provider may be.
+type ProviderDefaults struct {
+	APIs     []string `json:"apis"`
+	Reserved []string `json:"reserved"`
+	Claude   string   `json:"claude"`
 }
 
 // GuardrailDefaults are what the guardrails get when the file sets none, and
@@ -286,6 +332,8 @@ func DefaultsOfConfig() ConfigDefaults {
 			FailurePolicy: defaults.Review.JiTTest.FailurePolicy, MaxRedo: defaults.Review.JiTTest.Redos(),
 			MaxRedoLimit: config.MaxRedos, Policies: config.FailurePolicies,
 		},
+		Providers:      ProviderDefaults{APIs: config.ProviderAPIs, Reserved: append([]string{config.ClaudeProvider}, config.AgentBackends...), Claude: config.ClaudeProvider},
+		DistillerModel: defaults.Lessons.Distiller.Model,
 		Guardrails: GuardrailDefaults{
 			Classifier: defaults.Guardrails.Injection.Classifier, Classifiers: config.Classifiers, Removed: config.RemovedClassifiers,
 			Threshold: defaults.Guardrails.Injection.BlockAt(),
@@ -298,7 +346,7 @@ func DefaultsOfConfig() ConfigDefaults {
 func agentLimits(defaults *config.Config) AgentLimits {
 	limits := AgentLimits{Minutes: map[string]int{}, MaxMinutes: map[string]int{}, CodexEfforts: agent.CodexEfforts()}
 	implementer := agent.ImplementerOf(defaults)
-	for _, role := range []agent.Role{agent.Implementer, agent.Reviewer, agent.Resolver, agent.Tester} {
+	for _, role := range []agent.Role{agent.Implementer, agent.Reviewer, agent.Resolver, agent.Tester, agent.Judge} {
 		limits.Minutes[string(role)] = agent.Defaults(role, implementer).Minutes
 		limits.MaxMinutes[string(role)] = agent.MaxMinutes(role)
 	}
@@ -326,7 +374,9 @@ func ReadConfig(data []byte) (*Config, error) {
 		Name: file.Project.Name, Description: file.Project.Description,
 		Integration: file.Git.IntegrationBranch, Release: release,
 		Repos:  []RepoCommands{},
-		Agents: Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester)},
+		Agents: Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester), Judge: roleOf(file.Agents.Judge)},
+		Providers:     providersOf(file.Providers),
+		Distiller:     Distiller{Provider: file.Lessons.Distiller.Provider, Model: file.Lessons.Distiller.Model},
 		Review: Review{ScoreThreshold: positive(file.Review.ScoreThreshold), MergeStrategy: file.Review.MergeStrategy, Written: WrittenTests{
 			Enabled: file.Review.JiTTest.IsEnabled(), MaxTests: positive(file.Review.JiTTest.MaxTests),
 			FailurePolicy: file.Review.JiTTest.FailurePolicy, MaxRedo: copyOf(file.Review.JiTTest.MaxRedo),
@@ -376,6 +426,24 @@ func ReadConfig(data []byte) (*Config, error) {
 	return cfg, nil
 }
 
+// providersOf are the providers of a file, by their names in order.
+func providersOf(all map[string]config.Provider) []ProviderSettings {
+	out := []ProviderSettings{}
+	for name, p := range all {
+		s := ProviderSettings{Name: name, API: p.API, BaseURL: p.BaseURL, KeyEnv: p.KeyEnv, Model: p.Model}
+		if pr := p.USDPerMillion; pr != nil {
+			in, outp, cached := pr.Input, pr.Output, pr.Cached
+			s.InputUSD, s.OutputUSD = &in, &outp
+			if cached != 0 {
+				s.CachedUSD = &cached
+			}
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
 // copyOf is a value of its own, or nil.
 func copyOf[T any](p *T) *T {
 	if p == nil {
@@ -423,7 +491,7 @@ func CheckConfig(data []byte) error {
 
 // The sections of a configuration, in the order a new project's has them: a
 // section that is added goes where this order puts it.
-var configKeys = []string{"version", "project", "repos", "git", "github", "rules", "agents", "worker", "engine", "guardrails", "review", "escalation", "timeouts", "feedback", "hooks", "lessons"}
+var configKeys = []string{"version", "project", "repos", "git", "github", "rules", "agents", "worker", "engine", "guardrails", "review", "escalation", "timeouts", "feedback", "hooks", "lessons", "providers"}
 
 // ApplyConfig writes the part of a configuration the workbench changes over
 // what the file holds, and returns the file as it then is: every other key,
@@ -482,7 +550,7 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		for _, r := range []struct {
 			key  string
 			role AgentRole
-		}{{"implementer", cfg.Agents.Implementer}, {"reviewer", cfg.Agents.Reviewer}, {"resolver", cfg.Agents.Resolver}, {"tester", cfg.Agents.Tester}} {
+		}{{"implementer", cfg.Agents.Implementer}, {"reviewer", cfg.Agents.Reviewer}, {"resolver", cfg.Agents.Resolver}, {"tester", cfg.Agents.Tester}, {"judge", cfg.Agents.Judge}} {
 			section(agents, r.key, func(role *yaml.Node) {
 				had := keysOf(role)
 				setOptional(role, "backend", strings.TrimSpace(r.role.Backend))
@@ -503,7 +571,7 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 				arrange(role, []string{"backend", "model", "effort", "minutes", "usd"}, had)
 			})
 		}
-		arrange(agents, []string{"implementer", "reviewer", "resolver", "tester"}, hadRoles)
+		arrange(agents, []string{"implementer", "reviewer", "resolver", "tester", "judge"}, hadRoles)
 	})
 	section(top, "review", func(review *yaml.Node) {
 		setOptionalInt(review, "score_threshold", positiveOrNil(cfg.Review.ScoreThreshold))
@@ -626,6 +694,18 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		})
 		arrange(guardrails, []string{"high_risk", "egress", "injection", "moderation", "personal_data"}, hadGuardrails)
 	})
+	if err := applyProviders(top, cfg.Providers); err != nil {
+		return nil, err
+	}
+	// The distiller's provider and model; what else lessons has stays.
+	section(top, "lessons", func(lessons *yaml.Node) {
+		section(lessons, "distiller", func(distiller *yaml.Node) {
+			had := keysOf(distiller)
+			setOptional(distiller, "model", strings.TrimSpace(cfg.Distiller.Model))
+			setWord(distiller, "provider", strings.TrimSpace(cfg.Distiller.Provider))
+			arrange(distiller, []string{"model", "timeout_seconds", "provider"}, had)
+		})
+	})
 	arrange(top, configKeys, had)
 
 	out, err := encode(doc, data, topLevelKey)
@@ -636,6 +716,56 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// applyProviders writes the providers over the file's: one the page left
+// out is taken out; one whose name was changed keeps its place and its
+// comments; what else one has stays. Two of one name are refused, as is a
+// name that is none: the check that follows refuses a provider a run
+// could not ask.
+func applyProviders(top *yaml.Node, providers []ProviderSettings) error {
+	seen := map[string]bool{}
+	for _, p := range providers {
+		name := strings.TrimSpace(p.Name)
+		if name == "" {
+			return errors.New("a provider needs a name")
+		}
+		if seen[name] {
+			return fmt.Errorf("two providers are named %s", name)
+		}
+		seen[name] = true
+	}
+	section(top, "providers", func(all *yaml.Node) {
+		kept := map[string]bool{}
+		for _, p := range providers {
+			name := strings.TrimSpace(p.Name)
+			if from := strings.TrimSpace(p.From); from != "" && from != name && get(all, from) != nil && get(all, name) == nil {
+				rename(all, from, name)
+			}
+			kept[name] = true
+			section(all, name, func(node *yaml.Node) {
+				had := keysOf(node)
+				setOptional(node, "api", strings.TrimSpace(p.API))
+				setOptional(node, "base_url", strings.TrimSpace(p.BaseURL))
+				setOptional(node, "key_env", strings.TrimSpace(p.KeyEnv))
+				setOptional(node, "model", strings.TrimSpace(p.Model))
+				section(node, "usd_per_million", func(prices *yaml.Node) {
+					hadPrices := keysOf(prices)
+					setOptionalFloat(prices, "input", p.InputUSD)
+					setOptionalFloat(prices, "output", p.OutputUSD)
+					setOptionalFloat(prices, "cached", p.CachedUSD)
+					arrange(prices, []string{"input", "output", "cached"}, hadPrices)
+				})
+				arrange(node, []string{"api", "base_url", "key_env", "model", "usd_per_million"}, had)
+			})
+		}
+		for _, name := range keysInOrder(all) {
+			if !kept[name] {
+				remove(all, name)
+			}
+		}
+	})
+	return nil
 }
 
 // linesOf is a list of paths or hosts, a line each on the page, as it is

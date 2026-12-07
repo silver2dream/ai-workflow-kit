@@ -5,6 +5,8 @@ export interface Roster {
   language: string;
   model: string;
   effort: string;
+  /** Who answers for the roles: one of the configuration's providers, or empty (or claude) for the Claude CLI. */
+  provider?: string;
   limits: Limits;
   roles: Role[];
 }
@@ -42,9 +44,10 @@ export interface Config {
   /**
    * The agents that write a ticket, review its pull request and resolve its conflict: what is empty or null is the role's
    * default, and the reviewer's and the resolver's defaults follow the implementer. The implementer is read from the keys
-   * it had before too (worker.backend and the others), and saved under agents.implementer.
+   * it had before too (worker.backend and the others), and saved under agents.implementer. The judge reads a text with
+   * no tools, on an agent CLI or a provider; with no backend it runs on the reviewer's.
    */
-  agents: { implementer: AgentRole; reviewer: AgentRole; resolver: AgentRole; tester: AgentRole };
+  agents: { implementer: AgentRole; reviewer: AgentRole; resolver: AgentRole; tester: AgentRole; judge: AgentRole };
   review: { score_threshold: number | null; merge_strategy: string; jittest: WrittenTests };
   retries: { review_attempts: number | null; worker: number | null };
   verify_minutes: number | null;
@@ -54,6 +57,27 @@ export interface Config {
   high_risk: HighRisk;
   /** The rest of the guardrails (design.md §9.8, 4.5): "" and null are the defaults. */
   guardrails?: GuardrailSettings;
+  /** The APIs of other vendors (providers), by their names in order (design.md §5.5, 5.1). */
+  providers?: ProviderSettings[];
+  /** Who distills the lessons (lessons.distiller): an empty provider is the Claude CLI, an empty model its default. */
+  distiller?: { provider: string; model: string };
+}
+
+/**
+ * A provider as the page edits it. Its key is not here: key_env names the environment variable that holds it. The
+ * prices are dollars a million tokens, null where not known.
+ */
+export interface ProviderSettings {
+  name: string;
+  api: string;
+  base_url: string;
+  key_env: string;
+  model: string;
+  input_usd: number | null;
+  output_usd: number | null;
+  cached_usd: number | null;
+  /** The name the file has for it, for one whose name was changed: it keeps its place and its comments. */
+  from?: string;
 }
 
 /**
@@ -113,7 +137,7 @@ export interface GuardrailDefaults {
   readers: string[];
 }
 
-export type AgentRoleName = "implementer" | "reviewer" | "resolver" | "tester";
+export type AgentRoleName = "implementer" | "reviewer" | "resolver" | "tester" | "judge";
 
 /** One of the engine's agents as the file sets it. */
 export interface AgentRole {
@@ -157,6 +181,10 @@ export interface Defaults {
     jittest: { failure_policy: string; max_redo: number; max_redo_limit: number; policies: string[] };
     /** The guardrails' defaults and the values each choice may take; removed are the classifiers awkit took out, with why. */
     guardrails: GuardrailDefaults;
+    /** What a provider may be: the APIs awkit speaks, the names it may not have, and the Claude CLI's name. */
+    providers?: { apis: string[]; reserved: string[]; claude: string };
+    /** The distiller's model on the Claude CLI where the file names none. */
+    distiller_model?: string;
   };
 }
 

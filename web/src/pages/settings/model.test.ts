@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AgentRole, Config, Defaults, GuardrailSettings, Roster } from "@/lib/settings";
 import { ACTIONS, CLASSIFIERS, guardrailProblems, guardrailsOf, hostProblem, NO_GUARDRAILS, READERS, REMOVED } from "./model";
-import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, POLICIES, rolesOn, sameAsImplementer, written, decimalOf, editable, FOLLOWING_ROLES, freeID, globProblem, implementerOf, numberOf, riskPaths, rosterProblems, same, sendable, SET_ROLES, withLimit } from "./model";
+import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, judgeProfile, POLICIES, rolesOn, sameAsImplementer, written, decimalOf, editable, FOLLOWING_ROLES, freeID, globProblem, implementerOf, numberOf, riskPaths, rosterProblems, same, sendable, SET_ROLES, withLimit } from "./model";
 
 const roster = (): Roster => ({
   language: "",
@@ -22,7 +22,7 @@ const config = (): Config => ({
   integration_branch: "develop",
   release_branch: "main",
   repos: [{ name: "root", path: "./", language: "go", setup: "", build: "", test: "" }],
-  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role() },
+  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role(), judge: role() },
   review: { score_threshold: 7, merge_strategy: "squash", jittest: { enabled: false, max_tests: null, failure_policy: "", max_redo: null } },
   retries: { review_attempts: null, worker: null },
   verify_minutes: null,
@@ -50,8 +50,8 @@ const defaults: Defaults["config"] = {
   strategies: ["squash", "merge", "rebase"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
   agents: {
-    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15 },
-    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60 },
+    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15, judge: 2 },
+    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60, judge: 15 },
     codex_efforts: ["minimal", "low", "medium", "high", "xhigh"],
   },
   jittest: { failure_policy: "warn", max_redo: 1, max_redo_limit: 5, policies: ["warn", "block"] },
@@ -66,6 +66,8 @@ const defaults: Defaults["config"] = {
     reader: "judge",
     readers: ["judge", "off"],
   },
+  providers: { apis: ["openai"], reserved: ["claude", "claude-code", "codex"], claude: "claude" },
+  distiller_model: "sonnet",
 };
 
 interface Shown {
@@ -90,10 +92,14 @@ interface DefaultsCase {
   reviewer_set?: Partial<Shown>;
   resolver_set?: Partial<Shown>;
   tester_set?: Partial<Shown>;
+  judge_set?: Partial<Shown>;
   implementer: Shown;
   reviewer: Shown;
   resolver: Shown;
   tester: Shown;
+  judge: Shown;
+  /** The providers the file has, which the judge may run on. */
+  providers?: string[];
 }
 
 describe("the agents' defaults", () => {
@@ -113,7 +119,10 @@ describe("the agents' defaults", () => {
         const got = agentProfile(name, asSet(c[`${name}_set`]), implementer, defaults);
         expect(got, `${c.name}, the ${name}`).toEqual({ usd: 0, ...c[name] });
       }
+      const judge = judgeProfile(asSet(c.judge_set), asSet(c.reviewer_set), implementer, defaults);
+      expect(judge, `${c.name}, the judge`).toEqual({ usd: 0, ...c.judge });
     }
+    expect(cases.some((c) => c.providers?.length && c.judge_set?.backend === c.providers[0])).toBe(true);
   });
 
   it("read the implementer as the form has it, saved or not", () => {

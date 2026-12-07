@@ -428,8 +428,11 @@ func TestApplyConfig_RefusesAgentsTheEngineWouldNot(t *testing.T) {
 // their limits and codex's efforts, from the roles themselves.
 func TestDefaultsOfConfig_TheAgents(t *testing.T) {
 	a := DefaultsOfConfig().Agents
-	if a.Minutes["tester"] != 15 || a.MaxMinutes["tester"] != 60 || len(a.Minutes) != 4 {
+	if a.Minutes["tester"] != 15 || a.MaxMinutes["tester"] != 60 || len(a.Minutes) != 5 {
 		t.Errorf("the tester's minutes = %v, max %v", a.Minutes, a.MaxMinutes)
+	}
+	if a.Minutes["judge"] != 2 || a.MaxMinutes["judge"] != 15 {
+		t.Errorf("the judge's minutes = %v, max %v", a.Minutes, a.MaxMinutes)
 	}
 	if a.Minutes["implementer"] != 30 || a.MaxMinutes["implementer"] != 240 || a.Minutes["reviewer"] != 20 || a.Minutes["resolver"] != 20 || a.MaxMinutes["reviewer"] != 120 || a.MaxMinutes["resolver"] != 120 {
 		t.Errorf("minutes = %v, max %v", a.Minutes, a.MaxMinutes)
