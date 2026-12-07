@@ -31,6 +31,7 @@ type SetupProbe interface {
 	CheckContainerRuntime() kickoff.CheckResult
 	CheckAgentLogins() kickoff.CheckResult
 	CheckClassifier() kickoff.CheckResult
+	CheckProviders() kickoff.CheckResult
 	CheckGitClean() kickoff.CheckResult
 	CheckGitRemote() kickoff.CheckResult
 }
@@ -85,6 +86,11 @@ func Setup(p SetupProbe) []CheckResult {
 		}
 		add(p.CheckAgentLogins())
 		add(p.CheckClassifier())
+		// The providers of other vendors: said only where the project has
+		// any.
+		if providers := p.CheckProviders(); providers.Name != "" {
+			add(providers)
+		}
 	}
 
 	// The remote, and what is asked of it: the branch pull requests go to,

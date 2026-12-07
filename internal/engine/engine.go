@@ -208,7 +208,15 @@ func New(opts Options) (*Engine, error) {
 		log = opts.Log
 	}
 	log = &lockedWriter{w: log}
-	var runner AgentRunner = agent.NewRunner()
+	// The roles with no tools may be asked through the project's providers
+	// (design.md §5.5, 5.1); they run on this computer in container mode
+	// too.
+	inner := agent.NewRunner()
+	if err := inner.UseProviders(cfg); err != nil {
+		journal.Close()
+		return nil, err
+	}
+	var runner AgentRunner = inner
 	var box *sandbox.Sandbox
 	if cfg.InContainers() {
 		// The agents with tools run in containers of their dispatch
@@ -228,7 +236,7 @@ func New(opts Options) (*Engine, error) {
 			journal.Close()
 			return nil, containerModeError(err)
 		}
-		runner = &sandbox.Runner{Inner: agent.NewRunner(), Sandbox: box}
+		runner = &sandbox.Runner{Inner: inner, Sandbox: box}
 		// The volumes of lanes that ended while no engine was there to
 		// remove them: their caches, and their worktrees' where those are
 		// in volumes.

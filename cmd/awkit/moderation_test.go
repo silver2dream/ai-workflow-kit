@@ -84,6 +84,13 @@ func TestCmdModeration_Status(t *testing.T) {
 	if code, same, _ := moderationCmd("", "status"); code != 0 || same != out {
 		t.Errorf("status, by its name: %d\n%s", code, same)
 	}
+	// The readers are the judge: on a provider, they are said to be asked
+	// there (design.md §5.5, 5.1).
+	moderationProject(t, "providers:\n  cheap: {api: openai, base_url: \"https://api.example.com/v1\", key_env: EXAMPLE_KEY, model: gpt-small}\nagents:\n  judge: {backend: cheap}\nguardrails:\n  moderation: {paths: [\"data/**\"]}\n")
+	if _, out, _ := moderationCmd(""); !strings.Contains(out, "            (a model asked through the provider cheap, gpt-small at https://api.example.com/v1, with no tools)\n") ||
+		!strings.Contains(out, "which are masked too (the provider cheap, gpt-small)\n") {
+		t.Errorf("the readers on a provider:\n%s", out)
+	}
 	moderationProject(t, "guardrails:\n  personal_data: {reader: off}\n")
 	if _, out, _ = moderationCmd(""); !strings.Contains(out, "            and is not read for names: guardrails.personal_data.reader is off\n") {
 		t.Errorf("the status of a project with no reader:\n%s", out)

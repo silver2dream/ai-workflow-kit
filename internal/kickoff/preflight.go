@@ -601,7 +601,7 @@ func (p *PreflightChecker) CheckClassifier() CheckResult {
 	if err != nil {
 		return warn("the agents' settings cannot be read: " + err.Error())
 	}
-	judge, err := classifier.JudgeProfile(agents.Implementer, agents.Reviewer)
+	judge, err := classifier.JudgeProfile(cfg, agents.Implementer, agents.Reviewer)
 	if err != nil {
 		return warn(err.Error())
 	}

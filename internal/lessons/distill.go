@@ -2,12 +2,10 @@ package lessons
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -15,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
 	"github.com/silver2dream/ai-workflow-kit/internal/gitlock"
+	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 )
 
 // FeedbackRecord mirrors the reviewer package's feedback JSONL entries.
@@ -206,7 +204,12 @@ func Pending(stateRoot string) (rejections, issues int, err error) {
 
 // DistillOptions configures a distillation run.
 type DistillOptions struct {
-	Model         string        // default "sonnet"
+	// Provider asks the distiller (lessons.distiller.provider); nil is the
+	// Claude CLI.
+	Provider provider.Provider
+	// Model is the model asked on: "sonnet" on the Claude CLI where it is
+	// empty; on another provider, empty is the provider's own model.
+	Model         string
 	Timeout       time.Duration // per-case LLM timeout, default 60s
 	MaxActive     int           // active+proven cap, default 30
 	MaxCandidates int           // candidate cap, default 10
@@ -228,24 +231,19 @@ type DistillReport struct {
 }
 
 // distillRunnerFunc invokes the distiller LLM; replaced in tests.
-var distillRunnerFunc = runDistillCLI
+var distillRunnerFunc = runDistill
 
-func runDistillCLI(ctx context.Context, prompt, model string) (string, error) {
-	if _, err := exec.LookPath("claude"); err != nil {
-		return "", fmt.Errorf("claude CLI not found in PATH")
+// runDistill asks the distiller one case: through the provider, or the
+// Claude CLI where there is none (design.md §5.5, 5.1).
+func runDistill(ctx context.Context, p provider.Provider, prompt, model string) (string, error) {
+	if p == nil {
+		p = provider.Claude{}
 	}
-	cmd := exec.CommandContext(ctx, "claude", claudecli.OneShotArgs(model)...)
-	cmd.Stdin = strings.NewReader(prompt)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return "", fmt.Errorf("distiller timed out")
-		}
-		return "", fmt.Errorf("claude exited with error: %w (stderr: %s)", err, stderr.String())
+	ans, err := p.Ask(ctx, provider.Request{Model: model, Prompt: prompt})
+	if err != nil {
+		return "", fmt.Errorf("the distiller (%s): %w", p.Name(), err)
 	}
-	return stdout.String(), nil
+	return ans.Text, nil
 }
 
 // Distill turns resolved review cases into lessons. A case is a pull request
@@ -268,7 +266,7 @@ func runDistillCLI(ctx context.Context, prompt, model string) (string, error) {
 // LLM or parse failures skip the case (the watermark still advances — a
 // garbled distillation is dropped, not retried forever).
 func Distill(ctx context.Context, stateRoot string, opts DistillOptions) (*DistillReport, error) {
-	if opts.Model == "" {
+	if opts.Model == "" && (opts.Provider == nil || opts.Provider.Name() == provider.ClaudeName) {
 		opts.Model = "sonnet"
 	}
 	if opts.Timeout <= 0 {
@@ -313,7 +311,7 @@ func Distill(ctx context.Context, stateRoot string, opts DistillOptions) (*Disti
 
 		ev := gatherEvidence(ctx, stateRoot, c)
 		callCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
-		output, err := distillRunnerFunc(callCtx, buildDistillPrompt(ev, s), opts.Model)
+		output, err := distillRunnerFunc(callCtx, opts.Provider, buildDistillPrompt(ev, s), opts.Model)
 		cancel()
 		if err != nil {
 			report.Skipped++

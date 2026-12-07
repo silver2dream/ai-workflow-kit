@@ -44,6 +44,9 @@ type Config struct {
 	Hooks      Hooks      `yaml:"hooks"`
 	Worker     Worker     `yaml:"worker"`
 	Lessons    Lessons    `yaml:"lessons"`
+	// Providers are the APIs of other vendors a project asks one-shot
+	// questions of, by names of its own (design.md §5.5, 5.1).
+	Providers map[string]Provider `yaml:"providers"`
 	Engine     Engine     `yaml:"engine"`
 	Guardrails Guardrails `yaml:"guardrails"`
 	// Isolation is where the agents run (design.md §5.8): "container", each
@@ -392,6 +395,52 @@ type Agents struct {
 	// Tester is the agent that writes tests of a pull request's change for
 	// the review, when review.jittest turns them on (design.md §5.8, 3.3f).
 	Tester AgentRole `yaml:"tester"`
+	// Judge is the small model that reads a text with no tools: the
+	// classifier of the guardrails and the readers of a run's output
+	// (design.md §9.7, §9.4). Its backend may be a provider of Providers
+	// (design.md §5.5, 5.1); none is the reviewer's backend.
+	Judge AgentRole `yaml:"judge"`
+}
+
+// Provider is the API of another vendor, which a role with no tools may be
+// asked through. Its key is not here: KeyEnv names the environment variable
+// that holds it.
+type Provider struct {
+	// API is the API it speaks: one of ProviderAPIs.
+	API     string `yaml:"api"`
+	BaseURL string `yaml:"base_url"`
+	KeyEnv  string `yaml:"key_env"`
+	// Model is the model of a role that names none.
+	Model string `yaml:"model"`
+	// USDPerMillion, when set, is what it charges: a question's cost is
+	// then known, and counted against the budgets.
+	USDPerMillion *ProviderPrices `yaml:"usd_per_million"`
+}
+
+// ProviderPrices are dollars a million tokens; a cached input of 0 is the
+// input's price.
+type ProviderPrices struct {
+	Input  float64 `yaml:"input"`
+	Output float64 `yaml:"output"`
+	Cached float64 `yaml:"cached"`
+}
+
+// The APIs a provider may speak: Chat Completions, which OpenAI and many
+// others speak.
+const ProviderOpenAI = "openai"
+
+// ProviderAPIs are the APIs a provider may speak.
+var ProviderAPIs = []string{ProviderOpenAI}
+
+// ClaudeProvider is the name of the Claude CLI as a provider: what a role
+// that names none is asked through.
+const ClaudeProvider = "claude"
+
+// IsProvider says whether a role's backend names a provider of the
+// configuration.
+func (c *Config) IsProvider(name string) bool {
+	_, ok := c.Providers[name]
+	return ok && name != ""
 }
 
 // The backends an agent runs on, as the configuration names them.
@@ -679,10 +728,12 @@ func (c *Lessons) IsEnabled() bool {
 }
 
 // LessonsDistiller configures the model that turns reviews into lessons. It
-// is asked through the claude CLI.
+// is asked through the Claude CLI, or a provider of Providers.
 type LessonsDistiller struct {
 	Model          string `yaml:"model"`
 	TimeoutSeconds int    `yaml:"timeout_seconds"`
+	// Provider names a provider of Providers; "" is the Claude CLI.
+	Provider string `yaml:"provider"`
 }
 
 // warnReviewFail says once per process that the file uses the old name of a
@@ -866,7 +917,9 @@ func (c *Config) applyDefaults() {
 	positive(&c.Lessons.MaxActive, 30)
 	positive(&c.Lessons.InjectTopK, 3)
 	positive(&c.Lessons.InjectMaxChars, 800)
-	if c.Lessons.Distiller.Model == "" {
+	// sonnet is the Claude CLI's model: a distiller on a provider that names
+	// none asks on that provider's own (providers.<name>.model).
+	if c.Lessons.Distiller.Model == "" && (c.Lessons.Distiller.Provider == "" || c.Lessons.Distiller.Provider == ClaudeProvider) {
 		c.Lessons.Distiller.Model = "sonnet"
 	}
 	positive(&c.Lessons.Distiller.TimeoutSeconds, 60)

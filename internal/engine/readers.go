@@ -65,9 +65,12 @@ func NewReaders(o ReaderOptions) (*Readers, error) {
 	if !moderation.On() && personal.Reader != config.PersonalReaderJudge {
 		return r, nil
 	}
-	profile, err := classifier.JudgeProfile(o.Implementer, o.Reviewer)
+	profile, err := classifier.JudgeProfile(o.Cfg, o.Implementer, o.Reviewer)
 	if err != nil {
 		return nil, fmt.Errorf("the reader of guardrails.moderation and guardrails.personal_data: %w", err)
+	}
+	if err := providing(o.Runner, o.Cfg); err != nil {
+		return nil, err
 	}
 	model := profile.Model
 	if model == "" {

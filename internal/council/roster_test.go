@@ -1,9 +1,14 @@
 package council
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 )
 
 // The rosters the kit ships can hold a meeting, and their roles disagree by
@@ -208,6 +213,58 @@ roles:
 	}
 }
 
+// On a provider (design.md §5.5, 5.1) the models and efforts are that
+// vendor's: sonnet is not laid on a role that names no model, and an effort
+// is the vendor's word, which the vendor says it takes or not. The Claude
+// CLI's are checked as before.
+func TestParseRoster_OnAProvider(t *testing.T) {
+	const roles = "roles:\n  - {id: a, decides: true, stance: s}\n  - {id: b, plans: true, model: gpt-big, effort: minimal, stance: s}\n"
+	roster, err := ParseRoster([]byte("provider: cheap\neffort: minimal\n" + roles))
+	if err != nil {
+		t.Fatalf("ParseRoster: %v", err)
+	}
+	if roster.OnClaudeCLI() || roster.Model != "" || roster.Role("a").Model != "" || roster.Role("a").Effort != "minimal" {
+		t.Errorf("on a provider: %+v, %+v", roster, roster.Role("a"))
+	}
+	// Read with the configuration's providers: the provider is one of them,
+	// and a voice with no model asks on the provider's.
+	providers := map[string]config.Provider{"cheap": {Model: "gpt-small"}, "bare": {}}
+	if err := roster.CheckProvider(providers); err != nil {
+		t.Errorf("on a provider with a model: %v", err)
+	}
+	if !reflect.DeepEqual(roster.NoModel(), []string{"the moderator", "a"}) {
+		t.Errorf("the voices with no model: %q", roster.NoModel())
+	}
+	if err := roster.CheckProvider(map[string]config.Provider{"cheap": {}}); err == nil || err.Error() != "provider cheap names no model, and the roster names none for the moderator, a: set the roster's model, or providers.cheap.model in .ai/config.yaml" {
+		t.Errorf("on a provider with no model: %v", err)
+	}
+	if err := roster.CheckProvider(map[string]config.Provider{"bare": {}}); err == nil || err.Error() != "provider cheap: the configuration has no provider by that name (providers in .ai/config.yaml)" {
+		t.Errorf("on a provider there is none of: %v", err)
+	}
+	roster.UseModel("gpt-small")
+	if roster.Voice() != (Voice{Model: "gpt-small", Effort: "minimal"}) || roster.Role("a").Model != "gpt-small" || roster.Role("b").Model != "gpt-big" {
+		t.Errorf("the provider's model: %+v, %+v, %+v", roster.Voice(), roster.Role("a"), roster.Role("b"))
+	}
+	if err := roster.CheckProvider(map[string]config.Provider{"cheap": {}}); err != nil || len(roster.NoModel()) != 0 {
+		t.Errorf("every voice with a model: %v, %q", err, roster.NoModel())
+	}
+	for _, provider := range []string{"", "claude"} {
+		cli, err := ParseRoster([]byte("provider: \"" + provider + "\"\n" + strings.Replace(roles, "effort: minimal, ", "", 1)))
+		if err != nil {
+			t.Fatalf("ParseRoster on %q: %v", provider, err)
+		}
+		if !cli.OnClaudeCLI() || cli.Model != DefaultModel || cli.Role("a").Model != DefaultModel || cli.CheckProvider(nil) != nil {
+			t.Errorf("on %q: %+v", provider, cli)
+		}
+		if _, err := ParseRoster([]byte("provider: \"" + provider + "\"\n" + roles)); err == nil || !strings.Contains(err.Error(), `role "b": effort "minimal"`) {
+			t.Errorf("an effort the Claude CLI does not take, on %q: %v", provider, err)
+		}
+	}
+	if _, err := ParseRoster([]byte("provider: Cheap\n" + roles)); err == nil || !strings.Contains(err.Error(), `provider "Cheap"`) {
+		t.Errorf("a provider that is no name: %v", err)
+	}
+}
+
 func TestVoice_String(t *testing.T) {
 	if got := (Voice{Model: "sonnet"}).String(); got != "sonnet" {
 		t.Errorf("a voice with no effort reads %q", got)
@@ -217,22 +274,40 @@ func TestVoice_String(t *testing.T) {
 	}
 }
 
-// A call is given the voice's effort as well as its model.
-func TestAskArgs(t *testing.T) {
-	oneShot, effort := oneShotArgs, effortArgs
-	t.Cleanup(func() { oneShotArgs, effortArgs = oneShot, effort })
-	oneShotArgs = func(model string) []string { return []string{"--print", "--model", model} }
-	effortArgs = func(level string) []string {
-		if level == "" {
-			return nil
-		}
-		return []string{"--effort", level}
+// standIn stands in for a provider: it keeps what it was asked, and answers
+// with its text or its error.
+type standIn struct {
+	requests []provider.Request
+	text     string
+	err      error
+}
+
+func (a *standIn) Name() string { return "stand-in" }
+
+func (a *standIn) Ask(_ context.Context, req provider.Request) (provider.Answer, error) {
+	a.requests = append(a.requests, req)
+	return provider.Answer{Text: a.text}, a.err
+}
+
+// A role is asked through the provider on its voice's model and effort; what
+// the provider says of a failure is said.
+func TestAsking(t *testing.T) {
+	p := &standIn{text: "the answer"}
+	got, err := Asking{Provider: p}.Ask(context.Background(), Voice{Model: "opus", Effort: "max"}, "the prompt")
+	if err != nil || got != "the answer" {
+		t.Fatalf("asked: %q, %v", got, err)
 	}
-	if got, want := askArgs(Voice{Model: "opus", Effort: "max"}), []string{"--print", "--model", "opus", "--effort", "max"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("askArgs = %q, want %q", got, want)
+	if want := (provider.Request{Model: "opus", Effort: "max", Prompt: "the prompt"}); !reflect.DeepEqual(p.requests, []provider.Request{want}) {
+		t.Errorf("the request: %+v", p.requests)
 	}
-	if got, want := askArgs(Voice{Model: "haiku"}), []string{"--print", "--model", "haiku"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("askArgs with no effort = %q, want %q", got, want)
+	p.err = errors.New("the provider cheap answered 401: no key")
+	if _, err := (Asking{Provider: p}).Ask(context.Background(), Voice{Model: "haiku"}, "x"); err == nil || err.Error() != "the provider cheap answered 401: no key" {
+		t.Errorf("a failure: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := (Asking{Provider: p}).Ask(ctx, Voice{Model: "haiku"}, "x"); err == nil || !strings.Contains(err.Error(), "did not finish in time") {
+		t.Errorf("stopped: %v", err)
 	}
 }
 

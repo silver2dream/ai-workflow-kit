@@ -1,0 +1,181 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/provider"
+)
+
+// asking stands in for a provider: each question is kept, and answered by
+// the next of its answers.
+type asking struct {
+	mu       sync.Mutex
+	asked    []provider.Request
+	answers  []provider.Answer
+	errs     []error
+	blocking bool
+}
+
+func (a *asking) Name() string { return "cheap" }
+
+func (a *asking) Ask(ctx context.Context, req provider.Request) (provider.Answer, error) {
+	a.mu.Lock()
+	n := len(a.asked)
+	a.asked = append(a.asked, req)
+	a.mu.Unlock()
+	if a.blocking {
+		<-ctx.Done()
+		return provider.Answer{}, provider.ErrStopped
+	}
+	var ans provider.Answer
+	var err error
+	if n < len(a.answers) {
+		ans = a.answers[n]
+	}
+	if n < len(a.errs) {
+		err = a.errs[n]
+	}
+	return ans, err
+}
+
+func providerEnvelope(t *testing.T, role Role, schema string) Envelope {
+	t.Helper()
+	p, err := Resolve(role, Profile{Backend: ClaudeCode}, Override{Backend: "cheap", Model: "gpt-small", Effort: "low"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := Envelope{Profile: p, Prompt: "Judge this.", StateRoot: t.TempDir(), Issue: 12}
+	if schema != "" {
+		env.Schema = json.RawMessage(schema)
+	}
+	return env
+}
+
+// A role with no tools whose backend names a provider is asked through it:
+// no CLI runs; its answer is checked against the schema and asked for again
+// with what was wrong; what it used and cost is the run's; the run is
+// recorded as any is.
+func TestRun_Provider(t *testing.T) {
+	r, dir := fake(t)
+	p := &asking{answers: []provider.Answer{
+		{Text: `{"count":"four"}`, Usage: provider.Usage{InputTokens: 100, OutputTokens: 10, USD: 0.001}},
+		{Text: "```json\n{\"count\":4}\n```", Usage: provider.Usage{InputTokens: 120, CachedTokens: 80, OutputTokens: 12, USD: 0.002}},
+	}}
+	r.Providers = map[string]provider.Provider{"cheap": p}
+	env := providerEnvelope(t, Judge, countSchema)
+	res := r.Run(context.Background(), env)
+	if res.Status != StatusOK || string(res.Output) != `{"count":4}` || res.Tries != 2 {
+		t.Fatalf("result: %+v", res)
+	}
+	if res.Usage.Turns != 2 || res.Usage.InputTokens != 220 || res.Usage.CachedTokens != 80 || res.Usage.OutputTokens != 22 || res.Usage.CostUSD != 0.003 {
+		t.Errorf("usage: %+v", res.Usage)
+	}
+	if len(p.asked) != 2 || p.asked[0].Model != "gpt-small" || p.asked[0].Effort != "low" || p.asked[0].Prompt != "Judge this." || string(p.asked[0].Schema) != countSchema {
+		t.Errorf("asked: %+v", p.asked)
+	}
+	if !strings.Contains(p.asked[1].Prompt, "did not match the required JSON schema") || !strings.Contains(p.asked[1].Prompt, "is string, not integer") {
+		t.Errorf("asked again with: %q", p.asked[1].Prompt)
+	}
+	if len(calls(t, dir)) != 0 {
+		t.Error("a CLI ran")
+	}
+	if res.Expanded.Program != "provider cheap" || strings.Join(res.Expanded.Args, " ") != "--model gpt-small" {
+		t.Errorf("what it was run with: %+v", res.Expanded)
+	}
+	events := readEvents(t, env.StateRoot)
+	if !strings.Contains(events, `"backend":"cheap"`) || !strings.Contains(events, `"role":"judge"`) || strings.Contains(events, "Judge this.") {
+		t.Errorf("the run on record: %s", events)
+	}
+
+	// No schema: its text is the answer.
+	p = &asking{answers: []provider.Answer{{Text: "MATCH L-001"}}}
+	r.Providers = map[string]provider.Provider{"cheap": p}
+	if res := r.Run(context.Background(), providerEnvelope(t, Distiller, "")); res.Status != StatusOK || res.Text != "MATCH L-001" || res.Output != nil {
+		t.Errorf("no schema: %+v", res)
+	}
+}
+
+// How a run on a provider ends: its error, its time, its spend, a schema it
+// never matches, a provider there is none of, a role with tools.
+func TestRun_ProviderEnds(t *testing.T) {
+	r, _ := fake(t)
+	run := func(p *asking, env Envelope) Result {
+		t.Helper()
+		r.Providers = map[string]provider.Provider{"cheap": p}
+		return r.Run(context.Background(), env)
+	}
+	if res := run(&asking{errs: []error{errors.New("the provider cheap answered 401: bad key")}}, providerEnvelope(t, Judge, countSchema)); res.Status != StatusFailed || res.Error != "the provider cheap answered 401: bad key" {
+		t.Errorf("an error: %+v", res)
+	}
+	if res := run(&asking{answers: []provider.Answer{{Text: "four"}, {Text: "still four"}}}, providerEnvelope(t, Judge, countSchema)); res.Status != StatusSchema || res.Tries != 2 || !strings.Contains(res.Error, "not JSON") {
+		t.Errorf("never matching: %+v", res)
+	}
+	env := providerEnvelope(t, Judge, "")
+	env.Profile.USD = 0.01
+	if res := run(&asking{answers: []provider.Answer{{Text: "x", Usage: provider.Usage{USD: 0.02}}}}, env); res.Status != StatusBudget || !strings.Contains(res.Error, "spent $0.02 of its $0.01") {
+		t.Errorf("past its spend: %+v", res)
+	}
+	r.minute = 20 * time.Millisecond
+	if res := run(&asking{blocking: true}, providerEnvelope(t, Judge, "")); res.Status != StatusTimeout || !strings.Contains(res.Error, "ran past its 2 minutes") {
+		t.Errorf("past its time: %+v", res)
+	}
+	r.minute = 10 * time.Second
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r.Providers = map[string]provider.Provider{"cheap": &asking{blocking: true}}
+	if res := r.Run(ctx, providerEnvelope(t, Judge, "")); res.Status != StatusFailed || res.Error != "the run was stopped" {
+		t.Errorf("stopped: %+v", res)
+	}
+
+	r.Providers = nil
+	if res := r.Run(context.Background(), providerEnvelope(t, Judge, "")); res.Status != StatusRefused || !strings.Contains(res.Error, `no provider "cheap"`) {
+		t.Errorf("a provider there is none of: %+v", res)
+	}
+	// A role with tools may not be asked through a provider: it is not run.
+	if _, err := Resolve(Reviewer, Profile{Backend: ClaudeCode}, Override{Backend: "cheap"}); err == nil || !strings.Contains(err.Error(), "a provider answers a text, and has no tools") {
+		t.Errorf("a role with tools on a provider: %v", err)
+	}
+	if _, err := Resolve(Judge, Profile{Backend: ClaudeCode}, Override{Backend: "Not A Name"}); err == nil || !strings.Contains(err.Error(), "or a provider of providers") {
+		t.Errorf("no name of a provider: %v", err)
+	}
+	reviewer := Profile{Role: Reviewer, Backend: "cheap", Tools: ReadTools, Minutes: 5}
+	r.Providers = map[string]provider.Provider{"cheap": &asking{}}
+	if res := r.Run(context.Background(), Envelope{Profile: reviewer, Prompt: "x", Dir: t.TempDir()}); res.Status != StatusRefused {
+		t.Errorf("a reviewer run on a provider: %+v", res)
+	}
+}
+
+// The runner is given the providers of a configuration; the judge's settings
+// are agents.judge's, on the reviewer's backend where that names none, and
+// one that names a provider there is none of is refused.
+func TestProvidersOfTheConfiguration(t *testing.T) {
+	cfg := config.Default()
+	cfg.Providers = map[string]config.Provider{"cheap": {API: config.ProviderOpenAI, BaseURL: "https://api.example.com/v1", KeyEnv: "CHEAP_KEY", Model: "gpt-small"}}
+	r := NewRunner()
+	if err := r.UseProviders(cfg); err != nil || r.Providers["cheap"] == nil || r.Providers["cheap"].Name() != "cheap" {
+		t.Fatalf("providers: %v, %v", r.Providers, err)
+	}
+	a, err := FromConfig(cfg)
+	if err != nil || a.Judge.Backend != a.Reviewer.Backend || a.Judge.Tools != NoTools {
+		t.Fatalf("the judge with no agents.judge: %+v, %v", a.Judge, err)
+	}
+	cfg.Agents.Judge = config.AgentRole{Backend: "cheap"}
+	if a, err := FromConfig(cfg); err != nil || a.Judge.Backend != "cheap" || a.Judge.Model != "" || a.Judge.Minutes != 2 {
+		t.Errorf("the judge on a provider: %+v, %v", a.Judge, err)
+	}
+	cfg.Agents.Judge = config.AgentRole{Backend: "other"}
+	if _, err := FromConfig(cfg); err == nil || !strings.Contains(err.Error(), `agents.judge: no provider "other"`) {
+		t.Errorf("a provider there is none of: %v", err)
+	}
+	cfg.Providers["bad"] = config.Provider{API: "anthropic"}
+	if err := NewRunner().UseProviders(cfg); err == nil || !strings.Contains(err.Error(), "providers.bad.api") {
+		t.Errorf("an API awkit does not speak: %v", err)
+	}
+}

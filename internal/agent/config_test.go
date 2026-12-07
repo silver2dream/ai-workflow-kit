@@ -22,10 +22,15 @@ type defaultsCase struct {
 	ReviewerSet    *shown `json:"reviewer_set"`
 	ResolverSet    *shown `json:"resolver_set"`
 	TesterSet      *shown `json:"tester_set"`
+	JudgeSet       *shown `json:"judge_set"`
 	Implementer    shown  `json:"implementer"`
 	Reviewer       shown  `json:"reviewer"`
 	Resolver       shown  `json:"resolver"`
 	Tester         shown  `json:"tester"`
+	Judge          shown  `json:"judge"`
+	// Providers are the names of the providers the file has (design.md
+	// §5.5, 5.1), which the judge may run on.
+	Providers []string `json:"providers"`
 }
 
 // shown is a role's settings: as a case sets them, or as it gets them.
@@ -50,6 +55,12 @@ func configOf(t *testing.T, c defaultsCase) *config.Config {
 	if s := c.ImplementerSet; s != nil {
 		fmt.Fprintf(&b, "agents:\n  implementer: {backend: %q, model: %q, effort: %q, minutes: %d, usd: %v}\n", s.Backend, s.Model, s.Effort, s.Minutes, s.USD)
 	}
+	for i, name := range c.Providers {
+		if i == 0 {
+			b.WriteString("providers:\n")
+		}
+		fmt.Fprintf(&b, "  %s: {api: openai, base_url: \"https://api.example.com/v1\", key_env: EXAMPLE_KEY, model: gpt-small}\n", name)
+	}
 	cfg, err := config.Parse("config.yaml", []byte(b.String()))
 	if err != nil {
 		t.Fatalf("%s: %v", c.Name, err)
@@ -62,6 +73,9 @@ func configOf(t *testing.T, c defaultsCase) *config.Config {
 	}
 	if c.TesterSet != nil {
 		cfg.Agents.Tester = c.TesterSet.role()
+	}
+	if c.JudgeSet != nil {
+		cfg.Agents.Judge = c.JudgeSet.role()
 	}
 	return cfg
 }
@@ -90,7 +104,7 @@ func TestFromConfig_TheDefaultsCases(t *testing.T) {
 			role string
 			p    Profile
 			want shown
-		}{{"implementer", a.Implementer, c.Implementer}, {"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}, {"tester", a.Tester, c.Tester}} {
+		}{{"implementer", a.Implementer, c.Implementer}, {"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}, {"tester", a.Tester, c.Tester}, {"judge", a.Judge, c.Judge}} {
 			if have := (shown{got.p.Backend, got.p.Model, got.p.Effort, got.p.Minutes, got.p.USD}); have != got.want {
 				t.Errorf("%s, the %s: %+v, want %+v", c.Name, got.role, have, got.want)
 			}

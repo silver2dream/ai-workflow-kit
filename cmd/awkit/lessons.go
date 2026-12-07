@@ -16,6 +16,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/lessons"
+	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 	"github.com/silver2dream/ai-workflow-kit/internal/reviewer"
 )
 
@@ -267,7 +268,17 @@ func lessonsDistill(stateRoot string, maxEntries int) int {
 		fmt.Printf("Found %d maintainer review item(s) on merged pull requests\n", lateItems)
 	}
 
+	// The distiller is asked through the provider the configuration names
+	// (lessons.distiller.provider), the Claude CLI where it names none.
+	var ask provider.Provider = provider.Claude{}
+	if full, err := analyzer.LoadConfig(config.Path(stateRoot)); err == nil {
+		if ask, err = provider.Named(full, cfg.Distiller.Provider); err != nil {
+			fmt.Fprintf(os.Stderr, "error: lessons.distiller.provider: %v\n", err)
+			return 1
+		}
+	}
 	report, err := lessons.Distill(context.Background(), stateRoot, lessons.DistillOptions{
+		Provider:   ask,
 		Model:      cfg.Distiller.Model,
 		Timeout:    timeout,
 		MaxActive:  cfg.MaxActive,

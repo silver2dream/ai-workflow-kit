@@ -17,6 +17,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/council"
 	"github.com/silver2dream/ai-workflow-kit/internal/kickoff"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
+	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 	"github.com/silver2dream/ai-workflow-kit/internal/rules"
 	"github.com/silver2dream/ai-workflow-kit/internal/task"
 )
@@ -116,6 +117,32 @@ Examples:
 
 // planModel answers for the roles of a plan. Replaced in tests.
 var planModel council.Model = council.ClaudeCLI{}
+
+// councilModel is who answers for the roles of a plan: the roster's provider
+// (design.md §5.5, 5.1), which the project's configuration names, or the
+// Claude CLI where it names none. A test's model is its own.
+func councilModel(root string, roster *council.Roster) (council.Model, error) {
+	if _, ours := planModel.(council.ClaudeCLI); !ours || roster.OnClaudeCLI() {
+		return planModel, nil
+	}
+	cfg, err := analyzer.LoadConfig(config.Path(root))
+	if err != nil {
+		return nil, fmt.Errorf("provider %s: %s cannot be read: %w", roster.Provider, layout.ConfigFile, err)
+	}
+	// Each voice asks on its model, or the provider's: with neither, the
+	// meeting would stop at its first question.
+	if err := roster.CheckProvider(cfg.Providers); err != nil {
+		return nil, err
+	}
+	p, err := provider.Named(cfg, roster.Provider)
+	if err != nil {
+		return nil, fmt.Errorf("provider: %w", err)
+	}
+	if model := strings.TrimSpace(cfg.Providers[roster.Provider].Model); model != "" {
+		roster.UseModel(model)
+	}
+	return council.Asking{Provider: p}, nil
+}
 
 // planInput is where the answers to the council's questions are read from.
 // Replaced in tests.
@@ -258,8 +285,13 @@ func cmdPlan(args []string) int {
 			}
 		}
 	}
+	model, err := councilModel(root, roster)
+	if err != nil {
+		errorf("%s: %v\n", layout.RosterFile, err)
+		return 1
+	}
 	plan, err := council.Run(context.Background(), council.Options{
-		Root: root, Brief: brief, Roster: roster, Model: planModel, Repos: repos, Rules: projectRules, ID: *resume, Ask: ask,
+		Root: root, Brief: brief, Roster: roster, Model: model, Repos: repos, Rules: projectRules, ID: *resume, Ask: ask,
 		Name: *name, ReviewAgenda: *reviewAgenda, AskInPage: *askInWorkbench,
 		Progress: func(line string) { fmt.Println(line) },
 	})

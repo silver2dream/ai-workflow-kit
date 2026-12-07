@@ -15,6 +15,9 @@ type Agents struct {
 	Resolver    Profile
 	// Tester writes the tests review.jittest turns on.
 	Tester Profile
+	// Judge reads a text with no tools: the guardrails' classifier and the
+	// readers of a run's output.
+	Judge Profile
 }
 
 // FromConfig gives the engine's agents their settings: the implementer's
@@ -39,7 +42,26 @@ func FromConfig(cfg *config.Config) (Agents, error) {
 	if a.Tester, err = Resolve(Tester, a.Implementer, TesterOverride(cfg)); err != nil {
 		return Agents{}, fmt.Errorf("agents.tester: %w", err)
 	}
+	if a.Judge, err = Resolve(Judge, a.Implementer, JudgeOverride(cfg, a.Reviewer)); err != nil {
+		return Agents{}, fmt.Errorf("agents.judge: %w", err)
+	}
+	if b := a.Judge.Backend; b != ClaudeCode && b != Codex && !cfg.IsProvider(b) {
+		return Agents{}, fmt.Errorf("agents.judge: no provider %q: the configuration's providers name none by that name", b)
+	}
 	return a, nil
+}
+
+// JudgeOverride is the judge's settings as the configuration gives them
+// (agents.judge). A judge that names no backend runs on the reviewer's: a
+// project that uses one agent CLI alone is not asked to sign in to another
+// for its judge, and on a backend that is not the role's default it runs
+// that backend's own model.
+func JudgeOverride(cfg *config.Config, reviewer Profile) Override {
+	o := OverrideOf(cfg.Agents.Judge)
+	if o.Backend == "" {
+		o.Backend = reviewer.Backend
+	}
+	return o
 }
 
 // TesterOverride is the tester's settings as the configuration gives them.

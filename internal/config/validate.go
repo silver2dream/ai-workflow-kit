@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -248,6 +249,7 @@ func (c *Config) Validate() []ValidationError {
 		errors = append(errors, ValidationError{Field: "worker.claude_code.effort", Message: fmt.Sprintf("invalid effort: %s", c.Worker.ClaudeCode.Effort),
 			Expected: claudecli.EffortHint})
 	}
+	errors = append(errors, c.validateProviders()...)
 	return errors
 }
 
@@ -260,4 +262,94 @@ func (c *Config) ValidatePaths(baseDir string) []ValidationError {
 		}
 	}
 	return errors
+}
+
+// providerName is a name a provider may have.
+var providerName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// ProviderNamed says whether a name is one a provider may have: none of the
+// agent CLIs' names.
+func ProviderNamed(name string) bool {
+	return providerName.MatchString(name) && name != ClaudeProvider && !oneOf(name, AgentBackends)
+}
+
+// envName is the name of an environment variable.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+
+// validateProviders checks the providers, and the roles that name one
+// (design.md §5.5, 5.1): a provider an address awkit could send a key to
+// over plain HTTP, or that reads its key from nowhere, would fail the first
+// question, or worse.
+func (c *Config) validateProviders() []ValidationError {
+	var errors []ValidationError
+	names := make([]string, 0, len(c.Providers))
+	for name := range c.Providers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		p := c.Providers[name]
+		at := "providers." + name
+		switch {
+		case !providerName.MatchString(name):
+			errors = append(errors, ValidationError{Field: at, Message: fmt.Sprintf("not a provider's name: %q", name), Expected: "lowercase letters, digits and dashes, starting with a letter, at most 32"})
+		case name == ClaudeProvider || oneOf(name, AgentBackends):
+			errors = append(errors, ValidationError{Field: at, Message: fmt.Sprintf("%s is the name of an agent CLI", name), Expected: "a name of the project's own, such as openai"})
+		}
+		if !oneOf(p.API, ProviderAPIs) {
+			errors = append(errors, ValidationError{Field: at + ".api", Message: fmt.Sprintf("invalid value: %q", p.API), Expected: strings.Join(ProviderAPIs, ", ")})
+		}
+		if problem := baseURLProblem(p.BaseURL); problem != "" {
+			errors = append(errors, ValidationError{Field: at + ".base_url", Message: problem, Expected: "an https:// address, such as https://api.openai.com/v1 (http:// only on this computer: localhost, 127.0.0.1)"})
+		}
+		if !envName.MatchString(p.KeyEnv) {
+			errors = append(errors, ValidationError{Field: at + ".key_env", Message: fmt.Sprintf("not the name of an environment variable: %q", p.KeyEnv), Expected: "the name of the environment variable that holds the key, such as OPENAI_API_KEY (the key itself is never written here)"})
+		}
+		if pr := p.USDPerMillion; pr != nil && (pr.Input < 0 || pr.Output < 0 || pr.Cached < 0) {
+			errors = append(errors, ValidationError{Field: at + ".usd_per_million", Message: "a price below 0", Expected: "dollars a million tokens, 0 or more"})
+		}
+	}
+	if b := c.Agents.Judge.Backend; b != "" && !oneOf(b, AgentBackends) && !c.IsProvider(b) {
+		errors = append(errors, ValidationError{Field: "agents.judge.backend", Message: fmt.Sprintf("invalid value: %s", b), Expected: "claude-code, codex, or the name of one of providers"})
+	}
+	if name := c.Lessons.Distiller.Provider; name != "" && name != ClaudeProvider && !c.IsProvider(name) {
+		errors = append(errors, ValidationError{Field: "lessons.distiller.provider", Message: fmt.Sprintf("invalid value: %s", name), Expected: "claude (the Claude CLI), or the name of one of providers"})
+	}
+	// A role on a provider asks on its own model, or the provider's: with
+	// neither, its first question would fail.
+	for _, use := range []struct{ field, provider, model string }{
+		{"agents.judge.model", c.Agents.Judge.Backend, c.Agents.Judge.Model},
+		{"lessons.distiller.model", c.Lessons.Distiller.Provider, c.Lessons.Distiller.Model},
+	} {
+		if c.IsProvider(use.provider) && strings.TrimSpace(use.model) == "" && strings.TrimSpace(c.Providers[use.provider].Model) == "" {
+			errors = append(errors, ValidationError{Field: use.field, Message: fmt.Sprintf("no model: the provider %s names none either", use.provider), Expected: fmt.Sprintf("a model of %s here, or providers.%s.model", use.provider, use.provider)})
+		}
+	}
+	return errors
+}
+
+// baseURLProblem says what keeps an address from being a provider's: one a
+// key is sent to in the clear is one on this computer alone.
+func baseURLProblem(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return "no address"
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return fmt.Sprintf("not an address: %q", raw)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Sprintf("an address with a user, a query or a fragment: %q", raw)
+	}
+	switch u.Scheme {
+	case "https":
+		return ""
+	case "http":
+		switch strings.ToLower(u.Hostname()) {
+		case "localhost", "127.0.0.1", "::1":
+			return ""
+		}
+		return fmt.Sprintf("%s is sent the key in the clear: only an address on this computer may be http://", raw)
+	}
+	return fmt.Sprintf("not an http(s) address: %q", raw)
 }

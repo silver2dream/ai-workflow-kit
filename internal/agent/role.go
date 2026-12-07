@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
 
@@ -191,7 +192,18 @@ func Resolve(role Role, implementer Profile, o Override) (Profile, error) {
 
 func (p Profile) check(lim limit) error {
 	if !slices.Contains(lim.backends, p.Backend) {
-		return fmt.Errorf("the %s cannot run on %q (it runs on %s)", p.Role, p.Backend, strings.Join(lim.backends, " or "))
+		// A role with no tools may be asked through a provider, by the
+		// name the configuration gives it (design.md §5.5, 5.1); whether
+		// there is one by that name is the runner's to say.
+		switch {
+		case lim.tools == NoTools && config.ProviderNamed(p.Backend):
+		case lim.tools == NoTools:
+			return fmt.Errorf("the %s cannot run on %q (it runs on %s, or a provider of providers)", p.Role, p.Backend, strings.Join(lim.backends, " or "))
+		case config.ProviderNamed(p.Backend):
+			return fmt.Errorf("the %s cannot run on %q (it runs on %s): a provider answers a text, and has no tools", p.Role, p.Backend, strings.Join(lim.backends, " or "))
+		default:
+			return fmt.Errorf("the %s cannot run on %q (it runs on %s)", p.Role, p.Backend, strings.Join(lim.backends, " or "))
+		}
 	}
 	if p.Tools.level() < 0 {
 		return fmt.Errorf("the %s's tools %q are none of none, read, edit, shell", p.Role, p.Tools)

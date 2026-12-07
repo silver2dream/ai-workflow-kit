@@ -110,6 +110,17 @@ func TestCmdClassifier_Status(t *testing.T) {
 		t.Errorf("off %d:\n%s", code, out)
 	}
 
+	// A judge on a provider (design.md §5.5, 5.1) is said to be asked there,
+	// on its model or the provider's.
+	const cheap = "providers:\n  cheap: {api: openai, base_url: \"https://api.example.com/v1\", key_env: EXAMPLE_KEY, model: gpt-small}\n"
+	classifierProject(t, cheap+"agents:\n  judge: {backend: cheap}\n")
+	if code, out, _ := classifierCmd(""); code != 0 || !strings.Contains(out, "Classifier  judge: a model asked through the provider cheap, gpt-small at https://api.example.com/v1, with no tools\n") {
+		t.Errorf("a judge on a provider %d:\n%s", code, out)
+	}
+	classifierProject(t, cheap+"agents:\n  judge: {backend: cheap, model: gpt-mini}\n")
+	if code, out, _ := classifierCmd(""); code != 0 || !strings.Contains(out, "the provider cheap, gpt-mini at https://api.example.com/v1") {
+		t.Errorf("a judge on a provider's model of its own %d:\n%s", code, out)
+	}
 }
 
 // awkit classifier build: there is nothing to build, whatever the project

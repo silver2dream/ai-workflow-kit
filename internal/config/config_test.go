@@ -108,6 +108,7 @@ agents:
   reviewer: {backend: codex, model: gpt-5, effort: high, minutes: 30, usd: 2.5}
   resolver: {backend: claude-code, model: sonnet, effort: low, minutes: 15, usd: 1}
   tester: {backend: codex, model: gpt-5, effort: low, minutes: 12, usd: 0.5}
+  judge: {backend: cheap, model: gpt-5-nano, effort: low, minutes: 3, usd: 0.05}
 review:
   score_threshold: 9
   merge_strategy: rebase
@@ -136,7 +137,9 @@ lessons:
   max_active: 7
   inject_top_k: 2
   inject_max_chars: 300
-  distiller: {model: haiku, timeout_seconds: 20}
+  distiller: {model: haiku, timeout_seconds: 20, provider: cheap}
+providers:
+  cheap: {api: openai, base_url: "https://api.example.com/v1", key_env: CHEAP_KEY, model: gpt-5-mini, usd_per_million: {input: 0.25, output: 2, cached: 0.025}}
 engine: {max_parallel: 3, max_per_backend: {codex: 2, claude-code: 1}, budget: {run_usd: 20, run_minutes: 180, lane_usd: 2.5, lane_minutes: 45}, anomalies: {rounds: 5, spike: 2.5, repeated: 0}}
 guardrails:
   high_risk: {paths: ["billing/**", "internal/payments/*.go"], delete_threshold: 8}
@@ -178,7 +181,8 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 			Implementer: AgentRole{Backend: "codex", Model: "gpt-5-codex", Effort: "medium", Minutes: 50, USD: 3},
 			Reviewer:    AgentRole{Backend: "codex", Model: "gpt-5", Effort: "high", Minutes: 30, USD: 2.5},
 			Resolver:    AgentRole{Backend: "claude-code", Model: "sonnet", Effort: "low", Minutes: 15, USD: 1},
-			Tester:      AgentRole{Backend: "codex", Model: "gpt-5", Effort: "low", Minutes: 12, USD: 0.5}},
+			Tester:      AgentRole{Backend: "codex", Model: "gpt-5", Effort: "low", Minutes: 12, USD: 0.5},
+			Judge:       AgentRole{Backend: "cheap", Model: "gpt-5-nano", Effort: "low", Minutes: 3, USD: 0.05}},
 		Review: Review{ScoreThreshold: 9, MergeStrategy: "rebase", MultiModel: true,
 			SecondaryReviewers:  []SecondaryReviewer{{Backend: "codex", Model: "o3", FocusArea: "security"}},
 			JiTTest:             JiTTest{Enabled: &yes, MaxTests: 2, TimeoutSeconds: 30, FailurePolicy: "block", Model: "haiku", MaxRedo: &two},
@@ -193,7 +197,9 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		},
 		Worker: Worker{Backend: "claude-code", Codex: Codex{FullAuto: &no},
 			ClaudeCode: ClaudeCode{Model: "opus", Effort: "xhigh", MaxTurns: 80, DangerouslySkipPermissions: true}, KnowledgeGraph: "off"},
-		Lessons: Lessons{Enabled: &no, MaxActive: 7, InjectTopK: 2, InjectMaxChars: 300, Distiller: LessonsDistiller{Model: "haiku", TimeoutSeconds: 20}},
+		Lessons: Lessons{Enabled: &no, MaxActive: 7, InjectTopK: 2, InjectMaxChars: 300, Distiller: LessonsDistiller{Model: "haiku", TimeoutSeconds: 20, Provider: "cheap"}},
+		Providers: map[string]Provider{"cheap": {API: "openai", BaseURL: "https://api.example.com/v1", KeyEnv: "CHEAP_KEY", Model: "gpt-5-mini",
+			USDPerMillion: &ProviderPrices{Input: 0.25, Output: 2, Cached: 0.025}}},
 		Engine: Engine{MaxParallel: 3, MaxPerBackend: map[string]int{"codex": 2, "claude-code": 1}, Budget: Budget{RunUSD: 20, RunMinutes: 180, LaneUSD: 2.5, LaneMinutes: 45},
 			Anomalies: Anomalies{Rounds: &five, Spike: &twoAndAHalf, Repeated: &zero}},
 		Guardrails: Guardrails{HighRisk: HighRisk{Paths: []string{"billing/**", "internal/payments/*.go"}, DeleteThreshold: 8},
@@ -525,6 +531,68 @@ func TestValidate(t *testing.T) {
 			"guardrails.egress.sources[0]: not a host name: \"\" (expected: the name of a host, such as packages.example.com (no https://, no port, no path, no *))"},
 		{"a classifier that is none", func(c *Config) { c.Guardrails.Injection.Classifier = "prompt-guard" },
 			"guardrails.injection.classifier: invalid value: prompt-guard (expected: judge, off)"},
+		// The providers (design.md §5.5, 5.1).
+		{"a provider's name in capitals", func(c *Config) { c.Providers = map[string]Provider{"OpenAI": goodProvider()} },
+			"providers.OpenAI: not a provider's name: \"OpenAI\" (expected: lowercase letters, digits and dashes, starting with a letter, at most 32)"},
+		{"a provider named as a CLI", func(c *Config) { c.Providers = map[string]Provider{"codex": goodProvider()} },
+			"providers.codex: codex is the name of an agent CLI (expected: a name of the project's own, such as openai)"},
+		{"a provider named claude", func(c *Config) { c.Providers = map[string]Provider{"claude": goodProvider()} },
+			"providers.claude: claude is the name of an agent CLI (expected: a name of the project's own, such as openai)"},
+		{"an API awkit does not speak", func(c *Config) { p := goodProvider(); p.API = "anthropic"; c.Providers = map[string]Provider{"x": p} },
+			"providers.x.api: invalid value: \"anthropic\" (expected: openai)"},
+		{"a provider with no address", func(c *Config) { p := goodProvider(); p.BaseURL = ""; c.Providers = map[string]Provider{"x": p} },
+			"providers.x.base_url: no address (expected: an https:// address, such as https://api.openai.com/v1 (http:// only on this computer: localhost, 127.0.0.1))"},
+		{"a provider sent its key in the clear", func(c *Config) {
+			p := goodProvider()
+			p.BaseURL = "http://api.example.com/v1"
+			c.Providers = map[string]Provider{"x": p}
+		},
+			"providers.x.base_url: http://api.example.com/v1 is sent the key in the clear: only an address on this computer may be http:// (expected: an https:// address, such as https://api.openai.com/v1 (http:// only on this computer: localhost, 127.0.0.1))"},
+		{"a provider's address with a query", func(c *Config) {
+			p := goodProvider()
+			p.BaseURL = "https://api.example.com/v1?key=x"
+			c.Providers = map[string]Provider{"x": p}
+		},
+			"providers.x.base_url: an address with a user, a query or a fragment: \"https://api.example.com/v1?key=x\" (expected: an https:// address, such as https://api.openai.com/v1 (http:// only on this computer: localhost, 127.0.0.1))"},
+		{"a provider's address of another scheme", func(c *Config) {
+			p := goodProvider()
+			p.BaseURL = "ftp://api.example.com"
+			c.Providers = map[string]Provider{"x": p}
+		},
+			"providers.x.base_url: not an http(s) address: \"ftp://api.example.com\" (expected: an https:// address, such as https://api.openai.com/v1 (http:// only on this computer: localhost, 127.0.0.1))"},
+		{"a provider's address that is none", func(c *Config) {
+			p := goodProvider()
+			p.BaseURL = "api.example.com"
+			c.Providers = map[string]Provider{"x": p}
+		},
+			"providers.x.base_url: not an address: \"api.example.com\" (expected: an https:// address, such as https://api.openai.com/v1 (http:// only on this computer: localhost, 127.0.0.1))"},
+		{"a provider's key written in place of its variable", func(c *Config) {
+			p := goodProvider()
+			p.KeyEnv = "sk-abc123"
+			c.Providers = map[string]Provider{"x": p}
+		},
+			"providers.x.key_env: not the name of an environment variable: \"sk-abc123\" (expected: the name of the environment variable that holds the key, such as OPENAI_API_KEY (the key itself is never written here))"},
+		{"a provider's price below 0", func(c *Config) {
+			p := goodProvider()
+			p.USDPerMillion = &ProviderPrices{Input: 1, Output: -2}
+			c.Providers = map[string]Provider{"x": p}
+		}, "providers.x.usd_per_million: a price below 0 (expected: dollars a million tokens, 0 or more)"},
+		{"a judge on a provider there is none of", func(c *Config) { c.Agents.Judge.Backend = "cheap" },
+			"agents.judge.backend: invalid value: cheap (expected: claude-code, codex, or the name of one of providers)"},
+		{"a distiller on a provider there is none of", func(c *Config) { c.Lessons.Distiller.Provider = "cheap" },
+			"lessons.distiller.provider: invalid value: cheap (expected: claude (the Claude CLI), or the name of one of providers)"},
+		{"a judge on a provider with no model", func(c *Config) {
+			p := goodProvider()
+			p.Model = " "
+			c.Providers = map[string]Provider{"cheap": p}
+			c.Agents.Judge = AgentRole{Backend: "cheap", Model: " "}
+		}, "agents.judge.model: no model: the provider cheap names none either (expected: a model of cheap here, or providers.cheap.model)"},
+		{"a distiller on a provider with no model", func(c *Config) {
+			p := goodProvider()
+			p.Model = ""
+			c.Providers = map[string]Provider{"cheap": p}
+			c.Lessons.Distiller.Provider, c.Lessons.Distiller.Model = "cheap", ""
+		}, "lessons.distiller.model: no model: the provider cheap names none either (expected: a model of cheap here, or providers.cheap.model)"},
 		// Qwen3Guard (4.2) and Prompt Guard 2 (after 4.4) were classifiers
 		// until they were measured: a project that names one is told why.
 		{"a classifier that was removed", func(c *Config) { c.Guardrails.Injection.Classifier = "qwen3guard-0.6b" },
@@ -735,6 +803,52 @@ func TestLoad_TheNumberOfWrittenTests(t *testing.T) {
 	}
 }
 
+// A provider's name, address and key variable as the configuration takes
+// and refuses them, which the workbench's settings page checks too
+// (testdata/providers.json): a change to either rule alone fails one of the
+// two.
+func TestProviders_SharedCases(t *testing.T) {
+	data, err := os.ReadFile("testdata/providers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type takeRefuse struct {
+		Take   []string `json:"take"`
+		Refuse []string `json:"refuse"`
+	}
+	var cases struct {
+		Names    takeRefuse `json:"names"`
+		BaseURLs takeRefuse `json:"base_urls"`
+		KeyEnvs  takeRefuse `json:"key_envs"`
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		what  string
+		cases takeRefuse
+		takes func(string) bool
+	}{
+		{"name", cases.Names, ProviderNamed},
+		{"address", cases.BaseURLs, func(s string) bool { return baseURLProblem(s) == "" }},
+		{"key variable", cases.KeyEnvs, envName.MatchString},
+	} {
+		if len(c.cases.Take) == 0 || len(c.cases.Refuse) == 0 {
+			t.Errorf("no cases of the %s", c.what)
+		}
+		for _, s := range c.cases.Take {
+			if !c.takes(s) {
+				t.Errorf("the %s %q is refused", c.what, s)
+			}
+		}
+		for _, s := range c.cases.Refuse {
+			if c.takes(s) {
+				t.Errorf("the %s %q is taken", c.what, s)
+			}
+		}
+	}
+}
+
 // The hosts the egress settings take and refuse, which the workbench's
 // settings page checks too (testdata/hosts.json): a change to either rule
 // alone fails one of the two.
@@ -763,4 +877,95 @@ func TestIsHostName_SharedCases(t *testing.T) {
 			t.Errorf("%q is taken", host)
 		}
 	}
+}
+
+// goodProvider is a provider the configuration takes.
+func goodProvider() Provider {
+	return Provider{API: ProviderOpenAI, BaseURL: "https://api.openai.com/v1", KeyEnv: "OPENAI_API_KEY", Model: "gpt-small"}
+}
+
+// The providers the configuration takes, and the roles that name one; the
+// file is read as it is written (design.md §5.5, 5.1).
+func TestValidate_Providers(t *testing.T) {
+	cfg := Default()
+	local := goodProvider()
+	local.BaseURL = "http://localhost:11434/v1"
+	loop := goodProvider()
+	loop.BaseURL, loop.USDPerMillion = "http://127.0.0.1:8080", &ProviderPrices{Input: 0.25, Output: 2, Cached: 0}
+	cfg.Providers = map[string]Provider{"openai": goodProvider(), "ollama": local, "vllm-2": loop}
+	cfg.Agents.Judge.Backend = "ollama"
+	cfg.Lessons.Distiller.Provider = "openai"
+	for _, e := range providerProblems(cfg) {
+		t.Errorf("refused: %v", e)
+	}
+	for _, b := range []string{"claude-code", "codex", ""} {
+		cfg.Agents.Judge.Backend = b
+		cfg.Lessons.Distiller.Provider = map[string]string{"claude-code": "claude", "codex": "", "": "vllm-2"}[b]
+		for _, e := range providerProblems(cfg) {
+			t.Errorf("%q refused: %v", b, e)
+		}
+	}
+	if !cfg.IsProvider("openai") || cfg.IsProvider("") || cfg.IsProvider("claude") {
+		t.Error("IsProvider")
+	}
+	for name, ok := range map[string]bool{"openai": true, "my-llm-2": true, "claude": false, "codex": false, "claude-code": false, "A": false, "2x": false, "": false} {
+		if ProviderNamed(name) != ok {
+			t.Errorf("ProviderNamed(%q) = %v", name, !ok)
+		}
+	}
+
+	path := writeConfig(t, `providers:
+  openai:
+    api: openai
+    base_url: https://api.openai.com/v1
+    key_env: OPENAI_API_KEY
+    model: gpt-5-mini
+    usd_per_million: {input: 0.25, output: 2, cached: 0.025}
+agents:
+  judge: {backend: openai, model: gpt-5-nano}
+lessons:
+  distiller: {provider: openai, model: gpt-5}
+`)
+	loaded, err := LoadFile(Path(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := loaded.Providers["openai"]
+	if p.API != "openai" || p.BaseURL != "https://api.openai.com/v1" || p.KeyEnv != "OPENAI_API_KEY" || p.Model != "gpt-5-mini" || p.USDPerMillion == nil || p.USDPerMillion.Cached != 0.025 {
+		t.Errorf("the provider read: %+v", p)
+	}
+	if loaded.Agents.Judge.Backend != "openai" || loaded.Agents.Judge.Model != "gpt-5-nano" || loaded.Lessons.Distiller.Provider != "openai" || loaded.Lessons.Distiller.Model != "gpt-5" {
+		t.Errorf("the roles read: %+v, %+v", loaded.Agents.Judge, loaded.Lessons.Distiller)
+	}
+	for _, e := range providerProblems(loaded) {
+		t.Errorf("refused: %v", e)
+	}
+
+	// sonnet is the Claude CLI's: a distiller on a provider that names no
+	// model asks on the provider's, and one on the CLI on sonnet.
+	for provider, want := range map[string]string{"openai": "", "claude": "sonnet", "": "sonnet"} {
+		path := writeConfig(t, "providers:\n  openai: {api: openai, base_url: \"https://api.openai.com/v1\", key_env: OPENAI_API_KEY, model: gpt-5-mini}\nlessons:\n  distiller: {provider: \""+provider+"\"}\n")
+		loaded, err := LoadFile(Path(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded.Lessons.Distiller.Model != want {
+			t.Errorf("a distiller on %q asks on %q, want %q", provider, loaded.Lessons.Distiller.Model, want)
+		}
+		for _, e := range providerProblems(loaded) {
+			t.Errorf("%q refused: %v", provider, e)
+		}
+	}
+}
+
+// providerProblems are what the configuration's check says of its providers
+// and the roles that name one.
+func providerProblems(c *Config) []ValidationError {
+	var out []ValidationError
+	for _, e := range c.Validate() {
+		if strings.HasPrefix(e.Field, "providers") || strings.HasPrefix(e.Field, "agents.judge") || strings.HasPrefix(e.Field, "lessons.distiller") {
+			out = append(out, e)
+		}
+	}
+	return out
 }

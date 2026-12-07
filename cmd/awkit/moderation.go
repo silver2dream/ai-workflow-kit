@@ -66,8 +66,9 @@ What a run writes to GitHub has email addresses and phone numbers masked by
 rules. With guardrails.personal_data.reader: judge a reader also points at
 names and other personal data, which are masked too.
 
-Both are a small model asked through the agent CLI on this computer, with no
-tools: each text it reads is paid for.
+Both are the judge (agents.judge), a small model with no tools asked through
+the agent CLI on this computer or a provider of providers: each text it reads
+is paid for.
 `)
 }
 
@@ -151,28 +152,48 @@ func runModeration(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	return tryModeration(&asked, text, stdout, stderr)
 }
 
-// readerOn says what the readers are asked through: the judge's backend and
-// model.
+// readerOn says what the judge, and the readers that are the judge, are
+// asked through: the agent CLI on this computer with its model, or the
+// provider (design.md §5.5, 5.1) with the model it is asked on and where.
 func readerOn(cfg *config.Config) string {
-	on := "the agent CLI"
-	if agents, err := agent.FromConfig(cfg); err == nil {
-		if judge, err := classifier.JudgeProfile(agents.Implementer, agents.Reviewer); err == nil {
-			on = judge.Backend
-			if judge.Model != "" {
-				on += " " + judge.Model
-			}
-		}
+	name, where := judgeOn(cfg)
+	return name + where
+}
+
+// judgeOn names what the judge is asked through, briefly (claude-code
+// haiku; the provider cheap, gpt-small), and says where (on this computer;
+// at its address).
+func judgeOn(cfg *config.Config) (name, where string) {
+	agents, err := agent.FromConfig(cfg)
+	if err != nil {
+		return "the agent CLI", " on this computer"
 	}
-	return on
+	judge, err := classifier.JudgeProfile(cfg, agents.Implementer, agents.Reviewer)
+	if err != nil {
+		return "the agent CLI", " on this computer"
+	}
+	if p, ok := cfg.Providers[judge.Backend]; ok {
+		model := judge.Model
+		if model == "" {
+			model = p.Model
+		}
+		return "the provider " + judge.Backend + ", " + model, " at " + p.BaseURL
+	}
+	name = judge.Backend
+	if judge.Model != "" {
+		name += " " + judge.Model
+	}
+	return name, " on this computer"
 }
 
 // moderationStatus says what the project has read.
 func moderationStatus(cfg *config.Config, stdout io.Writer) int {
 	m := cfg.Guardrails.Moderation
 	on := readerOn(cfg)
+	name, _ := judgeOn(cfg)
 	if m.On() {
 		fmt.Fprintf(stdout, "Moderation  what a pull request adds under %s is read by a moderator\n", strings.Join(m.Paths, ", "))
-		fmt.Fprintf(stdout, "            (a model asked through %s on this computer, with no tools)\n", on)
+		fmt.Fprintf(stdout, "            (a model asked through %s, with no tools)\n", on)
 		if strings.TrimSpace(m.Policy) != "" {
 			fmt.Fprintln(stdout, "Policy      the project's own (guardrails.moderation.policy), before the built-in list")
 		} else {
@@ -188,7 +209,7 @@ func moderationStatus(cfg *config.Config, stdout io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "To GitHub   what a run writes there has email addresses and phone numbers masked by rules")
 	if cfg.Guardrails.PersonalData.Reader == config.PersonalReaderJudge {
-		fmt.Fprintf(stdout, "            and is read for names and other personal data, which are masked too (%s)\n", on)
+		fmt.Fprintf(stdout, "            and is read for names and other personal data, which are masked too (%s)\n", name)
 	} else {
 		fmt.Fprintln(stdout, "            and is not read for names: guardrails.personal_data.reader is off")
 	}
@@ -354,7 +375,7 @@ func newEvalReader(cfg *config.Config, o readersEval, stderr io.Writer) (*evalRe
 		fmt.Fprintf(stderr, "awkit moderation eval: %s: %v\n", config.Path(""), err)
 		return nil, false
 	}
-	profile, err := classifier.JudgeProfile(agents.Implementer, agents.Reviewer)
+	profile, err := classifier.JudgeProfile(cfg, agents.Implementer, agents.Reviewer)
 	if err != nil {
 		fmt.Fprintf(stderr, "awkit moderation eval: %v\n", err)
 		return nil, false
