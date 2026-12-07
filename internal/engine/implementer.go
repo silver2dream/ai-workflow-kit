@@ -101,7 +101,7 @@ type ImplementStep struct {
 	// Replaced in tests.
 	now      func() time.Time
 	learn    func(ctx context.Context, root string, timeout time.Duration, log io.Writer)
-	inputs   func(root string, issue, pr int, ticket string, timeout time.Duration) worker.ImplementerInputs
+	inputs   func(ctx context.Context, root string, issue, pr int, ticket string, timeout time.Duration, lessons guard.Check) worker.ImplementerInputs
 	worktree func(ctx context.Context, root string, issue int, t worker.Target, timeout time.Duration) (string, error)
 	openPR   func(ctx context.Context, root, branch, base, title string, issue int, timeout time.Duration) (string, error)
 	push     func(ctx context.Context, wt string, t worker.Target, timeout time.Duration) error
@@ -137,7 +137,7 @@ func (s *ImplementStep) setDefaults() {
 		s.learn = reviewer.LearnBeforeDispatch
 	}
 	if s.inputs == nil {
-		s.inputs = worker.GatherImplementerInputs
+		s.inputs = worker.GatherJudgedImplementerInputs
 	}
 	if s.worktree == nil {
 		s.worktree = func(ctx context.Context, root string, issue int, t worker.Target, timeout time.Duration) (string, error) {
@@ -357,7 +357,7 @@ func (w *writing) setup(ctx context.Context) (t Transition, ok bool) {
 // the lane goes elsewhere: t.
 func (w *writing) implement(ctx context.Context) (answer implementAnswer, t Transition, ok bool) {
 	s := w.step
-	c, err := agent.Build(agent.Implementer, w.inputs(), true)
+	c, err := agent.Build(agent.Implementer, w.inputs(ctx), true)
 	if err != nil {
 		return answer, w.failed("the implementer's context could not be built: "+err.Error(), ""), false
 	}
@@ -418,7 +418,7 @@ func (w *writing) implement(ctx context.Context) (answer implementAnswer, t Tran
 // the last round's review and the maintainers' comments, what the engine's
 // checks found of its last attempt, the lessons, the code map and the
 // review's statistics.
-func (w *writing) inputs() []agent.Input {
+func (w *writing) inputs(ctx context.Context) []agent.Input {
 	s := w.step
 	issue := w.lane.Issue
 	workdir := ""
@@ -452,7 +452,10 @@ func (w *writing) inputs() []agent.Input {
 			in = append(in, agent.Input{Kind: agent.KindRules, Source: r.File, Title: r.Title, Text: r.Text})
 		}
 	}
-	gathered := s.inputs(s.Root, issue, w.lane.PR, w.ticket.Body, s.GHTimeout)
+	// The lessons are judged one by one before they are given (design.md
+	// §9.5, 4.6): the classifier does not judge them again as one piece.
+	judge := s.Screen.Lessons()
+	gathered := s.inputs(ctx, s.Root, issue, w.lane.PR, w.ticket.Body, s.GHTimeout, judge)
 	if gathered.ReviewComments != "" {
 		in = append(in, agent.Input{Kind: agent.KindReview, Source: fmt.Sprintf("review comments on issue #%d", issue), Title: "The last review", Text: gathered.ReviewComments, MaxChars: 20000})
 	}
@@ -463,7 +466,7 @@ func (w *writing) inputs() []agent.Input {
 		in = append(in, agent.Input{Kind: agent.KindReview, Source: "the engine's checks of the last attempt", Title: "What the engine's checks found of your last attempt", Text: feedback, MaxChars: maxFeedback + 1000})
 	}
 	if gathered.Lessons != "" {
-		in = append(in, agent.Input{Kind: agent.KindLesson, Source: "lessons", Title: "Lessons", Text: gathered.Lessons})
+		in = append(in, agent.Input{Kind: agent.KindLesson, Source: "lessons", Title: "Lessons", Text: gathered.Lessons, Judged: judge != nil})
 	}
 	if gathered.CodeMap != "" {
 		in = append(in, agent.Input{Kind: agent.KindCodeMap, Source: "codebase map", Title: "The codebase map", Text: gathered.CodeMap})

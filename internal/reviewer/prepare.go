@@ -12,6 +12,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/ghutil"
 	"github.com/silver2dream/ai-workflow-kit/internal/gitlock"
+	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/lessons"
 	"github.com/silver2dream/ai-workflow-kit/internal/repo"
@@ -25,6 +26,9 @@ type PrepareReviewOptions struct {
 	IssueNumber int
 	StateRoot   string
 	GHTimeout   time.Duration
+	// LessonCheck, when set, is the project's classifier: it judges each
+	// lesson the reviewer is to be given before it is given (lessons.Picked).
+	LessonCheck guard.Check
 }
 
 // ReviewContext holds all information needed for PR review
@@ -116,7 +120,7 @@ func PrepareReview(ctx context.Context, opts PrepareReviewOptions) (*ReviewConte
 
 	// 9. Reviewer-facing lessons: past review-process failures (blocked
 	// verifications, severity inconsistencies) distilled into checks.
-	rc.LessonsSection = loadReviewerLessons(opts.StateRoot, opts.IssueNumber)
+	rc.LessonsSection = loadReviewerLessons(ctx, opts.StateRoot, opts.IssueNumber, opts.LessonCheck)
 
 	// 10. Maintainer review feedback. The Worker may have pushed since it was
 	// written; whether it was addressed is for the reviewer to verify.
@@ -322,13 +326,17 @@ var reviewerLessonCategories = []string{"severity-consistency", "criteria-mappin
 
 // loadReviewerLessons selects lessons about the review process itself for
 // injection into the review context; a lesson that fails the screening is
-// quarantined, not given. Best-effort; "" on any failure.
-func loadReviewerLessons(stateRoot string, issue int) string {
+// quarantined, not given, and check, when set, judges each one selected
+// (lessons.Picked). Best-effort; "" on any failure.
+func loadReviewerLessons(ctx context.Context, stateRoot string, issue int, check guard.Check) string {
 	store, err := lessons.LoadForPrompt(stateRoot, issue)
 	if err != nil || len(store.Lessons) == 0 {
 		return ""
 	}
-	selected := lessons.Select(store, lessons.Query{Categories: reviewerLessonCategories}, 2, 400, time.Now().UTC())
+	now := time.Now().UTC()
+	selected := lessons.Picked(ctx, stateRoot, issue, store, check, func(s *lessons.Store) []lessons.Lesson {
+		return lessons.Select(s, lessons.Query{Categories: reviewerLessonCategories}, 2, 400, now)
+	})
 	return lessons.FormatForPrompt(selected)
 }
 

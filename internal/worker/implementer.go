@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
 
 // What the engine's implementer takes of the Worker (design.md §5.8, 3.3c):
@@ -111,6 +112,14 @@ type ImplementerInputs struct {
 
 // GatherImplementerInputs gathers them as the Worker does for its prompt.
 func GatherImplementerInputs(stateRoot string, issue, pr int, ticketText string, ghTimeout time.Duration) ImplementerInputs {
+	return GatherJudgedImplementerInputs(context.Background(), stateRoot, issue, pr, ticketText, ghTimeout, nil)
+}
+
+// GatherJudgedImplementerInputs gathers them with the project's classifier
+// (check) judging each lesson before it is given (design.md §9.5, 4.6):
+// Lessons are then of lessons judged one by one. A nil check is no
+// classifier.
+func GatherJudgedImplementerInputs(ctx context.Context, stateRoot string, issue, pr int, ticketText string, ghTimeout time.Duration, check guard.Check) ImplementerInputs {
 	cfg, err := loadWorkflowConfig(config.Path(stateRoot))
 	if err != nil {
 		cfg = config.Default()
@@ -119,7 +128,7 @@ func GatherImplementerInputs(stateRoot string, issue, pr int, ticketText string,
 		CodeMap:          loadKnowledgeGraphContext(stateRoot, issue, ticketText, &cfg.Worker),
 		ReviewComments:   fetchReviewComments(issue, ghTimeout),
 		PRReviewComments: fetchPRReviewComments(pr, ghTimeout),
-		Lessons:          loadLessonsSection(stateRoot, issue, ticketText, &cfg.Lessons),
+		Lessons:          loadJudgedLessonsSection(ctx, stateRoot, issue, ticketText, &cfg.Lessons, check),
 	}
 	if cfg.Feedback.IsEnabled() {
 		in.Statistics = loadTopCategorySummary(stateRoot)

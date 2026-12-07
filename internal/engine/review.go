@@ -214,7 +214,7 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 	retry := func(note string) Transition { return move(ReviewRetry, CauseReviewFailed, note) }
 	stopped := func() error { return ctx.Err() }
 
-	rc, err := s.prepare(ctx, reviewer.PrepareReviewOptions{PRNumber: lane.PR, IssueNumber: lane.Issue, StateRoot: s.Root, GHTimeout: s.GHTimeout})
+	rc, err := s.prepare(ctx, reviewer.PrepareReviewOptions{PRNumber: lane.PR, IssueNumber: lane.Issue, StateRoot: s.Root, GHTimeout: s.GHTimeout, LessonCheck: s.Screen.Lessons()})
 	if stopped() != nil {
 		return Transition{}, stopped()
 	}
@@ -708,7 +708,8 @@ func (s *ReviewStep) inputs(lane Lane, rc *reviewer.ReviewContext, run *reviewer
 		})
 	}
 	if rc.LessonsSection != "" {
-		in = append(in, agent.Input{Kind: agent.KindLesson, Source: "lessons", Title: "Lessons of past reviews", Text: rc.LessonsSection})
+		// Judged one by one as they were picked (design.md §9.5, 4.6).
+		in = append(in, agent.Input{Kind: agent.KindLesson, Source: "lessons", Title: "Lessons of past reviews", Text: rc.LessonsSection, Judged: s.Screen.Lessons() != nil})
 	}
 	return in
 }

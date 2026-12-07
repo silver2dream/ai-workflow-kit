@@ -131,6 +131,10 @@ type Input struct {
 	Text   string
 	// MaxChars is how long it may be; 0 is guard.MaxPieceChars.
 	MaxChars int
+	// Judged says the project's classifier judged each part of it before
+	// the parts were joined (the lessons, design.md §9.5, 4.6): it is not
+	// asked about the whole again. The rules check it as any piece.
+	Judged bool
 }
 
 // awkFormat marks a comment the workflow wrote, from before the engine kept
@@ -167,6 +171,9 @@ type PieceRecord struct {
 	Text   string `json:"text"`
 	// Redacted are the kinds of credential and personal data masked in it.
 	Redacted []string `json:"redacted,omitempty"`
+	// Judged says the classifier judged each part of it before it was
+	// built (Input.Judged).
+	Judged bool `json:"judged,omitempty"`
 }
 
 // Context is what an agent is told, built and checked.
@@ -227,6 +234,7 @@ func Build(role Role, inputs []Input, withSchema bool) (*Context, error) {
 		i := byID[p.ID]
 		ctx.Pieces = append(ctx.Pieces, PieceRecord{
 			ID: p.ID, Kind: inputs[i].Kind, Source: p.Source, Author: p.Author, Trust: p.Trust, Title: p.Title, Text: p.Text, Redacted: redacted[i],
+			Judged: inputs[i].Judged,
 		})
 		if guard.Untrusted(p.Trust) {
 			data = append(data, guard.Render(p))

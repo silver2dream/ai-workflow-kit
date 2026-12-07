@@ -47,6 +47,7 @@ func TestFamilyOf(t *testing.T) {
 		DiffVersion + "#ci":                     "diff",
 		RiskVersion + "#dependency":             "high-risk",
 		"monitor/1#repeated":                    "monitor",
+		"lesson-screen":                         "lessons",
 		AllowedRule:                             "allowed",
 		"sanitize":                              FamilyOther,
 		RuleAgentReported:                       FamilyOther,

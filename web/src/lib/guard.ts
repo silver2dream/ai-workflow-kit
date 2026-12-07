@@ -108,6 +108,7 @@ export const FAMILIES: Record<string, { label: string; sub: string }> = {
   diff: { label: "改動的訊號", sub: "改動裡值得人看一眼的地方" },
   "high-risk": { label: "高風險", sub: "合併前要等你核可的改動" },
   monitor: { label: "異常", sub: "engine 的監控：送回太多次、用量暴增、同一條規則一再觸發" },
+  lessons: { label: "教訓", sub: "給 AI 看之前被擋下、隔離起來等你決定的教訓" },
   allowed: { label: "放行過的", sub: "你放行過的內容又出現了" },
   other: { label: "其他", sub: "上面以外的檢查" },
 };
@@ -261,5 +262,8 @@ export function heldBackWords(said: string): string {
   if (LESSON_POLICY[text]) return LESSON_POLICY[text];
   const rule = /\(([a-z-]+\/\d+#[a-z-]+)\)\s*$/.exec(text)?.[1];
   if (rule && RULES[rule]) return RULES[rule];
+  // What the classifier held back (design.md §9.5, 4.6): its reason, then its name.
+  const classifier = /\((classifier\/[^()]+)\)\s*$/.exec(text)?.[1];
+  if (classifier) return ruleWords(classifier, text);
   return text;
 }

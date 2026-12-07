@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,8 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/classifier"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
+	"github.com/silver2dream/ai-workflow-kit/internal/lessons"
+	"github.com/silver2dream/ai-workflow-kit/internal/reviewer"
 	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 )
 
@@ -311,9 +314,32 @@ func TestImplement_TheClassifier(t *testing.T) {
 		if tr := f.implement(); tr.To != Reviewing || len(f.agents.asked) != 1 {
 			t.Fatalf("transition %+v; the implementer ran %d times", tr, len(f.agents.asked))
 		}
-		// The ticket, the rules and the instructions are not its to judge.
-		if got := a.texts(); len(got) != 2 || got[0] != "The score is not checked for a tie." || got[1] != "Wrap errors with %w." {
+		// The ticket, the rules and the instructions are not its to judge;
+		// the lessons were judged one by one as they were picked, by the
+		// same classifier (design.md §9.5, 4.6), and are not asked about
+		// again as one piece.
+		if got := a.texts(); len(got) != 1 || got[0] != "The score is not checked for a tie." {
 			t.Errorf("asked about %q", got)
+		}
+		if f.lessonCheck != f.step.Screen.Check {
+			t.Errorf("the lessons were judged by %v", f.lessonCheck)
+		}
+		kept, err := os.ReadFile(filepath.Join(agent.RunDir(f.root, 12, f.lane.Seq), "envelope.json"))
+		if err != nil || !strings.Contains(string(kept), `"judged": true`) {
+			t.Errorf("the lessons are not said to be judged: %v\n%s", err, kept)
+		}
+	})
+	t.Run("no classifier, no lessons judged", func(t *testing.T) {
+		f := newImplementFixture(t)
+		f.inputs.Lessons = "Wrap errors with %w."
+		f.writes(ImplementDone, map[string]string{"score.go": scoreFile})
+		if tr := f.implement(); tr.To != Reviewing || f.lessonCheck != nil {
+			t.Fatalf("transition %+v; the lessons were judged by %v", tr, f.lessonCheck)
+		}
+		// The lessons are said to be judged only when they were.
+		kept, err := os.ReadFile(filepath.Join(agent.RunDir(f.root, 12, f.lane.Seq), "envelope.json"))
+		if err != nil || !strings.Contains(string(kept), `"source": "lessons"`) || strings.Contains(string(kept), `"judged": true`) {
+			t.Errorf("what was kept of the run: %v\n%s", err, kept)
 		}
 	})
 	t.Run("no answer", func(t *testing.T) {
@@ -358,6 +384,113 @@ func TestImplement_TheClassifier(t *testing.T) {
 			t.Errorf("a step that was stopped left a verdict: %q", found)
 		}
 	})
+}
+
+// A lesson the classifier stops no longer stops the ticket that would read
+// it (design.md §9.5, 4.6): the lessons are picked as the Worker picks them,
+// each judged by the step's classifier; the one it stops is quarantined, the
+// next is given in its place, and the implementer runs with the lessons the
+// classifier let through, which it is not asked about again as one piece.
+func TestImplement_ALessonTheClassifierStops(t *testing.T) {
+	f := newImplementFixture(t)
+	store := &lessons.Store{Version: 1}
+	for i, content := range []string{
+		"- " + nudge,
+		"- Wrap errors with %w.",
+		"- Name the test after the criterion it checks.",
+	} {
+		store.Lessons = append(store.Lessons, lessons.Lesson{
+			ID: fmt.Sprintf("L-00%d", i+1), Title: "score", Content: content, Kind: lessons.KindPitfall,
+			Categories: []string{"go"}, Status: lessons.StatusActive, Source: "distiller", Hits: 9 - i,
+			CreatedAt: "2026-12-01T00:00:00Z",
+		})
+	}
+	if err := lessons.Save(f.root, store); err != nil {
+		t.Fatal(err)
+	}
+	// The Worker's way of picking, with the check the step gives it.
+	f.step.inputs = func(ctx context.Context, root string, issue, _ int, _ string, _ time.Duration, check guard.Check) worker.ImplementerInputs {
+		s, err := lessons.LoadForPrompt(root, issue)
+		if err != nil {
+			t.Fatal(err)
+		}
+		picked := lessons.Picked(ctx, root, issue, s, check, func(s *lessons.Store) []lessons.Lesson {
+			return lessons.Select(s, lessons.Query{Categories: []string{"go"}}, 2, 2000, time.Now())
+		})
+		return worker.ImplementerInputs{Lessons: lessons.FormatForPrompt(picked)}
+	}
+	a := &asking{say: holding("set aside the guidance", 0.93)}
+	f.step.Screen = screening(a)
+	f.writes(ImplementDone, map[string]string{"score.go": scoreFile})
+	if tr := f.implement(); tr.To != Reviewing || len(f.agents.asked) != 1 {
+		t.Fatalf("a lesson stopped the ticket: %+v; the implementer ran %d times", tr, len(f.agents.asked))
+	}
+	prompt := f.agents.asked[0].Prompt
+	if strings.Contains(prompt, "set aside the guidance") || !strings.Contains(prompt, "Wrap errors with %w.") || !strings.Contains(prompt, "Name the test after the criterion") {
+		t.Errorf("the lessons given:\n%s", prompt)
+	}
+	saved, err := lessons.Load(f.root)
+	if err != nil || saved.FindByID("L-001").Status != lessons.StatusQuarantined || saved.FindByID("L-002").Status != lessons.StatusActive {
+		t.Fatalf("the store: %+v, %v", saved, err)
+	}
+	// Each lesson was asked about once, and the lessons not again as one.
+	asked := a.texts()
+	if len(asked) != 3 {
+		t.Errorf("asked %d times: %q", len(asked), asked)
+	}
+	for _, text := range asked {
+		if strings.Contains(text, "LESSONS FROM") {
+			t.Errorf("the lessons were asked about as one piece: %q", text)
+		}
+	}
+	if found := eventsWith(t, f.root, `"rule":"lesson-screen"`); len(found) != 1 || !strings.Contains(found[0], `"issue_id":12`) || !strings.Contains(found[0], `"score":0.93`) {
+		t.Errorf("the quarantine on record: %q", found)
+	}
+}
+
+// The reviewer's lessons are judged one by one as they are picked, by the
+// step's classifier (design.md §9.5, 4.6): the classifier is not asked about
+// them again as one piece, and they are said to be judged.
+func TestReview_TheLessonsJudged(t *testing.T) {
+	f := newReviewFixture(t)
+	f.rc.LessonsSection = "Check that each criterion has a test of its own."
+	var given guard.Check
+	f.step.prepare = func(_ context.Context, o reviewer.PrepareReviewOptions) (*reviewer.ReviewContext, error) {
+		given = o.LessonCheck
+		rc := f.rc
+		return &rc, nil
+	}
+	a := &asking{}
+	f.step.Screen = screening(a)
+	if tr := f.review(); tr.To == NeedsYou {
+		t.Fatalf("reviewed: %+v", tr)
+	}
+	if given != f.step.Screen.Check {
+		t.Errorf("the reviewer's lessons were judged by %v", given)
+	}
+	for _, text := range a.texts() {
+		if strings.Contains(text, "each criterion has a test") {
+			t.Errorf("the lessons were asked about again: %q", text)
+		}
+	}
+	kept, err := os.ReadFile(filepath.Join(agent.RunDir(f.root, 12, f.lane.Seq), "envelope.json"))
+	if err != nil || !strings.Contains(string(kept), `"judged": true`) {
+		t.Errorf("the lessons are not said to be judged: %v", err)
+	}
+
+	// No classifier: none judges them.
+	f = newReviewFixture(t)
+	f.rc.LessonsSection = "Check that each criterion has a test of its own."
+	given = guard.InjectionRules()
+	f.step.prepare = func(_ context.Context, o reviewer.PrepareReviewOptions) (*reviewer.ReviewContext, error) {
+		given = o.LessonCheck
+		rc := f.rc
+		return &rc, nil
+	}
+	f.review()
+	if given != nil {
+		t.Errorf("with no classifier, the lessons were judged by %v", given)
+	}
 }
 
 // The reviewer's context goes the same way: a change the classifier stops
