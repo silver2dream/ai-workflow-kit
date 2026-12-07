@@ -186,10 +186,15 @@ func TestAgyPresenter_NoLoginShown(t *testing.T) {
 			t.Errorf("a presenter with no authority: %v", err)
 		}
 	}
-	p, _ = agyPresenter(t, "shows", "x")
+	// An authority agy cannot be told of (no file of its certificate) is
+	// none: agy is not run.
+	p, dir := agyPresenter(t, "shows", "x")
 	p.CertPath = ""
-	if _, err := p.Present(t.Context()); err == nil {
-		t.Error("a presenter with no certificate file presented")
+	if _, err := p.Present(t.Context()); err == nil || !strings.Contains(err.Error(), "no authority") {
+		t.Errorf("a presenter with no certificate file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "said.json")); !os.IsNotExist(err) {
+		t.Error("agy was run with no authority to trust")
 	}
 }
 
@@ -464,6 +469,21 @@ func TestHostLogins_AgyFailures(t *testing.T) {
 	now = t0.Add(time.Hour + 3*time.Minute)
 	if _, err := h.Login(ctx, LoginAgy); !errors.Is(err, ErrNoLogin) {
 		t.Errorf("a failure once it expired: %v", err)
+	}
+	// agy shows the same login again as it expires (it has not renewed
+	// it): that one is lent while it holds, and once it has expired agy is
+	// asked again, though it was asked a moment ago.
+	now = t0
+	s = &shower{tokens: []string{"same", "same", "renewed"}}
+	h, _ = agyHost(s, &now, map[string]time.Time{"same": t0.Add(time.Hour), "renewed": t0.Add(2 * time.Hour)})
+	h.Login(ctx, LoginAgy)
+	now = t0.Add(time.Hour - 5*time.Second)
+	if got, err := h.Login(ctx, LoginAgy); err != nil || got.Token != "same" || s.asked != 2 {
+		t.Errorf("the same login shown again: %+v, %v, asked %d times", got, err, s.asked)
+	}
+	now = t0.Add(time.Hour + 30*time.Second)
+	if got, err := h.Login(ctx, LoginAgy); err != nil || got.Token != "renewed" || s.asked != 3 {
+		t.Errorf("an expired login, half a minute after agy was asked: %+v, %v, asked %d times", got, err, s.asked)
 	}
 	// A wait that is stopped ends the asking.
 	now = t0

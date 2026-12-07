@@ -126,6 +126,33 @@ func TestRealAgyInAContainer(t *testing.T) {
 		}
 	})
 
+	// A longer piece of work: several files, a build and its tests run in the
+	// container, many turns. What agy asks of its service on the way is all
+	// on the list or agy's own doing: nothing of it is a verdict.
+	t.Run("the implementer writes a package and runs its tests", func(t *testing.T) {
+		wt := lane(t, "package")
+		os.WriteFile(filepath.Join(wt, "go.mod"), []byte("module example.com/agybox\n\ngo 1.27\n"), 0o644)
+		res, _ := run(t, agent.Implementer, wt, "In the folder stats, write a Go package stats with two functions, Mean and Median, of a slice of float64 (both return 0 for an empty slice), and table-driven tests of both in stats_test.go. Run `go test ./...` and fix what fails until it passes. End your answer with the last line `go test` printed.")
+		if res.Status != agent.StatusOK {
+			t.Fatalf("result: %+v", res)
+		}
+		for _, name := range []string{"stats/stats.go", "stats/stats_test.go"} {
+			if _, err := os.Stat(filepath.Join(wt, filepath.FromSlash(name))); err != nil {
+				t.Errorf("%s in the worktree: %v", name, err)
+			}
+		}
+		if !strings.Contains(res.Text, "ok") {
+			t.Errorf("the tests did not pass in the container: %.400s", res.Text)
+		}
+		// A connection's event lists what agy asked on its own and was
+		// refused; only a verdict says the agent did what it may not.
+		for _, line := range strings.Split(verdicts(), "\n") {
+			if strings.Contains(line, `"guardrail_verdict"`) && (strings.Contains(line, "egress/1#") || strings.Contains(line, "#unchecked")) {
+				t.Errorf("a verdict of the longer run: %.300s", line)
+			}
+		}
+	})
+
 	// Nothing the runs kept holds a login: a Google token starts ya29.
 	token := regexp.MustCompile(`ya29\.[A-Za-z0-9_-]{20,}`)
 	filepath.WalkDir(kept, func(path string, d os.DirEntry, err error) error {
