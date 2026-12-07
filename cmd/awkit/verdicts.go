@@ -182,7 +182,7 @@ func pieceNamed(prefix string) (guard.OnRecord, error) {
 	if len(prefix) < minDigest {
 		return guard.OnRecord{}, fmt.Errorf("a digest is named by %d characters at least, not %q", minDigest, prefix)
 	}
-	page, err := guard.Verdicts(".", guard.VerdictQuery{Blocked: true, Limit: guard.MaxVerdicts})
+	page, err := guard.Verdicts(".", guard.VerdictQuery{Blocked: true, Digest: prefix, Limit: guard.MaxVerdicts})
 	if err != nil {
 		return guard.OnRecord{}, err
 	}

@@ -114,6 +114,9 @@ type VerdictQuery struct {
 	Rule string
 	// Blocked asks for the blocks alone.
 	Blocked bool
+	// Digest is the start of a piece's digest: the verdicts of that piece
+	// alone; "" is any.
+	Digest string
 	// Before is the Next of the page before: the verdicts older than its
 	// last one.
 	Before string
@@ -176,7 +179,8 @@ func Verdicts(root string, q VerdictQuery) (VerdictPage, error) {
 	}
 	page := VerdictPage{Verdicts: []OnRecord{}, Families: map[string]int{}}
 	for _, r := range all {
-		if q.Issue != 0 && r.Issue != q.Issue || q.Blocked && r.Result != Block {
+		if q.Issue != 0 && r.Issue != q.Issue || q.Blocked && r.Result != Block ||
+			q.Digest != "" && !strings.HasPrefix(r.Digest, q.Digest) {
 			continue
 		}
 		page.Families[r.Family]++

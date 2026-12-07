@@ -137,6 +137,9 @@ func TestVerdicts(t *testing.T) {
 		"a rule of none":   {VerdictQuery{Rule: RiskVersion + "#ci"}, 0, map[string]int{"classifier": 1, "moderation": 2, "high-risk": 1, "injection": 1}},
 		"other":            {VerdictQuery{Rule: FamilyOther}, 0, map[string]int{"classifier": 1, "moderation": 2, "high-risk": 1, "injection": 1}},
 		"ticket 13 blocks": {VerdictQuery{Issue: 13, Blocked: true}, 1, map[string]int{"classifier": 1}},
+		"a piece":          {VerdictQuery{Digest: attack[:10]}, 1, map[string]int{"injection": 1}},
+		"a piece, whole":   {VerdictQuery{Digest: attack, Blocked: true}, 1, map[string]int{"injection": 1}},
+		"a piece of none":  {VerdictQuery{Digest: Digest("other")[:10]}, 0, map[string]int{}},
 	} {
 		got, err := Verdicts(root, c.q)
 		if err != nil || got.Total != c.total || len(got.Verdicts) != c.total || !sameCounts(got.Families, c.families) {

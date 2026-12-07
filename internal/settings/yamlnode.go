@@ -121,6 +121,22 @@ func setOptional(mapping *yaml.Node, key, value string) {
 	set(mapping, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value})
 }
 
+// setWord is setOptional for a choice of words, one of which may be off: a
+// word an older reader of YAML takes for true or false is quoted, so that
+// every reader of the file reads it as the word it is.
+func setWord(mapping *yaml.Node, key, value string) {
+	if value == "" {
+		remove(mapping, key)
+		return
+	}
+	node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
+	switch strings.ToLower(value) {
+	case "y", "yes", "n", "no", "on", "off", "true", "false":
+		node.Style = yaml.DoubleQuotedStyle
+	}
+	set(mapping, key, node)
+}
+
 // setOptionalInt sets a number whose absence means its default: nil takes
 // it out.
 func setOptionalInt(mapping *yaml.Node, key string, value *int) {

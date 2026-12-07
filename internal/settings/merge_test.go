@@ -129,6 +129,59 @@ func TestMergeConfig_HighRisk(t *testing.T) {
 	}
 }
 
+// The rest of the guardrails are merged setting by setting: what the person
+// changed, over what the branch has; a list, and the policy, by what they
+// read once trimmed.
+func TestMergeConfig_Guardrails(t *testing.T) {
+	low, high := 0.6, 0.9
+	was := readConfig(t, configFile)
+	was.Guardrails = Guardrails{
+		Injection:  Injection{Classifier: "judge"},
+		Moderation: Moderation{Paths: []string{"text/**"}, Policy: "No gore."},
+		Egress:     Egress{Sources: []string{"npm.example.com"}},
+	}
+	// Mine changed the threshold, the action, the reader and the sources;
+	// theirs the classifier, the paths, the policy and the module hosts.
+	mine := readConfig(t, configFile)
+	mine.Guardrails = was.Guardrails
+	mine.Guardrails.Injection.Threshold = &low
+	mine.Guardrails.Moderation.Action = "block"
+	mine.Guardrails.PersonalData.Reader = "off"
+	mine.Guardrails.Egress.Sources = []string{"npm.example.com", "pypi.example.com"}
+	theirs := readConfig(t, configFile)
+	theirs.Guardrails = Guardrails{
+		Injection:  Injection{Classifier: "off", Threshold: &high},
+		Moderation: Moderation{Paths: []string{"copy/**"}, Policy: "No gore, no slurs."},
+		Egress:     Egress{Sources: []string{"npm.example.com"}, ModuleHosts: []string{"go.example.com"}},
+	}
+	merged, err := mergeConfig(was, mine, theirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := merged.Guardrails
+	if g.Injection.Classifier != "off" || *g.Injection.Threshold != 0.6 || g.Moderation.Action != "block" || g.Moderation.Paths[0] != "copy/**" || g.Moderation.Policy != "No gore, no slurs." ||
+		g.PersonalData.Reader != "off" || len(g.Egress.Sources) != 2 || len(g.Egress.ModuleHosts) != 1 {
+		t.Errorf("merged = %+v", g)
+	}
+	// What mine only wrote another way is not a change: theirs stay.
+	mine = readConfig(t, configFile)
+	mine.Guardrails = was.Guardrails
+	mine.Guardrails.Moderation.Paths = []string{" text/** ", ""}
+	mine.Guardrails.Moderation.Policy = "No gore.\r\n\r\n"
+	merged, _ = mergeConfig(was, mine, theirs)
+	if g := merged.Guardrails.Moderation; g.Paths[0] != "copy/**" || g.Policy != "No gore, no slurs." {
+		t.Errorf("merged = %+v", g)
+	}
+	// A threshold mine took back to the default is mine.
+	was.Guardrails.Injection.Threshold = &high
+	mine = readConfig(t, configFile)
+	mine.Guardrails = was.Guardrails
+	mine.Guardrails.Injection.Threshold = nil
+	if merged, _ = mergeConfig(was, mine, theirs); merged.Guardrails.Injection.Threshold != nil {
+		t.Errorf("the threshold taken back = %v", *merged.Guardrails.Injection.Threshold)
+	}
+}
+
 // How much the engine does at once is merged number by number, backend by
 // backend: what the person changed, over what the branch has.
 // The budget and the anomaly rules: what the person changed, over what the
