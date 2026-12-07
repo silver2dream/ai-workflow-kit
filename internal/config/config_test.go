@@ -577,6 +577,16 @@ func TestValidate(t *testing.T) {
 			p.USDPerMillion = &ProviderPrices{Input: 1, Output: -2}
 			c.Providers = map[string]Provider{"x": p}
 		}, "providers.x.usd_per_million: a price below 0 (expected: dollars a million tokens, 0 or more)"},
+		{"a provider's cache price below 0", func(c *Config) {
+			p := goodProvider()
+			p.USDPerMillion = &ProviderPrices{Input: 1, Output: 2, Cached: -0.1}
+			c.Providers = map[string]Provider{"x": p}
+		}, "providers.x.usd_per_million: a price below 0 (expected: dollars a million tokens, 0 or more)"},
+		{"a provider's input price below 0", func(c *Config) {
+			p := goodProvider()
+			p.USDPerMillion = &ProviderPrices{Input: -1, Output: 2}
+			c.Providers = map[string]Provider{"x": p}
+		}, "providers.x.usd_per_million: a price below 0 (expected: dollars a million tokens, 0 or more)"},
 		{"a judge on a provider there is none of", func(c *Config) { c.Agents.Judge.Backend = "cheap" },
 			"agents.judge.backend: invalid value: cheap (expected: claude-code, codex, or the name of one of providers)"},
 		{"a distiller on a provider there is none of", func(c *Config) { c.Lessons.Distiller.Provider = "cheap" },

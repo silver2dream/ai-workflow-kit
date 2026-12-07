@@ -150,6 +150,19 @@ func TestRun_ProviderEnds(t *testing.T) {
 	if res := r.Run(context.Background(), Envelope{Profile: reviewer, Prompt: "x", Dir: t.TempDir()}); res.Status != StatusRefused {
 		t.Errorf("a reviewer run on a provider: %+v", res)
 	}
+	// The provider's way refuses a role with tools of itself too, whatever
+	// let it through: a provider has no tools to give it.
+	given := &asking{answers: []provider.Answer{{Text: "x"}}}
+	for _, tools := range []Tools{ReadTools, EditTools, ShellTools} {
+		p := reviewer
+		p.Tools = tools
+		if res := r.runProvider(context.Background(), Envelope{Profile: p, Prompt: "x"}, given); res.Status != StatusRefused || !strings.Contains(res.Error, "has tools, and a provider has none") {
+			t.Errorf("%s tools on the provider's way: %+v", tools, res)
+		}
+	}
+	if len(given.asked) != 0 {
+		t.Errorf("the provider was asked %d times", len(given.asked))
+	}
 }
 
 // The runner is given the providers of a configuration; the judge's settings

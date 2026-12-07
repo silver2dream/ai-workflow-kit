@@ -11,9 +11,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
 )
 
-const key = "sk-test-0123456789abcdef"
+const key ="sk-test-0123456789abcdef"
 
 // api stands in for an OpenAI provider: each request it is sent is kept, and
 // answered by reply.
@@ -342,3 +344,40 @@ func TestClaude_Ask(t *testing.T) {
 }
 
 var defaultOneShot, defaultEffort = oneShotArgs, effortArgs
+
+// The providers of a configuration are built as it gives them; a role that
+// names none, or the Claude CLI's name, asks the Claude CLI; one that names
+// a provider there is none of is refused.
+func TestFromConfig(t *testing.T) {
+	cfg := config.Default()
+	cfg.Providers = map[string]config.Provider{
+		"cheap": {API: config.ProviderOpenAI, BaseURL: "https://api.example.com/v1", KeyEnv: "CHEAP_KEY", Model: "gpt-small", USDPerMillion: &config.ProviderPrices{Input: 1, Output: 4, Cached: 0.5}},
+		"free":  {API: config.ProviderOpenAI, BaseURL: "http://localhost:11434/v1", KeyEnv: "FREE_KEY"},
+	}
+	all, err := FromConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cheap, _ := all["cheap"].(*OpenAI)
+	if len(all) != 2 || cheap == nil || cheap.ID != "cheap" || cheap.BaseURL != "https://api.example.com/v1" || cheap.KeyEnv != "CHEAP_KEY" || cheap.Model != "gpt-small" || cheap.Prices == nil || *cheap.Prices != (Prices{Input: 1, Output: 4, Cached: 0.5}) {
+		t.Errorf("cheap: %+v", all["cheap"])
+	}
+	if free, _ := all["free"].(*OpenAI); free == nil || free.Prices != nil || free.Model != "" {
+		t.Errorf("free: %+v", all["free"])
+	}
+	for _, name := range []string{"", config.ClaudeProvider} {
+		if p, err := Named(cfg, name); err != nil || p.Name() != ClaudeName {
+			t.Errorf("%q: %v, %v", name, p, err)
+		}
+	}
+	if p, err := Named(cfg, "cheap"); err != nil || p.Name() != "cheap" || p.(*OpenAI).Model != "gpt-small" {
+		t.Errorf("cheap: %v, %v", p, err)
+	}
+	if _, err := Named(cfg, "nowhere"); err == nil || !strings.Contains(err.Error(), `no provider "nowhere"`) {
+		t.Errorf("nowhere: %v", err)
+	}
+	cfg.Providers["odd"] = config.Provider{API: "anthropic"}
+	if _, err := FromConfig(cfg); err == nil || !strings.Contains(err.Error(), "providers.odd.api") {
+		t.Errorf("an API awkit does not speak: %v", err)
+	}
+}
