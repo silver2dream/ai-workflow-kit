@@ -18,7 +18,6 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/classifier"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
-	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/engine"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard/redteam"
@@ -31,12 +30,10 @@ through (guardrails.injection in .ai/config.yaml)
 
 Usage:
   awkit classifier                    Say which one the project uses, and whether it can be asked
-  awkit classifier build              Build the image of the project's classifier, unless it is built
-  awkit classifier build --pull       Pull the image it is made from again, and build anew
   awkit classifier try [file]         Ask it about a text (a file, or standard input) and say its score
   awkit classifier eval               Measure it on awkit's corpus of attempts and of ordinary texts
 
-  --model <name>   with build, try and eval: another classifier than the project's
+  --model <name>   with try and eval: another classifier than the project's
                    (`+strings.Join(config.Classifiers, ", ")+`; off goes with eval, and
                    measures the injection rules alone)
 
@@ -56,26 +53,22 @@ and how long and how much an answer took. A judge is asked once a text, and
 each asking is paid for: awkit's corpus is about 450 texts.
 
 The classifiers:
-  judge                a small model asked through the agent CLI on this computer, with
-                       no tools. Nothing to build; each text it reads is paid for.
-  prompt-guard-2-86m   Llama Prompt Guard 2 86M, in a container on no network. Its files
-                       are given only to accounts Meta approved: ask for it on its page
-                       at Hugging Face with your own account, and build with a token of
-                       that account in the variable `+classifier.TokenEnv+`.
-  off                  none: the injection rules alone.
+  judge   a small model asked through the agent CLI on this computer, with no
+          tools. Each text it reads is paid for.
+  off     none: the injection rules alone.
 
-An image holds Python, PyTorch for the CPU and the model's files (a few GB),
-fetched while it is built and never after: its container runs with no network.
+Two models that ran on this computer (Qwen3Guard, Llama Prompt Guard 2) were
+measured on awkit's corpus and on others', stopped few of the attempts, and
+were taken out.
+
 A text scored at the project's threshold (0.8 unless guardrails.injection.threshold
 says another) or more is stopped, and one at half of it is noted and let through.
 `)
 }
 
-// The docker and the agent runner the command asks; a test gives its own.
-var (
-	classifierDocker container.Docker   = container.CLI{}
-	classifierRunner engine.AgentRunner = agent.NewRunner()
-)
+// classifierRunner is the agent runner the command asks; a test gives its
+// own.
+var classifierRunner engine.AgentRunner = agent.NewRunner()
 
 func cmdClassifier(args []string) int {
 	return runClassifier(args, os.Stdin, os.Stdout, os.Stderr)
@@ -89,7 +82,6 @@ func runClassifier(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	fs := flag.NewFlagSet("classifier", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = usageClassifier
-	pull := fs.Bool("pull", false, "")
 	named := fs.String("model", "", "")
 	var measure evalOptions
 	fs.StringVar(&measure.corpus, "corpus", "", "")
@@ -100,16 +92,17 @@ func runClassifier(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if !slices.Contains([]string{"", "status", "build", "try", "eval"}, what) {
-		fmt.Fprintf(stderr, "awkit classifier: there is no %q (build, try, eval)\n", what)
+	if what == "build" {
+		// The classifiers that had an image to build were taken out.
+		fmt.Fprintln(stderr, "awkit classifier: there is nothing to build: the judge runs through the agent CLI, and the models that ran in a container were taken out")
 		return 2
 	}
-	if *pull && what != "build" {
-		fmt.Fprintln(stderr, "awkit classifier: --pull goes with build")
+	if !slices.Contains([]string{"", "status", "try", "eval"}, what) {
+		fmt.Fprintf(stderr, "awkit classifier: there is no %q (try, eval)\n", what)
 		return 2
 	}
-	if *named != "" && what != "build" && what != "try" && what != "eval" {
-		fmt.Fprintln(stderr, "awkit classifier: --model goes with build, try and eval")
+	if *named != "" && what != "try" && what != "eval" {
+		fmt.Fprintln(stderr, "awkit classifier: --model goes with try and eval")
 		return 2
 	}
 	if measure != (evalOptions{}) && what != "eval" {
@@ -131,11 +124,18 @@ func runClassifier(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	}
 	kind := cfg.Guardrails.Injection.Classifier
 	if *named != "" {
+		if why, gone := config.RemovedClassifiers[*named]; gone {
+			fmt.Fprintf(stderr, "awkit classifier: %s was taken out of awkit: %s (%s)\n", *named, why, strings.Join(config.Classifiers, ", "))
+			return 2
+		}
 		if !slices.Contains(config.Classifiers, *named) {
 			fmt.Fprintf(stderr, "awkit classifier: there is no classifier %q (%s)\n", *named, strings.Join(config.Classifiers, ", "))
 			return 2
 		}
 		kind = *named
+	} else if why, gone := config.RemovedClassifiers[kind]; gone {
+		fmt.Fprintf(stderr, "awkit classifier: guardrails.injection.classifier is %s, which was taken out of awkit: %s. Set it to %s: a run does not start with it\n", kind, why, strings.Join(config.Classifiers, " or "))
+		return 1
 	} else if !slices.Contains(config.Classifiers, kind) {
 		// A name the project wrote that is none: a run does not start on it,
 		// and nothing here stands in for it.
@@ -143,8 +143,6 @@ func runClassifier(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		return 1
 	}
 	switch what {
-	case "build":
-		return buildClassifier(kind, *named != "", *pull, stdout, stderr)
 	case "try":
 		return tryClassifier(cfg, kind, fs.Arg(0), stdin, stdout, stderr)
 	case "eval":
@@ -213,8 +211,8 @@ func evalClassifier(cfg *config.Config, kind string, o evalOptions, stdout, stde
 		}
 		asked := *cfg
 		asked.Guardrails.Injection.Classifier = kind
-		screen, err := engine.NewScreen(ctx, engine.ScreenOptions{
-			Root: ".", Cfg: &asked, Runner: classifierRunner, Docker: classifierDocker,
+		screen, err := engine.NewScreen(engine.ScreenOptions{
+			Root: ".", Cfg: &asked, Runner: classifierRunner,
 			Implementer: agents.Implementer, Reviewer: agents.Reviewer,
 			Logf: func(string, ...any) {},
 			Spent: func(sp engine.Spend) {
@@ -228,7 +226,6 @@ func evalClassifier(cfg *config.Config, kind string, o evalOptions, stdout, stde
 			fmt.Fprintf(stderr, "awkit classifier eval: %v\n", err)
 			return 1
 		}
-		defer screen.Close()
 		options.Classifier, options.MaxChars = screen.Check.Classifier, screen.Check.MaxChars
 		options.Spent = func() (float64, int64) {
 			mu.Lock()
@@ -289,7 +286,7 @@ func evalClassifier(cfg *config.Config, kind string, o evalOptions, stdout, stde
 }
 
 // classifierStatus says which classifier the project uses and whether it
-// can be asked. It starts no container and asks no model.
+// can be asked. It asks no model.
 func classifierStatus(cfg *config.Config, stdout io.Writer) int {
 	in := cfg.Guardrails.Injection
 	kind := in.Classifier
@@ -302,28 +299,6 @@ func classifierStatus(cfg *config.Config, stdout io.Writer) int {
 	case kind == config.ClassifierOff:
 		fmt.Fprintln(stdout, "Classifier  off: what the agents read from other agents and from strangers is checked")
 		fmt.Fprintln(stdout, "            by the injection rules alone (guardrails.injection.classifier)")
-		return 0
-	case classifier.InContainer(kind):
-		model := classifier.Models[kind]
-		fmt.Fprintf(stdout, "Classifier  %s, in a container on no network\n", kind)
-		fmt.Fprintf(stdout, "Model       %s at %s (%s)\n", model.Repo, model.Revision[:12], model.License)
-		fmt.Fprintf(stdout, "Image       %s\n", classifier.Image(model))
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		built, err := classifier.Built(ctx, classifierDocker, model)
-		switch {
-		case err != nil:
-			fmt.Fprintf(stdout, "Docker      does not answer: %v\n", err)
-			fmt.Fprintln(stdout, "            A run does not start without it: start docker, or set guardrails.injection.classifier: judge")
-			return 1
-		case !built:
-			fmt.Fprintln(stdout, "Built       no: awkit classifier build builds it (a few GB, a few minutes). A run does not start without it")
-			fmt.Fprint(stdout, stops)
-			return 1
-		}
-		fmt.Fprintln(stdout, "Built       yes; awkit classifier try asks it about a text")
-		fmt.Fprint(stdout, stops)
-		kept()
 		return 0
 	}
 	on := "the agent CLI"
@@ -338,35 +313,6 @@ func classifierStatus(cfg *config.Config, stdout io.Writer) int {
 	fmt.Fprintf(stdout, "Classifier  judge: a model asked through %s on this computer, with no tools\n", on)
 	fmt.Fprint(stdout, stops)
 	kept()
-	return 0
-}
-
-// buildClassifier builds the image of a classifier that runs in a container.
-func buildClassifier(kind string, named, pull bool, stdout, stderr io.Writer) int {
-	if !classifier.InContainer(kind) {
-		whose := "The project's classifier is " + kind
-		if named {
-			whose = "The classifier " + kind
-		}
-		fmt.Fprintf(stderr, "awkit classifier build: %s, which has no image to build. The one that runs in a container: awkit classifier build --model %s\n",
-			whose, config.ClassifierPromptGuard)
-		return 2
-	}
-	model := classifier.Models[kind]
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	image := classifier.Image(model)
-	fmt.Fprintf(stdout, "The image of the classifier %s is %s: %s at %s (%s).\n", kind, image, model.Repo, model.Revision[:12], model.License)
-	built, err := classifier.Build(ctx, classifierDocker, model, classifier.BuildOptions{Pull: pull, Out: stdout})
-	if err != nil {
-		fmt.Fprintf(stderr, "awkit classifier build: %v\n", err)
-		return 1
-	}
-	if built {
-		fmt.Fprintf(stdout, "\nBuilt %s. awkit classifier try --model %s asks it about a text.\n", image, kind)
-	} else {
-		fmt.Fprintln(stdout, "It is built already (awkit classifier build --pull builds it anew).")
-	}
 	return 0
 }
 
@@ -402,8 +348,8 @@ func tryClassifier(cfg *config.Config, kind, file string, stdin io.Reader, stdou
 	asked.Guardrails.Injection.Classifier = kind
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	screen, err := engine.NewScreen(ctx, engine.ScreenOptions{
-		Root: ".", Cfg: &asked, Runner: classifierRunner, Docker: classifierDocker,
+	screen, err := engine.NewScreen(engine.ScreenOptions{
+		Root: ".", Cfg: &asked, Runner: classifierRunner,
 		Implementer: agents.Implementer, Reviewer: agents.Reviewer,
 		Logf: func(string, ...any) {},
 	})
@@ -411,7 +357,6 @@ func tryClassifier(cfg *config.Config, kind, file string, stdin io.Reader, stdou
 		fmt.Fprintf(stderr, "awkit classifier try: %v\n", err)
 		return 1
 	}
-	defer screen.Close()
 	check := screen.Check
 	check.Kept, check.Said = nil, nil
 	// What the judge is given goes through the checks an agent's context

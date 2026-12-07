@@ -3,16 +3,13 @@ package engine
 import (
 	"context"
 	"fmt"
-	"os"
 	"strconv"
-	"time"
+	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/classifier"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
-	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
-	"github.com/silver2dream/ai-workflow-kit/internal/kickoff"
 )
 
 // The second layer of injection detection, as the engine's steps use it
@@ -31,8 +28,6 @@ type Screen struct {
 	Check *guard.Screener
 	// Kind is the classifier as the configuration names it.
 	Kind string
-	// stop ends what the classifier keeps running: a sidecar's container.
-	stop func() error
 }
 
 // Context asks the classifier about the pieces of c that an agent or a
@@ -74,14 +69,6 @@ func (s *Screen) Context(ctx context.Context, root string, issue int, c *agent.C
 	return "", nil
 }
 
-// Close ends what the classifier keeps running.
-func (s *Screen) Close() error {
-	if s == nil || s.stop == nil {
-		return nil
-	}
-	return s.stop()
-}
-
 // unchecked is the error of a part of a step that did not start because
 // what its agent was to read could not be checked: the step is made again.
 type unchecked string
@@ -98,15 +85,9 @@ func uncheckedNote(who, unanswered string) string {
 // classifier off: what it chose, and what it gave up.
 const ClassifierOffReminder = "guardrails.injection.classifier is off: what the agents read from other agents and from strangers is checked by the injection rules alone, which catch the wording they know and no other"
 
-// The advice of a classifier that gave no answer: what a person can do.
-const (
-	judgeAdvice   = "It is asked through the agent CLI on this computer, which must be signed in (`awkit doctor` says). To go on with the injection rules alone, set guardrails.injection.classifier: off in .ai/config.yaml"
-	sidecarAdvice = "`awkit classifier status` says whether its image is built and docker answers. To ask a model through the agent CLI instead, set guardrails.injection.classifier: judge in .ai/config.yaml; off leaves the injection rules alone"
-)
-
-// screenDocker is the docker a sidecar classifier is run with; a test gives
-// its own.
-var screenDocker container.Docker = container.CLI{}
+// judgeAdvice is the advice of a judge that gave no answer: what a person
+// can do.
+const judgeAdvice = "It is asked through the agent CLI on this computer, which must be signed in (`awkit doctor` says). To go on with the injection rules alone, set guardrails.injection.classifier: off in .ai/config.yaml"
 
 // ScreenOptions are what a project's classifier is made of.
 type ScreenOptions struct {
@@ -118,12 +99,6 @@ type ScreenOptions struct {
 	// Implementer and Reviewer are those roles' settings: the judge runs on
 	// the reviewer's backend.
 	Implementer, Reviewer agent.Profile
-	// Docker runs a classifier that is in a container; nil is the docker
-	// of this computer.
-	Docker container.Docker
-	// Swept says the containers a dead awkit left of this project are
-	// removed already (the sandbox does it in container mode).
-	Swept bool
 	// Spent is told what each run of the judge used, with the ticket it was
 	// asked for: 0 when it was asked for none.
 	Spent func(Spend)
@@ -131,10 +106,8 @@ type ScreenOptions struct {
 }
 
 // NewScreen makes the classifier guardrails.injection names, or none where
-// the project turned it off. A classifier in a container is started here:
-// a run whose classifier cannot answer does not start, and says what to do.
-// Its container stays until the Screen is closed.
-func NewScreen(ctx context.Context, o ScreenOptions) (*Screen, error) {
+// the project turned it off.
+func NewScreen(o ScreenOptions) (*Screen, error) {
 	in := o.Cfg.Guardrails.Injection
 	kind, threshold := in.Classifier, in.BlockAt()
 	check := &guard.Screener{
@@ -168,45 +141,12 @@ func NewScreen(ctx context.Context, o ScreenOptions) (*Screen, error) {
 		}
 		o.Logf("what the agents read from other agents and from strangers is read by a judge first (%s, %s), with no tools: a text it scores %s or more is stopped (guardrails.injection)", profile.Backend, model, score(threshold))
 		return screen, nil
-	case classifier.InContainer(kind):
-		model := classifier.Models[kind]
-		docker := o.Docker
-		if docker == nil {
-			docker = screenDocker
-		}
-		built, err := classifier.Built(ctx, docker, model)
-		if err != nil {
-			return nil, fmt.Errorf("the classifier %s runs in a container, and docker did not answer: %w. %s", kind, err, sidecarAdvice)
-		}
-		if !built {
-			return nil, fmt.Errorf("the image of the classifier %s is not built: `awkit classifier build` builds it. %s", kind, sidecarAdvice)
-		}
-		project := container.ProjectKey(o.Root)
-		if !o.Swept {
-			// What an awkit that died left of this project: its classifier's
-			// container would hold its memory until docker is restarted.
-			if _, err := container.SweepEgress(ctx, docker, project, kickoff.ProcessAlive); err != nil {
-				o.Logf("the containers an earlier awkit left were not all removed: %v", err)
-			}
-		}
-		side := &classifier.Sidecar{Model: model, Docker: docker, Log: o.Logf,
-			Labels: []string{container.LabelProject + "=" + project, container.LabelOwner + "=" + strconv.Itoa(os.Getpid())}}
-		// A sidecar that did not start has ended its own container.
-		if err := side.Start(ctx); err != nil {
-			return nil, fmt.Errorf("the classifier %s could not be started: %w. %s", kind, err, sidecarAdvice)
-		}
-		check.Classifier = side
-		check.Advice = sidecarAdvice
-		screen.stop = side.Close
-		o.Logf("what the agents read from other agents and from strangers is read by the classifier %s first: a text it scores %s or more is stopped (guardrails.injection)", kind, score(threshold))
-		return screen, nil
 	}
-	return nil, fmt.Errorf("guardrails.injection.classifier is %q, which is no classifier", kind)
+	if why, gone := config.RemovedClassifiers[kind]; gone {
+		return nil, fmt.Errorf("guardrails.injection.classifier is %s, which was taken out of awkit: %s. Set it to %s in .ai/config.yaml", kind, why, strings.Join(config.Classifiers, " or "))
+	}
+	return nil, fmt.Errorf("guardrails.injection.classifier is %q, which is no classifier (%s)", kind, strings.Join(config.Classifiers, ", "))
 }
 
 // score writes a score as a person does: 0.8, not 0.800000.
 func score(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
-
-// screenTimeout is how long a run waits for its classifier to be there
-// before it starts: a sidecar loads its model in that time.
-const screenTimeout = 6 * time.Minute
