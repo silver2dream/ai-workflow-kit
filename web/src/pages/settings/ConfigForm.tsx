@@ -6,6 +6,7 @@ import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config,
 import { DecimalField, EffortSelect, LinesField, ModelSelect, MoneyField, NumberField, SelectField, TextAreaField, TextField } from "./fields";
 import {
   ACTIONS,
+  AGY_MODELS,
   agentDefaults,
   agentProfile,
   APIS,
@@ -13,12 +14,14 @@ import {
   CLASSIFIERS,
   distillerOf,
   effortLabel,
+  effortsOf,
   FOLLOWING_ROLES,
   guardrailsOf,
   judgeOf,
   modelLabel,
   newProvider,
   NO_ROLE,
+  onAgy,
   onClaudeCLI,
   POLICIES,
   providerNamed,
@@ -70,7 +73,7 @@ function AgentTuning({ role, config, onChange, defaults, problems }: AgentProps)
   // What an empty model and effort get, on the backend picked.
   const base = agentProfile(role, { ...set, model: "", effort: "" }, config.agents.implementer, defaults);
   const backend = base.backend;
-  const tool = BACKENDS[backend]?.label ?? backend;
+  const tool = BACKENDS[backend]?.name ?? backend;
   const max = defaults.agents.max_minutes[role];
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -83,14 +86,14 @@ function AgentTuning({ role, config, onChange, defaults, problems }: AgentProps)
           value={set.model}
           placeholder={`預設（${base.model || `${tool} 自己決定`}）`}
           onChange={(model) => update({ model })}
-          hint={`${tool} 的模型名稱。`}
+          hint={backend === "agy" ? `agy 的模型名稱，${AGY_MODELS}` : `${tool} 的模型名稱。`}
         />
       )}
       <EffortSelect
         label="想多深"
         value={set.effort}
         inherit={`預設（${base.effort ? effortLabel(base.effort) : `${tool} 自己決定`}）`}
-        efforts={backend === "claude-code" ? defaults.efforts : defaults.agents.codex_efforts}
+        efforts={effortsOf(backend, defaults)}
         onChange={(effort) => update({ effort })}
         hint={role === "implementer" ? "越高越仔細，也越慢、越花錢。" : undefined}
       />
@@ -107,7 +110,7 @@ function AgentTuning({ role, config, onChange, defaults, problems }: AgentProps)
       />
       <MoneyField
         label="一次最多花多少"
-        hint={backend === "claude-code" ? "空著就是不限。Claude Code 會在這裡自己停下。" : "空著就是不限。Codex 不回報金額，這個上限對它沒有作用；它只受時間限制。"}
+        hint={backend === "claude-code" ? "空著就是不限。Claude Code 會在這裡自己停下。" : `空著就是不限。${tool} 不回報金額，這個上限對它沒有作用；它只受時間限制。`}
         value={set.usd}
         error={problems[`${role}.usd`]}
         onChange={(usd) => update({ usd })}
@@ -122,7 +125,7 @@ function AgentFields({ role, config, onChange, defaults, problems }: AgentProps)
   const update = (change: Partial<AgentRole>) => onChange({ ...config, agents: { ...config.agents, [role]: { ...set, ...change } } });
   const fallback = agentDefaults(role, config.agents.implementer, defaults);
   const runs = agentProfile(role, set, config.agents.implementer, defaults);
-  const tool = BACKENDS[runs.backend]?.label ?? runs.backend;
+  const tool = BACKENDS[runs.backend]?.name ?? runs.backend;
   const sameModel = sameAsImplementer(role, config, defaults);
   const words = AGENT_WORDS[role];
   return (
@@ -134,6 +137,7 @@ function AgentFields({ role, config, onChange, defaults, problems }: AgentProps)
       <SelectField
         label="用哪一個工具"
         value={set.backend}
+        error={problems[`${role}.backend`]}
         options={[
           { value: "", label: `預設（${BACKENDS[fallback.backend]?.label ?? fallback.backend}）` },
           ...defaults.backends.map((id) => ({ value: id, label: BACKENDS[id]?.label ?? id })),
@@ -653,7 +657,7 @@ function JudgeFields({ config, onChange, defaults, problems }: FormProps) {
   const backend = runs.backend;
   const provider = providerNamed(providers, backend);
   const cli = defaults.backends.includes(backend);
-  const tool = BACKENDS[backend]?.label ?? backend;
+  const tool = BACKENDS[backend]?.name ?? backend;
   const max = defaults.agents.max_minutes.judge;
   return (
     <div className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-background p-4" data-agent="judge">
@@ -677,16 +681,17 @@ function JudgeFields({ config, onChange, defaults, problems }: FormProps) {
         {backend === "claude-code" ? (
           <ModelSelect label="模型" value={set.model} inherit={`預設（${modelLabel(base.model)}）`} onChange={(model) => update({ model })} />
         ) : cli ? (
-          <TextField label="模型" mono value={set.model} placeholder={`預設（${tool} 自己決定）`} onChange={(model) => update({ model })} hint={`${tool} 的模型名稱。`} />
+          <TextField
+            label="模型"
+            mono
+            value={set.model}
+            placeholder={`預設（${tool} 自己決定）`}
+            onChange={(model) => update({ model })}
+            hint={backend === "agy" ? `agy 的模型名稱，${AGY_MODELS}` : `${tool} 的模型名稱。`}
+          />
         ) : null}
         {cli && (
-          <EffortSelect
-            label="想多深"
-            value={set.effort}
-            inherit={`預設（${tool} 自己決定）`}
-            efforts={backend === "claude-code" ? defaults.efforts : defaults.agents.codex_efforts}
-            onChange={(effort) => update({ effort })}
-          />
+          <EffortSelect label="想多深" value={set.effort} inherit={`預設（${tool} 自己決定）`} efforts={effortsOf(backend, defaults)} onChange={(effort) => update({ effort })} />
         )}
         {!cli && <ProviderModel provider={provider} model={set.model} effort={set.effort} problems={problems} at="judge" onChange={update} />}
         <NumberField
@@ -703,10 +708,10 @@ function JudgeFields({ config, onChange, defaults, problems }: FormProps) {
         <MoneyField
           label="一次最多花多少"
           hint={
-            backend === "codex"
-              ? "空著就是不限。Codex 不回報金額，這個上限對它沒有作用；它只受時間限制。"
+            backend === "claude-code"
+              ? "空著就是不限。"
               : cli
-                ? "空著就是不限。"
+                ? `空著就是不限。${tool} 不回報金額，這個上限對它沒有作用；它只受時間限制。`
                 : "空著就是不限。這家有填價錢才算得出金額；沒填就只受時間限制。"
           }
           value={set.usd}
@@ -724,7 +729,9 @@ function DistillerFields({ config, onChange, defaults, problems }: FormProps) {
   const set = (change: Partial<typeof distiller>) => onChange({ ...config, distiller: { ...distiller, ...change } });
   const providers = providersOf(config);
   const claude = defaults.providers?.claude ?? "claude";
+  const agy = defaults.providers?.agy ?? "agy";
   const onCLI = onClaudeCLI(distiller.provider);
+  const onAgyCLI = onAgy(distiller.provider);
   return (
     <div className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-background p-4" data-agent="distiller">
       <div>
@@ -738,13 +745,16 @@ function DistillerFields({ config, onChange, defaults, problems }: FormProps) {
         options={[
           { value: "", label: "預設（Claude CLI）" },
           ...(distiller.provider.trim() === claude ? [{ value: distiller.provider, label: "Claude CLI" }] : []),
-          ...providerChoices(providers, distiller.provider, [claude]),
+          { value: agy, label: BACKENDS.agy.label },
+          ...providerChoices(providers, distiller.provider, [claude, agy]),
         ]}
         onChange={(provider) => set({ provider, model: "" })}
       />
       <div className="grid gap-3 sm:grid-cols-2">
         {onCLI ? (
           <ModelSelect label="模型" value={distiller.model} inherit={`預設（${modelLabel(defaults.distiller_model ?? "sonnet")}）`} onChange={(model) => set({ model })} />
+        ) : onAgyCLI ? (
+          <TextField label="模型" mono value={distiller.model} placeholder="預設（agy 自己決定）" onChange={(model) => set({ model })} hint={`agy 的模型名稱，${AGY_MODELS}`} />
         ) : (
           <ProviderModel provider={providerNamed(providers, distiller.provider)} model={distiller.model} problems={problems} at="distiller" onChange={(change) => set({ model: change.model ?? distiller.model })} />
         )}
@@ -1003,6 +1013,11 @@ export function ConfigForm({
               </label>
             ))}
           </fieldset>
+          {problems["implementer.backend"] && (
+            <p role="alert" className="text-[12.5px] font-bold text-destructive" data-problem="implementer.backend">
+              {problems["implementer.backend"]}
+            </p>
+          )}
           <AgentTuning role="implementer" config={config} onChange={onChange} defaults={d} problems={problems} />
         </div>
       </Panel>

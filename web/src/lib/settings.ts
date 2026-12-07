@@ -61,6 +61,8 @@ export interface Config {
   providers?: ProviderSettings[];
   /** Who distills the lessons (lessons.distiller): an empty provider is the Claude CLI, an empty model its default. */
   distiller?: { provider: string; model: string };
+  /** Where the agents run, as the file has it ("" is container): shown, not changed here. agy runs a role with tools on this computer only, for now. */
+  isolation?: string;
 }
 
 /**
@@ -176,13 +178,13 @@ export interface Defaults {
     strategies: string[];
     efforts: string[];
     /** What the agents' settings may be: their default and largest minutes by role, and codex's efforts (efforts are Claude Code's). */
-    agents: { minutes: Record<AgentRoleName, number>; max_minutes: Record<AgentRoleName, number>; codex_efforts: string[] };
+    agents: { minutes: Record<AgentRoleName, number>; max_minutes: Record<AgentRoleName, number>; codex_efforts: string[]; agy_efforts?: string[] };
     /** The written tests' defaults, the most redos a project may set, and the policies there are. The number of test files has neither. */
     jittest: { failure_policy: string; max_redo: number; max_redo_limit: number; policies: string[] };
     /** The guardrails' defaults and the values each choice may take; removed are the classifiers awkit took out, with why. */
     guardrails: GuardrailDefaults;
     /** What a provider may be: the APIs awkit speaks, the names it may not have, and the Claude CLI's name. */
-    providers?: { apis: string[]; reserved: string[]; claude: string };
+    providers?: { apis: string[]; reserved: string[]; claude: string; agy?: string };
     /** The distiller's model on the Claude CLI where the file names none. */
     distiller_model?: string;
   };
