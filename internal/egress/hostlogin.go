@@ -52,6 +52,9 @@ type HostLogins struct {
 	// OnAgyPresent hears of each time agy was asked to show its login, and
 	// how it went.
 	OnAgyPresent func(err error)
+	// AgyInstalled says whether agy is on this computer, for the status;
+	// nil looks for it on the PATH.
+	AgyInstalled func() bool
 	// Now is the clock; nil is time.Now. Sleep waits; nil waits by the
 	// clock of the system.
 	Now   func() time.Time

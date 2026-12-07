@@ -75,3 +75,47 @@ func TestPolicy_AgyCalls(t *testing.T) {
 		t.Error("the shell of a command")
 	}
 }
+
+// The policy's answer to the call agy's hook is given, and the call as it
+// was read: its tool and its step, which the run is held to after (design.md
+// §5.5, 5.2b). A call that cannot be read is refused, and is no call.
+func TestPolicy_AnswerAgy(t *testing.T) {
+	p := Policy{Role: RoleImplementer, Protected: []string{"develop"}}
+	v, in := p.AnswerAgy([]byte(`{"toolCall":{"id":"call_1","name":"run_command","args":{"CommandLine":"git push origin develop"}},"cwd":"/work","stepIdx":4,"hookEventName":"PreToolUse"}`), false)
+	if v.Result != Block || !strings.HasSuffix(v.Rule, "#git-push") || v.Source != "implementer agy run_command" {
+		t.Errorf("a push: %+v", v)
+	}
+	if in.ToolCall.Name != "run_command" || in.Step != 4 || in.Cwd != "/work" || in.ToolCall.Args["CommandLine"] != "git push origin develop" {
+		t.Errorf("the call as read: %+v", in)
+	}
+	v, in = p.AnswerAgy([]byte(`{"toolCall":{"name":"write_file","args":{"Path":"/work/a.go","Content":"x"}},"cwd":"/work","stepIdx":2}`), false)
+	if v.Result == Block || in.ToolCall.Name != "write_file" || in.Step != 2 {
+		t.Errorf("a write: %+v, %+v", v, in)
+	}
+	// The command is read as the shell's it runs in: on Windows, PowerShell.
+	for _, windows := range []bool{true, false} {
+		if v, _ := p.AnswerAgy([]byte(`{"toolCall":{"name":"run_command","args":{"CommandLine":"go test ./..."}}}`), windows); v.Result == Block {
+			t.Errorf("a command (windows %v): %+v", windows, v)
+		}
+	}
+	for _, input := range []string{"", "not json", `{"toolCall":{}}`, `{"toolCall":{"name":""},"stepIdx":3}`} {
+		v, in := p.AnswerAgy([]byte(input), false)
+		if v.Result != Block || !strings.HasSuffix(v.Rule, "#unreadable") || v.Source != RoleImplementer || in.ToolCall.Name != "" || in.Step != 0 {
+			t.Errorf("%q: %+v, %+v", input, v, in)
+		}
+	}
+	// The tools that read and write nothing need no check of their own.
+	for _, tool := range []string{"finish", "update_steps", "manage_task", "command_status", "send_command_input", "wait"} {
+		if !AgyUnchecked(tool) {
+			t.Errorf("%s needs a check", tool)
+		}
+	}
+	for _, tool := range []string{"run_command", "read_file", "write_file", "edit_file", "search_web", "invoke_subagent", "a_new_tool", ""} {
+		if AgyUnchecked(tool) {
+			t.Errorf("%s needs no check", tool)
+		}
+	}
+	if UncheckedRule != "tool-policy/1#unchecked" {
+		t.Errorf("UncheckedRule = %q", UncheckedRule)
+	}
+}

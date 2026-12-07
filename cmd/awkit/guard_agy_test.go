@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
 
@@ -93,5 +94,47 @@ func TestGuardTool_Formats(t *testing.T) {
 	})
 	if code != 0 || strings.TrimSpace(stdout) != `{"decision":"allow"}` {
 		t.Errorf("--format agy: %d %q", code, stdout)
+	}
+}
+
+// Each call the hook asks the policy about is put on the run's record, when
+// agy was started with one (design.md §5.5, 5.2b): allowed or refused, with
+// its step. A call that cannot be put on it is not allowed.
+func TestGuardTool_AgyRecordsWhatItChecked(t *testing.T) {
+	root := t.TempDir()
+	record := filepath.Join(t.TempDir(), agycli.CheckedFile)
+	call := func(name string, step int, args map[string]any) string {
+		data, _ := json.Marshal(map[string]any{"toolCall": map[string]any{"name": name, "args": args}, "cwd": root, "stepIdx": step})
+		return string(data)
+	}
+	env := map[string]string{"AWKIT_GUARD_ROLE": "implementer", "AWKIT_GUARD_STATE_ROOT": root, agycli.EnvChecked: record}
+	if _, a := runGuardAgy(t, call("write_file", 2, map[string]any{"Path": filepath.Join(root, "a.go")}), env, guard.Policy{}, ""); a.Decision != "allow" {
+		t.Fatalf("a write: %+v", a)
+	}
+	if _, a := runGuardAgy(t, call("run_command", 4, map[string]any{"CommandLine": "git push origin main"}), env, guard.Policy{}, ""); a.Decision != "deny" {
+		t.Fatalf("a push: %+v", a)
+	}
+	data, err := os.ReadFile(record)
+	want := []agycli.Checked{{Step: 2, Tool: "write_file", Allowed: true}, {Step: 4, Tool: "run_command", Allowed: false}}
+	if got := agycli.ReadChecked(data); err != nil || len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("the record: %+v, %v", got, err)
+	}
+	// A call that cannot be read is no call, and is not on it.
+	if _, a := runGuardAgy(t, "not json", env, guard.Policy{}, ""); a.Decision != "deny" {
+		t.Errorf("an unreadable call: %+v", a)
+	}
+	if data, _ := os.ReadFile(record); len(agycli.ReadChecked(data)) != 2 {
+		t.Errorf("the record after an unreadable call:\n%s", data)
+	}
+	// A record that cannot be written: the call is not allowed.
+	env[agycli.EnvChecked] = filepath.Join(t.TempDir(), "no", "folder", "record.jsonl")
+	code, a := runGuardAgy(t, call("write_file", 2, map[string]any{"Path": filepath.Join(root, "a.go")}), env, guard.Policy{}, "")
+	if code != 0 || a.Decision != "deny" || !strings.Contains(a.Reason, "could not be put on the run's record") {
+		t.Errorf("no record: %d %+v", code, a)
+	}
+	// An agy started with none has none written.
+	delete(env, agycli.EnvChecked)
+	if _, a := runGuardAgy(t, call("write_file", 2, map[string]any{"Path": filepath.Join(root, "a.go")}), env, guard.Policy{}, ""); a.Decision != "allow" {
+		t.Errorf("no record asked for: %+v", a)
 	}
 }

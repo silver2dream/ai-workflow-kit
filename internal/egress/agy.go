@@ -396,8 +396,11 @@ func googleTokenExpiry(ctx context.Context, token string) (time.Time, error) {
 	return time.Time{}, errors.New("Google's token service did not say when the login expires")
 }
 
-// agyInstalled says whether agy is on this computer; a variable for tests.
-var agyInstalled = func() bool {
+// agyInstalled says whether agy is on this computer.
+func (h *HostLogins) agyInstalled() bool {
+	if h.AgyInstalled != nil {
+		return h.AgyInstalled()
+	}
 	_, err := exec.LookPath(agycli.Program)
 	return err == nil
 }
@@ -407,7 +410,7 @@ var agyInstalled = func() bool {
 // is good for.
 func (h *HostLogins) AgyStatus() LoginStatus {
 	s := LoginStatus{Backend: BackendAgy}
-	if !agyInstalled() {
+	if !h.agyInstalled() {
 		s.Problem = "agy is not installed on this computer (https://antigravity.google/download), so it has no login to show"
 		return s
 	}

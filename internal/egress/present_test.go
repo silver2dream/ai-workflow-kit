@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 	if how := os.Getenv("AWKIT_FAKE_CODEX"); how != "" {
 		os.Exit(fakeCodex(how))
 	}
+	if how := os.Getenv("AWKIT_FAKE_AGY"); how != "" {
+		os.Exit(fakeAgy(how))
+	}
 	os.Exit(m.Run())
 }
 

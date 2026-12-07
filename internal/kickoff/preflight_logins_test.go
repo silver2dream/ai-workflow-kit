@@ -38,8 +38,9 @@ func TestCheckAgentLogins(t *testing.T) {
 	})
 	was := agentLogins
 	defer func() { agentLogins = was }()
+	agyInstalled := true
 	agentLogins = func() *egress.HostLogins {
-		return &egress.HostLogins{Home: home, Getenv: func(string) string { return "" }}
+		return &egress.HostLogins{Home: home, Getenv: func(string) string { return "" }, AgyInstalled: func() bool { return agyInstalled }}
 	}
 	check := func(root string) CheckResult {
 		return NewPreflightChecker(layout.Config(root), "").In(root).CheckAgentLogins()
@@ -48,6 +49,19 @@ func TestCheckAgentLogins(t *testing.T) {
 	if r := check(project("claude-code")); !r.Passed || r.Warning || r.Message != "container mode borrows Claude Code with your team subscription" {
 		t.Errorf("claude only: %+v", r)
 	}
+	// A role with tools on agy: its login is the one agy shows (design.md
+	// §5.5, 5.2b); an agy that is not installed has none to show.
+	if r := check(project("agy")); !r.Passed || r.Warning || r.Message != "container mode borrows Claude Code with your team subscription and agy with the Google login agy shows it" {
+		t.Errorf("agy: %+v", r)
+	}
+	agyInstalled = false
+	if r := check(project("agy")); !r.Passed || !r.Warning || !strings.Contains(r.Message, "agy: agy is not installed on this computer") {
+		t.Errorf("agy not installed: %+v", r)
+	}
+	if r := check(project("claude-code")); r.Warning || strings.Contains(r.Message, "agy") {
+		t.Errorf("a project with no agy is told of agy: %+v", r)
+	}
+	agyInstalled = true
 	r := check(project("codex"))
 	if !r.Passed || !r.Warning || !strings.Contains(r.Message, "Codex: Codex is not signed in on this computer") || !strings.Contains(r.Message, "borrows the CLIs' logins") {
 		t.Errorf("codex not signed in: %+v", r)
