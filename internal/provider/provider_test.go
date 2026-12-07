@@ -401,15 +401,20 @@ func TestAgy_Ask(t *testing.T) {
 	if err := os.MkdirAll(brain, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	var prepared string
+	var prepared, hook string
 	a := Agy{
 		run: func(_ context.Context, dir string, args []string, stdin []byte, env []string) ([]byte, []byte, error) {
 			gotDir, gotArgs, gotStdin, gotEnv = dir, args, stdin, env
 			return []byte(result), nil, nil
 		},
 		folder:  func() (string, error) { return folder, nil },
-		prepare: func(dir, awkit string) error { prepared = dir; return nil },
+		prepare: func(dir, awkit string) error { prepared, hook = dir, awkit; return nil },
 		missing: func() []string { return nil },
+	}
+	// The folder's hook checks the calls with this awkit.
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
 	ans, err := a.Ask(context.Background(), Request{Model: "gemini-4-neon-high", Effort: "low", Prompt: "Judge this.", Schema: json.RawMessage(`{ "type": "object" }`)})
 	if err != nil {
@@ -419,8 +424,8 @@ func TestAgy_Ask(t *testing.T) {
 		t.Errorf("the answer: %+v", ans)
 	}
 	want := []string{"--gemini_dir", folder, "--input-format", "stream-json", "--output-format", "stream-json", "--agent", "awk-none-json", "--model", "gemini-4-neon-high", "--effort", "low", "--json-schema", `{"type":"object"}`}
-	if strings.Join(gotArgs, "|") != strings.Join(want, "|") || prepared != folder {
-		t.Errorf("args %q, prepared %q", gotArgs, prepared)
+	if strings.Join(gotArgs, "|") != strings.Join(want, "|") || prepared != folder || hook != self {
+		t.Errorf("args %q, prepared %q with %q", gotArgs, prepared, hook)
 	}
 	if !strings.Contains(string(gotStdin), `"content":"Judge this."`) || !strings.HasPrefix(filepath.Base(gotDir), "awkit-agy-") {
 		t.Errorf("stdin %q, dir %s", gotStdin, gotDir)

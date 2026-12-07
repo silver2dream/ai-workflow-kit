@@ -190,6 +190,16 @@ func TestFromConfig(t *testing.T) {
 			t.Errorf("err = %v, want %q", err, c.want)
 		}
 	}
+	// The judge on agy, a CLI of this computer as Claude Code and Codex are,
+	// and not one of providers (design.md §5.5, 5.2).
+	cfg = config.Default()
+	cfg.Agents.Judge = config.AgentRole{Backend: Agy, Model: "gemini-4-hydrogen-low"}
+	if a, err := FromConfig(cfg); err != nil || a.Judge.Backend != Agy || a.Judge.Model != "gemini-4-hydrogen-low" || a.Judge.Tools != NoTools {
+		t.Errorf("a judge on agy: %+v, %v", a.Judge, err)
+	}
+	if !IsCLI(Agy) || !IsCLI(ClaudeCode) || !IsCLI(Codex) || IsCLI("openai") || IsCLI("claude") {
+		t.Error("IsCLI")
+	}
 	if MaxMinutes(Reviewer) != 120 || MaxMinutes(Resolver) != 120 || MaxMinutes("nobody") != 0 {
 		t.Errorf("max minutes: %d %d", MaxMinutes(Reviewer), MaxMinutes(Resolver))
 	}

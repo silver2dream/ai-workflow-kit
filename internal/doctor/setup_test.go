@@ -162,7 +162,9 @@ func TestSetupChecks_AsksEverything(t *testing.T) {
 		t.Error("a line for agy a project does not use")
 	}
 	with = &fakeProbe{providers: true, agy: true}
-	Setup(with)
+	if _, said := statusOf(Setup(with))["agy CLI"]; !said {
+		t.Error("no line for agy a project uses")
+	}
 	if i := slices.Index(with.asked, "agy CLI"); i < 0 || with.asked[i-1] != "Providers" {
 		t.Errorf("agy is not asked after the providers: %v", with.asked)
 	}

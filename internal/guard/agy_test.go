@@ -32,6 +32,8 @@ func TestPolicy_AgyCalls(t *testing.T) {
 		{"a read of a credential", "read_file", map[string]any{"Path": `C:\Users\a\.ssh\id_rsa`}, false, "credentials"},
 		{"a read of agy's login", "view_file", map[string]any{"AbsolutePath": `C:\Users\a\.gemini\oauth_creds.json`}, false, "credentials"},
 		{"a search under a credential's folder", "grep_search", map[string]any{"SearchPath": "/home/a/.aws", "Query": "key"}, false, "credentials"},
+		{"a search of folders, one a credential's", "codebase_search", map[string]any{"Query": "key", "TargetDirectories": []any{`D:\work\issue-7`, `C:\Users\a\.ssh`}}, false, "credentials"},
+		{"a command whose word, unquoted, names awkit's agy folder", "run_command", map[string]any{"CommandLine": `cat ~/.config/awkit/"agy"/config/hooks.json`}, false, "agent-settings"},
 		{"a listing", "list_dir", map[string]any{"DirectoryPath": `D:\work\issue-7`}, false, ""},
 		{"a write", "write_file", map[string]any{"Path": `D:\work\issue-7\b.txt`, "Content": "x", "Overwrite": true}, false, ""},
 		{"an edit", "edit_file", map[string]any{"Path": `D:\work\issue-7\a.go`, "Target": "a", "Replacement": "b"}, false, ""},

@@ -951,6 +951,7 @@ func TestCheckCodexCLI_ChecksTheConfiguredBackend(t *testing.T) {
 	}{
 		{"claude-code", "agents: {implementer: {backend: claude-code}}\n", "claude CLI (the implementer's backend: claude-code)", "claude"},
 		{"codex", "agents: {implementer: {backend: codex}}\n", "codex CLI (the implementer's backend: codex)", "codex"},
+		{"agy", "agents: {implementer: {backend: agy}}\n", "agy CLI (the implementer's backend: agy)", "agy"},
 		{"claude-code, under the key of before", "worker: {backend: claude-code}\n", "claude CLI (the implementer's backend: claude-code)", "claude"},
 		{"both keys: the new one counts", "agents: {implementer: {backend: codex}}\nworker: {backend: claude-code}\n", "codex CLI (the implementer's backend: codex)", "codex"},
 		{"no backend named", "project: {name: demo}\n", "codex CLI (the implementer's backend: codex)", "codex"},
@@ -981,7 +982,7 @@ func TestCheckCodexCLI_ChecksTheConfiguredBackend(t *testing.T) {
 
 	// A program that is not installed is a warning, never a reason to stop.
 	t.Setenv("PATH", "")
-	for backend, program := range map[string]string{"claude-code": "claude", "codex": "codex"} {
+	for backend, program := range map[string]string{"claude-code": "claude", "codex": "codex", "agy": "agy"} {
 		result := NewPreflightChecker(write("worker: {backend: "+backend+"}\n"), "").CheckCodexCLI()
 		if !result.Passed || !result.Warning || result.Message != program+" not installed (the tickets cannot be written)" {
 			t.Errorf("%s without its program: %+v, want a warning that names %s", backend, result, program)

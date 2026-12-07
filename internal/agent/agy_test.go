@@ -37,7 +37,10 @@ func agyResult(extra map[string]any) map[string]any {
 // input, the run's policy in its environment for the folder's hook; the
 // answer is the result's, its usage counted, its conversation not kept.
 func TestRun_Agy(t *testing.T) {
-	r, dir := fake(t, fakeReply{Stdout: agyEvents(agyResult(map[string]any{"structured_output": map[string]any{"count": 4}}))})
+	// The answer of a schema is the one finish handed in, whatever agy's
+	// response says beside it.
+	stdout := agyEvents(agyResult(map[string]any{"structured_output": map[string]any{"count": 4}, "response": "I counted the letters.\n"}))
+	r, dir := fake(t, fakeReply{Stdout: stdout})
 	folder := filepath.Join(dir, "agy")
 	kept := filepath.Join(folder, "antigravity-cli", "brain", "9af3a302-6e3e-4b5a-be68-82b96e6dca86")
 	if err := os.MkdirAll(kept, 0o755); err != nil {
@@ -46,6 +49,8 @@ func TestRun_Agy(t *testing.T) {
 	env := envelope(t, Reviewer, Agy, countSchema)
 	env.Profile.Model, env.Profile.Effort = "gemini-4-neon-high", "high"
 	env.Prompt = "the secret prompt"
+	env.AllowControl = true
+	env.RunDir = t.TempDir()
 	res := r.Run(context.Background(), env)
 	if res.Status != StatusOK || string(res.Output) != `{"count":4}` || res.Tries != 1 {
 		t.Fatalf("result: %+v", res)
@@ -69,8 +74,16 @@ func TestRun_Agy(t *testing.T) {
 		t.Errorf("stdin %q (%v), dir %s", c[0].Stdin, err, c[0].Dir)
 	}
 	// The run's policy, for the hook; none of the person's secrets.
-	if c[0].Guard["AWKIT_GUARD_ROLE"] != "implementer" || c[0].Guard["AWKIT_GUARD_STATE_ROOT"] != env.StateRoot || c[0].Guard["AWKIT_GUARD_PROTECT"] != "develop\nmain" || c[0].Guard["AWKIT_GUARD_ALLOW_CONTROL"] != "" {
+	if c[0].Guard["AWKIT_GUARD_ROLE"] != "implementer" || c[0].Guard["AWKIT_GUARD_STATE_ROOT"] != env.StateRoot || c[0].Guard["AWKIT_GUARD_PROTECT"] != "develop\nmain" || c[0].Guard["AWKIT_GUARD_ALLOW_CONTROL"] != "1" {
 		t.Errorf("the policy: %v", c[0].Guard)
+	}
+	// The run's files: what agy was given, and all it said.
+	given, _ := os.ReadFile(filepath.Join(env.RunDir, "try-1", "agy-run.json"))
+	if !strings.Contains(string(given), `"agent": "awk-read-json"`) || !strings.Contains(string(given), "AWKIT_GUARD_ALLOW_CONTROL=1") {
+		t.Errorf("agy-run.json:\n%s", given)
+	}
+	if said, _ := os.ReadFile(filepath.Join(env.RunDir, "try-1", "answer.jsonl")); string(said) != stdout {
+		t.Errorf("answer.jsonl:\n%s", said)
 	}
 	if slices.Contains(c[0].Env, "GITHUB_TOKEN") || slices.Contains(c[0].Env, "ANTHROPIC_API_KEY") || slices.Contains(c[0].Env, "OPENAI_API_KEY") {
 		t.Errorf("env: %v", c[0].Env)

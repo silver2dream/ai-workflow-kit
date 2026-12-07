@@ -73,6 +73,20 @@ func TestCmdProvider_List(t *testing.T) {
 	if code := runProvider([]string{"--model", "x"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "--model and --prompt go with try") {
 		t.Errorf("an option of try: %d %s", code, errOut.String())
 	}
+	// The judge and the distiller on agy, this computer's CLI, are said as
+	// they are on a provider (design.md §5.5, 5.2).
+	data, err := os.ReadFile(filepath.Join(".ai", "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	onAgy := strings.Replace(strings.Replace(string(data), "judge: {backend: cheap}", "judge: {backend: agy}", 1), "provider: cheap, model: gpt-big", "provider: agy", 1)
+	if err := os.WriteFile(filepath.Join(".ai", "config.yaml"), []byte(onAgy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := runProvider(nil, &out, &errOut); code != 0 || !strings.Contains(out.String(), "the judge asks agy; the distiller asks agy.") {
+		t.Errorf("on agy: %d\n%s%s", code, out.String(), errOut.String())
+	}
 }
 
 // Try asks the provider named a fixed question, or the one given, and says
