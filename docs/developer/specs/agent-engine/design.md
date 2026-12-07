@@ -2694,6 +2694,32 @@ Prompt Guard 2 的量測與拿掉（2026-12-07）：
 
 **驗證（做的時候）：** 單元測試（設定頁新欄位的讀寫、驗證與三方合併；判定的指紋；讀全部事件檔與篩選、分頁；放行清單的讀寫與撤回；放行過的內容在規則與判讀者兩層的行為；不能放行的被拒；放行並接著做的指令；`awkit verdicts` 的每個子指令）；Go 與前端的突變測試；Windows 與 Linux 全套；工作台用瀏覽器實際點過（設定頁每個新欄位、防護紀錄頁每個篩選與翻頁、工單側欄的那一段、放行與撤回、放行並接著做，至少兩種寬度）；一次用替身的完整流程：一張被擋下的工單從頁面放行、接著做、這次沒有再擋。真的模型與 GitHub 不需要（放行不問模型）；要跑真的工單先問。
 
+實作（4.5；2026-12-07）：
+
+**做出來的樣子：**
+
+- **判定的指紋與放行**（`internal/guard`）：
+  - `Verdict.Digest`：輸入那一層的判定記下那一段的 sha256（engine 交給規則與判讀者的那段文字，清理過的）。
+  - `allowed.go`：`Allowable`（擋下、`input`、有指紋、規則是 `injection-rules/1#…` 或 `classifier/…`）；`Allowed` 的 `Of`、`Allow`（同一段已放行就留第一次的）、`Undo`、`List`；`Apply` 在 engine 檢查一步的 context 時用：放行過的那段，規則的擋下改成記一筆、原因前面寫「its owner allowed this piece on …」，再多一筆 `allowed/1`（Info），回傳哪幾段放行過。
+  - `verdicts.go`：`Families`（注入規則、判讀者、內容審核、個資、寫到 GitHub 的密鑰、工具的政策、改動的訊號、高風險、異常、放行過的、其他）與 `Verdicts`（讀 `.ai/state/events/` 每個事件檔裡有判定類型的那幾行；依工單、家族或規則、只看擋下的、指紋的開頭篩選；新的在前，同時的依檔名與序號；一頁預設 200、最多 1000，`Next` 接著翻；每個家族的筆數不算規則的篩選）。
+  - `RecordAllowed`：每放行、撤回一次寫一筆 `guardrail_allowed`，帶那張工單。
+- **engine**：`Screen.Context` 先套放行（`Apply`），放行過的那幾段不問判讀者；判讀者的判定也記指紋。放行過的那段照樣包在標明來源與信任等級的資料區塊裡。
+- **終端機**：`awkit verdicts [--issue N] [--rule 規則或家族] [--blocked] [--last N] [--json]`、`awkit verdicts allow <指紋的前幾碼，至少 8 碼>`（那張工單正因為它在等你時，說用 `awkit lane resume` 讓它接著做）、`awkit verdicts allow --undo <指紋>`、`awkit verdicts allowed`。`awkit events` 認得 `guardrail_allowed`。
+- **工作台的 API**（`internal/workbench/verdicts.go`）：`GET /api/projects/{id}/verdicts?issue=&rule=&blocked=1&digest=&before=&limit=`（另外回依順序的家族筆數、正因為防護在等人的工單、收件匣裡已經有「接著做」的工單）；`GET`、`POST /api/projects/{id}/allowed`（`{digest, resume}`：從擋下它的最新一筆判定放行；`resume` 是要接著做的工單，那條線要正因為防護在等人，收件匣裡還沒有它的「接著做」，先檢查才放行）；`DELETE /api/projects/{id}/allowed/{digest}`。`giveCommand` 拆出 `send`，放行與接著做在同一個回答裡說。
+- **設定**（`internal/settings`）：`Config.Guardrails`（`injection`、`moderation`、`personal_data`、`egress`）的讀、寫、三方合併；檢查用 `config.Validate`，錯在哪個鍵就說哪個鍵。`policy` 寫成文字區塊，修剪後和檔案裡的一樣就不動它；`classifier` 與 `reader` 是 `off` 時加引號。
+- **頁面**：設定頁「專案設定」多一段「防護」（判讀、內容審核、寫到 GitHub 的個資、容器能連到哪裡、高風險的改動；每一小段一句白話、鍵名在旁邊；原本的「高風險的改動」搬進來）；側欄「工作」底下多一頁「防護紀錄」；工單側欄多一段「防護的判定」（最新 20 筆，連到防護紀錄頁篩好那張工單）；「需要你」而原因是防護擋下的工單，側欄說去哪裡看、怎麼放行；活動紀錄說你放行與撤回了什麼。
+
+**和動工前的設計不同的地方：**
+
+- **放行清單一筆一個檔**（`.ai/state/guard/allowed/<指紋>.json`），不是一個 `allowed.json`：工作台、終端機與 run 可能同時放行、撤回、讀取，一筆一個檔各寫各的，不會互相蓋掉，也不用鎖。
+- **查詢參數是 `blocked=1`**，不是 `result=`：結果只有擋下與記一筆，要的篩選就是「只看擋下的」。另外多了 `digest=`（一段內容的判定；終端機的 `allow` 用它找，較舊的也找得到）與 `limit=`。
+- **家族多了「異常」與「放行過的」。** 家族的清單與順序，Go 與頁面讀同一份 `internal/guard/testdata/families.json`；主機名稱的檢查也一樣，讀同一份 `internal/config/testdata/hosts.json`（和工單路徑的 glob 同一個做法）。
+- **已經叫它接著做、engine 還沒收下的工單另外說。** 實測時發現：按了「放行並接著做」之後，那條線在 engine 收下之前仍是「需要你」，頁面上方還說它在等你、按鈕也還在，再按一次會被擋。現在頁面說「已經叫工單 #N 接著做」，那一筆的按鈕換回「放行這一段」，工單側欄也一樣。
+- **工單側欄在網址換了就關**（原本只看頁名）。實測時發現：在防護紀錄頁打開工單側欄，按「在防護紀錄看」，頁面換成那張工單的篩選，側欄卻還蓋在上面。
+- **等核可的工單，側欄不另列這一段**：核可畫面本來就有「防護的判定」。
+
+**驗證：** 見下面的「驗證（4.5）」。
+
 ## 10. 高風險與人的關卡
 
 - 工單的 `risk: high` → 合併前 `awaiting_approval`。

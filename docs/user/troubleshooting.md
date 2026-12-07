@@ -158,14 +158,25 @@ awkit lane parallel 3                        # 這一輪同時做幾步（只改
 執行者開工前，AWK 會檢查它要讀的內容。工單是你寫的或核可過的，照原樣給；審查意見、教訓這些由 agent 寫的內容，會先拿掉看不見的字元與 HTML 註解，再比對注入的寫法（例如「ignore all previous instructions」「忽略之前的所有指示」、假的對話或工具呼叫格式、把密鑰送到外部的指令）。明顯是注入的會擋下：這張票不派出去，標上 `needs-human-review`，issue 上的留言寫出是哪條規則、內容來自哪裡，但不貼原文（執行者會讀 GitHub）。
 
 ```bash
-awkit events --issue 42 --type guardrail_verdict   # 被擋下的原文與原因，只在這台電腦上
+awkit verdicts --issue 42 --blocked   # 被擋下的原文與原因，只在這台電腦上
 ```
 
-那段文字如果沒問題（例如是在討論注入的例子），到留言寫的來源把它改掉或刪掉，再拿掉標籤。只是可疑、不到擋下的內容，會照樣交給執行者，但包在標明來源的資料區塊裡，並記一筆在同一個地方。
+工作台的「防護紀錄」頁列的是同樣的東西（見[工作台](workbench.md#防護紀錄)），打開那張工單的側欄也看得到。
+
+那段文字如果沒問題（例如是在討論注入的例子），**放行它**：工作台在那一筆旁邊按「放行並接著做」，或在終端機：
+
+```bash
+awkit verdicts allow 3f9c2a1b   # 那一段的指紋（awkit verdicts 印出的前幾碼）
+awkit lane resume 42            # 讓那張工單接著做
+```
+
+放行之後，同樣的內容再出現時注入規則照樣記一筆、但不擋，判讀的模型也不再問；它照樣包在標明來源的資料區塊裡交給 AI，不會變成 AI 要照做的指示。放行只認內容：改了一個字就是另一段，照常檢查。放行過的在 `awkit verdicts allowed` 與防護紀錄頁列著，`awkit verdicts allow --undo <指紋>` 或頁面上的「撤回」收回。只有注入規則與判讀的模型擋下的、要給 AI 讀的內容可以放行；密鑰、寫到 GitHub 的內容、改動的範圍與政策不行。
+
+不想放行的話，到留言寫的來源把它改掉或刪掉，再讓工單接著做。只是可疑、不到擋下的內容，會照樣交給執行者，但包在標明來源的資料區塊裡，並記一筆在同一個地方。
 
 **規則放行之後，還有一個模型再判讀一次。** `awkit run` 的 engine 在執行者、審查者、測試者、解衝突者開工前，把規則放行的那幾段再交給 `guardrails.injection.classifier` 選的判讀者（預設是 `judge`：透過這台電腦的 agent CLI 問一個小模型），見[設定](configuration.md#guardrails)。規則的名字是 `classifier/` 開頭的就是它：
 
-- **它擋下了一段**（分數到了 `guardrails.injection.threshold`，預設 0.8）：和規則擋下一樣，票標上 `needs-human-review`。上面那個指令看得到原文、分數和它的理由。那段文字沒問題的話，到來源改掉再拿掉標籤；內容沒改就拿掉標籤，會馬上再被擋一次（同一段內容的判定是記著的，不會再問一次模型）。常常誤擋，把 `threshold` 調高，或換一個判讀者。
+- **它擋下了一段**（分數到了 `guardrails.injection.threshold`，預設 0.8）：和規則擋下一樣，票標上 `needs-human-review`。上面那個指令看得到原文、分數和它的理由。那段文字沒問題的話，和規則擋下的一樣放行它（上面）；內容沒改、也沒放行就讓它接著做，會馬上再被擋一次（同一段內容的判定是記著的，不會再問一次模型）。常常誤擋，把 `threshold` 調高，或換一個判讀者。
 - **它沒有回答**（規則名字的結尾是 `#check-failed`）：不是內容有問題。那一段不會被放行，那一步算失敗，照平常的次數重試；試到上限票才交給你，留言裡有它沒回答的原因。最常見的原因是 agent CLI 沒登入或被限流（`awkit doctor`）。要先不靠它繼續做，設 `guardrails.injection.classifier: off`，只留規則。
 - **`awkit run` 說 `guardrails.injection.classifier` 寫的判讀者 "was taken out of awkit"，不開工**：`prompt-guard-2-86m` 與 `qwen3guard-0.6b` 量過之後拿掉了（見[設定](configuration.md#guardrails)的「量過的結果」）。改成 `judge` 或 `off`。之前建的映像（`awkit-classifier-` 開頭）用不到了，可以 `docker image rm` 刪掉。
 - **想知道某一段文字它會怎麼判**：`awkit classifier try 檔案`（或把文字從標準輸入給它）。它印出分數，以及在這個專案會被擋下、記一筆還是放行。
