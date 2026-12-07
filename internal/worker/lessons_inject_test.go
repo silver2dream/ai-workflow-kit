@@ -161,3 +161,21 @@ func TestLoadJudgedLessonsSection(t *testing.T) {
 		t.Errorf("with no classifier: %q", section)
 	}
 }
+
+// GatherJudgedImplementerInputs gives the check it is given to the
+// implementer's lessons; GatherImplementerInputs gives none. No GitHub is
+// reached: gh is not on the PATH.
+func TestGatherJudgedImplementerInputs(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	root := t.TempDir()
+	seedLessonStore(t, root)
+	ticket := "# [fix] config drift\n\n## Scope\n- `internal/analyzer/config.go` — add lessons config\n"
+	check := &stopsAll{}
+	if in := GatherJudgedImplementerInputs(context.Background(), root, 42, 0, ticket, 0, check); in.Lessons != "" || len(check.asked) != 1 {
+		t.Errorf("judged: %q, asked %v", in.Lessons, check.asked)
+	}
+	seedLessonStore(t, root)
+	if in := GatherImplementerInputs(root, 42, 0, ticket, 0); !strings.Contains(in.Lessons, "[L-001]") {
+		t.Errorf("with no check: %q", in.Lessons)
+	}
+}

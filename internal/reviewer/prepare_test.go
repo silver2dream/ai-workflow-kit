@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
@@ -498,5 +499,38 @@ func TestLoadReviewerLessons_Judged(t *testing.T) {
 	}
 	if len(check.asked) != 3 {
 		t.Errorf("asked about %v", check.asked)
+	}
+}
+
+// PrepareReview gives the check it is given to the reviewer's lessons: the
+// engine's classifier judges them as they are picked. No GitHub is reached:
+// gh is not on the PATH.
+func TestPrepareReview_JudgesTheLessons(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".worktrees", "issue-5"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &lessons.Store{Version: 1, Lessons: []lessons.Lesson{
+		{ID: "L-001", Title: "verbatim assertions", Content: "- quote the assertion verbatim", Kind: lessons.KindPitfall, Categories: []string{"assertion"}, Fingerprint: "a", Status: lessons.StatusActive, Hits: 3, CreatedAt: "2026-06-01T00:00:00Z"},
+	}}
+	if err := lessons.Save(root, s); err != nil {
+		t.Fatal(err)
+	}
+	check := &stopsWord{word: "verbatim"}
+	rc, err := PrepareReview(context.Background(), PrepareReviewOptions{PRNumber: 30, IssueNumber: 5, StateRoot: root, GHTimeout: time.Second, LessonCheck: check})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc.LessonsSection != "" || len(check.asked) != 1 {
+		t.Errorf("the lessons given %q, asked about %v", rc.LessonsSection, check.asked)
+	}
+	// With none, the lesson is given.
+	s.Lessons[0].Status, s.Lessons[0].Quarantine = lessons.StatusActive, ""
+	if err := lessons.Save(root, s); err != nil {
+		t.Fatal(err)
+	}
+	if rc, err := PrepareReview(context.Background(), PrepareReviewOptions{PRNumber: 30, IssueNumber: 5, StateRoot: root, GHTimeout: time.Second}); err != nil || !strings.Contains(rc.LessonsSection, "[L-001]") {
+		t.Errorf("with no check: %v, %q", err, rc.LessonsSection)
 	}
 }
