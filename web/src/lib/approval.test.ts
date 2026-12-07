@@ -113,6 +113,8 @@ describe("what the moderator pointed at", () => {
     expect(waitingWords(undefined, "high risk: the moderator pointed at 1 place in what it adds to the product's content (data/text/items.csv)")).toContain("內容審核在它新增的產品內容裡標出了東西");
     expect(waitingWords([], "high risk: its ticket says its risk is high; the moderator pointed at 3 places in what it adds to the product's content (a.csv)")).toContain("改動有風險，內容審核也");
     expect(waitingWords(undefined, "high risk: it deletes 31 files, more than 20")).toBe("審查通過了，但改動有風險，合併前要你看過。");
+    // The note of a change the moderator alone holds starts with no risk.
+    expect(waitingWords(undefined, "waits for its owner: the moderator pointed at 1 place in what it adds to the product's content (a.csv)")).toBe("審查通過了，但內容審核在它新增的產品內容裡標出了東西，合併前要你看過。");
     expect(waitingWords(undefined)).toBe("審查通過了，但改動有風險，合併前要你看過。");
   });
 

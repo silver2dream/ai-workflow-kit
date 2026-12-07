@@ -48,7 +48,7 @@ export function waitingWhy(reasons: RiskReason[] | undefined, note = ""): string
     moderated = reasons.some((r) => isModeration(r.rule));
     risky = reasons.some((r) => !isModeration(r.rule));
   } else {
-    const parts = note.replace(/^high risk: /, "").split("; ");
+    const parts = note.replace(/^(high risk|waits for its owner): /, "").split("; ");
     moderated = parts.some((p) => p.startsWith("the moderator pointed at"));
     risky = parts.some((p) => !p.startsWith("the moderator pointed at"));
   }

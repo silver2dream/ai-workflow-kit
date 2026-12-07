@@ -153,7 +153,9 @@ func TestReview_AChangeTheModeratorPointedAtWaitsForItsOwner(t *testing.T) {
 	if tr.To != AwaitingApproval || tr.Cause != CauseApprovalNeeded || tr.Approved != "abc123" {
 		t.Fatalf("a change the moderator pointed at: %+v", tr)
 	}
-	if f.lane.Note != "high risk: the moderator pointed at 2 places in what it adds to the product's content (data/text/items.csv, data/text/ui.csv)" {
+	// Held by the moderator alone, the change is no risk, and its note does
+	// not call it one.
+	if f.lane.Note != "waits for its owner: the moderator pointed at 2 places in what it adds to the product's content (data/text/items.csv, data/text/ui.csv)" {
 		t.Errorf("note: %q", f.lane.Note)
 	}
 	req, ok := ReadApprovalRequest(f.root, 12)
@@ -202,6 +204,9 @@ func TestReview_AChangeTheModeratorPointedAtWaitsForItsOwner(t *testing.T) {
 	f.review()
 	if req, _ := ReadApprovalRequest(f.root, 12); len(req.Reasons) != 2 || req.Reasons[0].Rule != "high-risk/1#dependency" || req.Reasons[1].Rule != "moderation/1#held" || len(req.Moderation) != 1 {
 		t.Errorf("a high-risk change the moderator pointed at: %+v", req)
+	}
+	if !strings.HasPrefix(f.lane.Note, "high risk: it changes what the project depends on") || !strings.Contains(f.lane.Note, "; the moderator pointed at 1 place") {
+		t.Errorf("the note of a high-risk change the moderator pointed at: %q", f.lane.Note)
 	}
 	// High risk in a project that only notes what the moderator says: it
 	// waits for the risk, and the owner is shown the places all the same.
@@ -293,6 +298,13 @@ func TestApprovalComment_Moderation(t *testing.T) {
 	}
 	if got := opens(); got != "PR #30 審查通過了，但它是高風險的改動：" {
 		t.Errorf("a comment with no reasons kept opens with %q", got)
+	}
+	// With no reasons kept, the lane's note says them, without its start.
+	for _, note := range []string{"high risk: it deletes 31 files, more than 20", "waits for its owner: the moderator pointed at 1 place in what it adds to the product's content (a.csv)"} {
+		_, line, _ := strings.Cut(note, ": ")
+		if body := approvalComment(Lane{Issue: 12, PR: 30, Note: note}, nil, config.Labels{}); !strings.Contains(body, "\n- "+line+"\n") {
+			t.Errorf("the comment of a lane noted %q:\n%s", note, body)
+		}
 	}
 	for _, words := range []string{"BLOODBATH", "DAMN", "gore"} {
 		if strings.Contains(body, words) {

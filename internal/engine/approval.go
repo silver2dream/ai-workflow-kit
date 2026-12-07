@@ -87,6 +87,13 @@ func highRisk(root, ticketText, diff string) []guard.RiskReason {
 	return guard.HighRisk(in)
 }
 
+// The starts of the note of a lane that waits for its owner's approval:
+// its risk, or, where the moderator alone holds it, no risk at all.
+const (
+	riskyNote = "high risk: "
+	heldNote  = "waits for its owner: "
+)
+
 // riskNote says the reasons in a line, for the lane.
 func riskNote(reasons []guard.RiskReason) string {
 	said := make([]string, len(reasons))
@@ -101,7 +108,13 @@ func riskNote(reasons []guard.RiskReason) string {
 			said[i] += " (" + strings.Join(files, ", ") + more + ")"
 		}
 	}
-	return "high risk: " + strings.Join(said, "; ")
+	start := heldNote
+	for _, r := range reasons {
+		if r.Rule != ModerationHeld {
+			start = riskyNote
+		}
+	}
+	return start + strings.Join(said, "; ")
 }
 
 // approvalComment is what the engine says on the issue of a lane that waits
@@ -133,7 +146,7 @@ func approvalComment(l Lane, reasons []guard.RiskReason, names config.Labels) st
 			fmt.Fprintf(&b, "- %s\n", riskWords(r))
 		}
 	} else {
-		for _, line := range strings.Split(strings.TrimPrefix(l.Note, "high risk: "), "; ") {
+		for _, line := range strings.Split(strings.TrimPrefix(strings.TrimPrefix(l.Note, riskyNote), heldNote), "; ") {
 			if line != "" {
 				fmt.Fprintf(&b, "- %s\n", line)
 			}
