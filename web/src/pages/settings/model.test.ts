@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AgentRole, Config, Defaults, Roster } from "@/lib/settings";
+import type { AgentRole, Config, Defaults, GuardrailSettings, Roster } from "@/lib/settings";
+import { ACTIONS, CLASSIFIERS, guardrailProblems, guardrailsOf, hostProblem, NO_GUARDRAILS, READERS, REMOVED } from "./model";
 import { AGENT_ROLES, agentDefaults, agentProfile, configProblems, POLICIES, rolesOn, sameAsImplementer, written, decimalOf, editable, FOLLOWING_ROLES, freeID, globProblem, implementerOf, numberOf, riskPaths, rosterProblems, same, sendable, SET_ROLES, withLimit } from "./model";
 
 const roster = (): Roster => ({
@@ -54,6 +55,17 @@ const defaults: Defaults["config"] = {
     codex_efforts: ["minimal", "low", "medium", "high", "xhigh"],
   },
   jittest: { failure_policy: "warn", max_redo: 1, max_redo_limit: 5, policies: ["warn", "block"] },
+  guardrails: {
+    classifier: "judge",
+    classifiers: ["judge", "off"],
+    removed: { "prompt-guard-2-86m": "it was measured", "some-gone-model": "it was taken out" },
+    threshold: 0.8,
+    action: "flag",
+    actions: ["flag", "block"],
+    max_policy: 4000,
+    reader: "judge",
+    readers: ["judge", "off"],
+  },
 };
 
 interface Shown {
@@ -384,5 +396,78 @@ describe("the written tests", () => {
     expect(sameAsImplementer("resolver", r, defaults)).toBe(false);
     // Codex's model is its own to pick: two roles on it are not known to be one model.
     expect(sameAsImplementer("reviewer", { ...config(), agents: { ...config().agents, reviewer: role({ backend: "codex" }) } }, defaults)).toBe(false);
+  });
+});
+
+describe("the guardrails", () => {
+  const guarded = (g: Partial<GuardrailSettings>): Config => ({ ...config(), guardrails: { ...NO_GUARDRAILS, ...g } });
+  const d = defaults.guardrails;
+
+  it("take a configuration that sets none, and one at its defaults", () => {
+    expect(guardrailsOf(config())).toEqual(NO_GUARDRAILS);
+    expect(configProblems(config(), defaults).count).toBe(0);
+    expect(configProblems(guarded({}), defaults).count).toBe(0);
+  });
+
+  it("take each choice the server gives, and name one that is none or was taken out", () => {
+    for (const classifier of ["", ...d.classifiers]) expect(guardrailProblems({ ...NO_GUARDRAILS, injection: { classifier, threshold: null } }, d)).toEqual({});
+    expect(guardrailProblems({ ...NO_GUARDRAILS, injection: { classifier: "prompt-guard-2-86m", threshold: null } }, d)["injection.classifier"]).toBe(
+      "prompt-guard-2-86m 已經從 awkit 拿掉了（量過，awkit 的攻擊只擋到 3%，InjecAgent 的一個都沒擋到），請改選一個。",
+    );
+    // One the page has no words for keeps the server's.
+    expect(guardrailProblems({ ...NO_GUARDRAILS, injection: { classifier: "some-gone-model", threshold: null } }, d)["injection.classifier"]).toBe(
+      "some-gone-model 已經從 awkit 拿掉了（it was taken out），請改選一個。",
+    );
+    expect(guardrailProblems({ ...NO_GUARDRAILS, injection: { classifier: "gpt-guard", threshold: null } }, d)["injection.classifier"]).toBe("沒有 gpt-guard 這個選項，請改選一個。");
+    for (const action of ["", ...d.actions]) expect(guardrailProblems({ ...NO_GUARDRAILS, moderation: { paths: [], action, policy: "" } }, d)).toEqual({});
+    expect(guardrailProblems({ ...NO_GUARDRAILS, moderation: { paths: [], action: "stop", policy: "" } }, d)["moderation.action"]).toBe("沒有 stop 這個選項，請改選一個。");
+    for (const reader of ["", ...d.readers]) expect(guardrailProblems({ ...NO_GUARDRAILS, personal_data: { reader } }, d)).toEqual({});
+    expect(guardrailProblems({ ...NO_GUARDRAILS, personal_data: { reader: "judge2" } }, d)["personal_data.reader"]).toBe("沒有 judge2 這個選項，請改選一個。");
+    // Words for each choice the server gives, and each classifier it took out that the page knows.
+    for (const c of d.classifiers) expect(CLASSIFIERS[c]?.label, c).toBeTruthy();
+    for (const a of d.actions) expect(ACTIONS[a]?.label, a).toBeTruthy();
+    for (const r of d.readers) expect(READERS[r]?.label, r).toBeTruthy();
+    expect(REMOVED["prompt-guard-2-86m"]).toBeTruthy();
+    expect(REMOVED["qwen3guard-0.6b"]).toBeTruthy();
+  });
+
+  it("hold the threshold above 0 and at most 1, as the server does", () => {
+    for (const threshold of [0.05, 0.5, 0.8, 1]) expect(guardrailProblems({ ...NO_GUARDRAILS, injection: { classifier: "", threshold } }, d)).toEqual({});
+    for (const threshold of [0, -0.1, 1.01, 5]) {
+      expect(guardrailProblems({ ...NO_GUARDRAILS, injection: { classifier: "", threshold } }, d)["injection.threshold"], String(threshold)).toBe("是大於 0、最多 1 的分數；用預設就空著。");
+    }
+  });
+
+  it("check the moderated paths and the hosts a line each, and say the first wrong line", () => {
+    const p = guardrailProblems(
+      { ...NO_GUARDRAILS, moderation: { paths: ["text/**", "", " /abs "], action: "", policy: "" }, egress: { sources: ["npm.example.com", "https://pypi.example.com"], module_hosts: ["  ", "*.example.com"] } },
+      d,
+    );
+    expect(p).toEqual({
+      "moderation.paths": "第 3 行開頭是 /：從專案根目錄寫起，不要 /。",
+      "egress.sources": "第 2 行不要寫 https://，只寫主機名稱，例如 npm.example.com。",
+      "egress.module_hosts": "第 2 行不能用 *：每個主機各寫一行。",
+    });
+    expect(configProblems(guarded({ egress: { sources: ["a.example.com:8080"], module_hosts: [] } }), defaults).fields["egress.sources"]).toBe("第 1 行不要寫埠號，只寫主機名稱。");
+  });
+
+  it("count the policy's characters as the server does: its line ends plain, trimmed", () => {
+    const at = (policy: string) => guardrailProblems({ ...NO_GUARDRAILS, moderation: { paths: [], action: "", policy } }, d)["moderation.policy"];
+    expect(at("字".repeat(4000))).toBeUndefined();
+    expect(at(`  ${"字".repeat(4000)}\r\n\r\n`)).toBeUndefined();
+    expect(at("字".repeat(4001))).toBe("最多 4000 個字，現在 4001 個。");
+    // A character beyond the basic plane is one, as a rune is.
+    expect(at("😀".repeat(4000))).toBeUndefined();
+  });
+
+  // The engine's rule (config.IsHostName) and the page's read the same cases:
+  // a change to either one alone fails one of the two.
+  const hosts: { take: string[]; refuse: string[] } = JSON.parse(readFileSync(join(repoRoot(), "internal", "config", "testdata", "hosts.json"), "utf8"));
+  it("take a host as the engine takes it, and refuse one it refuses", () => {
+    expect(hosts.take.length).toBeGreaterThan(0);
+    expect(hosts.refuse.length).toBeGreaterThan(0);
+    for (const host of hosts.take) expect([host, hostProblem(host)]).toEqual([host, ""]);
+    // An empty line is no host: the server leaves it out, and the page does not check it.
+    for (const host of hosts.refuse.filter((h) => h !== "")) expect(hostProblem(host), host).not.toBe("");
   });
 });

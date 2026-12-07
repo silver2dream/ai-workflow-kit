@@ -7,6 +7,7 @@ import { useOnboarding } from "@/onboarding/state";
 import { ApprovalPanel } from "@/app/approval-panel";
 import { LaneControls } from "@/app/lane-controls";
 import { LaneUsage } from "@/app/usage";
+import { TicketVerdicts } from "@/app/verdicts";
 import { waitingWhy } from "@/lib/approval";
 import { awaitingApproval, laneMeta, laneOf, letGo, notTakenUp, startable } from "@/lib/engine";
 import { titleOf } from "@/lib/tickets";
@@ -30,8 +31,10 @@ export function TicketSheetProvider({ children }: { children: ReactNode }) {
   const { mark } = useOnboarding();
   // A ticket belongs to the page it was opened on: going to another page
   // (by the address, or Back) closes it, rather than covering the new page.
+  // The same page at another address is another page: a link in the sheet
+  // to the guard page on its ticket, from the guard page, opens it there.
   const route = useRoute();
-  const here = `${route.project}/${route.page}`;
+  const here = [route.project, route.page, ...route.rest].join("/");
   const hereNow = useRef(here);
   hereNow.current = here;
   const [openedOn, setOpenedOn] = useState<string | null>(null);
@@ -98,6 +101,8 @@ function TicketDetail({ number, onOpen }: { number: number; onOpen: (n: number) 
         {lane ? <LaneControls number={number} lane={lane} /> : notTakenUp(engine.data, ticket) && <LaneControls number={number} lane={notTakenUp(engine.data, ticket)!} notYet />}
         {/* What its agents used, the lane over or not: a merged ticket's says what it cost. */}
         {spentOn && <LaneUsage lane={spentOn} view={engine.data} history={history} />}
+        {/* A change that waits for approval lists its verdicts in its approval panel. */}
+        {!waiting && <TicketVerdicts number={number} waits={lane?.state === "needs_you" && lane.why === "guard_blocked"} />}
         {!lane && ticket?.stage === "needs_you" && (
           <div className="mb-6 overflow-hidden rounded-lg bg-signal/15 ring-1 ring-inset ring-[#D29A00]/50">
             <div className="hazard h-1.5" />

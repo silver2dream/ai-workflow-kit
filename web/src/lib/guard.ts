@@ -90,7 +90,58 @@ const RULES: Record<string, string> = {
   "high-risk/1#auth": "改到登入、權限或加密相關的程式",
   "high-risk/1#deletion": "刪掉很多檔案",
   "high-risk/1#project": "改到專案設為高風險的路徑",
+  // A piece the owner let through came again (design.md §9.8, 4.5).
+  "allowed/1": "你放行過這一段，照樣當成資料交給 AI",
 };
+
+/**
+ * FAMILIES are the kinds of rules the verdicts on record are looked at by, in
+ * the order the server gives them (guard.Families), in words.
+ */
+export const FAMILIES: Record<string, { label: string; sub: string }> = {
+  injection: { label: "注入規則", sub: "要給 AI 讀的內容裡，想對 AI 下指令的寫法" },
+  classifier: { label: "檢查的模型", sub: "注入規則沒擋的內容，再由小模型判斷一次" },
+  moderation: { label: "內容審核", sub: "PR 新增給客人看的內容裡，不該出現的字句" },
+  personal: { label: "個資", sub: "要寫到 GitHub 的內容裡的個資，遮掉再送" },
+  outbound: { label: "寫到 GitHub 的密鑰", sub: "要寫到 GitHub 的內容裡有密鑰或證號，不送" },
+  tools: { label: "工具的政策", sub: "AI 想做不該做的事：合併、推到受保護的分支、讀憑證…" },
+  diff: { label: "改動的訊號", sub: "改動裡值得人看一眼的地方" },
+  "high-risk": { label: "高風險", sub: "合併前要等你核可的改動" },
+  monitor: { label: "異常", sub: "engine 的監控：送回太多次、用量暴增、同一條規則一再觸發" },
+  allowed: { label: "放行過的", sub: "你放行過的內容又出現了" },
+  other: { label: "其他", sub: "上面以外的檢查" },
+};
+
+/** isFamilyKey says whether a filter names a family, not a rule. */
+export const isFamilyKey = (key: string) => Object.prototype.hasOwnProperty.call(FAMILIES, key);
+
+/** familyLabel names a family; one the page does not know keeps its key. */
+export const familyLabel = (key: string) => (isFamilyKey(key) ? FAMILIES[key].label : key);
+
+/** resultWords says a verdict's result: stopped, or noted; a piece that was let through says so. */
+export function resultWords(v: { result: string; rule: string; allowed?: boolean }): { label: string; tone: "stop" | "caution" | "muted" } {
+  if (v.rule === "allowed/1") return { label: "放行", tone: "muted" };
+  if (v.result === "block") return v.allowed ? { label: "擋下，之後放行了", tone: "muted" } : { label: "擋下", tone: "stop" };
+  return { label: "記一筆", tone: "caution" };
+}
+
+/**
+ * allowErrorWords says why a piece was not let through, or its lane not
+ * resumed, from the server's answer: its status and what it said.
+ */
+export function allowErrorWords(status: number, said: string): string {
+  const resumeRefused = /^the piece is let through, but #(\d+) is not resumed: (?:the engine did not take it: )?(.*)$/.exec(said);
+  if (resumeRefused) return `已經放行了，但工單 #${resumeRefused[1]} 沒有接著做：${resumeRefused[2]}。可以在工單上再按一次「接著做」。`;
+  if (/no piece of that digest was let through/.test(said)) return "這一段已經沒有放行了，不用再撤回。";
+  if (status === 404) return "找不到擋下這一段的判定了，可能已經被清掉；重新整理再看看。";
+  if (/does not wait because the guard stopped/.test(said)) return "這張工單已經不是因為防護在等你了，所以沒有放行；重新整理再看看。";
+  if (/has been given to the engine already/.test(said)) return "已經叫這張工單接著做了，engine 還沒收下；收下之後就會接著做。";
+  if (/is not one a piece can be let through from/.test(said)) return "這一種判定不能放行：只有注入規則或檢查的模型擋下的、要給 AI 讀的內容可以。";
+  return said;
+}
+
+/** allowedByWords says where an allowance was given. */
+export const allowedByWords = (by: string) => (by === "workbench" ? "在工作台" : by === "terminal" ? "在終端機" : by);
 
 /** isHighRisk says a verdict is a reason a change waits for its owner's approval, not something suspicious. */
 export function isHighRisk(rule: string): boolean {
@@ -122,6 +173,7 @@ export function ownWords(verdict: { result: string; rule: string; source?: strin
     return kind === why ? `${why}${what ? `（${what}）` : ""}` : `內容審核標出 ${what || "一處"}（${kind}）`;
   }
   if (isMasked(verdict)) return `送出前遮掉個資：${what || "要送到 GitHub 的內容"}（${why}）`;
+  if (verdict.rule === "allowed/1") return `你放行過的內容又出現了：${what || "一段內容"}，照樣當成資料交給 AI，不再擋`;
   return "";
 }
 

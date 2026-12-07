@@ -1,4 +1,4 @@
-import type { AgentRole, AgentRoleName, Config, Defaults, Role, Roster } from "@/lib/settings";
+import type { AgentRole, AgentRoleName, Config, Defaults, GuardrailSettings, Role, Roster } from "@/lib/settings";
 
 /** A role's id, as the council takes it. */
 export const ROLE_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -187,6 +187,86 @@ export function riskPaths(lines: string[]): string[] {
   return out;
 }
 
+/** NO_GUARDRAILS are the guardrails of a configuration that sets none: each its default. */
+export const NO_GUARDRAILS: GuardrailSettings = {
+  injection: { classifier: "", threshold: null },
+  moderation: { paths: [], action: "", policy: "" },
+  personal_data: { reader: "" },
+  egress: { sources: [], module_hosts: [] },
+};
+
+/** guardrailsOf is the guardrails as the form has them. */
+export const guardrailsOf = (config: Config): GuardrailSettings => config.guardrails ?? NO_GUARDRAILS;
+
+/** CLASSIFIERS are what judges what an agent is to read, in the page's words. */
+export const CLASSIFIERS: Record<string, { label: string; sub: string }> = {
+  judge: { label: "用小模型判讀（judge）", sub: "注入規則沒擋下的內容，再交給一個小模型判斷它是不是想對 AI 下指令。用審查者的那個工具，每讀一段是一次很短的 AI 執行，算在那張工單的用量裡。" },
+  off: { label: "不判讀，只用注入規則（off）", sub: "只剩注入規則：寫法明顯的才擋得下，換個說法就擋不到。不花錢。" },
+};
+
+/** REMOVED are why each classifier awkit took out was taken out, in the page's words; another keeps the server's. */
+export const REMOVED: Record<string, string> = {
+  "qwen3guard-0.6b": "量過，在它的門檻下 awkit 的攻擊一個都沒擋到",
+  "prompt-guard-2-86m": "量過，awkit 的攻擊只擋到 3%，InjecAgent 的一個都沒擋到",
+};
+
+/** ACTIONS are what becomes of a change the moderator pointed at, in the page's words. */
+export const ACTIONS: Record<string, { label: string; sub: string }> = {
+  flag: { label: "記一筆，照常合併（flag）", sub: "標出來的地方記在防護紀錄和活動紀錄，PR 照常合併。" },
+  block: { label: "合併前等你核可（block）", sub: "審查通過之後先停下來，核可畫面列出每一處標出的地方，你核可才合併。" },
+};
+
+/** READERS are who reads what a run writes to GitHub for personal data, in the page's words. */
+export const READERS: Record<string, { label: string; sub: string }> = {
+  judge: { label: "用小模型找（judge）", sub: "規則認不出來的姓名、地址、證號，交給小模型找出來遮掉。每送一段多一次很短的 AI 執行。" },
+  off: { label: "只用規則（off）", sub: "只遮規則認得出來的。" },
+};
+
+const HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+
+/** hostProblem says what keeps a line from being a host name, as config.IsHostName takes one. Nothing when it is one. */
+export function hostProblem(host: string): string {
+  if (host.includes("://")) return "不要寫 https://，只寫主機名稱，例如 npm.example.com。";
+  if (host.includes("*")) return "不能用 *：每個主機各寫一行。";
+  if (host.includes("/")) return "不要寫路徑，只寫主機名稱。";
+  if (host.includes(":")) return "不要寫埠號，只寫主機名稱。";
+  if (host.length > 253 || !HOST.test(host)) return "不是主機名稱：只能有英文字母、數字、連字號，用 . 隔開。";
+  return "";
+}
+
+/** firstLineProblem is the first line of a list that has a problem, as the field says it; nothing when none has. */
+function firstLineProblem(lines: string[], problem: (line: string) => string): string {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const p = line === "" ? "" : problem(line);
+    if (p) return `第 ${i + 1} 行${p}`;
+  }
+  return "";
+}
+
+/** guardrailProblems are what is wrong with the guardrails, by field, as config.Validate holds them. */
+export function guardrailProblems(g: GuardrailSettings, d?: Defaults["config"]["guardrails"]): Record<string, string> {
+  const fields: Record<string, string> = {};
+  const classifier = g.injection.classifier.trim();
+  if (classifier && d?.removed[classifier] !== undefined) fields["injection.classifier"] = `${classifier} 已經從 awkit 拿掉了（${REMOVED[classifier] ?? d.removed[classifier]}），請改選一個。`;
+  else if (classifier && d && !d.classifiers.includes(classifier)) fields["injection.classifier"] = `沒有 ${classifier} 這個選項，請改選一個。`;
+  const t = g.injection.threshold;
+  if (t !== null && !(t > 0 && t <= 1)) fields["injection.threshold"] = "是大於 0、最多 1 的分數；用預設就空著。";
+  const paths = firstLineProblem(g.moderation.paths, globProblem);
+  if (paths) fields["moderation.paths"] = paths;
+  const action = g.moderation.action.trim();
+  if (action && d && !d.actions.includes(action)) fields["moderation.action"] = `沒有 ${action} 這個選項，請改選一個。`;
+  const length = [...g.moderation.policy.replace(/\r\n/g, "\n").trim()].length;
+  if (d && length > d.max_policy) fields["moderation.policy"] = `最多 ${d.max_policy} 個字，現在 ${length} 個。`;
+  const reader = g.personal_data.reader.trim();
+  if (reader && d && !d.readers.includes(reader)) fields["personal_data.reader"] = `沒有 ${reader} 這個選項，請改選一個。`;
+  for (const key of ["sources", "module_hosts"] as const) {
+    const hosts = firstLineProblem(g.egress[key], hostProblem);
+    if (hosts) fields[`egress.${key}`] = hosts;
+  }
+  return fields;
+}
+
 /** POLICIES are what a written test that failed does, in the page's words. */
 export const POLICIES: Record<string, { label: string; sub: string }> = {
   warn: { label: "交給審查者判斷", sub: "失敗的測試寫進審查留言，由審查者判斷要不要因此要求修改。" },
@@ -275,6 +355,7 @@ export function configProblems(config: Config, d?: Defaults["config"]): { fields
   if (spike !== null && spike !== undefined && (spike < 0 || (spike > 0 && spike < 1))) fields["anomalies.spike"] = "0 是不檢查；要檢查的話至少是 1 倍。";
   const threshold = config.high_risk?.delete_threshold;
   if (threshold !== null && threshold !== undefined && threshold < 1) fields["high_risk.delete_threshold"] = "至少是 1；用預設就空著。";
+  Object.assign(fields, guardrailProblems(guardrailsOf(config), d?.guardrails));
   return { fields, count: Object.keys(fields).length };
 }
 

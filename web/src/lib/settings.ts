@@ -52,6 +52,19 @@ export interface Config {
   engine: { max_parallel: number | null; max_per_backend: Record<string, number>; budget?: BudgetSettings; anomalies?: AnomalySettings };
   /** What the project adds to the built-in high-risk rules: paths (globs, as a ticket's), and how many deleted files make a change high risk (null is the default). */
   high_risk: HighRisk;
+  /** The rest of the guardrails (design.md §9.8, 4.5): "" and null are the defaults. */
+  guardrails?: GuardrailSettings;
+}
+
+/**
+ * guardrails.injection, .moderation, .personal_data and .egress. The lists (paths, hosts) are kept as typed, a line
+ * each: the server trims them and leaves the empty ones out. The policy is a text of its own, of several lines.
+ */
+export interface GuardrailSettings {
+  injection: { classifier: string; threshold: number | null };
+  moderation: { paths: string[]; action: string; policy: string };
+  personal_data: { reader: string };
+  egress: { sources: string[]; module_hosts: string[] };
 }
 
 /**
@@ -85,6 +98,19 @@ export interface AnomalySettings {
 export interface HighRisk {
   paths: string[];
   delete_threshold: number | null;
+}
+
+export interface GuardrailDefaults {
+  classifier: string;
+  classifiers: string[];
+  removed: Record<string, string>;
+  threshold: number;
+  action: string;
+  actions: string[];
+  /** How long the moderation policy may be, in characters. */
+  max_policy: number;
+  reader: string;
+  readers: string[];
 }
 
 export type AgentRoleName = "implementer" | "reviewer" | "resolver" | "tester";
@@ -129,6 +155,8 @@ export interface Defaults {
     agents: { minutes: Record<AgentRoleName, number>; max_minutes: Record<AgentRoleName, number>; codex_efforts: string[] };
     /** The written tests' defaults, the most redos a project may set, and the policies there are. The number of test files has neither. */
     jittest: { failure_policy: string; max_redo: number; max_redo_limit: number; policies: string[] };
+    /** The guardrails' defaults and the values each choice may take; removed are the classifiers awkit took out, with why. */
+    guardrails: GuardrailDefaults;
   };
 }
 

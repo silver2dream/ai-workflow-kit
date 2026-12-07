@@ -1,5 +1,8 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe as group, expect, it } from "vitest";
 import type { TraceEvent } from "./api";
+import { allowedByWords, allowErrorWords, FAMILIES, familyLabel, isFamilyKey, resultWords } from "./guard";
 import { heldBackWords, isCheckFailed, isClassifier, isHighRisk, isMasked, isModeration, isMonitor, isReader, monitorWords, ownWords, ruleWords, sourceWords } from "./guard";
 import { describe } from "./words";
 
@@ -214,5 +217,54 @@ group("describe a guard's events", () => {
     expect(describe(event({ type: "guardrail_decision", data: { rule: "lesson-screen", piece: "L-5", decision: "reject", by: "cli" } })).text).toBe(
       "在終端機不採用被擋下的教訓 L-5",
     );
+  });
+});
+
+group("the verdicts on record (4.5)", () => {
+  // The server's families and the page's words read the same list, in the same order.
+  const root = (() => {
+    for (let dir = process.cwd(); ; dir = dirname(dir)) {
+      if (existsSync(join(dir, "go.mod"))) return dir;
+      if (dirname(dir) === dir) throw new Error("no go.mod");
+    }
+  })();
+  const shared: { families: string[] } = JSON.parse(readFileSync(join(root, "internal", "guard", "testdata", "families.json"), "utf8"));
+
+  it("has words for each family, in the server's order", () => {
+    expect(Object.keys(FAMILIES)).toEqual(shared.families);
+    for (const key of shared.families) {
+      expect(familyLabel(key), key).not.toBe(key);
+      expect(FAMILIES[key].sub, key).toBeTruthy();
+      expect(isFamilyKey(key), key).toBe(true);
+    }
+    // A rule, or a key of the object's own kind, is no family.
+    for (const key of ["injection-rules/1#override-en", "toString", "constructor", ""]) expect(isFamilyKey(key), key).toBe(false);
+    expect(familyLabel("later")).toBe("later");
+  });
+
+  it("says a verdict's result: stopped, noted, let through", () => {
+    expect(resultWords({ result: "block", rule: "injection-rules/1#override-en" })).toEqual({ label: "擋下", tone: "stop" });
+    expect(resultWords({ result: "block", rule: "injection-rules/1#override-en", allowed: true })).toEqual({ label: "擋下，之後放行了", tone: "muted" });
+    expect(resultWords({ result: "flag", rule: "moderation/1#violence" })).toEqual({ label: "記一筆", tone: "caution" });
+    expect(resultWords({ result: "flag", rule: "allowed/1" })).toEqual({ label: "放行", tone: "muted" });
+    expect(ruleWords("allowed/1", "its owner allowed this piece")).toBe("你放行過這一段，照樣當成資料交給 AI");
+    expect(ownWords({ result: "flag", rule: "allowed/1", source: "PR #30 review comments" })).toBe("你放行過的內容又出現了：PR #30 上維護者的意見，照樣當成資料交給 AI，不再擋");
+    expect(allowedByWords("workbench")).toBe("在工作台");
+    expect(allowedByWords("terminal")).toBe("在終端機");
+  });
+
+  it("says why a piece was not let through, or its lane not resumed, from what the server said", () => {
+    expect(allowErrorWords(409, "the piece is let through, but #13 is not resumed: the engine did not take it: #13 is not paused")).toBe(
+      "已經放行了，但工單 #13 沒有接著做：#13 is not paused。可以在工單上再按一次「接著做」。",
+    );
+    expect(allowErrorWords(500, "the piece is let through, but #13 is not resumed: the engine cannot be given it: disk full")).toBe(
+      "已經放行了，但工單 #13 沒有接著做：the engine cannot be given it: disk full。可以在工單上再按一次「接著做」。",
+    );
+    expect(allowErrorWords(409, "#14 does not wait because the guard stopped what an agent was to read: the piece is not let through")).toContain("已經不是因為防護在等你");
+    expect(allowErrorWords(409, "#12 has been given to the engine already (resume, c-1), and it has not answered yet")).toContain("engine 還沒收下");
+    expect(allowErrorWords(409, "the piece was stopped by high-risk/1#dependency, which is not one a piece can be let through from: only …")).toContain("這一種判定不能放行");
+    expect(allowErrorWords(404, "the guard stopped no piece of that digest")).toContain("找不到擋下這一段的判定");
+    expect(allowErrorWords(404, "no piece of that digest was let through")).toBe("這一段已經沒有放行了，不用再撤回。");
+    expect(allowErrorWords(500, "something else")).toBe("something else");
   });
 });

@@ -1,0 +1,4 @@
+{
+  "comment": "The families the verdicts on record are looked at by, in the order a person is shown them: guard.Families with FamilyOther last, and the workbench's words for them (web/src/lib/guard.ts, FAMILIES). Both read this file, so neither can add, take out or move one alone.",
+  "families": ["injection", "classifier", "moderation", "personal", "outbound", "tools", "diff", "high-risk", "monitor", "allowed", "other"]
+}

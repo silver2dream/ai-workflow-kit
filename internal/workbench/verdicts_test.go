@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -164,7 +165,7 @@ func TestVerdicts_Page(t *testing.T) {
 	// A project with no events and no lanes has none, as empty lists.
 	s2, _, base2 := added(t, openTickets)
 	w := do(t, s2, http.MethodGet, base2+"/verdicts", "")
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"verdicts":[]`) || !strings.Contains(w.Body.String(), `"families":[]`) || !strings.Contains(w.Body.String(), `"waiting":[]`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"verdicts":[]`) || !strings.Contains(w.Body.String(), `"families":[]`) || !strings.Contains(w.Body.String(), `"waiting":[]`) || !strings.Contains(w.Body.String(), `"resuming":[]`) {
 		t.Errorf("no verdicts: %d %s", w.Code, w.Body)
 	}
 	if w := do(t, s2, http.MethodGet, base2+"/allowed", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"allowed":[]}` {
@@ -288,6 +289,10 @@ func TestVerdicts_AllowAndResume(t *testing.T) {
 	}
 	if pending, _ := engine.Pending(root); len(pending) != 1 {
 		t.Errorf("the inbox: %+v", pending)
+	}
+	// The page is told #12 is resuming: it waits still, and is given already.
+	if got := decode[VerdictsView](t, do(t, s, http.MethodGet, base+"/verdicts", "")); !slices.Equal(got.Waiting, []int{12, 13}) || !slices.Equal(got.Resuming, []int{12}) {
+		t.Errorf("waiting %v, resuming %v", got.Waiting, got.Resuming)
 	}
 
 	// A run goes, and refuses the resume: the piece stays let through.

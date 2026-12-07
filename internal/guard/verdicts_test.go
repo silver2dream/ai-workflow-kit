@@ -65,6 +65,25 @@ func TestFamilyOf(t *testing.T) {
 	if !isFamily(FamilyOther) || isFamily("sanitize") || isFamily("") {
 		t.Error("the families are not what they are")
 	}
+
+	// The workbench has words for each, in this order (testdata/families.json).
+	data, err := os.ReadFile("testdata/families.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shared struct {
+		Families []string `json:"families"`
+	}
+	if err := json.Unmarshal(data, &shared); err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, f := range Families {
+		keys = append(keys, f.Key)
+	}
+	if got := strings.Join(append(keys, FamilyOther), ","); got != strings.Join(shared.Families, ",") {
+		t.Errorf("the families are %s, and testdata/families.json has %s", got, strings.Join(shared.Families, ","))
+	}
 }
 
 // The verdicts of every event file, newest first, with the ticket, the

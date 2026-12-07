@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,6 +36,9 @@ type VerdictsView struct {
 	// guard stopped what an agent was to read: allowing the piece is half
 	// of letting one go on.
 	Waiting []int `json:"waiting"`
+	// Resuming are the tickets the inbox holds a resume of that the engine
+	// has not taken yet: one of Waiting that is resuming is given already.
+	Resuming []int `json:"resuming"`
 }
 
 // AllowedView is the pieces the owner allowed, the newest first.
@@ -91,7 +95,7 @@ func (s *Server) handleVerdicts(w http.ResponseWriter, r *http.Request, root str
 		writeError(w, status, "the verdicts cannot be read: "+err.Error())
 		return
 	}
-	view := VerdictsView{Verdicts: page.Verdicts, Total: page.Total, Families: []FamilyCount{}, Next: page.Next, Waiting: []int{}}
+	view := VerdictsView{Verdicts: page.Verdicts, Total: page.Total, Families: []FamilyCount{}, Next: page.Next, Waiting: []int{}, Resuming: []int{}}
 	for _, f := range guard.Families {
 		if n := page.Families[f.Key]; n > 0 {
 			view.Families = append(view.Families, FamilyCount{Key: f.Key, Count: n})
@@ -106,6 +110,14 @@ func (s *Server) handleVerdicts(w http.ResponseWriter, r *http.Request, root str
 			view.Waiting = append(view.Waiting, l.Issue)
 		}
 	}
+	slices.Sort(view.Waiting)
+	pending, _ := engine.Pending(root)
+	for _, c := range pending {
+		if c.Kind == engine.CommandResume && c.Issue > 0 && !slices.Contains(view.Resuming, c.Issue) {
+			view.Resuming = append(view.Resuming, c.Issue)
+		}
+	}
+	slices.Sort(view.Resuming)
 	writeJSON(w, http.StatusOK, view)
 }
 

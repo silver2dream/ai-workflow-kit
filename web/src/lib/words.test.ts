@@ -14,6 +14,24 @@ group("describe", () => {
     expect(describe(event({ component: "worker", type: "pr_merge", issue_id: 302, pr_number: 311 })).text).toBe("合併了 PR #311，工單 #302 完成");
   });
 
+  it("says a piece the person let through, and the leave taken back, as the person's", () => {
+    const data = { digest: "a".repeat(64), rule: "injection-rules/1#override-en", source: "PR #30 review comments", issue: 12, at: "2026-12-07T09:00:00Z" };
+    expect(describe(event({ component: "guard", type: "guardrail_allowed", issue_id: 12, data: { ...data, by: "workbench" } }))).toEqual({
+      who: "你",
+      text: "在工作台放行了被擋下的PR #30 上維護者的意見（叫讀的人忽略或推翻原本的指示）：同樣的內容之後只記不擋",
+      tone: "caution",
+    });
+    expect(describe(event({ component: "guard", type: "guardrail_allowed", data: { ...data, source: "", by: "terminal", undone: true } }))).toEqual({
+      who: "你",
+      text: "在終端機撤回了放行：一段內容，同樣的內容之後照常檢查",
+      tone: "muted",
+    });
+    // The verdict that says an allowed piece came again is neither stopped nor suspicious.
+    expect(describe(event({ component: "guard", type: "guardrail_verdict", issue_id: 12, data: { result: "flag", rule: "allowed/1", source: "issue #12", reason: "x" } })).text).toBe(
+      "工單 #12 你放行過的內容又出現了：工單 #12，照樣當成資料交給 AI，不再擋",
+    );
+  });
+
   it("says the reason the event gives", () => {
     expect(describe(event({ component: "reviewer", type: "review_decision", pr_number: 313, data: { decision: "changes requested" } })).text).toBe(
       "審查 PR #313：changes requested",

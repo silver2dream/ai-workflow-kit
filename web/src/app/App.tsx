@@ -10,6 +10,7 @@ import { Tour } from "@/onboarding/Tour";
 import { Welcome } from "@/onboarding/Welcome";
 import { ActivityPage } from "@/pages/Activity";
 import { LessonsPage } from "@/pages/lessons/LessonsPage";
+import { GuardPage } from "@/pages/guard/GuardPage";
 import { Board } from "@/pages/Board";
 import { HealthPage } from "@/pages/Health";
 import { InboxPage } from "@/pages/Inbox";
@@ -91,6 +92,12 @@ function ProjectPage({ route }: { route: Route }) {
       return <ActivityPage />;
     case "lessons":
       return <LessonsPage />;
+    case "guard": {
+      // A ticket's sheet opens the page on its own verdicts.
+      const n = Number(route.rest[0]);
+      const issue = Number.isInteger(n) && n > 0 ? n : undefined;
+      return <GuardPage key={issue ?? 0} issue={issue} />;
+    }
     case "health":
       return <HealthPage />;
     case "settings":
@@ -100,7 +107,7 @@ function ProjectPage({ route }: { route: Route }) {
   }
 }
 
-const KNOWN = ["overview", "inbox", "plans", "board", "run", "activity", "lessons", "settings", "health"];
+const KNOWN = ["overview", "inbox", "plans", "board", "run", "activity", "lessons", "guard", "settings", "health"];
 
 function Routes({ session, reload }: { session: Session; reload: () => void }) {
   const route = useRoute();
