@@ -276,6 +276,10 @@ const (
 // one it is asked for now. One presentation runs at a time, and whoever
 // waited for it takes its login. agy is not asked again within renewGap of
 // the last time while what it showed still holds.
+//
+// Before it is asked to show its login, agy is asked to renew it by its own
+// use (Renewer): an agy asked to show an expired login does not renew it, it
+// asks to be signed in again and waits (measured 2026-12-07).
 func (h *HostLogins) agy(ctx context.Context) (Secret, error) {
 	if h.Agy == nil {
 		return Secret{}, fmt.Errorf("%w: agy's login is in the system's credential store, and nothing here has agy show it", ErrNoLogin)
@@ -306,6 +310,7 @@ func (h *HostLogins) agy(ctx context.Context) (Secret, error) {
 			}
 		}
 	}
+	h.renew(ctx, BackendAgy)
 	token, err := h.Agy.Present(context.WithoutCancel(ctx))
 	if h.OnAgyPresent != nil {
 		h.OnAgyPresent(err)

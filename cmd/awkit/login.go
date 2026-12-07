@@ -32,10 +32,12 @@ Claude Code, Codex and agy already have here, and never writes them:
                 store: awkit does not read it. agy is run when a container
                 needs it (and again when the login is about to expire), and
                 shows it to awkit's proxy, which keeps it in memory only;
-                the run is stopped before it asks a model
+                the run is stopped before it asks a model. Before that agy
+                is asked for its quota (agy usage), which renews an expired
+                login and asks no model
 
 When a subscription's login is about to expire, awkit asks the CLI itself to
-renew it (claude auth status; a tiny codex exec), so your own use of the CLI
+renew it (claude auth status; a tiny codex exec; agy usage), so your own use of the CLI
 stays signed in. To sign in, use the CLI: claude, then /login; codex login;
 agy (it signs in when it starts).
 `)

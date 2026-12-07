@@ -564,3 +564,62 @@ func TestHostLogins_AgyStatus(t *testing.T) {
 		t.Error("the status holds a login")
 	}
 }
+
+// renews stands for the CLIs' own renewing: it keeps which backend was
+// asked, and what agy had been asked to show by then.
+type renews struct {
+	shower *shower
+	asked  []string
+	err    error
+}
+
+func (r *renews) Renew(_ context.Context, backend string) error {
+	r.asked = append(r.asked, fmt.Sprintf("%s before showing %d", backend, r.shower.asked+1))
+	return r.err
+}
+
+// agy is asked to renew its login, by its own use of it, before it is asked
+// to show it: an agy asked to show an expired login asks to be signed in
+// again instead (measured 2026-12-07). It is asked once for each showing,
+// and whether the renewing went well or not, it is asked to show it.
+func TestHostLogins_AgyRenewsBeforeItShows(t *testing.T) {
+	ctx := context.Background()
+	now := t0
+	s := &shower{tokens: []string{"first", "second"}}
+	h, slept := agyHost(s, &now, map[string]time.Time{"first": t0.Add(time.Hour), "second": t0.Add(2 * time.Hour)})
+	r := &renews{shower: s}
+	h.Renewer = r
+	var heard []string
+	h.OnRenew = func(backend string, err error) { heard = append(heard, fmt.Sprintf("%s %v", backend, err)) }
+	if got, err := h.Login(ctx, LoginAgy); err != nil || got.Token != "first" {
+		t.Fatalf("Login = %+v, %v", got, err)
+	}
+	h.Login(ctx, LoginAgy)
+	if !slices.Equal(r.asked, []string{"agy before showing 1"}) || !slices.Equal(heard, []string{"agy <nil>"}) {
+		t.Fatalf("renewals %v, heard %v", r.asked, heard)
+	}
+	// As it expires: the wait to when agy renews, then the renewing, then
+	// the showing.
+	now = t0.Add(time.Hour - 12*time.Second)
+	if got, err := h.Login(ctx, LoginAgy); err != nil || got.Token != "second" {
+		t.Fatalf("as it expires: %+v, %v", got, err)
+	}
+	if !slices.Equal(r.asked, []string{"agy before showing 1", "agy before showing 2"}) || !slices.Equal(*slept, []time.Duration{3 * time.Second}) {
+		t.Errorf("renewals %v, waited %v", r.asked, *slept)
+	}
+	// A renewing that fails is said, and agy is asked to show its login all
+	// the same: what it has may still hold.
+	now = t0
+	s = &shower{tokens: []string{"held"}}
+	h, _ = agyHost(s, &now, map[string]time.Time{"held": t0.Add(time.Hour)})
+	h.Renewer = &renews{shower: s, err: errors.New("agy usage: exit status 1")}
+	heard = nil
+	h.OnRenew = func(backend string, err error) { heard = append(heard, fmt.Sprintf("%s %v", backend, err)) }
+	if got, err := h.Login(ctx, LoginAgy); err != nil || got.Token != "held" || s.asked != 1 || len(heard) != 1 || !strings.Contains(heard[0], "exit status 1") {
+		t.Errorf("a renewing that failed: %+v, %v, asked %d times, heard %v", got, err, s.asked, heard)
+	}
+	// Claude Code's and Codex's logins are not agy's to renew.
+	if got := h.Renewer.(*renews).asked; len(got) != 1 || !strings.HasPrefix(got[0], "agy ") {
+		t.Errorf("renewals: %v", got)
+	}
+}

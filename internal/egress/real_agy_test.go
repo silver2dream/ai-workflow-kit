@@ -9,13 +9,18 @@ import (
 	"time"
 )
 
-// TestRealAgyShowsItsLogin has this computer's agy show its login to a
-// proxy of the test's own, and asks Google's token service when it expires
-// (design.md §5.5, "設計（5.2b）"): what a container's agy is lent. agy is
+// TestRealAgyShowsItsLogin borrows this computer's agy's login as a
+// container's run would (design.md §5.5, "設計（5.2b）"): agy is asked to
+// renew it by its own use (agy usage), then to show it to a proxy of the
+// test's own, and Google's token service says when it expires. agy is
 // stopped before its request reaches its model, so no usage is spent; the
 // login is kept in memory, and only its length and how long it is good for
-// are said. It is skipped unless AWKIT_REAL_AGY_LOGIN is set: it needs agy
-// installed and signed in, which CI is not.
+// are said. Run when agy's login has expired, it shows that the renewing
+// comes first: an agy asked to show an expired login asks to be signed in
+// again.
+//
+// It is skipped unless AWKIT_REAL_AGY_LOGIN is set: it needs agy installed
+// and signed in, which CI is not.
 func TestRealAgyShowsItsLogin(t *testing.T) {
 	if os.Getenv("AWKIT_REAL_AGY_LOGIN") == "" {
 		t.Skip("set AWKIT_REAL_AGY_LOGIN to have this computer's agy show its login")
@@ -29,24 +34,34 @@ func TestRealAgyShowsItsLogin(t *testing.T) {
 	if err := os.WriteFile(cert, ca.CertPEM(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
+	h := &HostLogins{
+		Agy:     &AgyPresenter{CA: ca, CertPath: cert},
+		Renewer: CLIRenewer{},
+		OnRenew: func(backend string, err error) { t.Logf("asked %s to renew its login: %v", backend, err) },
+		OnAgyPresent: func(err error) {
+			t.Logf("asked agy to show its login: %v", err)
+		},
+	}
 	began := time.Now()
-	token, err := (&AgyPresenter{CA: ca, CertPath: cert}).Present(ctx)
+	secret, err := h.Login(ctx, LoginAgy)
 	if err != nil {
-		t.Fatalf("agy showed no login: %v", err)
+		t.Fatalf("no login of agy's: %v", err)
 	}
-	if !strings.HasPrefix(token, "ya29.") || len(token) < 40 {
-		t.Fatalf("what agy showed is no Google token (%d characters)", len(token))
+	if !strings.HasPrefix(secret.Token, "ya29.") || len(secret.Token) < 40 || secret.Kind != KindToken {
+		t.Fatalf("what agy showed is no Google token (%d characters)", len(secret.Token))
 	}
-	t.Logf("agy showed a login of %d characters in %s", len(token), time.Since(began).Round(time.Millisecond))
-	expires, err := googleTokenExpiry(ctx, token)
-	if err != nil {
-		t.Fatalf("when it expires: %v", err)
-	}
-	if left := time.Until(expires); left <= 0 || left > 70*time.Minute {
-		t.Errorf("it is good for %s, which no login of Google's is", left)
+	t.Logf("a login of %d characters in %s", len(secret.Token), time.Since(began).Round(time.Millisecond))
+	status := h.AgyStatus()
+	if left := time.Until(status.Expires); left <= agyUnknown || left > 70*time.Minute {
+		t.Errorf("it is good for %s: Google's token service did not say, or said what no login of Google's is", left.Round(time.Second))
 	} else {
 		t.Logf("it is good for %s more", left.Round(time.Second))
+	}
+	// The next asking is answered from memory.
+	again, err := h.Login(ctx, LoginAgy)
+	if err != nil || again.Token != secret.Token {
+		t.Errorf("the login is not lent from memory: %v", err)
 	}
 }

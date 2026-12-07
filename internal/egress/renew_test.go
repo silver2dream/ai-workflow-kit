@@ -22,7 +22,8 @@ func TestCLIRenewer(t *testing.T) {
 		Environ: func() []string {
 			return []string{"PATH=/bin", "HOME=/home/u", "HTTPS_PROXY=http://corp:8080", "CLAUDE_CONFIG_DIR=/cfg",
 				"ANTHROPIC_BASE_URL=http://elsewhere", "Anthropic_Api_Key=sk", "CLAUDE_CODE_OAUTH_TOKEN=x",
-				"CLAUDE_CODE_SESSION_ID=s", "CODEX_CA_CERTIFICATE=/ca.pem", "OPENAI_API_KEY=sk"}
+				"CLAUDE_CODE_SESSION_ID=s", "CODEX_CA_CERTIFICATE=/ca.pem", "OPENAI_API_KEY=sk",
+				"GEMINI_API_KEY=k", "AGY_ADC_AUTH=true", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1", "GOOGLE_GEMINI_BASE_URL=http://elsewhere"}
 		},
 		Run: func(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error) {
 			d, _ := ctx.Deadline()
@@ -33,12 +34,16 @@ func TestCLIRenewer(t *testing.T) {
 			return nil, nil
 		},
 	}
-	for _, backend := range []string{BackendClaude, BackendCodex} {
+	for _, backend := range []string{BackendClaude, BackendCodex, BackendAgy} {
 		if err := r.Renew(context.Background(), backend); err != nil {
 			t.Fatalf("%s: %v", backend, err)
 		}
 	}
 	claude, codex := got[0], got[1]
+	// agy renews by its own use of its login: its quota, which asks no model.
+	if agy := got[2]; agy.name != "agy" || !slices.Equal(agy.args, []string{"usage"}) || agy.deadline > time.Minute || agy.deadline <= 0 {
+		t.Fatalf("agy ran %+v", agy)
+	}
 	if claude.name != "claude" || !slices.Equal(claude.args, []string{"auth", "status"}) || claude.deadline > time.Minute || claude.deadline <= 0 {
 		t.Fatalf("claude ran %+v", claude)
 	}
