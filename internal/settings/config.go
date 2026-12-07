@@ -47,10 +47,6 @@ type Config struct {
 	Providers []ProviderSettings `json:"providers"`
 	// Distiller is who distills the lessons (lessons.distiller).
 	Distiller Distiller `json:"distiller"`
-	// Isolation is where the agents run, as the file has it ("" is the
-	// default, container): shown, not changed here. agy runs a role with
-	// tools on this computer only, for now (design.md §5.5, 5.2).
-	Isolation string `json:"isolation"`
 }
 
 // ProviderSettings is a provider as the page edits it. Its key is not
@@ -386,7 +382,6 @@ func ReadConfig(data []byte) (*Config, error) {
 		Agents:    Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester), Judge: roleOf(file.Agents.Judge)},
 		Providers: providersOf(file.Providers),
 		Distiller: Distiller{Provider: file.Lessons.Distiller.Provider, Model: file.Lessons.Distiller.Model},
-		Isolation: file.Isolation,
 		Review: Review{ScoreThreshold: positive(file.Review.ScoreThreshold), MergeStrategy: file.Review.MergeStrategy, Written: WrittenTests{
 			Enabled: file.Review.JiTTest.IsEnabled(), MaxTests: positive(file.Review.JiTTest.MaxTests),
 			FailurePolicy: file.Review.JiTTest.FailurePolicy, MaxRedo: copyOf(file.Review.JiTTest.MaxRedo),

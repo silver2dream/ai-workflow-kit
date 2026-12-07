@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRole, Config, Defaults, Roster } from "@/lib/settings";
-import { BACKENDS, configProblems, effortsOf, inContainers, NO_ROLE, onAgy, onCLI, onClaudeCLI, rosterProblems } from "./model";
+import { BACKENDS, configProblems, effortsOf, NO_ROLE, onAgy, onCLI, onClaudeCLI, rosterProblems } from "./model";
 
 // agy, Google Antigravity's CLI on Gemini's models (design.md §5.5, 5.2), as the settings page sets it: a backend of every
-// role, with its own efforts; a role with tools on it in containers is said to need this computer; the distiller and the
-// council may name it as this computer's CLI.
+// role, with its own efforts, in containers as on this computer (5.2b); the distiller and the council may name it as this
+// computer's CLI.
 
 const role = (set: Partial<AgentRole> = {}): AgentRole => ({ ...NO_ROLE, ...set });
 
@@ -63,18 +63,14 @@ describe("agy on the settings page", () => {
     expect(effortsOf("agy", { ...defaults, agents: { ...defaults.agents, agy_efforts: undefined } })).toEqual(defaults.efforts);
   });
 
-  it("runs a role with tools on this computer only, for now", () => {
-    const c = config({ agents: { ...config().agents, implementer: role({ backend: "agy" }), tester: role({ backend: " agy " }), judge: role({ backend: "agy" }) } });
-    expect(inContainers(c)).toBe(true);
-    const fields = configProblems(c, defaults).fields;
-    expect(Object.keys(fields).sort()).toEqual(["implementer.backend", "tester.backend"]);
-    expect(fields["implementer.backend"]).toContain("isolation 改成 host");
-    // On this computer: nothing to say; the judge never had anything.
-    for (const isolation of ["host", " host "]) expect(configProblems({ ...c, isolation }, defaults).count).toBe(0);
-    expect(inContainers({ ...c, isolation: "container" })).toBe(true);
-    // The reviewer and the resolver as they are named.
-    const named = config({ agents: { ...config().agents, reviewer: role({ backend: "agy" }), resolver: role({ backend: "agy" }) } });
-    expect(Object.keys(configProblems(named, defaults).fields).sort()).toEqual(["resolver.backend", "reviewer.backend"]);
+  it("runs a role with tools wherever the agents run", () => {
+    // Every role on agy, in containers (the default) and on this computer: nothing to say of it (design.md §5.5, 5.2b).
+    const all = { implementer: role({ backend: "agy" }), reviewer: role({ backend: "agy" }), resolver: role({ backend: " agy " }), tester: role({ backend: "agy" }), judge: role({ backend: "agy" }) };
+    const c = config({ agents: all });
+    const problems = configProblems(c, defaults);
+    expect(problems.count).toBe(0);
+    expect(Object.keys(problems.fields)).toEqual([]);
+    expect(BACKENDS.agy.sub).not.toContain("只在你的電腦");
   });
 
   it("is a CLI the distiller and the council may name, with no provider of the configuration's", () => {

@@ -228,24 +228,16 @@ func TestChange_RosterOnAProvider(t *testing.T) {
 }
 
 // agy on the settings page (design.md §5.5, 5.2): one of the backends, with
-// its efforts and its name as a CLI provider; the isolation is shown as the
-// file has it, and a save leaves it as it was.
+// its efforts and its name as a CLI provider; a save leaves the file's
+// isolation as it was.
 func TestConfig_Agy(t *testing.T) {
 	d := DefaultsOfConfig()
 	if strings.Join(d.Backends, ",") != "codex,claude-code,agy" || strings.Join(d.Agents.AgyEfforts, ",") != "low,medium,high,xhigh,max" || d.Providers.Agy != "agy" {
 		t.Errorf("the defaults: %v, %v, %+v", d.Backends, d.Agents.AgyEfforts, d.Providers)
 	}
-	cfg := readConfig(t, configFile)
-	if cfg.Isolation != "" {
-		t.Errorf("a file that names none: %q", cfg.Isolation)
-	}
 	file := configFile + "isolation: host\n"
-	cfg = readConfig(t, file)
-	if cfg.Isolation != "host" {
-		t.Errorf("isolation: %q", cfg.Isolation)
-	}
+	cfg := readConfig(t, file)
 	cfg.Agents.Implementer.Backend, cfg.Agents.Judge.Backend, cfg.Distiller.Provider = "agy", "agy", "agy"
-	cfg.Isolation = "container"
 	out, err := ApplyConfig([]byte(file), *cfg)
 	if err != nil {
 		t.Fatal(err)
