@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
 
@@ -187,5 +188,29 @@ func TestJudge_NoAnswer(t *testing.T) {
 func TestKinds(t *testing.T) {
 	if strings.Join(Kinds, ",") != "judge,off" {
 		t.Fatalf("the classifiers: %v", Kinds)
+	}
+}
+
+// The judge's settings in a project: on the reviewer's backend where
+// agents.judge names none, on an agent CLI (agy among them, design.md §5.5,
+// 5.2) or a provider of the configuration's where it names one; a name that
+// is neither is refused.
+func TestJudgeProfile(t *testing.T) {
+	cfg := config.Default()
+	cfg.Providers = map[string]config.Provider{"cheap": {API: config.ProviderOpenAI, BaseURL: "https://api.example.com/v1", KeyEnv: "K", Model: "m"}}
+	implementer := agent.Profile{Backend: agent.Codex}
+	reviewer := agent.Profile{Backend: agent.Codex}
+	if p, err := JudgeProfile(cfg, implementer, reviewer); err != nil || p.Backend != agent.Codex || p.Tools != agent.NoTools {
+		t.Errorf("the reviewer's backend: %+v, %v", p, err)
+	}
+	for _, backend := range []string{agent.ClaudeCode, agent.Codex, agent.Agy, "cheap"} {
+		cfg.Agents.Judge.Backend = backend
+		if p, err := JudgeProfile(cfg, implementer, reviewer); err != nil || p.Backend != backend {
+			t.Errorf("%s: %+v, %v", backend, p, err)
+		}
+	}
+	cfg.Agents.Judge.Backend = "other"
+	if _, err := JudgeProfile(cfg, implementer, reviewer); err == nil || !strings.Contains(err.Error(), `no provider "other"`) {
+		t.Errorf("a provider there is none of: %v", err)
 	}
 }

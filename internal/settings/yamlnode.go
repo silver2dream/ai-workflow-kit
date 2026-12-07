@@ -277,14 +277,36 @@ func text(mapping *yaml.Node, key string) string {
 	return ""
 }
 
-// remove takes a key out of a mapping.
+// remove takes a key out of a mapping. The comment above it stays: above the
+// first key, it is the file's own, and stays above the mapping, wherever its
+// keys are put after; above another, it goes above the key that follows.
 func remove(mapping *yaml.Node, key string) {
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		if mapping.Content[i].Value == key {
+			if head := mapping.Content[i].HeadComment; head != "" {
+				switch {
+				case i == 0:
+					mapping.HeadComment = joinComments(mapping.HeadComment, head)
+				case i+2 < len(mapping.Content):
+					next := mapping.Content[i+2]
+					next.HeadComment = joinComments(head, next.HeadComment)
+				}
+			}
 			mapping.Content = append(mapping.Content[:i], mapping.Content[i+2:]...)
 			return
 		}
 	}
+}
+
+// joinComments is two comments, one after the other, apart by a blank line.
+func joinComments(first, second string) string {
+	switch {
+	case first == "":
+		return second
+	case second == "":
+		return first
+	}
+	return first + "\n\n" + second
 }
 
 // The file is written back as it was written (yamldoc): two spaces to a

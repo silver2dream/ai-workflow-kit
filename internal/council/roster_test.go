@@ -263,6 +263,20 @@ func TestParseRoster_OnAProvider(t *testing.T) {
 	if _, err := ParseRoster([]byte("provider: Cheap\n" + roles)); err == nil || !strings.Contains(err.Error(), `provider "Cheap"`) {
 		t.Errorf("a provider that is no name: %v", err)
 	}
+
+	// agy (design.md §5.5, 5.2), this computer's CLI: its efforts are the
+	// Claude CLI's words, sonnet is not laid on it, and it is no provider of
+	// the configuration's.
+	agy, err := ParseRoster([]byte("provider: agy\neffort: high\nroles:\n  - {id: a, decides: true, stance: s}\n  - {id: b, plans: true, model: gemini-4-carbon-medium, stance: s}\n"))
+	if err != nil {
+		t.Fatalf("ParseRoster on agy: %v", err)
+	}
+	if agy.OnClaudeCLI() || agy.Model != "" || agy.Role("a").Model != "" || agy.Role("b").Model != "gemini-4-carbon-medium" || agy.CheckProvider(nil) != nil {
+		t.Errorf("on agy: %+v", agy)
+	}
+	if _, err := ParseRoster([]byte("provider: agy\n" + roles)); err == nil || !strings.Contains(err.Error(), `role "b": effort "minimal"`) {
+		t.Errorf("an effort agy does not take: %v", err)
+	}
 }
 
 func TestVoice_String(t *testing.T) {

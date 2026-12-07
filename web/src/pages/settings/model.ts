@@ -27,10 +27,28 @@ export const STRATEGIES: Record<string, string> = {
   rebase: "接在後面（rebase）",
 };
 
-export const BACKENDS: Record<string, { label: string; sub: string }> = {
-  codex: { label: "Codex", sub: "OpenAI 的 Codex CLI，要先裝好並登入。" },
-  "claude-code": { label: "Claude Code", sub: "Anthropic 的 Claude Code，要先裝好並登入。" },
+/** BACKENDS are the agent CLIs: label in a list of them, name in a sentence. */
+export const BACKENDS: Record<string, { label: string; name: string; sub: string }> = {
+  codex: { label: "Codex", name: "Codex", sub: "OpenAI 的 Codex CLI，要先裝好並登入。" },
+  "claude-code": { label: "Claude Code", name: "Claude Code", sub: "Anthropic 的 Claude Code，要先裝好並登入。" },
+  agy: { label: "agy（Gemini）", name: "agy", sub: "Google Antigravity 的 CLI，用 Gemini 的模型。要先裝好，在終端機跑一次 agy 登入。現在只在你的電腦上跑。" },
 };
+
+/** effortsOf are the efforts a backend takes: Claude Code's, codex's, agy's. */
+export function effortsOf(backend: string, d: Defaults["config"]): string[] {
+  if (backend === "codex") return d.agents.codex_efforts;
+  if (backend === "agy") return d.agents.agy_efforts ?? d.efforts;
+  return d.efforts;
+}
+
+/** AGY_MODELS are examples of agy's models, as `agy models` lists them. */
+export const AGY_MODELS = "例如 gemini-4-neon-high、gemini-4-carbon-medium、gemini-4-hydrogen-low；agy models 列出全部。";
+
+/** inContainers says whether the agents run in containers: the file says host, or the default, container. */
+export const inContainers = (config: Config) => (config.isolation ?? "").trim() !== "host";
+
+/** The tool roles a container runs, by the key a backend of theirs is set under. */
+const CONTAINED_ROLES: AgentRoleName[] = ["implementer", "reviewer", "resolver", "tester"];
 
 /** What is wrong with a roster, for the page: of the whole, and of each role by its place. */
 export interface RosterProblems {
@@ -53,7 +71,7 @@ export function rosterProblems(roster: Roster, providers?: ProviderSettings[]): 
   };
   const meeting: string[] = [];
   const provider = (roster.provider ?? "").trim();
-  if (providers && !onClaudeCLI(provider)) {
+  if (providers && !onCLI(provider)) {
     const p = providers.find((x) => x.name.trim() === provider);
     if (!p) meeting.push(`「${provider}」不在專案設定的其他廠商裡：到「專案設定」加上它，或改回 Claude CLI。`);
     else if (!p.model.trim() && !roster.model.trim()) meeting.push(`「${provider}」在專案設定裡沒有設預設模型：這裡的「模型」要填。`);
@@ -208,6 +226,12 @@ export const distillerOf = (config: Config): { provider: string; model: string }
 
 /** onClaudeCLI says whether a provider a role names is the Claude CLI: none, or the CLI's name. */
 export const onClaudeCLI = (provider: string) => provider.trim() === "" || provider.trim() === "claude";
+
+/** onAgy says whether a provider a role names is the agy CLI of this computer. */
+export const onAgy = (provider: string) => provider.trim() === "agy";
+
+/** onCLI says whether a provider a role names is an agent CLI of this computer, not one of providers (config.OnCLI). */
+export const onCLI = (provider: string) => onClaudeCLI(provider) || onAgy(provider);
 
 /** providerNamed finds the provider a role names, by the names as the form has them (trimmed). */
 export function providerNamed(providers: ProviderSettings[], name: string): ProviderSettings | undefined {
@@ -495,12 +519,19 @@ export function configProblems(config: Config, d?: Defaults["config"], roster?: 
   if (judgeProvider && !judge.model.trim() && !judgeProvider.model.trim()) fields["judge.model"] = `${judgeOn} 沒有設預設模型，這裡要填模型。`;
   const distiller = distillerOf(config);
   const distillerProvider = providerNamed(providers, distiller.provider);
-  if (!onClaudeCLI(distiller.provider) && !distillerProvider) fields["distiller.provider"] = `其他廠商裡沒有叫 ${distiller.provider.trim()} 的，請改選一個。`;
+  if (!onCLI(distiller.provider) && !distillerProvider) fields["distiller.provider"] = `其他廠商裡沒有叫 ${distiller.provider.trim()} 的，請改選一個。`;
   if (distillerProvider && !distiller.model.trim() && !distillerProvider.model.trim()) fields["distiller.model"] = `${distiller.provider.trim()} 沒有設預設模型，這裡要填模型。`;
-  if (roster && !onClaudeCLI(roster.provider)) {
+  if (roster && !onCLI(roster.provider)) {
     const at = providers.findIndex((p) => p.name.trim() === roster.provider.trim());
     if (at < 0) fields["providers.roster"] = `議會名單用的「${roster.provider.trim()}」不在這裡了：把它加回來（或改回原來的名字），或先到「議會名單」改用別家。`;
     else if (!providers[at].model.trim() && !roster.model.trim()) fields[`providers.${at}.model`] ??= "議會名單用它，名單又沒寫模型：這裡要填。";
+  }
+  // agy runs a role with tools on this computer only, for now (config.validateAgy).
+  if (inContainers(config)) {
+    for (const role of CONTAINED_ROLES) {
+      if ((config.agents[role]?.backend ?? "").trim() === "agy")
+        fields[`${role}.backend`] = "agy 現在只能在你的電腦上跑有工具的角色：要在容器裡跑，換 Claude Code 或 Codex；或把 .ai/config.yaml 的 isolation 改成 host。";
+    }
   }
   for (const role of LIMITED_ROLES) {
     const set = config.agents?.[role];

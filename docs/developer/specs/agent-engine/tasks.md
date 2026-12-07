@@ -503,6 +503,9 @@
   - 相依：1.2、3.3
   - 至少一家（例如 Gemini CLI）；角色設定展開與能力探測
   - 需求：R16
+  - 設計在 `design.md` §5.5 的「設計（5.2）」（2026-12-07，用使用者的登入實跑 agy 之後寫，動工前）：做 agy（Google Antigravity 的 CLI，Gemini 的模型，使用者要的）。每個角色都能選 `agy`；awkit 用自己的 agy 資料夾（`--gemini_dir`）給它工具層級的 agent、每個工具呼叫先問 `awkit guard tool --format agy` 的 hook、不自己審；prompt 從 stdin（`stream-json`）；議會與濃縮的 provider 也能是 `agy`。拆成兩段，原因：容器裡借主機登入要另外實測，和 3.2、3.3 一樣大
+  - 5.2a：主機上的 agy（有工具的角色選 agy 時要 `isolation: host`；沒有工具的角色在容器模式也能用）。做完了（2026-12-07），`design.md` §5.5 的「實作（5.2a）」，照設計做。一起改的：受保護的檔案多 `.agents/`、`.gemini/`、`GEMINI.md`；設定頁拿掉鍵時保留上方的註解。驗證：用使用者的 agy 登入實跑 runtime 的五項、判讀、內容審核、個資、濃縮與一場小規劃；工作台在真的 `awkit ui` 上點過，兩種寬度。沒有讓 agy 在真的 GitHub 上寫一張工單
+  - 5.2b：agy 進容器（映像裝 agy、proxy 借登入、白名單、換新）
 - [ ] 5.3 分診 agent
   - 相依：1.6
   - 錯誤對照表外的錯誤交給 triage；處置清單、次數上限、`skip` 需人確認

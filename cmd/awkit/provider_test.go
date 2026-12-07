@@ -56,6 +56,7 @@ func TestCmdProvider_List(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"claude    the Claude CLI on this computer",
+		"agy       the agy CLI on this computer (Google Antigravity, Gemini's models)",
 		"cheap     openai API at https://api.example.com/v1, gpt-small; AWKIT_TEST_CHEAP_KEY is not set",
 		"the judge asks cheap; the distiller asks cheap.",
 	} {
@@ -71,6 +72,20 @@ func TestCmdProvider_List(t *testing.T) {
 	}
 	if code := runProvider([]string{"--model", "x"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "--model and --prompt go with try") {
 		t.Errorf("an option of try: %d %s", code, errOut.String())
+	}
+	// The judge and the distiller on agy, this computer's CLI, are said as
+	// they are on a provider (design.md §5.5, 5.2).
+	data, err := os.ReadFile(filepath.Join(".ai", "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	onAgy := strings.Replace(strings.Replace(string(data), "judge: {backend: cheap}", "judge: {backend: agy}", 1), "provider: cheap, model: gpt-big", "provider: agy", 1)
+	if err := os.WriteFile(filepath.Join(".ai", "config.yaml"), []byte(onAgy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := runProvider(nil, &out, &errOut); code != 0 || !strings.Contains(out.String(), "the judge asks agy; the distiller asks agy.") {
+		t.Errorf("on agy: %d\n%s%s", code, out.String(), errOut.String())
 	}
 }
 
@@ -119,6 +134,13 @@ func TestCmdProvider_Try(t *testing.T) {
 	runProvider([]string{"try", "claude"}, &out, &errOut)
 	if last := stand.asked[len(stand.asked)-1]; last.Model != "haiku" || names[len(names)-1] != "claude" {
 		t.Errorf("the Claude CLI: %+v", last)
+	}
+	// agy, on its own model, reports no cost: it is said so, not asked for
+	// prices it has no key of.
+	out.Reset()
+	runProvider([]string{"try", "agy"}, &out, &errOut)
+	if last := stand.asked[len(stand.asked)-1]; last.Model != "" || names[len(names)-1] != "agy" || !strings.HasPrefix(out.String(), "agy answered on ") || !strings.HasSuffix(out.String(), "; agy reports no cost\n") {
+		t.Errorf("agy: %+v\n%s", last, out.String())
 	}
 
 	for _, c := range []struct {

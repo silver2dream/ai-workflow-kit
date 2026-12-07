@@ -46,9 +46,9 @@ type Config struct {
 	Lessons    Lessons    `yaml:"lessons"`
 	// Providers are the APIs of other vendors a project asks one-shot
 	// questions of, by names of its own (design.md §5.5, 5.1).
-	Providers map[string]Provider `yaml:"providers"`
-	Engine     Engine     `yaml:"engine"`
-	Guardrails Guardrails `yaml:"guardrails"`
+	Providers  map[string]Provider `yaml:"providers"`
+	Engine     Engine              `yaml:"engine"`
+	Guardrails Guardrails          `yaml:"guardrails"`
 	// Isolation is where the agents run (design.md §5.8): "container", each
 	// dispatch in a container of its own whose network reaches nothing but
 	// the egress proxy, or "host", on this computer. A file that says
@@ -284,8 +284,9 @@ type Budget struct {
 	LaneMinutes float64 `yaml:"lane_minutes" json:"lane_minutes"`
 }
 
-// AgentBackends are the backends an agent runs on.
-var AgentBackends = []string{"claude-code", "codex"}
+// AgentBackends are the backends an agent runs on: the coding agent CLIs
+// awkit drives. agy is Google Antigravity's (design.md §5.5, 5.2).
+var AgentBackends = []string{"claude-code", "codex", "agy"}
 
 // Project says what the project is.
 type Project struct {
@@ -436,6 +437,17 @@ var ProviderAPIs = []string{ProviderOpenAI}
 // that names none is asked through.
 const ClaudeProvider = "claude"
 
+// AgyProvider is the name of the agy CLI as a provider (design.md §5.5,
+// 5.2): asked on this computer's login, like the Claude CLI.
+const AgyProvider = "agy"
+
+// OnCLI says whether a provider a role names is an agent CLI of this
+// computer rather than one of providers: none (the Claude CLI), claude, or
+// agy.
+func OnCLI(provider string) bool {
+	return provider == "" || provider == ClaudeProvider || provider == AgyProvider
+}
+
 // IsProvider says whether a role's backend names a provider of the
 // configuration.
 func (c *Config) IsProvider(name string) bool {
@@ -447,6 +459,7 @@ func (c *Config) IsProvider(name string) bool {
 const (
 	BackendCodex      = "codex"
 	BackendClaudeCode = "claude-code"
+	BackendAgy        = "agy"
 )
 
 // Implementer is the settings of the agent that writes the tickets, as the
@@ -495,7 +508,8 @@ func (c *Config) ImplementerAsWritten() AgentRole {
 
 // AgentRole is the settings of one of the engine's agents.
 type AgentRole struct {
-	// Backend is claude-code or codex.
+	// Backend is claude-code, codex or agy (and, for a role with no tools,
+	// the name of one of providers).
 	Backend string `yaml:"backend"`
 	// Model and Effort are the backend's own names.
 	Model  string `yaml:"model"`

@@ -97,7 +97,7 @@ func JudgeProfile(cfg *config.Config, implementer, reviewer agent.Profile) (agen
 	if err != nil {
 		return p, err
 	}
-	if p.Backend != agent.ClaudeCode && p.Backend != agent.Codex && !cfg.IsProvider(p.Backend) {
+	if !agent.IsCLI(p.Backend) && !cfg.IsProvider(p.Backend) {
 		return p, fmt.Errorf("no provider %q: the configuration's providers name none by that name", p.Backend)
 	}
 	return p, nil

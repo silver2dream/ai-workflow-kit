@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
+	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
@@ -46,6 +47,10 @@ type Config struct {
 	Providers []ProviderSettings `json:"providers"`
 	// Distiller is who distills the lessons (lessons.distiller).
 	Distiller Distiller `json:"distiller"`
+	// Isolation is where the agents run, as the file has it ("" is the
+	// default, container): shown, not changed here. agy runs a role with
+	// tools on this computer only, for now (design.md §5.5, 5.2).
+	Isolation string `json:"isolation"`
 }
 
 // ProviderSettings is a provider as the page edits it. Its key is not
@@ -259,11 +264,13 @@ type ConfigDefaults struct {
 	DistillerModel string `json:"distiller_model"`
 }
 
-// ProviderDefaults are what a provider may be.
+// ProviderDefaults are what a provider may be: Claude and Agy are the names
+// of the agent CLIs of this computer a provider may also be.
 type ProviderDefaults struct {
 	APIs     []string `json:"apis"`
 	Reserved []string `json:"reserved"`
 	Claude   string   `json:"claude"`
+	Agy      string   `json:"agy"`
 }
 
 // GuardrailDefaults are what the guardrails get when the file sets none, and
@@ -306,8 +313,10 @@ type AgentLimits struct {
 	// it may be set to take, by role.
 	Minutes    map[string]int `json:"minutes"`
 	MaxMinutes map[string]int `json:"max_minutes"`
-	// CodexEfforts are the efforts codex takes (Efforts are Claude Code's).
+	// CodexEfforts are the efforts codex takes (Efforts are Claude Code's),
+	// AgyEfforts agy's.
 	CodexEfforts []string `json:"codex_efforts"`
+	AgyEfforts   []string `json:"agy_efforts"`
 }
 
 // DefaultsOfConfig returns what a configuration that leaves a value out gets.
@@ -324,7 +333,7 @@ func DefaultsOfConfig() ConfigDefaults {
 		MaxParallel:     defaults.Engine.MaxParallel,
 		DeleteThreshold: defaults.Guardrails.HighRisk.DeleteThreshold,
 		Anomalies:       AnomalyDefaults{Rounds: config.DefaultRounds, Spike: config.DefaultSpike, Repeated: config.DefaultRepeated},
-		Backends:        []string{"codex", "claude-code"},
+		Backends:        []string{"codex", "claude-code", "agy"},
 		Strategies:      []string{"squash", "merge", "rebase"},
 		Efforts:         claudecli.Efforts,
 		Agents:          agentLimits(defaults),
@@ -332,7 +341,7 @@ func DefaultsOfConfig() ConfigDefaults {
 			FailurePolicy: defaults.Review.JiTTest.FailurePolicy, MaxRedo: defaults.Review.JiTTest.Redos(),
 			MaxRedoLimit: config.MaxRedos, Policies: config.FailurePolicies,
 		},
-		Providers:      ProviderDefaults{APIs: config.ProviderAPIs, Reserved: append([]string{config.ClaudeProvider}, config.AgentBackends...), Claude: config.ClaudeProvider},
+		Providers:      ProviderDefaults{APIs: config.ProviderAPIs, Reserved: append([]string{config.ClaudeProvider}, config.AgentBackends...), Claude: config.ClaudeProvider, Agy: config.AgyProvider},
 		DistillerModel: defaults.Lessons.Distiller.Model,
 		Guardrails: GuardrailDefaults{
 			Classifier: defaults.Guardrails.Injection.Classifier, Classifiers: config.Classifiers, Removed: config.RemovedClassifiers,
@@ -344,7 +353,7 @@ func DefaultsOfConfig() ConfigDefaults {
 }
 
 func agentLimits(defaults *config.Config) AgentLimits {
-	limits := AgentLimits{Minutes: map[string]int{}, MaxMinutes: map[string]int{}, CodexEfforts: agent.CodexEfforts()}
+	limits := AgentLimits{Minutes: map[string]int{}, MaxMinutes: map[string]int{}, CodexEfforts: agent.CodexEfforts(), AgyEfforts: append([]string{}, agycli.Efforts...)}
 	implementer := agent.ImplementerOf(defaults)
 	for _, role := range []agent.Role{agent.Implementer, agent.Reviewer, agent.Resolver, agent.Tester, agent.Judge} {
 		limits.Minutes[string(role)] = agent.Defaults(role, implementer).Minutes
@@ -373,10 +382,11 @@ func ReadConfig(data []byte) (*Config, error) {
 	cfg := &Config{
 		Name: file.Project.Name, Description: file.Project.Description,
 		Integration: file.Git.IntegrationBranch, Release: release,
-		Repos:  []RepoCommands{},
-		Agents: Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester), Judge: roleOf(file.Agents.Judge)},
-		Providers:     providersOf(file.Providers),
-		Distiller:     Distiller{Provider: file.Lessons.Distiller.Provider, Model: file.Lessons.Distiller.Model},
+		Repos:     []RepoCommands{},
+		Agents:    Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester), Judge: roleOf(file.Agents.Judge)},
+		Providers: providersOf(file.Providers),
+		Distiller: Distiller{Provider: file.Lessons.Distiller.Provider, Model: file.Lessons.Distiller.Model},
+		Isolation: file.Isolation,
 		Review: Review{ScoreThreshold: positive(file.Review.ScoreThreshold), MergeStrategy: file.Review.MergeStrategy, Written: WrittenTests{
 			Enabled: file.Review.JiTTest.IsEnabled(), MaxTests: positive(file.Review.JiTTest.MaxTests),
 			FailurePolicy: file.Review.JiTTest.FailurePolicy, MaxRedo: copyOf(file.Review.JiTTest.MaxRedo),

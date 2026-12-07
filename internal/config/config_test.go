@@ -495,7 +495,7 @@ func TestValidate(t *testing.T) {
 		{"a Worker effort in capitals", func(c *Config) { c.Worker.ClaudeCode.Effort = "High" },
 			"worker.claude_code.effort: invalid effort: High (expected: low, medium, high, xhigh or max, or no value for the claude CLI's own default)"},
 		{"a limit for a backend the engine has none of", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"codex": 1, "gemini": 2} },
-			"engine.max_per_backend.gemini: unknown backend: gemini (expected: claude-code or codex)"},
+			"engine.max_per_backend.gemini: unknown backend: gemini (expected: claude-code, codex, agy)"},
 		{"a budget below 0", func(c *Config) { c.Engine.Budget.LaneMinutes = -5 },
 			"engine.budget.lane_minutes: invalid value: -5 (expected: 0 (no bound) or more)"},
 		{"an anomaly rule below 0", func(c *Config) { spike := -1.5; c.Engine.Anomalies.Spike = &spike },
@@ -513,7 +513,7 @@ func TestValidate(t *testing.T) {
 		{"an isolation in capitals", func(c *Config) { c.Isolation = "Container" },
 			"isolation: invalid value: Container (expected: container or host)"},
 		{"a backend's limit in capitals", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"Codex": 1} },
-			"engine.max_per_backend.Codex: unknown backend: Codex (expected: claude-code or codex)"},
+			"engine.max_per_backend.Codex: unknown backend: Codex (expected: claude-code, codex, agy)"},
 		{"a backend that may run nothing", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"claude-code": 0} },
 			"engine.max_per_backend.claude-code: invalid limit: 0: a backend that may run no step never runs its roles (expected: 1 or more)"},
 		{"a backend that may run less than nothing", func(c *Config) { c.Engine.MaxPerBackend = map[string]int{"codex": -2} },
@@ -588,9 +588,9 @@ func TestValidate(t *testing.T) {
 			c.Providers = map[string]Provider{"x": p}
 		}, "providers.x.usd_per_million: a price below 0 (expected: dollars a million tokens, 0 or more)"},
 		{"a judge on a provider there is none of", func(c *Config) { c.Agents.Judge.Backend = "cheap" },
-			"agents.judge.backend: invalid value: cheap (expected: claude-code, codex, or the name of one of providers)"},
+			"agents.judge.backend: invalid value: cheap (expected: claude-code, codex, agy, or the name of one of providers)"},
 		{"a distiller on a provider there is none of", func(c *Config) { c.Lessons.Distiller.Provider = "cheap" },
-			"lessons.distiller.provider: invalid value: cheap (expected: claude (the Claude CLI), or the name of one of providers)"},
+			"lessons.distiller.provider: invalid value: cheap (expected: claude (the Claude CLI), agy (the agy CLI), or the name of one of providers)"},
 		{"a judge on a provider with no model", func(c *Config) {
 			p := goodProvider()
 			p.Model = " "
@@ -978,4 +978,58 @@ func providerProblems(c *Config) []ValidationError {
 		}
 	}
 	return out
+}
+
+// agy (design.md §5.5, 5.2): a role with tools runs on it on this computer
+// only, for now; the roles with no tools run on this computer in either
+// mode. The distiller and the council may name it as they name the Claude
+// CLI, and sonnet, the Claude CLI's model, is not laid on it.
+func TestValidate_Agy(t *testing.T) {
+	agyProblems := func(c *Config) []string {
+		var out []string
+		for _, e := range c.Validate() {
+			if strings.Contains(e.Error(), "agy") {
+				out = append(out, e.Error())
+			}
+		}
+		return out
+	}
+	cfg := Default()
+	cfg.Agents.Implementer.Backend = BackendAgy
+	cfg.Agents.Tester.Backend = BackendAgy
+	want := []string{
+		"agents.implementer.backend: agy runs on this computer only, for now: not in the agents' containers (isolation: container) (expected: isolation: host, or claude-code or codex for this role)",
+		"agents.tester.backend: agy runs on this computer only, for now: not in the agents' containers (isolation: container) (expected: isolation: host, or claude-code or codex for this role)",
+	}
+	if got := agyProblems(cfg); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("in containers:\n%s", strings.Join(got, "\n"))
+	}
+	cfg.Isolation = IsolationHost
+	if got := agyProblems(cfg); len(got) != 0 {
+		t.Errorf("on this computer: %v", got)
+	}
+	// The key of before is the implementer's too; the reviewer and the
+	// resolver are refused as named.
+	cfg = Default()
+	cfg.Worker.Backend = BackendAgy
+	cfg.Agents.Reviewer.Backend, cfg.Agents.Resolver.Backend = BackendAgy, BackendAgy
+	if got := agyProblems(cfg); len(got) != 3 || !strings.HasPrefix(got[0], "agents.implementer.backend") || !strings.HasPrefix(got[1], "agents.reviewer.backend") || !strings.HasPrefix(got[2], "agents.resolver.backend") {
+		t.Errorf("worker.backend, the reviewer and the resolver: %v", got)
+	}
+	// The judge, the distiller: no tools, anywhere.
+	cfg = Default()
+	cfg.Agents.Judge.Backend = BackendAgy
+	cfg.Lessons.Distiller.Provider = AgyProvider
+	if got := agyProblems(cfg); len(got) != 0 {
+		t.Errorf("the judge and the distiller: %v", got)
+	}
+	if !OnCLI("") || !OnCLI("claude") || !OnCLI("agy") || OnCLI("openai") {
+		t.Error("OnCLI")
+	}
+	for provider, model := range map[string]string{"agy": "", "": "sonnet"} {
+		loaded, err := LoadFile(Path(writeConfig(t, "lessons:\n  distiller: {provider: \""+provider+"\"}\n")))
+		if err != nil || loaded.Lessons.Distiller.Model != model {
+			t.Errorf("a distiller on %q asks on %q (%v), want %q", provider, loaded.Lessons.Distiller.Model, err, model)
+		}
+	}
 }
