@@ -153,6 +153,9 @@ const skipArgCheck = "# check=skip=InvalidDefaultArgInFrom"
 // agent user, and keeps what they said.
 func smoke(ctx context.Context, d Docker, root string, p *Plan, o BuildOptions) (*Built, error) {
 	checks := [][2]string{{"claude", "claude --version"}, {"codex", "codex --version"}, {"node", "node --version"}, {"git", "git --version"}, {"socat", "socat -V | grep -m1 'socat version'"}}
+	if p.Toolchains.Agy {
+		checks = append(checks, [2]string{"agy", "agy --version"})
+	}
 	if p.Toolchains.Go != "" {
 		checks = append(checks, [2]string{"go", "go version"})
 	}

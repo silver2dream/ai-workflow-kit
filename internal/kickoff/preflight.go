@@ -633,8 +633,8 @@ func (p *PreflightChecker) CheckAgentLogins() CheckResult {
 		backends = append(backends, cfg.Agents.Tester.Backend)
 	}
 	for _, backend := range backends {
-		if backend == egress.BackendCodex {
-			used[egress.BackendCodex] = true
+		if backend == egress.BackendCodex || backend == egress.BackendAgy {
+			used[backend] = true
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -645,12 +645,19 @@ func (p *PreflightChecker) CheckAgentLogins() CheckResult {
 			continue
 		}
 		who := "Claude Code"
-		if s.Backend == egress.BackendCodex {
+		switch s.Backend {
+		case egress.BackendCodex:
 			who = "Codex"
+		case egress.BackendAgy:
+			who = "agy"
 		}
 		switch {
 		case s.Kind == "":
 			missing = append(missing, who+": "+s.Problem)
+		case s.Kind == "google":
+			// agy keeps its login where awkit does not read it: it shows
+			// it when a container needs it, and is asked for none here.
+			said = append(said, "agy with the Google login agy shows it")
 		case s.Kind == egress.KindAPIKey:
 			said = append(said, who+" with an API key ("+s.From+")")
 		case s.Kind == "subscription" && s.Plan != "":

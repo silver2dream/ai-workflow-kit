@@ -33,6 +33,14 @@ type Rule struct {
 	// analytics): they are refused like any other, but they are not the
 	// agent's doing, so they make no verdict.
 	Background []string
+	// Unavailable are paths a backend's CLI asks for on its own and gives
+	// up when refused, but goes on without when they are not to be had: the
+	// proxy answers them itself with 503, and sends nothing on. Like
+	// Background, they make no verdict.
+	Unavailable []string
+	// Closed lets nothing through on the host: the rule is there for what
+	// the proxy answers itself (Background, Unavailable).
+	Closed bool
 	// Login is the login put into the request; "" puts in none.
 	Login string
 	// WebSocket lets an allowed request be upgraded.
@@ -66,11 +74,14 @@ func (p Policy) rule(host string) (Rule, bool) {
 	return Rule{}, false
 }
 
-// Hosts lists the hosts the policy allows.
+// Hosts lists the hosts the policy allows: one whose rule is closed lets
+// nothing through, and is not among them.
 func (p Policy) Hosts() []string {
 	var hosts []string
 	for _, r := range p.Rules {
-		hosts = append(hosts, r.Host)
+		if !r.Closed {
+			hosts = append(hosts, r.Host)
+		}
 	}
 	return hosts
 }
@@ -81,12 +92,20 @@ type refusal struct {
 	Reason string
 	// Background: a request the CLI makes on its own, not the agent.
 	Background bool
+	// Unavailable: answered as not to be had (503), not as refused.
+	Unavailable bool
 }
 
 // check says why the request may not go to the rule's host, or nil.
 func (r Rule) check(req *http.Request, moduleHosts []string) *refusal {
 	if underAny(req.URL.EscapedPath(), r.Background) {
 		return &refusal{Rule: RuleVersion + "#path", Reason: "a request " + r.Host + "'s CLI makes on its own, which the dispatch does not need", Background: true}
+	}
+	if underAny(req.URL.EscapedPath(), r.Unavailable) {
+		return &refusal{Rule: RuleVersion + "#path", Reason: "a request " + r.Host + "'s CLI makes on its own, which the dispatch does not need and is told is not available", Background: true, Unavailable: true}
+	}
+	if r.Closed {
+		return &refusal{Rule: RuleVersion + "#path", Reason: "nothing is allowed on " + r.Host}
 	}
 	if upgrade(req) && !r.WebSocket {
 		return &refusal{Rule: RuleVersion + "#websocket", Reason: "a WebSocket is not allowed on " + r.Host}

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
+	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
@@ -150,6 +151,18 @@ func New(ctx context.Context, o Options) (*Sandbox, error) {
 		s.logins = &egress.HostLogins{
 			Renewer:   egress.CLIRenewer{},
 			Presenter: &egress.CodexPresenter{CA: ca, CertPath: s.certPath, Settings: agent.CodexLoginSettings},
+			// agy's login is in the system's credential store: agy shows
+			// it itself (design.md §5.5, 5.2b).
+			Agy: &egress.AgyPresenter{CA: ca, CertPath: s.certPath},
+		}
+	}
+	if s.logins.OnAgyPresent == nil {
+		s.logins.OnAgyPresent = func(err error) {
+			if err != nil {
+				s.log("asked agy to show its login, which failed: %v", err)
+				return
+			}
+			s.log("asked agy to show its login: it is lent to the containers from memory, and written nowhere")
 		}
 	}
 	if s.logins.OnPresent == nil {
@@ -277,6 +290,9 @@ type box struct {
 	session      *egress.Session
 	egress       *container.Egress
 	placeholders string
+	// checked are the tool calls the container's hook asked this computer
+	// about, where the run is held to them (agy's).
+	checked checked
 	// git is how the container's git sees the worktree, and shields the
 	// folder of the files that cover the worktree's git pointers in it.
 	git     *gitView
@@ -368,7 +384,7 @@ func (s *Sandbox) open(ctx context.Context, env agent.Envelope) (_ *box, err err
 	}()
 	p := env.Profile
 	spec := egress.Spec{Role: string(p.Role), Backend: p.Backend, CodexLogin: s.logins.CodexLogin()}
-	dispatch, err := s.network(ctx, b, spec, env.Issue, s.hook(env))
+	dispatch, err := s.network(ctx, b, spec, env.Issue, s.hook(env, &b.checked))
 	if err != nil {
 		return nil, err
 	}
@@ -421,6 +437,23 @@ func (s *Sandbox) open(ctx context.Context, env agent.Envelope) (_ *box, err err
 		}
 		c.Mounts = append(c.Mounts, agent.Mount{Source: b.placeholders, Target: containerCodex})
 		c.Env = append(c.Env, "CODEX_HOME="+containerCodex)
+	case agent.Agy:
+		// agy's folder in the container (design.md §5.5, 5.2b): its agents
+		// and settings, a login that is a placeholder, and the hook that
+		// asks this computer. agy writes its conversations and log in it;
+		// what holds it to the policy it may not change.
+		if b.placeholders, err = os.MkdirTemp("", "awkit-agy-"); err != nil {
+			return nil, err
+		}
+		if err := agycli.PrepareContainer(b.placeholders, egress.Placeholder, time.Now()); err != nil {
+			return nil, err
+		}
+		c.Mounts = append(c.Mounts, agent.Mount{Source: b.placeholders, Target: agycli.ContainerDir})
+		for _, name := range agycli.ContainerReadOnly {
+			c.Mounts = append(c.Mounts, agent.Mount{Source: filepath.Join(b.placeholders, filepath.FromSlash(name)), Target: agycli.ContainerDir + "/" + name, ReadOnly: true})
+		}
+		c.Env = append(c.Env, agycli.ContainerEnv(container.CAPath)...)
+		c.Checked = b.checked.take
 	}
 	if s.goos == "windows" {
 		bound := c.Mounts
@@ -492,14 +525,50 @@ func (s *Sandbox) labels() []string {
 // hook answers the container's command-policy hook with the role's policy,
 // as `awkit guard tool` does for an agent on this computer, and records what
 // it refuses.
-func (s *Sandbox) hook(env agent.Envelope) egress.HookFunc {
+//
+// agy's hook gives the call in agy's own words, and each call it asks about
+// is kept in calls: the run is held to them when it ends, since agy does not
+// always ask (design.md §5.5, 5.2b). A container's agy runs its commands in
+// bash.
+func (s *Sandbox) hook(env agent.Envelope, calls *checked) egress.HookFunc {
 	policy := guard.Policy{Role: env.Profile.GuardRole(), Protected: env.Protected, AllowControl: env.AllowControl}
+	agy := env.Profile.Backend == agent.Agy
 	return func(input []byte) (bool, string) {
-		v := policy.Answer(input)
+		var v guard.Verdict
+		if agy {
+			var in guard.AgyHookInput
+			if v, in = policy.AnswerAgy(input, false); in.ToolCall.Name != "" {
+				calls.add(agycli.Checked{Step: in.Step, Tool: in.ToolCall.Name, Allowed: v.Result != guard.Block})
+			}
+		} else {
+			v = policy.Answer(input)
+		}
 		if v.Result != guard.Block {
 			return true, ""
 		}
 		guard.Record(s.root, []guard.Verdict{v}, env.Issue)
 		return false, v.Reason + " (" + v.Rule + "). If the task needs it, say so in your answer instead."
 	}
+}
+
+// checked are the tool calls a container's hook asked this computer about.
+type checked struct {
+	mu    sync.Mutex
+	calls []agycli.Checked
+}
+
+func (c *checked) add(call agycli.Checked) {
+	c.mu.Lock()
+	c.calls = append(c.calls, call)
+	c.mu.Unlock()
+}
+
+// take gives the calls asked about since the last take: a try of a run is
+// held to its own.
+func (c *checked) take() []agycli.Checked {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	calls := c.calls
+	c.calls = nil
+	return calls
 }

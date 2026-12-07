@@ -467,7 +467,7 @@ func TestHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer := s.hook(agent.Envelope{Profile: agent.Defaults(agent.Resolver, agent.Profile{}), Issue: 9, Protected: []string{"develop"}})
+	answer := s.hook(agent.Envelope{Profile: agent.Defaults(agent.Resolver, agent.Profile{}), Issue: 9, Protected: []string{"develop"}}, &checked{})
 	if allow, _ := answer([]byte(`{"tool_name":"Read","tool_input":{"file_path":"/work/a.go"}}`)); !allow {
 		t.Fatal("a read was refused")
 	}

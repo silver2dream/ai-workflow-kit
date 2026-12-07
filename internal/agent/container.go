@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
 	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
@@ -49,6 +50,10 @@ type Container struct {
 	// Facts are what the image's CLIs say of themselves: a container runs
 	// the image's CLI, whose version is the image's, not this computer's.
 	Facts Facts
+	// Checked takes the tool calls this computer's policy was asked about by
+	// the container's hook since it was last taken (agy's: a run is held to
+	// them when it ends, design.md §5.5, 5.2b); nil where no record is kept.
+	Checked func() []agycli.Checked
 }
 
 // Mount is what a container mounts: a folder or file of this computer,
@@ -135,6 +140,8 @@ func containerOf(env Envelope, inv invocation, runDir string, name string) (cont
 		program = "claude"
 	case Codex:
 		program = "codex"
+	case Agy:
+		program = "agy"
 	}
 	command := []string{program}
 	for _, a := range inv.args {

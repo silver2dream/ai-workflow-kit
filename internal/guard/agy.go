@@ -1,6 +1,8 @@
 package guard
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 )
 
@@ -107,3 +109,49 @@ func stringsOf(v any) []string {
 	}
 	return nil
 }
+
+// AgyHookInput is what agy gives a PreToolUse hook on standard input: the
+// call, where it is made, and its step in the conversation, which agy's
+// output names too.
+type AgyHookInput struct {
+	ToolCall struct {
+		Name string         `json:"name"`
+		Args map[string]any `json:"args"`
+	} `json:"toolCall"`
+	Cwd  string `json:"cwd"`
+	Step int    `json:"stepIdx"`
+}
+
+// AnswerAgy is what the policy says of the tool call an agy hook was given,
+// and the call as it was read. windows says agy runs its commands in
+// PowerShell there. A call that cannot be read is refused: the check cannot
+// tell it is allowed.
+func (p Policy) AnswerAgy(input []byte, windows bool) (Verdict, AgyHookInput) {
+	var in AgyHookInput
+	if err := json.Unmarshal(input, &in); err != nil || in.ToolCall.Name == "" {
+		return Verdict{Result: Block, Class: Security, Stage: StageTool, Rule: PolicyVersion + "#unreadable", Source: p.Role,
+			Reason: "the call cannot be read, so it is not allowed"}, AgyHookInput{}
+	}
+	call := AgyCall(in.ToolCall.Name, in.ToolCall.Args, in.Cwd, windows)
+	for _, v := range ToolChecks(p).Run(context.Background(), &Subject{Stage: StageTool, Call: &call}) {
+		if v.Result != Pass {
+			v.Source = p.Role + " agy " + in.ToolCall.Name
+			return v, in
+		}
+	}
+	return allow(), in
+}
+
+// AgyUnchecked says whether a tool of agy's needs no check of its own to
+// have been made: the ones that read and write nothing (the answer, the
+// plan's steps, the commands already running), which the policy lets through
+// whatever they say. Every other tool call of a run must have been asked of
+// the policy (design.md §5.5, 5.2b).
+func AgyUnchecked(tool string) bool {
+	_, aside := agyAside[tool]
+	return aside
+}
+
+// UncheckedRule is the rule of a run whose tool calls were not all asked of
+// the command policy.
+const UncheckedRule = PolicyVersion + "#unchecked"

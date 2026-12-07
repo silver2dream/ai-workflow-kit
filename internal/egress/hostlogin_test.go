@@ -338,7 +338,7 @@ func TestHostLogins_Status(t *testing.T) {
 	claudeFile(t, home, "secret-claude", t0.Add(3*time.Hour))
 	codexFile(t, home, chatgptAuth(fakeJWT(t0.Add(9*24*time.Hour)), "acct-1", t0.Add(-24*time.Hour)))
 	got := hostLogins(home, nil, nil).Status(ctx)
-	if len(got) != 2 {
+	if len(got) != 3 || got[2].Backend != BackendAgy {
 		t.Fatalf("Status = %+v", got)
 	}
 	claude, codex := got[0], got[1]

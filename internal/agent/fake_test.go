@@ -26,6 +26,10 @@ type fakeReply struct {
 	LastMessage string `json:"last_message"`
 	Exit        int    `json:"exit"`
 	SleepMS     int    `json:"sleep_ms"`
+	// Checked are the tool calls put on the run's record of checked calls
+	// (the file AWKIT_GUARD_CHECKED names), as agy's hook puts each call it
+	// asks the policy about.
+	Checked []agycli.Checked `json:"checked"`
 }
 
 // fakeCall is what the fake CLI was asked.
@@ -124,6 +128,11 @@ func fakeCLI(args []string) int {
 	}
 	if r.SleepMS > 0 {
 		time.Sleep(time.Duration(r.SleepMS) * time.Millisecond)
+	}
+	if record := os.Getenv(agycli.EnvChecked); record != "" {
+		for _, c := range r.Checked {
+			_ = agycli.AppendChecked(record, c)
+		}
 	}
 	if r.LastMessage != "" {
 		for i, a := range args {

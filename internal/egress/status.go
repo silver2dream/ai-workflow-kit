@@ -11,7 +11,8 @@ import (
 // good for. It never holds the login itself.
 type LoginStatus struct {
 	Backend string
-	// Kind is "subscription", "chatgpt", "api-key", or "" with no login.
+	// Kind is "subscription", "chatgpt", "google" (agy's), "api-key", or ""
+	// with no login.
 	Kind string
 	// From is where the login is: a file of the CLI's, or an environment
 	// variable's name.
@@ -28,7 +29,7 @@ type LoginStatus struct {
 
 // Status says, of each backend, which login the proxy would put in.
 func (h *HostLogins) Status(ctx context.Context) []LoginStatus {
-	return []LoginStatus{h.claudeStatus(ctx), h.codexStatus()}
+	return []LoginStatus{h.claudeStatus(ctx), h.codexStatus(), h.AgyStatus()}
 }
 
 func (h *HostLogins) claudeStatus(ctx context.Context) LoginStatus {

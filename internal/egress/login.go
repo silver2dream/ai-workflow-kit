@@ -41,6 +41,7 @@ var loginHosts = map[string]string{
 	LoginAnthropic: "api.anthropic.com",
 	LoginOpenAI:    "api.openai.com",
 	LoginChatGPT:   "chatgpt.com",
+	LoginAgy:       AgyHost,
 }
 
 // ErrNoLogin is what Logins answers for a backend nobody signed in to.
@@ -82,7 +83,7 @@ func putLogin(h http.Header, name string, s Secret) error {
 		default:
 			return fmt.Errorf("a Claude login of kind %q", s.Kind)
 		}
-	case LoginOpenAI:
+	case LoginOpenAI, LoginAgy:
 		h.Set("Authorization", "Bearer "+s.Token)
 	case LoginChatGPT:
 		if s.Account == "" {

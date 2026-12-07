@@ -254,11 +254,15 @@ func TestConfig_Agy(t *testing.T) {
 	if err != nil || loaded.Isolation != "host" || loaded.Implementer().Backend != "agy" || loaded.Agents.Judge.Backend != "agy" || loaded.Lessons.Distiller.Provider != "agy" {
 		t.Errorf("read back: %v\n%s", err, out)
 	}
-	// In containers, a role with tools on agy is refused, as the engine
-	// would refuse it.
+	// In containers too, a role with tools may be on agy (design.md §5.5,
+	// 5.2b).
 	cfg = readConfig(t, configFile)
 	cfg.Agents.Reviewer.Backend = "agy"
-	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "agents.reviewer.backend: agy runs on this computer only") {
-		t.Errorf("a reviewer on agy in containers: %v", err)
+	out, err = ApplyConfig([]byte(configFile), *cfg)
+	if err != nil {
+		t.Fatalf("a reviewer on agy in containers: %v", err)
+	}
+	if loaded, err := config.Parse("config.yaml", out); err != nil || loaded.Agents.Reviewer.Backend != "agy" || !loaded.InContainers() || !loaded.AgyWithTools() {
+		t.Errorf("read back: %v\n%s", err, out)
 	}
 }

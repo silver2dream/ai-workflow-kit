@@ -151,6 +151,14 @@ type adapter interface {
 	parse(stdout, stderr []byte, files runFiles) (answer, error)
 }
 
+// held is an adapter whose runs are held, when they end, to a record of the
+// tool calls the command policy was asked about: a CLI that does not always
+// ask (agy, design.md §5.5, 5.2b). unchecked names the calls of a run that
+// are not on its record; c is the run's container, when it has one.
+type held interface {
+	unchecked(stdout []byte, files runFiles, c *Container) []string
+}
+
 // runFiles are where one try's files go.
 type runFiles struct {
 	dir string
@@ -355,6 +363,17 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 			removeContainer(container)
 		}
 		ans, parseErr := ad.parse(stdout, stderr, files)
+		if h, ok := ad.(held); ok {
+			// A tool call the command policy was not asked about: the run is
+			// not kept, whatever it answered, and the verdict is on record.
+			if missing := h.unchecked(stdout, files, env.Container); len(missing) > 0 {
+				ans.failed = fmt.Sprintf("the %s made %d tool call(s) the command policy was not asked about (%s): %s did not run its hook for them, so the run is not kept", p.Role, len(missing), strings.Join(missing, ", "), p.Backend)
+				guard.Record(env.StateRoot, []guard.Verdict{{
+					Result: guard.Block, Class: guard.Security, Stage: guard.StageTool, Rule: guard.UncheckedRule,
+					Source: string(p.Role) + " " + p.Backend, Reason: ans.failed,
+				}}, env.Issue)
+			}
+		}
 		ans.usage.DurationMS = r.now().Sub(started).Milliseconds()
 		res.Usage.add(ans.usage)
 		res.Denials += ans.denials
