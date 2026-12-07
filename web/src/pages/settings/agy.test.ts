@@ -55,6 +55,8 @@ describe("agy on the settings page", () => {
     expect(BACKENDS.agy.label).toContain("agy");
     expect(BACKENDS.agy.sub).toContain("Gemini");
     expect(effortsOf("agy", defaults)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    // agy's own, as the server names them, even where they differ from Claude Code's.
+    expect(effortsOf("agy", { ...defaults, agents: { ...defaults.agents, agy_efforts: ["low", "high"] } })).toEqual(["low", "high"]);
     expect(effortsOf("codex", defaults)).toEqual(defaults.agents.codex_efforts);
     expect(effortsOf("claude-code", defaults)).toEqual(defaults.efforts);
     // A server that names no efforts of agy's: Claude Code's, which agy takes.
