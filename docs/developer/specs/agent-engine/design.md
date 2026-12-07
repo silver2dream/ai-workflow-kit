@@ -475,6 +475,81 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
 - 突變測試：Go 73 個、前端 36 個全部抓到。第一輪漏的補了測試：`awkit doctor` 的 Providers 一項原本完全沒有測試，`provider.FromConfig` 與 `Named`、快取價錢為負、provider 那條路自己拒絕有工具的角色、只填輸入價錢，也都沒有。
 - Windows 上改到的套件、WSL 的 Linux 全套（`-race`）。
 - 沒做的：真的廠商 API（要金鑰，做完先問）；engine 一整輪 `awkit run` 讓判讀者走 provider（要真的 GitHub）。engine 的判讀者與 `awkit classifier try` 是同一條路（`engine.NewScreen`），後者用替身實跑過。
+- 合併之後使用者說（2026-12-07）：不用拿真的 API 測，API 是開放給其他人的選擇，自己都用本機登入；要能用 agy（Gemini 的模型）。所以 5.2 做 agy。
+
+設計（5.2：agy，Google Antigravity 的 CLI；2026-12-07，用使用者的登入實跑 agy 1.5.25 十一次之後寫，動工前）：
+
+**要解決的事：** 使用者用本機登入的 CLI 跑模型，要能用 Gemini 的模型。agy 是 Google 的 coding agent CLI，登入存在系統的認證管理員（Windows 的「認證管理員」、macOS 的鑰匙圈、Linux 的 secret service）。規格 5.2：「至少一家（例如 Gemini CLI）；角色設定展開與能力探測」。
+
+**實跑查到的（在 scratch，用 awkit 自己的設定資料夾，沒動到使用者的 `~/.gemini`）：**
+
+- **送與收：** `agy --input-format stream-json --output-format stream-json` 從 stdin 讀一行 `{"event":"user","message":{"content":"…"}}`，關掉 stdin 就結束。最後的 `result` 事件有 `status`（`SUCCESS`／`ERROR`／…）、`response`、`structured_output`、`usage`、`conversation_id`。
+  - 67 KB 的 prompt 沒問題。`-p` 是把 prompt 放在命令列上，Windows 的命令列只有 32K 字，engine 的 prompt 放不下。
+  - `usage` 有 `input_tokens`，快取讀的另計在 `cache_read_tokens`；`output_tokens` 含思考的 token；沒有金額。
+- **設定在哪裡：** `--gemini_dir <資料夾>` 讓設定、agent、hook、對話紀錄全部讀寫那個資料夾。登入在系統的認證管理員，照樣用得到；使用者自己的 `~/.gemini` 一個檔都沒變。`agy --help` 沒列這個參數，`agy help acp` 有列，`-p` 與 `stream-json` 實測可用。
+- **工具：** 自訂 agent（`<資料夾>/config/agents/<名字>/agent.md` 的 `tools:`）決定它有哪些工具。
+  - `[]`：沒有任何工具，也不讀專案的 `GEMINI.md`。叫它讀檔、跑指令，它說做不到，hook 一次都沒被叫。
+  - `[read_file]`：只能讀，多一個管背景工作的 `manage_task`。
+  - `[read_file, edit_file, write_file, run_command]`：能改檔、跑指令。
+  - `--json-schema` 要靠 `finish` 工具交答案。沒有 `finish` 的 agent 拿不到 `structured_output`（agy 重問四次後放棄），所以要固定格式的角色要多給 `finish`。
+- **每個工具呼叫：** `<資料夾>/config/hooks.json` 的 `PreToolUse`。
+  - hook 從 stdin 收到 `toolCall{name, args}` 與 `cwd`，看得到 agy 的環境變數。
+  - hook 回 `{"decision":"deny","reason":"…"}` 就擋下；agy 把原因告訴模型，照樣跑完（結束碼 0）。
+  - hook 自己失敗（結束碼非 0、逾時、回的不是 JSON）時，agy 放行（文件寫的 fail open）。
+  - 參數：
+    - `run_command{CommandLine}`：Windows 上是 PowerShell。
+    - `read_file{Path}`、`write_file{Path, Content, Overwrite}`。
+    - `edit_file{Path, Target, Replacement}`，或 `{Path, Edits[]}`。
+    - `finish{答案的欄位}`、`update_steps{steps}`。
+- **它自己的審核：** 設定檔的 `toolPermission: always-proceed` 讓 agy 不自己審（預設 `request-review`），閘門只剩 awkit 的 hook。
+- **模型與其他：**
+  - 模型由 `agy models` 列出（`gemini-4-neon-high` 是預設，另有 Neon／Carbon／Hydrogen 的各種強度、Claude 5.5）；`--effort` 是 `low`…`max`。
+  - 有工具的角色在工作區裡跑，會讀那裡的 `GEMINI.md`／`AGENTS.md`，和 Claude Code 讀 `CLAUDE.md` 一樣。
+
+**做法：**
+
+1. **backend `agy`：** `agents.*.backend` 每個角色都可以寫 `agy`；`providers` 不能用這個名字。
+2. **awkit 的 agy 資料夾**（使用者設定資料夾下的 `awkit/agy/`，和 egress 的 CA 同一處）。awkit 每次執行前寫好，內容不同才寫：
+   - `config/hooks.json`：`PreToolUse` 對所有工具執行 `"<awkit>" guard tool --format agy`。
+   - `config/agents/awk-<none|read|edit|shell>[-json]/agent.md`：四種工具層級，`-json` 多一個 `finish`。
+   - `antigravity-cli/settings.json`：`toolPermission: always-proceed`。
+   - 角色的政策用環境變數交給 hook（`AWKIT_GUARD_ROLE`、`AWKIT_GUARD_STATE_ROOT`、`AWKIT_GUARD_PROTECT`、`AWKIT_GUARD_ALLOW_CONTROL`）。同時跑的幾個角色共用這個資料夾，各帶各的；agy 跑的指令改不了 agy 的環境變數；沒帶角色的呼叫一律擋。
+   - 每次跑完刪掉那次的對話紀錄（`brain/<id>`、`conversations/<id>*`），和 Claude 的 `--no-session-persistence` 一樣不留。
+3. **指令：** `agy --gemini_dir <資料夾> --input-format stream-json --output-format stream-json --agent awk-… [--model] [--effort] [--json-schema]`，prompt 從 stdin。
+   - 有工具的角色在工作區裡跑；沒有工具的在一個空的暫存資料夾裡跑，讀不到專案的 `GEMINI.md`／`AGENTS.md`。
+   - 時限由 runtime 管（逾時連同子程序砍掉），不用 `--print-timeout`。
+4. **指令政策**（`awkit guard tool --format agy`）把 agy 的呼叫對到現有的政策：
+   - `run_command` 當指令查（主機是 Windows 時當 PowerShell）。
+   - `read_file`、`view_file`、`list_dir`、`grep_search`、`find_by_name` 當讀，每個字串參數都查是不是憑證的路徑。
+   - `write_file`、`write_to_file`、`edit_file`、`replace_file_content`、`multi_replace_file_content`、`sed_file`、`notebook_edit` 當寫，找不到寫哪裡就擋。
+   - `finish`、`update_steps` 放行；`manage_task`、`command_status`、`send_command_input`、`wait…` 只給有 shell 的角色。
+   - 上網、瀏覽器、子代理、MCP、排程、產圖這些一律擋；認不得的工具擋。
+   - 政策本身出錯時回一個明確的 deny（exit 0），不讓 agy 因為「hook 失敗」而放行。hook 程式本身掛掉或逾時，agy 會放行：這記在這個 CLI 做不到的限制（`unenforced`），和舊版 Claude Code 一樣。
+   - 政策多兩條，對每個 CLI 都適用：`.gemini` 底下的登入檔（`oauth_creds.json`、`google_accounts.json`）是憑證路徑；awkit 的 agy 資料夾與 `.gemini` 底下的設定不能寫。
+5. **用量：** token 照記；沒有金額，花費上限對它沒有作用，只受時間限制（和 Codex 一樣，設定頁與文件照實說）。
+6. **能力探測：** 開跑前讀 `agy --help` 與 `agy help acp`，要有 `--input-format`、`--output-format`、`--json-schema`、`--agent`、`--gemini_dir`，缺了就不跑，並說要更新 agy。`awkit doctor`：用到 agy 時查它在不在、版本。登入在不在不另外問（會花額度）：沒登入時，第一次執行就說要先 `agy` 登入。
+7. **一次性的文字呼叫：**
+   - `provider.Agy`：議會（名冊 `provider: agy`）與濃縮（`lessons.distiller.provider: agy`）。跑法同第 3 點，用 `awk-none`；要固定格式時用 `awk-none-json`。沒寫模型就用 agy 自己的預設。
+   - 判讀者：`agents.judge.backend: agy`，經 agent runtime。
+8. **容器模式：** 有工具的角色選了 agy、而 `isolation` 是 `container`：engine 開工前就拒絕並說明（`awkit validate`、`awkit doctor`、設定頁也說），要嘛改 `isolation: host`，要嘛等 5.2b。沒有工具的角色（判讀、議會、濃縮）本來就在主機上跑，照常能用。
+9. **設定頁：**
+   - 每個角色的工具選單多「agy（Google Antigravity，Gemini 的模型）」。
+   - 模型照 agy 的名稱打字，提示列出 `agy models` 的例子；想多深是 `low`…`max`。
+   - 名冊的「誰來回答」與濃縮者都多 agy。
+
+**不變的：** 沒選 agy 的專案行為完全不變。
+
+**和規格文字不同的地方：**
+
+- 「能力探測」做成讀 agy 的參數說明，不另外跑一次問它（會花額度）。
+- 5.2 拆成 a（主機）與 b（容器）。容器裡要借使用者主機的登入，而 agy 在沒有 keyring 的 Linux 上怎麼存登入、連哪些主機、怎麼換新，都沒有文件，要另外實測。這和 3.2、3.3 替 Claude、Codex 做的一樣大。
+
+**驗證（做的時候）：**
+
+- 單元測試：轉接器（參數、stdin、讀 `result`、用量、錯誤、schema）；awkit 的 agy 資料夾；指令政策對每一種 agy 工具；provider。
+- 替身 agy（假的執行檔，照實測的輸出）走 engine 的每個角色。
+- 真的 agy（使用者已同意）：判讀者、濃縮、議會的幾次呼叫；執行者在測試專案寫一個小改動、審查者讀它，主機模式，不碰真的 GitHub。
+- Go 與前端的突變測試；Windows 與 Linux 全套；設定頁的新選項在瀏覽器實際點過，兩種寬度。
 
 ### 5.6 Context builder 與任務信封
 
