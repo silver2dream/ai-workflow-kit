@@ -694,6 +694,48 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
 - 一張真的工單由 agy 在容器裡寫到合併（要真的 GitHub，先問）。
 - Go 的突變測試、Windows 與 Linux 全套；設定頁改掉的提示在瀏覽器實際點過。
 
+實作（5.2b，2026-12-07）：
+
+- **映像**（`internal/container`）：`Toolchains.Agy`（設定檔有「有工具的角色」用 agy 時為真，`config.AgyWithTools`）。Dockerfile 多一個建置階段：依 `dpkg --print-architecture` 選 `amd64` 或 `arm64` 的網址，下載、`sha512sum -c` 核對、再解開安裝到 `/usr/local/bin/agy`；其他架構直接建不成。版本與兩份 SHA-512 在 `AgyVersion`、`agyReleases`。建好的試跑多一項 `agy --version`。
+- **容器裡的資料夾**（`agycli.PrepareContainer`）：5.2a 的 agent 與設定、問主機的 hook（`RemoteHookScript`，Node）、假的登入檔。sandbox 把它掛在 `/awkit/agy`，其中管住 agy 的四樣（hook 腳本、`hooks.json`、agent、設定）另外唯讀掛載。派工結束整個刪掉。
+- **hook**：sandbox 回答 hook 時依 backend 讀輸入，agy 的用 `guard.Policy.AnswerAgy`，並把每個問過的呼叫（步驟編號、工具、放行或擋下）記在那次派工的記憶體裡。
+- **登入**（`egress.AgyPresenter`、`HostLogins`）：照設計。擷取 proxy 改成 Codex 與 agy 共用（讀哪些網域、怎麼取登入各自給）。到期時間問 `oauth2.googleapis.com/tokeninfo`，權杖放在請求的內容裡，不放在網址。
+- **規則**（`egress.AgyRule`、`AgyProfileRule`）：`Rule` 多兩個欄位，`Unavailable`（proxy 自己回 503 的路徑）與 `Closed`（這個網域其他的一律不放）。
+- **跑完核對**（`agent.held`、`agycli.Checked`／`ToolSteps`／`Unchecked`）：runtime 在每次嘗試結束時問轉接器有沒有沒問過的呼叫。主機模式的紀錄是 hook 寫的檔（檔名用 `AWKIT_GUARD_CHECKED` 給 hook）；容器模式的紀錄是主機上回答 hook 時記的，容器寫在執行資料夾裡的同名檔不讀、並且覆寫掉。
+- **指令**：`awkit login status`、doctor 的「Agent logins」、`awkit guard egress try|serve --backend agy`。
+- **設定頁**：拿掉提示、檢查，以及只為了它才讀的 `isolation`。
+
+和設計不同的地方：
+
+1. **帳號資料那個網域**：在 CONNECT 就拒絕時 agy 停下（`Eligibility check failed`），所以用了設計裡寫的備案：proxy 解開那個網域，那一個路徑回 503，其他路徑照樣拒絕。
+2. **換新**：設計以為 agy 被請來出示時會自己把過期的登入換新。實測不會：登入過期時去請它出示，它改成要求重新登入，然後一直等（使用者的登入本身沒有被動到）。`agy usage`（查額度，不問模型）會讓它換新。所以改成和 Claude Code、Codex 一樣走 `CLIRenewer`：每次要請 agy 出示之前，先請它跑一次 `agy usage`，再出示。多花大約 4 秒，約一小時一次。
+
+待量四項的結果：
+
+1. 背景網域在 CONNECT 被拒：遙測、其他設定、更新都沒事；帳號資料不行，見上面第 1 點。
+2. 較長的工作：容器裡的執行者寫一個套件並把測試跑到過，7 個工具呼叫，沒有打放行清單與背景清單以外的路徑。
+3. 登入過期被回 401：沒有遇到，因為現在在到期前就換新。401 仍照既有的做法處理（告訴借出登入的一方，下一個請求重新換新與出示），這條路只有單元測試。
+4. `finish` 會經過 hook（主機模式的紀錄裡有它）；agy 的輸出不把它列成工具步驟。核對照設計不要求它。
+
+做的時候找到、一起改的：
+
+1. 5.2a 的兩份使用者文件裡，awkit 的 agy 資料夾在 Windows 的路徑被寫壞了（反斜線變成控制字元）。
+2. 突變測試的工具：改壞之後編不過的突變會被算成「抓到」。這一輪有 2 個是這樣，改成編得過的寫法之後重跑（都抓到）。
+
+驗證：
+
+- 單元測試：上面每一塊，用替身 agy（測試程式自己扮）、真的 Node 跑 hook 腳本、proxy 的測試架。
+- 真的 agy，用使用者的登入，測試專案在 repo 外的暫存資料夾，沒有碰 GitHub：
+  - `awkit image build`：建出有 agy 1.5.25 的映像。
+  - `awkit guard egress try --backend agy`：容器裡的 agy 只有假登入，經 awkit 的 proxy 答對。
+  - `TestRealAgyInAContainer`（sandbox 加 runtime）四項：執行者寫檔並跑指令、結果收回 worktree；`git push` 經容器的 hook 被主機的政策擋下並有紀錄；審查者寫不了檔；執行者寫一個套件並把測試跑到過。四次執行留下的檔案與事件裡沒有登入。
+  - `TestRealAgy`（主機模式，5.2a 的五項）：全過，每個工具步驟都對得上一筆檢查紀錄。
+  - `TestRealAgyShowsItsLogin`：換新加出示共 4.4 秒，Google 的 token 服務回了到期時間。
+- 設定頁：真的 `awkit ui` 與真的 `awkit settings apply`，40 項自動檢查，兩種寬度；容器模式下把審查者設成 agy 能存檔。
+- 突變測試（`mutate52b.py`，WSL 的 repo 副本）：Go 124 個全部抓到。第一輪漏了 2 個，補了測試（沒有憑證檔的出示不該去跑 agy；過期的登入即使剛問過也要再問）。
+- Windows：改到的每個套件。WSL（Linux）：`go test -race ./...` 全套。
+- 沒做的：一張真的工單由 agy 在容器裡寫到合併（要真的 GitHub，先問）。
+
 ### 5.6 Context builder 與任務信封
 
 - 每個角色有一份「需要什麼」的清單（最少 context）：

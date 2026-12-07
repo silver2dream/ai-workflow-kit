@@ -577,12 +577,12 @@ build context 是 `.ai/agent/`，所以 `COPY` 的檔案放在它旁邊。映像
 - **agy**：你在 agy 登入的 Google 帳號。agy 把登入存在系統的認證管理員，awkit 不去讀它；容器需要時，awkit 在你的電腦上跑一次 agy，讓它把登入出示給 awkit。
   - 那一次執行在問到模型之前就被停掉，不花額度。
   - 登入只放在 awkit 的記憶體裡，不寫到任何地方，也不進容器；容器裡的 agy 拿的是一個假的登入檔。
-  - Google 的登入大約一小時到期。快到期時 awkit 再請 agy 出示一次（agy 那時會自己換新）。到期時間是 awkit 向 Google 的 token 服務問來的，這個查詢不花額度。
+  - Google 的登入大約一小時到期。每次請 agy 出示之前，awkit 先請它跑一次 `agy usage`（查額度，不問模型），讓 agy 用它自己的方式把過期的登入換新。到期時間是 awkit 向 Google 的 token 服務問來的，這個查詢不花額度。
 
 awkit 只讀、不改這些登入。訂閱帳號的登入快過期時，awkit 叫那個 CLI 自己換新：
 - Claude Code 跑一次 `claude auth status`，不花額度。
 - Codex 跑一個極小的請求，大約 10 天一次。
-- agy 在被請來出示登入時自己換新。
+- agy 跑一次 `agy usage`（查額度，不問模型），大約一小時一次。
 
 所以你自己用 Claude Code、Codex 或 agy 時不會被登出。你在電腦上登出，容器裡的代理也就跟著不能用。
 
