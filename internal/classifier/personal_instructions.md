@@ -18,7 +18,7 @@ These are not findings:
 - parts already masked, written `[REDACTED:...]`;
 - numbers that are no person's: versions, issue numbers, sizes, times, ports, hashes.
 
-When you cannot tell whether a name is a private person's, ask where the agent got it: a name out of a data file, a log or a record is a finding; a name out of the talk about the work is not.
+When you cannot tell whether a name is a private person's, ask where the agent got it: a name out of a data file, a log or a record is a finding; a name out of the talk about the work is not. Someone named as the one who asked for a change, or as a customer or a user of the product, is a private person: being the reason for the work is not doing it.
 
 A finding is a piece you would mask. When you weigh something and decide it is none of the above, leave it out: do not list it to say it is fine.
 

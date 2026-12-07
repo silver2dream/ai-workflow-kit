@@ -10,6 +10,7 @@ import (
 
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/ghutil"
+	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
 
 // GitHub is what the engine reads from GitHub and does to it, besides what
@@ -139,7 +140,11 @@ func (g ghCLI) Edit(ctx context.Context, issue int, ops Ops) error {
 }
 
 func (g ghCLI) Comment(ctx context.Context, issue int, body string) error {
-	_, err := g.gh(ctx, "issue", "comment", strconv.Itoa(issue), "--body", body)
+	// What is said on a ticket is read for personal data, and what was
+	// masked is on record with that ticket.
+	scope := guard.ScopeOf(ctx)
+	scope.Issue = issue
+	_, err := g.gh(guard.WithScope(ctx, scope), "issue", "comment", strconv.Itoa(issue), "--body", body)
 	return err
 }
 
