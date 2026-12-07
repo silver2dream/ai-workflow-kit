@@ -246,9 +246,16 @@ awkit validate
 
 - **`authentication required`、`secret keyring is locked`**：agy 還沒登入，或系統的認證管理員鎖著。在終端機跑一次 `agy` 登入；Linux 要先解鎖 GNOME Keyring 或 KWallet。
 - **`this agy cannot be held to the …'s settings (it lacks …)`**：agy 太舊，少了 awkit 要給它的參數。`agy update`，再跑 `awkit doctor`。
-- **`agy runs on this computer only, for now`**：執行者、審查者、解衝突者或測試者選了 agy，而 `isolation` 是 `container`（預設）。agy 現在只能在你的電腦上跑有工具的角色：在 `.ai/config.yaml` 寫 `isolation: host`，或替那個角色換 Claude Code 或 Codex。判讀者、議會、濃縮教訓不受影響。
+- **`the agent image … is not built`**（把角色改成 agy 之後）：有工具的角色用 agy 時，映像要多裝 agy，是另一個映像。跑一次 `awkit image build`。
+- **容器裡的 agy 說 `authentication required`，或事件裡有 `awkit has no agy login to put in`**：awkit 沒有從你電腦上的 agy 拿到登入。
+  - 在終端機跑一次 `agy`，確認它登入著（沒登入會要你登入）。
+  - `awkit login status` 的 agy 那一行說登入從哪裡來；agy 沒裝時會說沒裝。
+  - 訊息裡有 `did not trust awkit's proxy` 或 `did not carry the pass`：你電腦上的 agy 太舊，不走 awkit 給它的 proxy。`agy update`。
+- **`made N tool call(s) the command policy was not asked about`**：agy 做了工具呼叫，卻沒有先問 awkit 的指令政策（agy 的 hook 沒有執行，或 hook 自己失敗了）。那次執行的結果不會被採用。
+  - 偶爾一次：通常是 hook 逾時，engine 會照平常的次數重試。
+  - 每次都這樣：agy 那邊把 hook 關掉了（由 Google 下發的設定決定），或 agy 改版了。先 `agy update` 再試；還是一樣的話，那個角色先換回 Claude Code 或 Codex，並回報給 awkit。
 - **agy 說它的某個工具呼叫被 `AWK guard` 擋下**：那是 awkit 的指令政策，和其他 CLI 的一樣；`awkit events --all --type guardrail_verdict` 看是哪一條規則。
-- awkit 給 agy 的設定在 awkit 自己的資料夾（Windows 是 `%APPDATA%wkitgy`）。那裡的檔案每次執行前都會寫回 awkit 要的樣子，手動改了也會被蓋掉；要讓 agy 讀你自己的設定，直接跑 `agy`，不經過 awkit。
+- awkit 給 agy 的設定在 awkit 自己的資料夾（Windows 是 `%APPDATA%\awkit\agy`）。那裡的檔案每次執行前都會寫回 awkit 要的樣子，手動改了也會被蓋掉；要讓 agy 讀你自己的設定，直接跑 `agy`，不經過 awkit。
 
 ## 升級之後
 
