@@ -405,6 +405,52 @@
   - 結果：push 成功 → `reviewing`（`resolved`）；`TOO_COMPLEX` → `needs_you`（`needs_human_review`，說明哪些檔案、為什麼）；`FAILED`、resolver 沒跑完、檢查沒過、git 失敗 → 回 `resolving`（`resolve_failed`，再派一次，次數由主迴圈管）；後端達不到角色設定 → `needs_you`（`agent_refused`）；輸入檢查擋下 → `needs_you`（`guard_blocked`）。不論結果，worktree 都不會留在 rebase 中途。
   - 「驗證通過」：push 前做的是上面這些確定性檢查；建置與測試在接著的審查（1.4）由 engine 跑；從合併佇列來的衝突，解完回佇列，由佇列跑測試（§5.4）。
 
+設計（5.1：一次性文字呼叫的 provider；2026-12-07，讀過議會、教訓濃縮與判讀者怎麼呼叫模型之後寫，動工前）：
+
+**要解決的事：** 「一段文字進去、一段文字出來、沒有工具」的呼叫，現在有三條各走各的路，而且都只能用本機的 agent CLI：
+
+- 議會的每個角色：`council.ClaudeCLI` 直接跑 `claude --print`，模型照名冊。
+- 教訓的濃縮：`lessons.runDistillCLI` 也直接跑 `claude --print`，模型是 `lessons.distiller.model`。
+- 判讀者（注入判讀、內容審核、寫到 GitHub 的個資）：經 agent runtime 的 `judge` 角色，跑在審查者用的那個 CLI（Claude Code 或 Codex）上。
+
+R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一家廠商的 API。之後的分診（5.3）與白話指令（5.4）也是這種呼叫，直接用它。
+
+**做法：**
+
+1. **介面**（`internal/provider`）：`Ask(ctx, Request) (Answer, error)`。`Request` 是模型、想多深、prompt、答案的 schema（可以沒有）、時限；`Answer` 是文字、實際用的模型、用量（輸入與輸出的 token、金額：算得出才有）、花多久。
+2. **兩種 provider：**
+   - **Claude CLI**：現在的 `claude --print` 單輪、不帶工具、不讀專案設定（`claudecli.OneShotArgs`），多加 `--output-format json` 讀出用量與金額。議會與濃縮原本就是這樣，行為不變。
+   - **OpenAI 相容的 API**：`POST <base_url>/chat/completions`。選它是因為一個實作能接很多家：OpenAI 自己、Google Gemini 與 DeepSeek 這類有相容端點的、OpenRouter 這類轉接的，以及本機的 Ollama、vLLM。有 schema 時用 `response_format` 的 `json_schema`（strict）要求固定格式，回來之後一樣由 awkit 自己核對（和 agent runtime 同一套核對）。想多深對到 `reasoning_effort`。
+3. **設定**：`.ai/config.yaml` 新的 `providers`，每一個有自己的名字：
+
+   ```yaml
+   providers:
+     openai:
+       api: openai                      # 講哪一種 API；現在只有 openai（Chat Completions 相容）
+       base_url: https://api.openai.com/v1
+       key_env: OPENAI_API_KEY          # 金鑰放在哪個環境變數；設定檔裡沒有金鑰
+       usd_per_million: {input: 0.25, output: 2.00}   # 可以不寫：不寫就是金額不明
+   ```
+
+   - 金鑰只從環境變數讀，每次呼叫時才讀；不寫進設定檔、事件、log 或錯誤訊息。那個環境變數不會給任何 coding agent（agent 的環境變數本來就只給白名單，名字像金鑰的一律拿掉）。
+   - `base_url` 要是 `https://`；只有 `localhost`、`127.0.0.1`、`::1` 可以用 `http://`（本機的 Ollama 這類）。
+   - 名字不能是 `claude-code` 或 `codex`（那是 CLI 的名字）。
+   - `usd_per_million` 寫了才算得出金額，預算才算得到它（和 Codex 一樣：不回報金額就只受時間限制）。
+4. **誰用哪一個：**
+   - **判讀者**：新的鍵 `agents.judge`（`backend`、`model`、`effort`、`minutes`、`usd`，和其他角色同一種寫法）。`backend` 可以寫 `claude-code`、`codex` 或 `providers` 裡的一個名字。沒寫照舊：審查者的那個 CLI。agent runtime 遇到 provider 名字時不啟動 CLI，改問那個 provider；schema 核對、答錯重問、用量、`agent_run` 事件、記在那張工單的花費都照舊。只有沒有工具的角色可以用 provider（判讀者、濃縮者，之後的分診與翻譯）；有工具的角色寫了 provider 名字會被拒絕並說原因。
+   - **濃縮者**：新的鍵 `lessons.distiller.provider`（沒寫就是 Claude CLI），模型照舊是 `lessons.distiller.model`。
+   - **議會**：名冊新的鍵 `provider`（整場會議用哪一個，沒寫就是 Claude CLI），每個角色的模型照舊寫在名冊。
+5. **看得到、改得到：** `awkit doctor` 多一項：每個用到的 provider 的金鑰在不在（只說在不在，不讀不印）、`base_url` 連不連得到（不送 prompt）。工作台的設定頁多一段「其他廠商的模型」（列出與編輯 `providers`，金鑰只填環境變數的名字）；判讀者、濃縮者用哪一個在「專案設定」選；議會用哪一個在「議會名單」選。
+6. **試：** `awkit provider try <名字> [--model 名稱]`：問它一句固定的話，印回答、用量、花多久，確認金鑰與模型都對。
+
+**不變的：** 寫程式、審查、解衝突、寫測試的角色照舊只跑在 Claude Code 或 Codex 上（API 沒有工具、沒有沙盒）；沒設定 `providers` 的專案行為完全不變。
+
+**和規格文字不同的地方：** 沒有。規格寫「一次性文字呼叫（議會、判讀、分診、翻譯、濃縮）」：議會、判讀、濃縮這一項接上；分診與翻譯在 5.3、5.4 做的時候直接用它。
+
+**不做的：** Anthropic 自己的 API（Claude CLI 已經能用 Claude，要直接打 API 的需求出現再加一種 `api`）；OpenAI 的 Responses API（Chat Completions 相容的範圍比較大）；串流。
+
+**驗證（做的時候）：** 單元測試（兩種 provider：參數、用量與金額、schema、錯誤與逾時、金鑰不出現在任何輸出；設定的讀與檢查；runtime 走 provider 的那條路：核對、重問、事件、花費；有工具的角色被拒）；用本機的替身 API 伺服器走一次：判讀者、濃縮者、議會各用 provider 問一次，事件與花費都對；Go 與前端的突變測試；Windows 與 Linux 全套；工作台設定頁的新欄位在瀏覽器實際點過（兩種寬度）。真的廠商 API 要金鑰：做完之後先問，用不用、用哪一家。
+
 ### 5.6 Context builder 與任務信封
 
 - 每個角色有一份「需要什麼」的清單（最少 context）：
