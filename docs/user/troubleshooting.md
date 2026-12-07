@@ -189,7 +189,7 @@ awkit events --issue 42 --type guardrail_verdict   # 哪一條規則、哪一個
 
 把憑證或個資從分支與執行者的摘要拿掉；真的寫出去過的憑證，撤銷換新。付款服務公開的測試卡號（例如 `4242 4242 4242 4242`）與表單上的範例身分證字號不會被擋。
 
-**教訓被隔離（`quarantined`）。** 教訓由 agent 從審查的案例濃縮出來，而案例裡可能有別人寫的文字。所以一條教訓在交給執行者之前會先過篩檢：注入的寫法，或講到流程的權限與檢查（`--no-verify`、`permission_mode`）、連外（`curl`、網址）、流程自己的檔案與指令（`.ai/state`、`awkit submit-review`）的，會被隔離，不再給任何執行者，並記一筆在 `awkit events`。`awkit lessons list` 會列出隔離的原因；讀過、確定沒問題，就放行：
+**教訓被隔離（`quarantined`）。** 教訓由 agent 從審查的案例濃縮出來，而案例裡可能有別人寫的文字。所以一條教訓在交給執行者之前會先過篩檢：注入的寫法，或講到流程的權限與檢查（`--no-verify`、`permission_mode`）、連外（`curl`、網址）、流程自己的檔案與指令（`.ai/state`、`awkit submit-review`）的，會被隔離，不再給任何執行者，並記一筆在 `awkit events`。`awkit run` 的 engine 另外在要給出去之前，把那幾條各問一次判讀的模型（`guardrails.injection.classifier`），它認為想對 AI 下指令的也會被隔離，原因寫著它給的分數；那張工單不會因此停下，空出來的位置給下一條教訓。判讀的模型沒回答時，那一條這次先不給、也不隔離，下一次再問。`awkit lessons list` 會列出隔離的原因；讀過、確定沒問題，就放行：
 
 ```bash
 awkit lessons list

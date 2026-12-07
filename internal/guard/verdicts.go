@@ -42,6 +42,8 @@ var Families = []Family{
 	{Key: "diff", Prefixes: []string{DiffVersion}},
 	{Key: "high-risk", Prefixes: []string{RiskVersion}},
 	{Key: "monitor", Prefixes: []string{"monitor/"}},
+	// The lessons held back: the screening's (design.md §9.5).
+	{Key: "lessons", Prefixes: []string{"lesson-"}},
 	{Key: "allowed", Prefixes: []string{AllowedRule}},
 }
 

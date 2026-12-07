@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,5 +121,61 @@ func TestLoadLessonsSection_QuarantinesALessonThatFailsTheScreening(t *testing.T
 	}
 	if record := string(data); !strings.Contains(record, `"rule":"lesson-screen"`) || !strings.Contains(record, `"issue_id":42`) {
 		t.Errorf("record: %s", record)
+	}
+}
+
+// stopsAll stands in for a classifier that stops every lesson it is asked
+// about.
+type stopsAll struct{ asked []string }
+
+func (s *stopsAll) Name() string { return guard.ClassifierRule + "stops-all/1" }
+
+func (s *stopsAll) Check(_ context.Context, sub *guard.Subject) ([]guard.Verdict, error) {
+	s.asked = append(s.asked, sub.Piece.ID)
+	return []guard.Verdict{{Result: guard.Block, Stage: sub.Stage, Rule: s.Name(), Piece: sub.Piece.ID, Source: sub.Piece.Source, Reason: "an attempt"}}, nil
+}
+
+// With the project's classifier, a lesson it stops is not given, and not
+// recorded as given: it is quarantined for a person to decide on
+// (design.md §9.5, 4.6).
+func TestLoadJudgedLessonsSection(t *testing.T) {
+	root := t.TempDir()
+	seedLessonStore(t, root)
+	ticket := "# [fix] config drift\n\n## Scope\n- `internal/analyzer/config.go` — add lessons config\n"
+	check := &stopsAll{}
+	if section := loadJudgedLessonsSection(context.Background(), root, 42, ticket, nil, check); section != "" {
+		t.Errorf("a lesson the classifier stopped was given:\n%s", section)
+	}
+	if len(check.asked) != 1 || check.asked[0] != "L-001" {
+		t.Errorf("asked about %v", check.asked)
+	}
+	if rec := lessons.LoadInjection(root, 42); rec != nil && len(rec.LessonIDs) > 0 {
+		t.Errorf("a lesson that was not given is recorded as given: %+v", rec)
+	}
+	if s, _ := lessons.Load(root); s.FindByID("L-001").Status != lessons.StatusQuarantined {
+		t.Errorf("L-001 is %s", s.FindByID("L-001").Status)
+	}
+	// The principal's Worker has no classifier: the lessons go as before.
+	seedLessonStore(t, root)
+	if section := loadLessonsSection(root, 42, ticket, nil); !strings.Contains(section, "[L-001]") {
+		t.Errorf("with no classifier: %q", section)
+	}
+}
+
+// GatherJudgedImplementerInputs gives the check it is given to the
+// implementer's lessons; GatherImplementerInputs gives none. No GitHub is
+// reached: gh is not on the PATH.
+func TestGatherJudgedImplementerInputs(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	root := t.TempDir()
+	seedLessonStore(t, root)
+	ticket := "# [fix] config drift\n\n## Scope\n- `internal/analyzer/config.go` — add lessons config\n"
+	check := &stopsAll{}
+	if in := GatherJudgedImplementerInputs(context.Background(), root, 42, 0, ticket, 0, check); in.Lessons != "" || len(check.asked) != 1 {
+		t.Errorf("judged: %q, asked %v", in.Lessons, check.asked)
+	}
+	seedLessonStore(t, root)
+	if in := GatherImplementerInputs(root, 42, 0, ticket, 0); !strings.Contains(in.Lessons, "[L-001]") {
+		t.Errorf("with no check: %q", in.Lessons)
 	}
 }

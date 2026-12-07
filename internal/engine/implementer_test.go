@@ -59,7 +59,9 @@ type implementFixture struct {
 	opened       []string
 	openErr      error
 	inputs       worker.ImplementerInputs
-	lane         Lane
+	// lessonCheck is the check the step gave its lessons to be judged by.
+	lessonCheck guard.Check
+	lane        Lane
 }
 
 func newImplementFixture(t *testing.T) *implementFixture {
@@ -96,9 +98,12 @@ func newImplementFixture(t *testing.T) *implementFixture {
 			}
 			return "ok\n", nil
 		},
-		now:    func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) },
-		learn:  func(context.Context, string, time.Duration, io.Writer) {},
-		inputs: func(string, int, int, string, time.Duration) worker.ImplementerInputs { return f.inputs },
+		now:   func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) },
+		learn: func(context.Context, string, time.Duration, io.Writer) {},
+		inputs: func(_ context.Context, _ string, _, _ int, _ string, _ time.Duration, lessons guard.Check) worker.ImplementerInputs {
+			f.lessonCheck = lessons
+			return f.inputs
+		},
 		openPR: func(_ context.Context, _, branch, base, title string, issue int, _ time.Duration) (string, error) {
 			f.opened = append(f.opened, fmt.Sprintf("%s → %s: %s (#%d)", branch, base, title, issue))
 			if f.openErr != nil {

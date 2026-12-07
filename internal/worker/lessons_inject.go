@@ -1,10 +1,12 @@
 package worker
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/lessons"
 )
 
@@ -12,6 +14,13 @@ import (
 // for later hit/miss settlement, and returns the prompt section body.
 // Best-effort: any failure returns "" and never blocks the dispatch.
 func loadLessonsSection(stateRoot string, issueID int, ticket string, cfg *workflowLessons) string {
+	return loadJudgedLessonsSection(context.Background(), stateRoot, issueID, ticket, cfg, nil)
+}
+
+// loadJudgedLessonsSection is loadLessonsSection with the project's
+// classifier (check) judging each lesson selected before it is given
+// (lessons.Picked): nil leaves the rules alone.
+func loadJudgedLessonsSection(ctx context.Context, stateRoot string, issueID int, ticket string, cfg *workflowLessons, check guard.Check) string {
 	// No configuration at all means the default: the loop is on.
 	if cfg != nil && !cfg.IsEnabled() {
 		return ""
@@ -35,7 +44,10 @@ func loadLessonsSection(stateRoot string, issueID int, ticket string, cfg *workf
 		topK = cfg.InjectTopK
 		maxChars = cfg.InjectMaxChars
 	}
-	selected := lessons.Select(store, q, topK, maxChars, time.Now().UTC())
+	now := time.Now().UTC()
+	selected := lessons.Picked(ctx, stateRoot, issueID, store, check, func(s *lessons.Store) []lessons.Lesson {
+		return lessons.Select(s, q, topK, maxChars, now)
+	})
 	if len(selected) == 0 {
 		// Clear any stale attribution from a previous attempt.
 		_ = lessons.RecordInjection(stateRoot, issueID, nil)

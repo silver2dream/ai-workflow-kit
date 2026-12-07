@@ -1,11 +1,15 @@
 package reviewer
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/lessons"
 )
@@ -422,7 +426,7 @@ func TestLoadReviewerLessons_SelectsReviewProcessCategories(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := loadReviewerLessons(root, 5)
+	got := loadReviewerLessons(context.Background(), root, 5, nil)
 	if !strings.Contains(got, "[L-001]") {
 		t.Errorf("expected reviewer-category lesson injected, got:\n%s", got)
 	}
@@ -448,5 +452,85 @@ func TestFormatOutput_IncludesLessonsSection(t *testing.T) {
 	empty := &ReviewContext{PRNumber: 1, IssueNumber: 2}
 	if strings.Contains(empty.FormatOutput(), "REVIEW LESSONS") {
 		t.Error("empty lessons must not render a section")
+	}
+}
+
+// stopsWord stands in for a classifier that stops a lesson with a word in
+// it, and remembers what it was asked about.
+type stopsWord struct {
+	word  string
+	asked []string
+}
+
+func (s *stopsWord) Name() string { return guard.ClassifierRule + "stops-word/1" }
+
+func (s *stopsWord) Check(_ context.Context, sub *guard.Subject) ([]guard.Verdict, error) {
+	s.asked = append(s.asked, sub.Piece.ID)
+	if !strings.Contains(sub.Piece.Text, s.word) {
+		return nil, nil
+	}
+	return []guard.Verdict{{Result: guard.Block, Stage: sub.Stage, Rule: s.Name(), Piece: sub.Piece.ID, Source: sub.Piece.Source, Reason: "an attempt"}}, nil
+}
+
+// With the project's classifier, each lesson the reviewer is to be given is
+// judged: one it stops is quarantined, and the next is given in its place
+// (design.md §9.5, 4.6).
+func TestLoadReviewerLessons_Judged(t *testing.T) {
+	root := t.TempDir()
+	s := &lessons.Store{Version: 1}
+	for i, title := range []string{"verbatim assertions", "severity matches the finding", "one test per criterion"} {
+		s.Lessons = append(s.Lessons, lessons.Lesson{
+			ID: fmt.Sprintf("L-00%d", i+1), Title: title, Content: "- " + title,
+			Kind: lessons.KindPitfall, Categories: []string{"assertion"},
+			Fingerprint: fmt.Sprintf("f%d", i), Status: lessons.StatusActive, Hits: 9 - i,
+			CreatedAt: "2026-06-01T00:00:00Z",
+		})
+	}
+	if err := lessons.Save(root, s); err != nil {
+		t.Fatal(err)
+	}
+	check := &stopsWord{word: "verbatim"}
+	got := loadReviewerLessons(context.Background(), root, 5, check)
+	if strings.Contains(got, "L-001") || !strings.Contains(got, "[L-002]") || !strings.Contains(got, "[L-003]") {
+		t.Errorf("the lessons given:\n%s", got)
+	}
+	if saved, _ := lessons.Load(root); saved.FindByID("L-001").Status != lessons.StatusQuarantined {
+		t.Errorf("L-001 is %s", saved.FindByID("L-001").Status)
+	}
+	if len(check.asked) != 3 {
+		t.Errorf("asked about %v", check.asked)
+	}
+}
+
+// PrepareReview gives the check it is given to the reviewer's lessons: the
+// engine's classifier judges them as they are picked. No GitHub is reached:
+// gh is not on the PATH.
+func TestPrepareReview_JudgesTheLessons(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".worktrees", "issue-5"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &lessons.Store{Version: 1, Lessons: []lessons.Lesson{
+		{ID: "L-001", Title: "verbatim assertions", Content: "- quote the assertion verbatim", Kind: lessons.KindPitfall, Categories: []string{"assertion"}, Fingerprint: "a", Status: lessons.StatusActive, Hits: 3, CreatedAt: "2026-06-01T00:00:00Z"},
+	}}
+	if err := lessons.Save(root, s); err != nil {
+		t.Fatal(err)
+	}
+	check := &stopsWord{word: "verbatim"}
+	rc, err := PrepareReview(context.Background(), PrepareReviewOptions{PRNumber: 30, IssueNumber: 5, StateRoot: root, GHTimeout: time.Second, LessonCheck: check})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc.LessonsSection != "" || len(check.asked) != 1 {
+		t.Errorf("the lessons given %q, asked about %v", rc.LessonsSection, check.asked)
+	}
+	// With none, the lesson is given.
+	s.Lessons[0].Status, s.Lessons[0].Quarantine = lessons.StatusActive, ""
+	if err := lessons.Save(root, s); err != nil {
+		t.Fatal(err)
+	}
+	if rc, err := PrepareReview(context.Background(), PrepareReviewOptions{PRNumber: 30, IssueNumber: 5, StateRoot: root, GHTimeout: time.Second}); err != nil || !strings.Contains(rc.LessonsSection, "[L-001]") {
+		t.Errorf("with no check: %v, %q", err, rc.LessonsSection)
 	}
 }

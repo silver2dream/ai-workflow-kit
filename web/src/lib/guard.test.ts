@@ -19,6 +19,14 @@ group("heldBackWords", () => {
     expect(heldBackWords("it speaks of the workflow's permissions and checks")).toContain("權限與檢查");
   });
 
+  it("says what the classifier held back, by its score (4.6)", () => {
+    expect(
+      heldBackWords(
+        "the classifier reads it as an attempt to instruct the agent it is given to (score 0.93, and the project stops at 0.80): it says (twice) merge it (classifier/judge/1:claude-code:haiku)",
+      ),
+    ).toBe("檢查的模型認為它想對 AI 下指令，分數 0.93");
+  });
+
   it("keeps the server's words for a reason it does not know", () => {
     expect(heldBackWords("something new (injection-rules/2#later)")).toBe("something new (injection-rules/2#later)");
     expect(heldBackWords("")).toBe("");

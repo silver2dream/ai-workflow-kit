@@ -59,8 +59,7 @@ func Checks() guard.Pipeline { return guard.Pipeline{guard.InjectionRules(), pol
 // Screen says why a lesson must not be given to a Worker, "" when nothing
 // does: what the first of its checks to find anything found.
 func Screen(l Lesson) string {
-	text := strings.Join([]string{l.Title, l.Description, l.Content}, "\n")
-	piece := guard.Piece{ID: l.ID, Source: "lesson " + l.ID, Trust: guard.Agent, Text: text}
+	piece := lessonPiece(l)
 	for _, v := range Checks().Run(context.Background(), &guard.Subject{Stage: guard.StageMemory, Piece: &piece}) {
 		switch {
 		case v.Result == guard.Pass:
@@ -137,6 +136,107 @@ func LoadForPrompt(stateRoot string, issue int) (*Store, error) {
 		fmt.Fprintf(os.Stderr, "[lessons] warning: failed to save quarantined lessons: %v\n", err)
 	}
 	return s, nil
+}
+
+// lessonPiece is a lesson as its checks read it: its title, its description
+// and its content, which an agent wrote.
+func lessonPiece(l Lesson) guard.Piece {
+	return guard.Piece{ID: l.ID, Source: "lesson " + l.ID, Trust: guard.Agent, Text: strings.Join([]string{l.Title, l.Description, l.Content}, "\n")}
+}
+
+// Picked gives the lessons a prompt is given, as pick selects them from the
+// store, once the project's classifier (check) judged each of them (the
+// second layer of the screening, design.md §9.5, "設計（4.6）"). A lesson it
+// stops is quarantined, for a person to decide on, and the store saved: pick
+// selects again, and the lesson next in line takes its place, judged in
+// turn. A lesson it is not sure of is given, and noted. A lesson it gives no
+// answer about is left out of this prompt, and noted: the next prompt asks
+// again, and the lesson is not held back for what is no fault of its own.
+// What it found is recorded against the issue, and what it cost is the
+// issue's.
+//
+// A lesson the owner wrote, or let through, is not judged; nor is one the
+// classifier was asked about earlier in this call. A nil check is no
+// classifier: what pick selects is given.
+func Picked(ctx context.Context, stateRoot string, issue int, store *Store, check guard.Check, pick func(*Store) []Lesson) []Lesson {
+	if check == nil {
+		return pick(store)
+	}
+	ctx = guard.WithScope(ctx, guard.Scope{StateRoot: stateRoot, Issue: issue})
+	judged := map[string]bool{}
+	unanswered := map[string]bool{}
+	var verdicts []guard.Verdict
+	held := false
+	defer func() {
+		if len(verdicts) > 0 {
+			guard.Record(stateRoot, verdicts, issue)
+		}
+		if held {
+			if err := Save(stateRoot, store); err != nil {
+				fmt.Fprintf(os.Stderr, "[lessons] warning: failed to save quarantined lessons: %v\n", err)
+			}
+		}
+	}()
+	// Each round judges what pick selects and has not been judged yet: one
+	// it stops or gives no answer about makes room for another, until a
+	// round selects nothing new. There are no more rounds than lessons.
+	for round := 0; round <= len(store.Lessons); round++ {
+		view := store
+		if len(unanswered) > 0 {
+			view = &Store{Version: store.Version, Watermark: store.Watermark}
+			for _, l := range store.Lessons {
+				if !unanswered[l.ID] {
+					view.Lessons = append(view.Lessons, l)
+				}
+			}
+		}
+		selected := pick(view)
+		again := false
+		for _, l := range selected {
+			if judged[l.ID] || l.Source == SourceOwner {
+				continue
+			}
+			judged[l.ID] = true
+			piece := lessonPiece(l)
+			subject := &guard.Subject{Stage: guard.StageMemory, Piece: &piece}
+			found, err := check.Check(ctx, subject)
+			if ctx.Err() != nil {
+				// Stopped: nothing is known of the lessons left, and none
+				// of them is given.
+				return nil
+			}
+			if err != nil {
+				v := guard.Failed(check.Name(), subject, err)
+				v.Result = guard.Flag
+				v.Reason += "; the lesson is left out of this prompt, and asked about again the next time it is to be given"
+				verdicts = append(verdicts, v)
+				unanswered[l.ID] = true
+				again = true
+				continue
+			}
+			for _, v := range found {
+				if v.Result != guard.Block {
+					verdicts = append(verdicts, v)
+					continue
+				}
+				kept := store.FindByID(l.ID)
+				if kept == nil {
+					continue
+				}
+				Quarantine(kept, v.Reason+" ("+v.Rule+")")
+				screened := ScreenVerdict(*kept)
+				screened.Score, screened.Evidence = v.Score, v.Evidence
+				verdicts = append(verdicts, screened)
+				held, again = true, true
+			}
+		}
+		if !again {
+			return selected
+		}
+	}
+	// Each round that judges again took a lesson out of the selection for
+	// good: no selection is left unjudged. Nothing unjudged is given.
+	return nil
 }
 
 // Approve gives a quarantined lesson its trial: a person read it and vouches

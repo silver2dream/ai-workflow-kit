@@ -65,7 +65,9 @@ func (s *Screen) Context(ctx context.Context, root string, issue int, c *agent.C
 	ctx = guard.WithScope(ctx, guard.Scope{StateRoot: root, Issue: issue})
 	checks := guard.Pipeline{s.Check}
 	for _, p := range c.Pieces {
-		if _, ok := allowed[p.ID]; ok {
+		// What the owner let through, and what was judged part by part
+		// before it was joined (the lessons), is not asked about again.
+		if _, ok := allowed[p.ID]; ok || p.Judged {
 			continue
 		}
 		// Which pieces are a classifier's to judge is the check's own to say
@@ -89,6 +91,16 @@ func (s *Screen) Context(ctx context.Context, root string, issue int, c *agent.C
 		}
 	}
 	return "", nil
+}
+
+// Lessons is the check each lesson a step is given is judged by before the
+// lessons are joined into one piece (design.md §9.5, 4.6): the classifier,
+// or nil where there is none.
+func (s *Screen) Lessons() guard.Check {
+	if s == nil || s.Check == nil {
+		return nil
+	}
+	return s.Check
 }
 
 // unchecked is the error of a part of a step that did not start because
