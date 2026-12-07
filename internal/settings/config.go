@@ -37,6 +37,50 @@ type Config struct {
 	// HighRisk is what the project adds to the built-in rules of a change
 	// that waits for its owner's approval.
 	HighRisk HighRisk `json:"high_risk"`
+	// Guardrails are the rest of the guardrails a person sets (design.md
+	// §9.8, "設計（4.5）").
+	Guardrails Guardrails `json:"guardrails"`
+}
+
+// Guardrails are what judges what an agent is to read
+// (guardrails.injection), the product's content (guardrails.moderation),
+// who reads what a run writes to GitHub for personal data
+// (guardrails.personal_data), and what a container may reach besides the
+// built-in hosts (guardrails.egress). "" and nil are the defaults.
+type Guardrails struct {
+	Injection    Injection    `json:"injection"`
+	Moderation   Moderation   `json:"moderation"`
+	PersonalData PersonalData `json:"personal_data"`
+	Egress       Egress       `json:"egress"`
+}
+
+// Injection is the second layer of injection detection: the classifier,
+// and the score a text is stopped at.
+type Injection struct {
+	Classifier string   `json:"classifier"`
+	Threshold  *float64 `json:"threshold"`
+}
+
+// Moderation is what of the product's content is read, what becomes of a
+// change the moderator points at, and the owner's own word on what the
+// product may say. No paths is no moderation.
+type Moderation struct {
+	Paths  []string `json:"paths"`
+	Action string   `json:"action"`
+	Policy string   `json:"policy"`
+}
+
+// PersonalData is who reads what a run writes to GitHub for the personal
+// data no rule can tell.
+type PersonalData struct {
+	Reader string `json:"reader"`
+}
+
+// Egress is the package sources of the project's own and the hosts Go
+// modules may come from, by host name.
+type Egress struct {
+	Sources     []string `json:"sources"`
+	ModuleHosts []string `json:"module_hosts"`
 }
 
 // HighRisk is what the project adds to the high-risk rules
@@ -171,6 +215,26 @@ type ConfigDefaults struct {
 	// Written are the defaults and the limits of the tests written of a
 	// change.
 	Written WrittenDefaults `json:"jittest"`
+	// Guardrails are the guardrails' defaults and the values a choice may
+	// take.
+	Guardrails GuardrailDefaults `json:"guardrails"`
+}
+
+// GuardrailDefaults are what the guardrails get when the file sets none, and
+// the values each choice may take.
+type GuardrailDefaults struct {
+	Classifier  string   `json:"classifier"`
+	Classifiers []string `json:"classifiers"`
+	// Removed are the classifiers awkit took out, with why: a file that
+	// names one is shown it, and told.
+	Removed   map[string]string `json:"removed"`
+	Threshold float64           `json:"threshold"`
+	Action    string            `json:"action"`
+	Actions   []string          `json:"actions"`
+	// MaxPolicy is how long the moderation policy may be, in characters.
+	MaxPolicy int      `json:"max_policy"`
+	Reader    string   `json:"reader"`
+	Readers   []string `json:"readers"`
 }
 
 // WrittenDefaults are what the tests written of a change get when the file
@@ -222,6 +286,12 @@ func DefaultsOfConfig() ConfigDefaults {
 			FailurePolicy: defaults.Review.JiTTest.FailurePolicy, MaxRedo: defaults.Review.JiTTest.Redos(),
 			MaxRedoLimit: config.MaxRedos, Policies: config.FailurePolicies,
 		},
+		Guardrails: GuardrailDefaults{
+			Classifier: defaults.Guardrails.Injection.Classifier, Classifiers: config.Classifiers, Removed: config.RemovedClassifiers,
+			Threshold: defaults.Guardrails.Injection.BlockAt(),
+			Action:    config.ModerationFlag, Actions: config.ModerationActions, MaxPolicy: config.MaxModerationPolicy,
+			Reader: config.DefaultPersonalReader, Readers: config.PersonalReaders,
+		},
 	}
 }
 
@@ -265,6 +335,14 @@ func ReadConfig(data []byte) (*Config, error) {
 		VerifyMinutes: positive(file.Timeouts.VerifyMinutes),
 		Engine:        Engine{MaxParallel: positive(file.Engine.MaxParallel), MaxPerBackend: map[string]int{}},
 		HighRisk:      HighRisk{Paths: append([]string{}, file.Guardrails.HighRisk.Paths...), DeleteThreshold: positive(file.Guardrails.HighRisk.DeleteThreshold)},
+		Guardrails: Guardrails{
+			Injection: Injection{Classifier: file.Guardrails.Injection.Classifier, Threshold: copyOf(file.Guardrails.Injection.Threshold)},
+			Moderation: Moderation{
+				Paths: append([]string{}, file.Guardrails.Moderation.Paths...), Action: file.Guardrails.Moderation.Action, Policy: file.Guardrails.Moderation.Policy,
+			},
+			PersonalData: PersonalData{Reader: file.Guardrails.PersonalData.Reader},
+			Egress:       Egress{Sources: append([]string{}, file.Guardrails.Egress.Sources...), ModuleHosts: append([]string{}, file.Guardrails.Egress.ModuleHosts...)},
+		},
 	}
 	for backend, limit := range file.Engine.MaxPerBackend {
 		cfg.Engine.MaxPerBackend[backend] = limit
@@ -502,15 +580,51 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		})
 		arrange(engine, []string{"max_parallel", "max_per_backend", "budget", "anomalies"}, had)
 	})
-	// The rest of the guardrails, and of high_risk, stay as the file has
-	// them; a path that is no glob is refused by the check below.
+	// What else the guardrails have stays as the file has it. A path that is
+	// no glob, a host that is no host name, a classifier, an action or a
+	// reader there is none of, a threshold out of its range, a policy too
+	// long: each is written as it was given, and refused by the check below,
+	// which names its key.
 	section(top, "guardrails", func(guardrails *yaml.Node) {
+		hadGuardrails := keysOf(guardrails)
+		g := cfg.Guardrails
 		section(guardrails, "high_risk", func(highRisk *yaml.Node) {
 			had := keysOf(highRisk)
-			setList(highRisk, "paths", riskPaths(cfg.HighRisk.Paths))
+			setList(highRisk, "paths", linesOf(cfg.HighRisk.Paths))
 			setOptionalInt(highRisk, "delete_threshold", positiveOrNil(cfg.HighRisk.DeleteThreshold))
 			arrange(highRisk, []string{"paths", "delete_threshold"}, had)
 		})
+		section(guardrails, "egress", func(egress *yaml.Node) {
+			had := keysOf(egress)
+			setList(egress, "sources", linesOf(g.Egress.Sources))
+			setList(egress, "module_hosts", linesOf(g.Egress.ModuleHosts))
+			arrange(egress, []string{"sources", "module_hosts"}, had)
+		})
+		section(guardrails, "injection", func(injection *yaml.Node) {
+			had := keysOf(injection)
+			setWord(injection, "classifier", strings.TrimSpace(g.Injection.Classifier))
+			setOptionalFloat(injection, "threshold", g.Injection.Threshold)
+			arrange(injection, []string{"classifier", "threshold"}, had)
+		})
+		section(guardrails, "moderation", func(moderation *yaml.Node) {
+			had := keysOf(moderation)
+			setList(moderation, "paths", linesOf(g.Moderation.Paths))
+			setOptional(moderation, "action", strings.TrimSpace(g.Moderation.Action))
+			// The policy is a text of several lines, written as a block. One
+			// that reads the same once trimmed is left as the file writes it.
+			policy := policyOf(g.Moderation.Policy)
+			switch old := get(moderation, "policy"); {
+			case policy == "":
+				remove(moderation, "policy")
+			case old == nil || old.Kind != yaml.ScalarNode || policyOf(old.Value) != policy:
+				setText(moderation, "policy", policy)
+			}
+			arrange(moderation, []string{"paths", "action", "policy"}, had)
+		})
+		section(guardrails, "personal_data", func(personal *yaml.Node) {
+			setWord(personal, "reader", strings.TrimSpace(g.PersonalData.Reader))
+		})
+		arrange(guardrails, []string{"high_risk", "egress", "injection", "moderation", "personal_data"}, hadGuardrails)
 	})
 	arrange(top, configKeys, had)
 
@@ -524,12 +638,12 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 	return out, nil
 }
 
-// riskPaths are the project's high-risk paths as they are written: each
-// trimmed, the empty ones and the second of the same left out.
-func riskPaths(paths []string) []string {
+// linesOf is a list of paths or hosts, a line each on the page, as it is
+// written: each trimmed, the empty ones and the second of the same left out.
+func linesOf(lines []string) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, p := range paths {
+	for _, p := range lines {
 		p = strings.TrimSpace(p)
 		if p == "" || seen[p] {
 			continue
@@ -538,6 +652,12 @@ func riskPaths(paths []string) []string {
 		out = append(out, p)
 	}
 	return out
+}
+
+// policyOf is the moderation policy as it is written: its lines end in LF,
+// and it is trimmed.
+func policyOf(text string) string {
+	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 }
 
 // section edits the mapping under a key: one that was not there is added

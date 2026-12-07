@@ -1,0 +1,36 @@
+{
+  "comment": "Hosts guardrails.egress.sources and .module_hosts take, and those they refuse: config.IsHostName, and the workbench's settings page, which checks them before it saves (web/src/pages/settings/model.ts). Both read this file, so neither can change the rule alone.",
+  "take": [
+    "npm.example.com",
+    "localhost",
+    "registry",
+    "a",
+    "a1",
+    "1a",
+    "123",
+    "go.Example.COM",
+    "x-y.example.com",
+    "a.b.c.d.e.f",
+    "pypi.internal.corp",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "refuse": [
+    "",
+    "https://npm.example.com",
+    "npm.example.com/",
+    "npm.example.com/path",
+    "npm.example.com:8080",
+    "*.example.com",
+    "-example.com",
+    "example-.com",
+    "example..com",
+    ".example.com",
+    "example.com.",
+    "exa mple.com",
+    "exa_mple.com",
+    "例子.com",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+}

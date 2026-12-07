@@ -41,7 +41,7 @@ export function Field({
   );
 }
 
-const selectClass = "h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2 text-[14px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
+const selectClass = "h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2 text-[14px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive";
 
 export function TextField({
   label,
@@ -232,11 +232,105 @@ export function EffortSelect({ label, hint, value, onChange, inherit, efforts }:
   );
 }
 
-export function SelectField({ label, hint, value, onChange, options }: { label: ReactNode; hint?: ReactNode; value: string; onChange: (value: string) => void; options: { value: string; label: string }[] }) {
+/**
+ * LinesField edits a list a line each: paths or hosts. The lines are kept as typed; the server trims them and leaves
+ * the empty ones out.
+ */
+export function LinesField({
+  label,
+  hint,
+  error,
+  lines,
+  onChange,
+  placeholder,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string;
+  lines: string[];
+  onChange: (lines: string[]) => void;
+  placeholder?: string;
+}) {
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} error={error}>
       {(id, describedBy) => (
-        <select id={id} value={value} aria-describedby={describedBy} onChange={(e) => onChange(e.target.value)} className={selectClass}>
+        <textarea
+          id={id}
+          rows={Math.min(8, Math.max(3, lines.length + 1))}
+          value={lines.join("\n")}
+          placeholder={placeholder}
+          spellCheck={false}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          onChange={(e) => onChange(e.target.value === "" ? [] : e.target.value.split("\n"))}
+          className="min-h-20 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 py-2 font-mono text-[13.5px] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+        />
+      )}
+    </Field>
+  );
+}
+
+/** TextAreaField edits a text of several lines, with how long it is of how long it may be. */
+export function TextAreaField({
+  label,
+  hint,
+  error,
+  value,
+  onChange,
+  placeholder,
+  max,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  max: number;
+}) {
+  const length = [...value.replace(/\r\n/g, "\n").trim()].length;
+  return (
+    <Field label={label} hint={hint} error={error}>
+      {(id, describedBy) => (
+        <>
+          <textarea
+            id={id}
+            rows={5}
+            value={value}
+            placeholder={placeholder}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
+            onChange={(e) => onChange(e.target.value)}
+            className="min-h-28 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 py-2 text-[14px] leading-relaxed outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+          />
+          <span className={cn("justify-self-end text-[12px] tnum", length > max ? "font-bold text-destructive" : "text-muted-foreground")} data-length={length}>
+            {length} / {max} 字
+          </span>
+        </>
+      )}
+    </Field>
+  );
+}
+
+export function SelectField({
+  label,
+  hint,
+  error,
+  value,
+  onChange,
+  options,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <Field label={label} hint={hint} error={error}>
+      {(id, describedBy) => (
+        <select id={id} value={value} aria-invalid={error ? true : undefined} aria-describedby={describedBy} onChange={(e) => onChange(e.target.value)} className={selectClass}>
           {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}

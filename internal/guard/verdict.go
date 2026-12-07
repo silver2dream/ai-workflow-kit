@@ -67,6 +67,10 @@ type Verdict struct {
 	// characters made visible. It is kept on this computer only: it is
 	// never written to GitHub, where an agent could read it back.
 	Evidence string `json:"evidence,omitempty"`
+	// Digest names what was checked by its content (Digest): a piece of
+	// what an agent was to read, which its owner may allow (Allowable). It
+	// is set where the engine checks a lane's pieces.
+	Digest string `json:"digest,omitempty"`
 }
 
 // Blocks reports whether any verdict blocks.
@@ -172,6 +176,32 @@ func RecordAsked(stateRoot string, a Asked, issue int) {
 		opts = append(opts, trace.WithIssue(issue))
 	}
 	_ = w.Write(trace.ComponentGuard, trace.TypeGuardrailClassified, trace.LevelInfo, opts...)
+}
+
+// AllowedEvent is what is on record of an owner's leave for a piece:
+// given, or taken back.
+type AllowedEvent struct {
+	Allowance
+	// Undone says the leave was taken back.
+	Undone bool `json:"undone,omitempty"`
+}
+
+// RecordAllowed writes that the owner allowed a piece, or took the leave
+// back (undone), with the ticket it was stopped for.
+func RecordAllowed(stateRoot string, al Allowance, undone bool) {
+	w := trace.GetGlobalWriter()
+	if w == nil {
+		if stateRoot == "" {
+			return
+		}
+		own, err := trace.NewEventWriter(stateRoot, Session)
+		if err != nil {
+			return
+		}
+		defer own.Close()
+		w = own
+	}
+	_ = w.Write(trace.ComponentGuard, trace.TypeGuardrailAllowed, trace.LevelInfo, trace.WithData(AllowedEvent{Allowance: al, Undone: undone}), trace.WithIssue(al.Issue))
 }
 
 // RecordExamined writes what a reader was asked about to the event stream of

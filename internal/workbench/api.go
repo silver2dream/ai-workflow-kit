@@ -69,6 +69,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/projects/{id}/lessons", s.project(s.handleLessons))
 	s.mux.HandleFunc("POST /api/projects/{id}/lessons/{lesson}/approve", s.project(s.handleLessonDecision(guard.ApproveDecision)))
 	s.mux.HandleFunc("POST /api/projects/{id}/lessons/{lesson}/reject", s.project(s.handleLessonDecision(guard.RejectDecision)))
+	s.mux.HandleFunc("GET /api/projects/{id}/verdicts", s.project(s.handleVerdicts))
+	s.mux.HandleFunc("GET /api/projects/{id}/allowed", s.project(s.handleAllowed))
+	s.mux.HandleFunc("POST /api/projects/{id}/allowed", s.project(s.handleAllow))
+	s.mux.HandleFunc("DELETE /api/projects/{id}/allowed/{digest}", s.project(s.handleUndoAllow))
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "the workbench has no "+r.Method+" "+r.URL.Path)
 	})

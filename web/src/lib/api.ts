@@ -491,8 +491,95 @@ export const api = {
   lessons: (id: string) => request<LessonsView>("GET", `${project(id)}/lessons`),
   decideLesson: (id: string, lesson: string, decision: LessonDecision) =>
     request<LessonView>("POST", `${project(id)}/lessons/${encodeURIComponent(lesson)}/${decision}`),
+  verdicts: (id: string, q: VerdictQuery = {}) => request<VerdictsView>("GET", `${project(id)}/verdicts${verdictParams(q)}`),
+  allowed: (id: string) => request<AllowedView>("GET", `${project(id)}/allowed`),
+  /** allow lets a piece through by its whole digest; resume names the ticket whose lane it held up, to resume it in the same click. */
+  allow: (id: string, digest: string, resume = 0) => request<AllowView>("POST", `${project(id)}/allowed`, { digest, resume }),
+  undoAllow: (id: string, digest: string) => request<AllowView>("DELETE", `${project(id)}/allowed/${encodeURIComponent(digest)}`),
   streamURL: (id: string) => `${project(id)}/stream`,
 };
+
+/** What verdicts a page asks for: a ticket, a family's key or a rule, the blocks alone, a piece's digest, and where the page before ended. */
+export interface VerdictQuery {
+  issue?: number;
+  rule?: string;
+  blocked?: boolean;
+  digest?: string;
+  before?: string;
+  limit?: number;
+}
+
+export function verdictParams(q: VerdictQuery): string {
+  const params = new URLSearchParams();
+  if (q.issue) params.set("issue", String(q.issue));
+  if (q.rule) params.set("rule", q.rule);
+  if (q.blocked) params.set("blocked", "1");
+  if (q.digest) params.set("digest", q.digest);
+  if (q.before) params.set("before", q.before);
+  if (q.limit) params.set("limit", String(q.limit));
+  const s = params.toString();
+  return s ? `?${s}` : "";
+}
+
+/** A verdict as it is on record: where it is in the project's events, its family, and whether its piece can be, and is, let through. */
+export interface VerdictOnRecord {
+  result: "block" | "flag" | string;
+  class: string;
+  stage: string;
+  rule: string;
+  piece?: string;
+  source?: string;
+  score?: number;
+  reason: string;
+  /** What matched, as the check saw it: it stays on this computer. */
+  evidence?: string;
+  /** The sha256 of the piece that was checked: what a piece is let through by. */
+  digest?: string;
+  at: string;
+  issue?: number;
+  session: string;
+  seq: number;
+  family: string;
+  allowable?: boolean;
+  allowed?: boolean;
+}
+
+export interface VerdictsView {
+  verdicts: VerdictOnRecord[];
+  /** How many the query matches, on every page. */
+  total: number;
+  /** For each family that has any, the verdicts the query matches but for its rule, in the order they are shown. */
+  families: { key: string; count: number }[];
+  /** Asks for the page after this one. */
+  next?: string;
+  /** The tickets whose lanes wait because the guard stopped what an agent was to read. */
+  waiting: number[];
+  /** The tickets whose resume is in the engine's inbox, not taken yet: given already. */
+  resuming: number[];
+}
+
+/** The owner's leave to give the agents a piece the guard stopped. */
+export interface Allowance {
+  digest: string;
+  rule: string;
+  source?: string;
+  issue?: number;
+  evidence?: string;
+  at: string;
+  /** workbench or terminal. */
+  by: string;
+}
+
+export interface AllowedView {
+  allowed: Allowance[];
+}
+
+/** What came of letting a piece through: its leave (the first, when it was let through already), and the lane resumed with it. */
+export interface AllowView {
+  allowance: Allowance;
+  already?: boolean;
+  resume?: LaneCommandView;
+}
 
 export type LessonStatus = "quarantined" | "candidate" | "active" | "proven" | "retired";
 export type LessonDecision = "approve" | "reject";

@@ -195,6 +195,23 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 		Paths:           pickList(was.HighRisk.Paths, mine.HighRisk.Paths, theirs.HighRisk.Paths),
 		DeleteThreshold: pickInt(was.HighRisk.DeleteThreshold, mine.HighRisk.DeleteThreshold, theirs.HighRisk.DeleteThreshold),
 	}
+	wg, mg, tg := was.Guardrails, mine.Guardrails, theirs.Guardrails
+	merged.Guardrails = Guardrails{
+		Injection: Injection{
+			Classifier: pick(wg.Injection.Classifier, mg.Injection.Classifier, tg.Injection.Classifier),
+			Threshold:  pickSet(wg.Injection.Threshold, mg.Injection.Threshold, tg.Injection.Threshold),
+		},
+		Moderation: Moderation{
+			Paths:  pickList(wg.Moderation.Paths, mg.Moderation.Paths, tg.Moderation.Paths),
+			Action: pick(wg.Moderation.Action, mg.Moderation.Action, tg.Moderation.Action),
+			Policy: pickPolicy(wg.Moderation.Policy, mg.Moderation.Policy, tg.Moderation.Policy),
+		},
+		PersonalData: PersonalData{Reader: pick(wg.PersonalData.Reader, mg.PersonalData.Reader, tg.PersonalData.Reader)},
+		Egress: Egress{
+			Sources:     pickList(wg.Egress.Sources, mg.Egress.Sources, tg.Egress.Sources),
+			ModuleHosts: pickList(wg.Egress.ModuleHosts, mg.Egress.ModuleHosts, tg.Egress.ModuleHosts),
+		},
+	}
 
 	byName := func(repos []RepoCommands, name string) *RepoCommands {
 		for i := range repos {
@@ -230,13 +247,22 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 // pickList is a list as the person left it when they changed it, as the
 // branch has it otherwise: the list is one setting, not its items.
 func pickList(was, mine, theirs []string) []string {
-	if !slices.Equal(riskPaths(mine), riskPaths(was)) {
+	if !slices.Equal(linesOf(mine), linesOf(was)) {
 		return mine
 	}
 	return theirs
 }
 
-// pickRetries is pickInt for a count where 0 is a value: none.
+// pickPolicy is the moderation policy as the person left it when they
+// changed it, as the branch has it otherwise: a policy that reads the same
+// once trimmed is not changed.
+func pickPolicy(was, mine, theirs string) string {
+	if policyOf(mine) != policyOf(was) {
+		return mine
+	}
+	return theirs
+}
+
 // pickSet is a number whose absence is its default and whose 0 is a choice
 // of its own (an anomaly rule turned off), as the person set it when they
 // changed it.
@@ -253,6 +279,7 @@ func pickSet[T comparable](was, mine, theirs *T) *T {
 	return theirs
 }
 
+// pickRetries is pickInt for a count where 0 is a value: none.
 func pickRetries(was, mine, theirs *int) *int {
 	value := func(n *int) int {
 		if n == nil {

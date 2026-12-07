@@ -89,7 +89,9 @@ export function LaneControls({ number, lane, notYet = false }: { number: number;
             <p className="mt-2 text-[13.5px] leading-relaxed text-ink2">
               {lane.state === "paused"
                 ? goOnWords(lane)
-                : "處理好之後按「接著做」，和在 GitHub 上拿掉標籤一樣。要執行者照你的意思改，先「補說明」再接著做；也可以改 GitHub 上的工單內容，或取消它。"}
+                : lane.why === "guard_blocked"
+                  ? "被擋下的是哪一段，在下面「防護的判定」：讀過之後內容沒問題，就按那裡的「放行並接著做」；真的有問題，到來源把它改掉再按「接著做」，或取消這張工單。"
+                  : "處理好之後按「接著做」，和在 GitHub 上拿掉標籤一樣。要執行者照你的意思改，先「補說明」再接著做；也可以改 GitHub 上的工單內容，或取消它。"}
             </p>
             {!given("resume") && (
               <div className="mt-3 flex flex-wrap gap-2">

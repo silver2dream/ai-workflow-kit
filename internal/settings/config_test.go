@@ -510,6 +510,140 @@ func TestApplyConfig_HighRisk(t *testing.T) {
 	}
 }
 
+// The rest of the guardrails (design.md §9.8, "設計（4.5）"): read as the file
+// has them, written under guardrails in the order of its keys beside what
+// else it has, the policy as a block; taken out again at the defaults; and
+// what a run could not use is refused before it is saved, by its key.
+func TestApplyConfig_Guardrails(t *testing.T) {
+	cfg := readConfig(t, configFile)
+	g := cfg.Guardrails
+	if g.Injection.Classifier != "" || g.Injection.Threshold != nil || g.Moderation.Paths == nil || len(g.Moderation.Paths) != 0 || g.Moderation.Action != "" ||
+		g.Moderation.Policy != "" || g.PersonalData.Reader != "" || g.Egress.Sources == nil || g.Egress.ModuleHosts == nil {
+		t.Errorf("the guardrails of a file without them = %+v", g)
+	}
+
+	threshold := 0.9
+	cfg.HighRisk = HighRisk{Paths: []string{"billing/**"}}
+	cfg.Guardrails = Guardrails{
+		Injection:    Injection{Classifier: " off ", Threshold: &threshold},
+		Moderation:   Moderation{Paths: []string{" text/** ", "", "text/**", "copy/*.md"}, Action: "block", Policy: "  No gore.\r\nNo slurs, even in jest.\r\n\r\n"},
+		PersonalData: PersonalData{Reader: "off"},
+		Egress:       Egress{Sources: []string{"npm.example.com", " ", "pypi.example.com"}, ModuleHosts: []string{" go.example.com "}},
+	}
+	out, err := ApplyConfig([]byte(configFile), *cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `guardrails:
+  high_risk:
+    paths:
+      - billing/**
+  egress:
+    sources:
+      - npm.example.com
+      - pypi.example.com
+    module_hosts:
+      - go.example.com
+  injection:
+    classifier: "off"
+    threshold: 0.9
+  moderation:
+    paths:
+      - text/**
+      - copy/*.md
+    action: block
+    policy: |-
+      No gore.
+      No slurs, even in jest.
+  personal_data:
+    reader: "off"
+
+review:
+`
+	if !strings.Contains(string(out), want) {
+		t.Errorf("the file has no\n%s\nin\n%s", want, out)
+	}
+	loaded, err := config.Parse("config.yaml", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lg := loaded.Guardrails
+	if lg.Injection.Classifier != "off" || lg.Injection.BlockAt() != 0.9 || !lg.Moderation.Holds() || len(lg.Moderation.Paths) != 2 || lg.Moderation.Policy != "No gore.\nNo slurs, even in jest." ||
+		lg.PersonalData.Reader != "off" || len(lg.Egress.Sources) != 2 || lg.Egress.ModuleHosts[0] != "go.example.com" {
+		t.Errorf("the engine reads %+v", lg)
+	}
+	// What was read writes the same file.
+	back := readConfig(t, string(out))
+	if again, err := ApplyConfig(out, *back); err != nil || string(again) != string(out) {
+		t.Errorf("written again: %v\n%s", err, again)
+	}
+
+	// A policy the file writes otherwise, with its comments and the keys
+	// the page does not show, stays as it is when it reads the same.
+	file := strings.Replace(string(out), "    policy: |-\n      No gore.\n      No slurs, even in jest.\n", "    # Ours.\n    policy: |\n      No gore.\n      No slurs, even in jest.\n    later: 1\n", 1)
+	file = strings.Replace(file, "  injection:\n", "  # The second layer.\n  injection:\n", 1)
+	back = readConfig(t, file)
+	if back.Guardrails.Moderation.Policy != "No gore.\nNo slurs, even in jest.\n" {
+		t.Fatalf("the policy read = %q", back.Guardrails.Moderation.Policy)
+	}
+	if again, err := ApplyConfig([]byte(file), *back); err != nil || string(again) != file {
+		t.Errorf("a policy that reads the same was written again: %v\n%s", err, again)
+	}
+	// A policy changed keeps the block the file wrote it as.
+	back.Guardrails.Moderation.Policy = "No gore."
+	if again, err := ApplyConfig([]byte(file), *back); err != nil || !strings.Contains(string(again), "    # Ours.\n    policy: |-\n      No gore.\n    later: 1\n") || !strings.Contains(string(again), "  # The second layer.\n  injection:\n") {
+		t.Errorf("a policy changed: %v\n%s", err, again)
+	}
+
+	// Back to the defaults: each goes, and guardrails with them.
+	back = readConfig(t, string(out))
+	back.HighRisk = HighRisk{}
+	back.Guardrails = Guardrails{Moderation: Moderation{Paths: []string{" "}, Policy: " \n "}, Egress: Egress{Sources: []string{""}}}
+	if out, err = ApplyConfig(out, *back); err != nil || strings.Contains(string(out), "guardrails") {
+		t.Errorf("guardrails at the defaults: %v\n%s", err, out)
+	}
+
+	// What a run could not use is refused, by its key.
+	for name, c := range map[string]struct {
+		set func(*Guardrails)
+		key string
+	}{
+		"a classifier there is none of": {func(g *Guardrails) { g.Injection.Classifier = "gpt-guard" }, "guardrails.injection.classifier"},
+		"a classifier taken out":        {func(g *Guardrails) { g.Injection.Classifier = "prompt-guard-2-86m" }, "prompt-guard-2-86m was taken out of awkit"},
+		"a threshold of 0":              {func(g *Guardrails) { zero := 0.0; g.Injection.Threshold = &zero }, "guardrails.injection.threshold"},
+		"a threshold above 1":           {func(g *Guardrails) { more := 1.5; g.Injection.Threshold = &more }, "guardrails.injection.threshold"},
+		"a moderated path":              {func(g *Guardrails) { g.Moderation.Paths = []string{"ok/**", "/abs"} }, "guardrails.moderation.paths[1]"},
+		"an action":                     {func(g *Guardrails) { g.Moderation.Action = "stop" }, "guardrails.moderation.action"},
+		"a policy too long":             {func(g *Guardrails) { g.Moderation.Policy = strings.Repeat("字", config.MaxModerationPolicy+1) }, "guardrails.moderation.policy"},
+		"a reader":                      {func(g *Guardrails) { g.PersonalData.Reader = "judge2" }, "guardrails.personal_data.reader"},
+		"a source":                      {func(g *Guardrails) { g.Egress.Sources = []string{"https://npm.example.com"} }, "guardrails.egress.sources[0]"},
+		"a module host":                 {func(g *Guardrails) { g.Egress.ModuleHosts = []string{"*.example.com"} }, "guardrails.egress.module_hosts[0]"},
+	} {
+		cfg := readConfig(t, configFile)
+		c.set(&cfg.Guardrails)
+		if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), c.key) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A policy of the most characters is one.
+	cfg = readConfig(t, configFile)
+	cfg.Guardrails.Moderation.Policy = strings.Repeat("字", config.MaxModerationPolicy)
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err != nil {
+		t.Errorf("a policy of the most characters: %v", err)
+	}
+}
+
+// The guardrails' defaults are the configuration's, and the choices it
+// takes.
+func TestDefaultsOfConfig_Guardrails(t *testing.T) {
+	d := DefaultsOfConfig().Guardrails
+	if d.Classifier != config.ClassifierJudge || d.Threshold != config.DefaultInjectionThreshold || d.Action != config.ModerationFlag || d.MaxPolicy != config.MaxModerationPolicy ||
+		d.Reader != config.DefaultPersonalReader || strings.Join(d.Classifiers, ",") != "judge,off" || strings.Join(d.Actions, ",") != "flag,block" ||
+		strings.Join(d.Readers, ",") != "judge,off" || d.Removed["prompt-guard-2-86m"] == "" {
+		t.Errorf("the guardrails' defaults = %+v", d)
+	}
+}
+
 // How much the engine does at once: read as the file has it, written under
 // engine with the limits of the backends the page knows, and taken out again
 // when set back to the defaults.

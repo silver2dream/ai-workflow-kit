@@ -734,3 +734,33 @@ func TestLoad_TheNumberOfWrittenTests(t *testing.T) {
 		}
 	}
 }
+
+// The hosts the egress settings take and refuse, which the workbench's
+// settings page checks too (testdata/hosts.json): a change to either rule
+// alone fails one of the two.
+func TestIsHostName_SharedCases(t *testing.T) {
+	data, err := os.ReadFile("testdata/hosts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases struct {
+		Take   []string `json:"take"`
+		Refuse []string `json:"refuse"`
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases.Take) == 0 || len(cases.Refuse) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, host := range cases.Take {
+		if !IsHostName(host) {
+			t.Errorf("%q is refused", host)
+		}
+	}
+	for _, host := range cases.Refuse {
+		if IsHostName(host) {
+			t.Errorf("%q is taken", host)
+		}
+	}
+}

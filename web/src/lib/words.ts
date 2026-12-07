@@ -280,6 +280,14 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
       const what = word(data, "rule") === "lesson-screen" ? `教訓 ${piece}` : piece;
       return { who: "你", text: `${where}${approved ? "放行了" : "不採用"}被擋下的${what}`, tone: approved ? "caution" : "muted" };
     }
+    case "guardrail_allowed": {
+      // A piece the injection rules or the classifier stopped, let through by its owner, or the leave taken back.
+      const where = word(data, "by") === "workbench" ? "在工作台" : "在終端機";
+      const what = sourceWords(word(data, "source")) || "一段內容";
+      if (data?.undone === true) return { who: "你", text: `${where}撤回了放行：${what}，同樣的內容之後照常檢查`, tone: "muted" };
+      const why = ruleWords(word(data, "rule"));
+      return { who: "你", text: `${where}放行了被擋下的${what}${why ? `（${why}）` : ""}：同樣的內容之後只記不擋`, tone: "caution" };
+    }
     default:
       return say([event.type, issue || pr, reason].filter(Boolean).join(" "));
   }

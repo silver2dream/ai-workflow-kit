@@ -1,8 +1,26 @@
+import type { ReactNode } from "react";
 import { GitBranch, TriangleAlert } from "lucide-react";
 import { Panel, PanelHead, Tag } from "@/components/bits";
-import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults, WrittenTests } from "@/lib/settings";
-import { DecimalField, EffortSelect, Field, ModelSelect, MoneyField, NumberField, SelectField, TextField } from "./fields";
-import { agentDefaults, agentProfile, BACKENDS, effortLabel, FOLLOWING_ROLES, modelLabel, POLICIES, rolesOn, sameAsImplementer, STRATEGIES, withLimit, written } from "./model";
+import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults, GuardrailSettings, WrittenTests } from "@/lib/settings";
+import { DecimalField, EffortSelect, LinesField, ModelSelect, MoneyField, NumberField, SelectField, TextAreaField, TextField } from "./fields";
+import {
+  ACTIONS,
+  agentDefaults,
+  agentProfile,
+  BACKENDS,
+  CLASSIFIERS,
+  effortLabel,
+  FOLLOWING_ROLES,
+  guardrailsOf,
+  modelLabel,
+  POLICIES,
+  READERS,
+  rolesOn,
+  sameAsImplementer,
+  STRATEGIES,
+  withLimit,
+  written,
+} from "./model";
 
 /** EXAMPLES are the commands a repo of a language is usually built and tested with, shown as examples in its empty fields. */
 const EXAMPLES: Record<string, { setup: string; build: string; test: string }> = {
@@ -369,8 +387,28 @@ function WrittenTestsFields({
   );
 }
 
-/** HighRiskFields edit what the project adds to the built-in high-risk rules: paths, a line each, and the number of deleted files. */
-function HighRiskFields({
+/** Part is one part of the guardrails: what it is and what changing it does, with its key beside it for the file's reader. */
+function Part({ name, title, keyName, sub, children }: { name: string; title: string; keyName: string; sub: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-3 border-t border-border pt-4 first:border-t-0 first:pt-0" data-settings-part={name}>
+      <div>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <span className="text-[15px] font-extrabold">{title}</span>
+          <code className="font-mono text-[12px] text-muted-foreground">{keyName}</code>
+        </div>
+        <p className="text-[13px] leading-snug text-muted-foreground">{sub}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * GuardrailFields edit the guardrails (design.md §9.8, 4.5): what judges what an agent is to read, the product's
+ * content, the personal data of what a run writes to GitHub, what a container may reach, and what the project adds to
+ * the high-risk rules. Empty is each one's default, which its box says.
+ */
+function GuardrailFields({
   config,
   onChange,
   defaults,
@@ -381,46 +419,159 @@ function HighRiskFields({
   defaults: Defaults["config"];
   problems: Record<string, string>;
 }) {
+  const d = defaults.guardrails;
+  const g = guardrailsOf(config);
+  const setGuardrails = <K extends keyof GuardrailSettings>(key: K, change: Partial<GuardrailSettings[K]>) =>
+    onChange({ ...config, guardrails: { ...g, [key]: { ...g[key], ...change } } });
   const risk = config.high_risk ?? { paths: [], delete_threshold: null };
-  const set = (change: Partial<Config["high_risk"]>) => onChange({ ...config, high_risk: { ...risk, ...change } });
+  const setRisk = (change: Partial<Config["high_risk"]>) => onChange({ ...config, high_risk: { ...risk, ...change } });
+  const classifier = g.injection.classifier.trim();
+  const judging = (classifier || d.classifier) !== "off";
+  // A choice the file names that is no longer one is shown, so the person sees it and picks another.
+  const choices = (words: Record<string, { label: string }>, values: string[], fallback: string, set: string) => [
+    { value: "", label: `預設（${words[fallback]?.label ?? fallback}）` },
+    ...values.map((v) => ({ value: v, label: words[v]?.label ?? v })),
+    ...(set && !values.includes(set) ? [{ value: set, label: d.removed[set] !== undefined ? `${set}（已經拿掉了）` : set }] : []),
+  ];
   return (
-    <div className="grid gap-4 px-5 pb-5">
-      <div className="rounded-lg border border-border bg-background p-4">
-        <div className="text-[14px] font-bold">內建的規則（不能關）</div>
-        <ul className="mt-1.5 grid list-disc gap-0.5 pl-5 text-[13.5px] text-ink2">
-          {BUILT_IN_RISKS.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
-      </div>
-      <Field
-        label="也算高風險的路徑"
-        hint="一行一個，從專案根目錄寫起，寫法和工單的 paths 一樣：* 是一層裡的任何名字，** 是任何層的資料夾。例如 billing/** 或 infra/*.tf。"
-        error={problems["high_risk.paths"]}
+    <div className="grid gap-5 px-5 pb-5">
+      <Part
+        name="injection"
+        title="判讀要給 AI 讀的內容"
+        keyName="guardrails.injection"
+        sub="工單、審查意見、測試印出的內容這類別人寫的字，交給 AI 之前先檢查有沒有想對它下指令。注入規則一定會跑；這裡設規則之後要不要再讓模型判讀一次。"
       >
-        {(id, describedBy) => (
-          <textarea
-            id={id}
-            rows={Math.min(8, Math.max(3, risk.paths.length + 1))}
-            value={risk.paths.join("\n")}
-            placeholder={"billing/**\ninfra/*.tf"}
-            spellCheck={false}
-            aria-invalid={problems["high_risk.paths"] ? true : undefined}
-            aria-describedby={describedBy}
-            onChange={(e) => set({ paths: e.target.value === "" ? [] : e.target.value.split("\n") })}
-            className="min-h-20 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 py-2 font-mono text-[13.5px] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SelectField
+            label="判讀的方式"
+            hint={CLASSIFIERS[classifier || d.classifier]?.sub}
+            value={classifier}
+            error={problems["injection.classifier"]}
+            options={choices(CLASSIFIERS, d.classifiers, d.classifier, classifier)}
+            onChange={(value) => setGuardrails("injection", { classifier: value })}
           />
-        )}
-      </Field>
-      <NumberField
-        label="一次刪掉超過幾個檔案算高風險"
-        unit="個"
-        min={1}
-        value={risk.delete_threshold}
-        fallback={defaults.delete_threshold}
-        error={problems["high_risk.delete_threshold"]}
-        onChange={(delete_threshold) => set({ delete_threshold })}
-      />
+          <DecimalField
+            label="分數到多少就擋下"
+            hint={
+              judging
+                ? `0 到 1 的分數，到這裡就擋下，到一半記一筆。調低會擋到更多正常內容：量過 0.7 就會誤擋。`
+                : "判讀關掉時用不到，留著之後打開再用。"
+            }
+            empty={`預設 ${d.threshold}`}
+            step={0.05}
+            value={g.injection.threshold}
+            error={problems["injection.threshold"]}
+            onChange={(threshold) => setGuardrails("injection", { threshold })}
+          />
+        </div>
+      </Part>
+
+      <Part
+        name="moderation"
+        title="內容審核"
+        keyName="guardrails.moderation"
+        sub="給客人看的內容（遊戲的對白、網站的文案），PR 新增的字句先讓模型讀一次，標出不適合的地方。只審下面的路徑，空著就是不審。"
+      >
+        <LinesField
+          label="要審的檔案"
+          hint="一行一個，從專案根目錄寫起，寫法和工單的 paths 一樣，例如 text/** 或 locales/*.json。"
+          lines={g.moderation.paths}
+          placeholder={"text/**\nlocales/*.json"}
+          error={problems["moderation.paths"]}
+          onChange={(paths) => setGuardrails("moderation", { paths })}
+        />
+        <SelectField
+          label="標出不適合的地方時"
+          hint={ACTIONS[g.moderation.action.trim() || d.action]?.sub}
+          value={g.moderation.action.trim()}
+          error={problems["moderation.action"]}
+          options={choices(ACTIONS, d.actions, d.action, g.moderation.action.trim())}
+          onChange={(action) => setGuardrails("moderation", { action })}
+        />
+        <TextAreaField
+          label="你的規定（可以不填）"
+          hint="你自己對產品內容的規定，模型會先照它判斷，再看內建的清單。例如「這是給小學生的遊戲，不能有任何暴力或恐怖的描寫」。"
+          value={g.moderation.policy}
+          max={d.max_policy}
+          error={problems["moderation.policy"]}
+          onChange={(policy) => setGuardrails("moderation", { policy })}
+        />
+      </Part>
+
+      <Part
+        name="personal-data"
+        title="寫到 GitHub 的個資"
+        keyName="guardrails.personal_data"
+        sub="engine 寫到 GitHub 的留言、PR 說明，送出前把個資遮掉再送。email 和電話不管怎麼選都會照規則遮掉；這裡設要不要再讓模型找姓名、地址這類。"
+      >
+        <SelectField
+          label="找個資的方式"
+          hint={READERS[g.personal_data.reader.trim() || d.reader]?.sub}
+          value={g.personal_data.reader.trim()}
+          error={problems["personal_data.reader"]}
+          options={choices(READERS, d.readers, d.reader, g.personal_data.reader.trim())}
+          onChange={(reader) => setGuardrails("personal_data", { reader })}
+        />
+      </Part>
+
+      <Part
+        name="egress"
+        title="容器能連到哪裡"
+        keyName="guardrails.egress"
+        sub="AI 在容器裡工作時（預設），只能連到 AI 工具、GitHub 和常用的套件來源。專案要從別的地方下載套件，加在這裡；一行一個主機名稱，不要 https://。"
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <LinesField
+            label="專案自己的套件來源"
+            hint="例如公司內部的 npm 或 PyPI。執行者和跑檢查的容器可以從這裡讀套件，不帶登入。"
+            lines={g.egress.sources}
+            placeholder="npm.example.com"
+            error={problems["egress.sources"]}
+            onChange={(sources) => setGuardrails("egress", { sources })}
+          />
+          <LinesField
+            label="Go 模組可以從哪裡下載"
+            hint="常用的地方和 go.sum 已經列的之外，還可以從哪些主機下載 Go 模組。"
+            lines={g.egress.module_hosts}
+            placeholder="go.example.com"
+            error={problems["egress.module_hosts"]}
+            onChange={(module_hosts) => setGuardrails("egress", { module_hosts })}
+          />
+        </div>
+      </Part>
+
+      <Part
+        name="high-risk"
+        title="高風險的改動"
+        keyName="guardrails.high_risk"
+        sub="這些改動審查通過後不會直接合併，先停下來等你核可。只停那一張，其他工單照做。"
+      >
+        <div className="rounded-lg border border-border bg-background p-4">
+          <div className="text-[14px] font-bold">內建的規則（不能關）</div>
+          <ul className="mt-1.5 grid list-disc gap-0.5 pl-5 text-[13.5px] text-ink2">
+            {BUILT_IN_RISKS.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        </div>
+        <LinesField
+          label="也算高風險的路徑"
+          hint="一行一個，從專案根目錄寫起，寫法和工單的 paths 一樣：* 是一層裡的任何名字，** 是任何層的資料夾。例如 billing/** 或 infra/*.tf。"
+          lines={risk.paths}
+          placeholder={"billing/**\ninfra/*.tf"}
+          error={problems["high_risk.paths"]}
+          onChange={(paths) => setRisk({ paths })}
+        />
+        <NumberField
+          label="一次刪掉超過幾個檔案算高風險"
+          unit="個"
+          min={1}
+          value={risk.delete_threshold}
+          fallback={defaults.delete_threshold}
+          error={problems["high_risk.delete_threshold"]}
+          onChange={(delete_threshold) => setRisk({ delete_threshold })}
+        />
+      </Part>
     </div>
   );
 }
@@ -559,9 +710,9 @@ export function ConfigForm({
         <BudgetFields config={config} onChange={onChange} defaults={d} problems={problems} />
       </Panel>
 
-      <Panel data-settings="high-risk">
-        <PanelHead title="高風險的改動" sub="這些改動審查通過後不會直接合併，先停下來等你核可。只停那一張，其他工單照做。" />
-        <HighRiskFields config={config} onChange={onChange} defaults={d} problems={problems} />
+      <Panel data-settings="guardrails">
+        <PanelHead title="防護" sub="AI 讀到什麼、寫出什麼之前的檢查。擋下或記下的每一筆，都在「防護紀錄」頁看得到。" />
+        <GuardrailFields config={config} onChange={onChange} defaults={d} problems={problems} />
       </Panel>
 
       <Panel>

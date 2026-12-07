@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -23,32 +24,40 @@ import (
 // for its answer as `awkit lane` does; otherwise to the inbox, which the
 // next run takes. It answers the request with what became of it.
 func (s *Server) giveCommand(w http.ResponseWriter, root string, c engine.Command) {
+	view, status, err := s.send(root, c)
+	if err != nil {
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, status, view)
+}
+
+// send gives the engine a command, as giveCommand does, and says what came
+// of it with the status of the answer: what is not given, or was not
+// taken, is an error.
+func (s *Server) send(root string, c engine.Command) (LaneCommandView, int, error) {
 	c.By = "the workbench"
 	var view LaneCommandView
 	if run, found := engine.ReadRun(root); found && run.Alive(s.opts.Now()) {
 		sent, reply, answered, err := engine.Ask(root, c, s.opts.StopWait)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "the engine cannot be given it: "+err.Error())
-			return
+			return view, http.StatusInternalServerError, errors.New("the engine cannot be given it: " + err.Error())
 		}
 		view.Command, view.Going, view.Answered = sent, true, answered
 		if answered {
 			view.Reply = &reply
 			if reply.Result != engine.Applied {
-				writeError(w, http.StatusConflict, "the engine did not take it: "+reply.Reason)
-				return
+				return view, http.StatusConflict, errors.New("the engine did not take it: " + reply.Reason)
 			}
 		}
-		writeJSON(w, http.StatusOK, view)
-		return
+		return view, http.StatusOK, nil
 	}
 	sent, err := engine.Send(root, c)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "the engine cannot be given it: "+err.Error())
-		return
+		return view, http.StatusInternalServerError, errors.New("the engine cannot be given it: " + err.Error())
 	}
 	view.Command = sent
-	writeJSON(w, http.StatusAccepted, view)
+	return view, http.StatusAccepted, nil
 }
 
 // liveLane says, as an answer, why a command cannot be given of an issue:
