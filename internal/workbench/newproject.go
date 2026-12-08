@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -616,9 +617,34 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, root stri
 	// for the new process to write its own.
 	_ = os.Remove(filepath.Join(connect.Dir(root), connect.RecordFile))
 	log := filepath.Join(connect.Dir(root), connect.LogFile)
-	if _, err := s.opts.Spawn(root, args, log); err != nil {
+	pid, err := s.opts.Spawn(root, args, log)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "putting the project on GitHub cannot be started: "+err.Error())
 		return
 	}
+	startingRecord(root, pid, s.opts.Now())
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// startingRecord says a connection started, by the pid of its process,
+// until the process writes a record of its own: one that ends before it
+// writes is then said to have stopped, not to be starting for ever. The
+// process's record is put in place whole (renamed over this one); one it
+// wrote already is not written over.
+func startingRecord(root string, pid int, now time.Time) {
+	record := &connect.Record{PID: pid, State: connect.Working, Step: "check", Started: now, Updated: now,
+		Pushed: []string{}, Already: []string{}, Differ: []string{}, Lines: []string{}}
+	data, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(connect.Dir(root), 0o755); err != nil {
+		return
+	}
+	file, err := os.OpenFile(filepath.Join(connect.Dir(root), connect.RecordFile), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	_, _ = file.Write(data)
+	_ = file.Close()
 }

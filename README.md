@@ -50,7 +50,8 @@ In the repository you want worked on:
 
 ```bash
 awkit init                       # or: awkit init --preset godot-go --scaffold
-git add -A && git commit -m "[chore] set up awkit" && git push
+git add -A && git commit -m "[chore] set up AWK"
+awkit connect --create <you>/<name>   # a private repository on GitHub; or --remote <url>
 awkit image build                # the image the agents run in (needs Docker)
 awkit doctor                     # the tools, the remote, the configuration, the image
 awkit plan "A daily login reward: seven days, the reward grows, a missed day starts over"
@@ -66,6 +67,10 @@ awkit run                        # works through them
 At a terminal, `awkit init` asks a few questions first: what the project is built with, who writes the code, where pull requests go, and what is already decided about how each part is built. Enter takes the default, and `--yes` asks nothing.
 
 It writes the configuration with the branches your repository has, the kit under `.claude/`, the rules the project starts with (where documents go, design before implementation, security, testing and more, with what you said is decided in your own words), the guides (`CLAUDE.md`, `AGENTS.md`) and a CI workflow for every repo that has build or test commands. It ends by saying what it wrote and what to do next.
+
+`awkit connect` puts the project on GitHub: it makes a private repository with this computer's `gh` (or takes yours with `--remote`), and pushes the release and integration branches there. It never pushes by force, and a branch GitHub has already is left as it is.
+
+The workbench (`awkit ui`) does all of this from a form too: New project, from a folder to a project on GitHub.
 
 While it works:
 
@@ -179,6 +184,7 @@ A CI workflow follows the configuration until you delete the comment at its top;
 | | |
 |---|---|
 | `awkit init` | set a project up |
+| `awkit connect` | put the project on GitHub: a private repository made with your `gh` (or yours, `--remote`), the release and integration branches pushed |
 | `awkit doctor` | check everything a run needs, and say how to fix what is missing |
 | `awkit generate`, `awkit validate` | after the configuration changed: write the guides and the CI workflows again; check the file |
 | `awkit plan` | plan with the council; `say` and `pause` while it meets; `awkit plan approve <plan>` creates the tickets |
@@ -186,7 +192,7 @@ A CI workflow follows the configuration until you delete the comment at its top;
 | `awkit create-task` | add one ticket by hand |
 | `awkit run` | work through the open tickets (`--issue N` for one, `--dry-run` for the checks only) |
 | `awkit status` | where the work is |
-| `awkit ui` | follow the work and make plans in a browser |
+| `awkit ui` | set projects up, follow the work and make plans in a browser |
 | `awkit stop` | ask the run to stop |
 | `awkit events`, `awkit lessons` | what a run did; what the reviews taught |
 | `awkit verdicts` | what the guardrails found, of every run; `allow` lets a piece they stopped through |

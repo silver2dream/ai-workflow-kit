@@ -338,7 +338,7 @@ export function ProjectShell({ projects, children }: { projects: ProjectView[]; 
 }
 
 /** PlainShell is the frame where no project is open: the list of projects. */
-export function PlainShell({ projects, children }: { projects: ProjectView[]; children: ReactNode }) {
+export function PlainShell({ projects, crumbs = ["你的專案"], children }: { projects: ProjectView[]; crumbs?: string[]; children: ReactNode }) {
   return (
     <Frame
       side={(onGo) => (
@@ -349,7 +349,7 @@ export function PlainShell({ projects, children }: { projects: ProjectView[]; ch
           <Foot />
         </>
       )}
-      top={<Crumbs items={["你的專案"]} />}
+      top={<Crumbs items={crumbs} />}
     >
       {children}
     </Frame>

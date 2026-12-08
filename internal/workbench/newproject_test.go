@@ -527,11 +527,23 @@ func TestConnectAPI(t *testing.T) {
 	if got := (*started)[1].args; !slices.Equal(got, []string{"connect", "--state-root", root}) {
 		t.Errorf("again started %v", got)
 	}
-	if _, err := connect.ReadRecord(root); err == nil {
-		t.Error("the record of the one before was left for the page to read as this one's")
+	// The record of the one before is gone: until its process writes, the
+	// new one is starting, by its pid.
+	if view := decode[ConnectView](t, do(t, s, http.MethodGet, base, "")); view.Repo != "octocat/rally" || view.Record == nil || view.Record.PID != 4242 || view.Record.State != connect.Working || view.Record.Step != "check" {
+		t.Errorf("view = %+v, record %+v", view, view.Record)
 	}
-	if view := decode[ConnectView](t, do(t, s, http.MethodGet, base, "")); view.Repo != "octocat/rally" || view.Record != nil {
-		t.Errorf("view = %+v", view)
+	// One whose process ended before it wrote has stopped.
+	s.opts.Alive = func(int) bool { return false }
+	if view := decode[ConnectView](t, do(t, s, http.MethodGet, base, "")); view.Record.State != connectStopped {
+		t.Errorf("a process gone before it wrote: %+v", view.Record)
+	}
+	// A record the process wrote first is not written over.
+	if err := connect.WriteRecord(root, &connect.Record{PID: 7, State: connect.Done, Step: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	startingRecord(root, 4242, time.Now())
+	if record, _ := connect.ReadRecord(root); record.PID != 7 || record.State != connect.Done {
+		t.Errorf("the process's record was written over: %+v", record)
 	}
 }
 

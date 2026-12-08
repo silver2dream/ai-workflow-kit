@@ -216,3 +216,38 @@
 - 網頁：表單的規則、確認頁列的事、進度的說法。
 - 真的 `awkit ui`，用替身 gh，兩種寬度：從空資料夾建到能打開；已經 init 的資料夾；不能做的三種資料夾；建好之後在 GitHub 那一步失敗、再試一次；先不連、之後從總覽連。
 - 真的 GitHub：建一個私人 repo，要先問擁有者。
+
+### 實作（4b，2026-12-08）
+
+照設計做，以下是和設計不同、或設計沒寫到的地方。
+
+- **紀錄的位置**：`.ai/state/connect/connect.json`，和它的 log 放在自己的資料夾，不是 `.ai/state/connect.json`。放在 `.ai/state/` 下一層會被當成 run 的狀態，串流的 `status` 區塊會跟著動。
+- **`awkit connect` 也會建整合分支**：發版分支在、整合分支這裡和 `origin` 都沒有時，從發版分支建出來再推。這樣終端機用 `awkit init`、自己 commit 之後，直接 `awkit connect` 也能用，不必先 `git branch develop`。和 `SetUpGit` 是同一條規則。
+- **讀 `origin` 讀設定值本身**（`git config --get remote.origin.url`），不是 `git remote get-url`：後者給的是 `url.<base>.insteadOf` 改寫過的位址，拿來比對 `owner/name` 會對不上。
+- **`awkit init` 做過、還不是 git repo 的資料夾**：設計說「直接往下做 git 那一步」，但它也符合「有檔案、不是 git repo」那條。定成：裡面只有 AWK 的檔案（`install.AWKPaths`，任何 preset 的起始規則）和骨架的檔案（`install.Scaffold` 的 dry run 認得的）時照樣做，commit 也只放這些；有別的檔案就照「有檔案」那條擋下，並列出前幾個檔名。已經有 commit 的 repo，骨架路徑上的檔案算是人自己的，不放進 commit。
+- **多一種擋下的原因 `config`**：設定檔在、但讀不懂。
+- **看資料夾不連網路**：`origin` 上的分支用 git 上次 fetch 時記下的（`refs/remotes/origin/*`），不跑 `git ls-remote`。gh 登入的是誰另外問（`GET /api/github`），表單打開時問一次。
+- **GitHub 那段是四選一**：多了「用資料夾已經接上的 repo」（資料夾已經有 `origin` 時只有它和「先不推」）。
+- **啟動時先寫一筆紀錄**：伺服器啟動 `awkit connect` 後，用它的 pid 寫一筆「開始中」的紀錄（只在還沒有紀錄時建立；程序自己的紀錄整個換掉它）。程序在寫第一筆之前就不見了，頁面會說停了、可以再試，不會一直顯示「開始中」。
+- **頁面只認這次開始之後的讀取**：開始之前送出、之後才回來的讀取，可能是上一次的紀錄，丟掉不用（`useConnection`）。這是頁面測試抓到的。
+- **git 推不上去時**：判斷是登入的問題（`terminal prompts disabled`、`Authentication failed` 等），叫人跑一次 `gh auth setup-git`。`awkit connect` 自己設 `GIT_TERMINAL_PROMPT=0`：它在背景跑，沒有終端機可以問帳密。
+- **專案內的「連上 GitHub」**是 `#/p/<id>/connect`，不在側邊欄，從總覽的卡片與健康檢查的那兩項進去。總覽的卡片只在沒有 `origin` 時出現；`origin` 上少了分支，由健康檢查的「Integration Branch」帶過去。
+- **順手修的 5.5 遺留**：`awkit init --dry-run` 與 `awkit upgrade --dry-run` 不再列出 kit 已經沒有的 `.claude/agents/`。`awkit init` 的摘要在沒有 `origin` 時多一步 `awkit connect`，commit 訊息改成和工作台一樣的 `[chore] set up AWK`。
+
+驗證：
+
+- Go：
+  - `internal/install`：`SetUpGit` 的空資料夾、使用中的 repo（人自己 staged 與沒 staged 的改動都原封不動）、在別的分支、還沒有 commit、在別的 repo 裡、整合分支從 `origin` 的建、git 不認得人；`AWKPaths`；表單共用的檢查與預設。
+  - `internal/connect`（替身 gh 在暫存資料夾建 bare repo，`insteadOf` 指過去）：建 repo 與推分支、重做不再建也不再推、推到一半失敗後重做只推剩下的、git 登入不了、GitHub 上已經有同名的、`origin` 上的分支和這裡不同、接上已有的 repo、`origin` 是別的 repo、建整合分支、十種不能開始的情況、名稱與網址的檢查。
+  - `cmd/awkit`：`awkit connect` 的用法、接上與重做、沒有 `origin`、一次只跑一個；`awkit init` 摘要的新一步。
+  - `internal/workbench`：每種資料夾看起來的樣子與九種擋下的原因；從無到有（設定、規則裡已決定的事、只 commit AWK 的檔）、加骨架、`awkit init` 做過的、表單的每種錯、擋下的資料夾不寫任何東西、git 不認得人；`/api/github`；`/connect` 不勾確認不建、名稱不一字不差不建、一次一個、開始中的紀錄、程序不見了；串流的 `connect` 區塊。
+- 網頁：vitest，`lib/newproject` 的規則 19 個、新專案頁的流程 4 個（建好並連上、擋下、git 不認得人再試、連線失敗再試）。
+- 真的 `awkit ui`（`p4b/wb/check.sh`，替身 gh、自己的 git 設定與工作台設定檔），1366 與 390 兩種寬度，82 項全過：
+  - 專案頁的「新專案」；四種擋下的資料夾都說原因、沒有表單、什麼都沒寫。
+  - 從不存在的資料夾到 GitHub：名稱預設、骨架預設勾、分支名稱的錯、repo 名稱的錯、沒勾不能送、改名稱要重勾、確認頁九步；做完 GitHub 上有 main 與 develop、只有一個 commit、工作目錄乾淨、骨架在 commit 裡、已決定的事在規則裡、gh 建的是私人的；打開專案、總覽沒有「連上 GitHub」卡。
+  - GitHub 上已經有同名的（390）：專案照樣建好、說原因、到連上頁改名字再連，原來那個 repo 沒被動。
+  - `awkit init` 做過的資料夾（1366）：不問設定、先不連、總覽出現卡片、健康檢查連到連上頁、接上一個還不存在的 repo 失敗、建好之後再試一次成功、卡片消失。
+  - 已經在清單裡的資料夾給「打開它」。
+  - git 不認得人：說出設定的指令、可以再試、AWK 的檔寫好了但沒有 commit、沒有加進清單。
+  - 表單、進度、失敗、連上頁在 390 都不超出畫面；沒有 console 錯誤。
+- 沒做：在真的 GitHub 上建 repo（要先問擁有者）。
