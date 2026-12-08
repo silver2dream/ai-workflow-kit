@@ -51,7 +51,7 @@ const config = (set: Partial<Config> = {}): Config => ({
   integration_branch: "develop",
   release_branch: "main",
   repos: [],
-  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role(), judge: role(), triage: role() },
+  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role(), judge: role(), triage: role(), interpreter: role() },
   review: { score_threshold: null, merge_strategy: "", jittest: { enabled: false, max_tests: null, failure_policy: "", max_redo: null } },
   retries: { review_attempts: null, worker: null },
   verify_minutes: null,
@@ -64,8 +64,8 @@ const defaults = {
   backends: ["codex", "claude-code"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
   agents: {
-    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15, judge: 2, triage: 2 },
-    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60, judge: 15, triage: 15 },
+    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15, judge: 2, triage: 2, interpreter: 2 },
+    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60, judge: 15, triage: 15, interpreter: 15 },
     codex_efforts: ["minimal", "low", "medium", "high", "xhigh"],
   },
   backend: "codex",
@@ -258,6 +258,45 @@ describe("the triage", () => {
     c.agents.judge = role({ backend: "cheap" });
     const both = renameProvider(c, 0, "cheaper");
     expect([both.agents.judge.backend, both.agents.triage.backend]).toEqual(["cheaper", "cheaper"]);
+  });
+});
+
+describe("the interpreter", () => {
+  it("runs on the reviewer's tool, haiku on Claude Code, and a provider's own model, whatever the other helpers run on", () => {
+    expect(helperOf("interpreter", config(), defaults)).toEqual({ backend: "claude-code", model: "haiku", effort: "", minutes: 2, usd: 0 });
+    const onCodex = config({ agents: { ...config().agents, reviewer: role({ backend: "codex" }), judge: role({ backend: "claude-code" }), triage: role({ backend: "agy" }) } });
+    expect(helperOf("interpreter", onCodex, defaults)).toEqual({ backend: "codex", model: "", effort: "", minutes: 2, usd: 0 });
+    const onProvider = config({ providers: [provider()], agents: { ...config().agents, interpreter: role({ backend: " cheap ", model: " gpt-mini ", minutes: 4, usd: 0.2 }) } });
+    expect(helperOf("interpreter", onProvider, defaults)).toEqual({ backend: "cheap", model: "gpt-mini", effort: "", minutes: 4, usd: 0.2 });
+    expect(helperOf("triage", onProvider, defaults).backend).toBe("claude-code");
+    // A file an earlier awkit wrote has no interpreter: the role's defaults.
+    const earlier = config();
+    delete (earlier.agents as Partial<typeof earlier.agents>).interpreter;
+    expect(helperOf("interpreter", earlier, defaults).model).toBe("haiku");
+    expect(configProblems(earlier, defaults).count).toBe(0);
+  });
+
+  it("names one of the providers, a model when it names none, and keeps to its limits", () => {
+    const c = config({ providers: [provider({ model: "" })] });
+    c.agents.interpreter = role({ backend: "cheap" });
+    expect(configProblems(c, defaults).fields).toEqual({ "interpreter.model": "cheap 沒有設預設模型，這裡要填模型。" });
+    c.agents.interpreter.model = "gpt-mini";
+    expect(configProblems(c, defaults).count).toBe(0);
+    c.agents.interpreter.backend = "nowhere";
+    expect(configProblems(c, defaults).fields).toEqual({ "interpreter.backend": "其他廠商裡沒有叫 nowhere 的，請改選一個。" });
+    c.agents.interpreter = role({ backend: "codex", minutes: 16, usd: -1 });
+    expect(configProblems(c, defaults).fields).toEqual({ "interpreter.minutes": "是 1 到 15 分鐘。", "interpreter.usd": "不能是負的；不限就空著。" });
+    c.agents.interpreter = role({ minutes: 15, usd: 0 });
+    expect(configProblems(c, defaults).count).toBe(0);
+  });
+
+  it("goes along with a provider that is renamed", () => {
+    const c = editableConfig(config({ providers: [provider(), provider({ name: "other" })] }));
+    c.agents.triage = role({ backend: "other" });
+    c.agents.interpreter = role({ backend: "cheap", model: "x" });
+    const renamed = renameProvider(c, 0, "cheaper");
+    expect(renamed.agents.interpreter).toEqual(role({ backend: "cheaper", model: "x" }));
+    expect(renamed.agents.triage.backend).toBe("other");
   });
 });
 

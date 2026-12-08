@@ -65,6 +65,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/lanes/pin", s.project(s.handlePin(engine.CommandPin)))
 	s.mux.HandleFunc("POST /api/projects/{id}/lanes/unpin", s.project(s.handlePin(engine.CommandUnpin)))
 	s.mux.HandleFunc("POST /api/projects/{id}/engine/parallel", s.project(s.handleParallel))
+	s.mux.HandleFunc("POST /api/projects/{id}/interpret", s.project(s.handleInterpret))
 	s.mux.HandleFunc("GET /api/projects/{id}/stream", s.project(s.handleStream))
 	s.mux.HandleFunc("GET /api/projects/{id}/lessons", s.project(s.handleLessons))
 	s.mux.HandleFunc("POST /api/projects/{id}/lessons/{lesson}/approve", s.project(s.handleLessonDecision(guard.ApproveDecision)))

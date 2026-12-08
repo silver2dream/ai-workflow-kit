@@ -172,10 +172,10 @@ export function agentProfile(role: AgentRoleName, set: AgentRole, implementer: A
 /** NO_ROLE is a role the file sets nothing of. */
 export const NO_ROLE: AgentRole = { backend: "", model: "", effort: "", minutes: null, usd: null };
 
-/** HELPER_ROLES are the roles with no tools the page sets: the judge and the triage. */
-export const HELPER_ROLES: HelperRoleName[] = ["judge", "triage"];
+/** HELPER_ROLES are the roles with no tools the page sets: the judge, the triage and the interpreter. */
+export const HELPER_ROLES: HelperRoleName[] = ["judge", "triage", "interpreter"];
 
-/** LIMITED_ROLES are the roles whose time and spend limits the page holds to theirs: the ones it sets, the judge and the triage. */
+/** LIMITED_ROLES are the roles whose time and spend limits the page holds to theirs: the ones it sets, and the roles with no tools. */
 export const LIMITED_ROLES: AgentRoleName[] = [...AGENT_ROLES, ...HELPER_ROLES];
 
 /**
@@ -188,8 +188,8 @@ export function judgeProfile(judge: AgentRole, reviewer: AgentRole, implementer:
 }
 
 /**
- * helperProfile is what a role with no tools runs with: the judge, and the triage, which follows the same rules
- * (agent.TriageOverride). The cases of defaults.json hold both.
+ * helperProfile is what a role with no tools runs with: the judge, and the triage and the interpreter, which follow the
+ * same rules (agent.TriageOverride, agent.InterpreterOverride). The cases of defaults.json hold the three.
  */
 export function helperProfile(role: HelperRoleName, set: AgentRole, reviewer: AgentRole, implementer: AgentRole, d: Defaults["config"]): AgentProfile {
   const p: AgentProfile = { backend: "claude-code", model: "haiku", effort: "", minutes: d.agents.minutes[role] ?? 2, usd: 0 };
@@ -276,7 +276,7 @@ export function newProvider(providers: ProviderSettings[]): ProviderSettings {
   };
 }
 
-/** renameProvider gives a provider another name, and the judge, the triage and the distiller that named it the new one. */
+/** renameProvider gives a provider another name, and the judge, the triage, the interpreter and the distiller that named it the new one. */
 export function renameProvider(config: Config, i: number, name: string): Config {
   const providers = providersOf(config);
   const old = providers[i].name.trim();
@@ -410,7 +410,7 @@ export const guardrailsOf = (config: Config): GuardrailSettings => config.guardr
 export const CLASSIFIERS: Record<string, { label: string; sub: string }> = {
   judge: {
     label: "用小模型判讀（judge）",
-    sub: "注入規則沒擋下的內容，再交給判讀者判斷它是不是想對 AI 下指令。判讀者在下面的「判讀與濃縮」設定，預設用審查者的工具；每讀一段是一次很短的 AI 執行，算在那張工單的用量裡。",
+    sub: "注入規則沒擋下的內容，再交給判讀者判斷它是不是想對 AI 下指令。判讀者在下面的「判讀、分診、白話指令與濃縮」設定，預設用審查者的工具；每讀一段是一次很短的 AI 執行，算在那張工單的用量裡。",
   },
   off: { label: "不判讀，只用注入規則（off）", sub: "只剩注入規則：寫法明顯的才擋得下，換個說法就擋不到。不花錢。" },
 };
@@ -520,8 +520,8 @@ export function configProblems(config: Config, d?: Defaults["config"], roster?: 
   const fields: Record<string, string> = {};
   const providers = providersOf(config);
   Object.assign(fields, providerProblems(providers, d));
-  // The judge and the triage run on an agent CLI or a provider; the distiller on the Claude CLI or a provider. Each on
-  // a provider asks on its own model, or the provider's.
+  // The judge, the triage and the interpreter run on an agent CLI or a provider; the distiller on the Claude CLI or a
+  // provider. Each on a provider asks on its own model, or the provider's.
   const backends = d?.backends ?? Object.keys(BACKENDS);
   for (const role of HELPER_ROLES) {
     const set = config.agents[role] ?? NO_ROLE;

@@ -133,6 +133,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 | `tester.backend`、`tester.model`、`tester.effort`、`tester.minutes`、`tester.usd` | `claude-code`、`sonnet`；15 分鐘；不限金額 | engine 的測試者：[`review.jittest`](#review) 打開時，審查前替這次的改動另寫一批測試的那個角色。沒打開就用不到。`minutes` 最多 60。`model` 沒寫而測試者是 Claude Code 時，讀以前的 `review.jittest.model` |
 | `judge.backend`、`judge.model`、`judge.effort`、`judge.minutes`、`judge.usd` | 審查者用的那個 CLI；那個 CLI 的小模型（Claude Code 是 `haiku`）；2 分鐘；不限金額 | 判讀者：注入判讀、內容審核與寫到 GitHub 的個資，都是它讀（見 [`guardrails`](#guardrails)）。它沒有任何工具，所以 `backend` 除了 `claude-code`、`codex`、`agy`，也可以寫 [`providers`](#providers) 裡的一個名字，改問那一家的 API；`model` 沒寫就用那個 provider 的 `model`。`minutes` 最多 15 |
 | `triage.backend`、`triage.model`、`triage.effort`、`triage.minutes`、`triage.usd` | 審查者用的那個 CLI；那個 CLI 的小模型（Claude Code 是 `haiku`）；2 分鐘；不限金額 | 分診：一張工單的某個步驟出了 engine 沒有固定處置的錯（例如 `git fetch` 失敗、PR 讀不到）時，engine 問它這張工單接下來怎麼辦（見 [`engine`](#engine) 的「步驟出錯時」）。它沒有任何工具，看得到的只有錯誤與那一步的 log；和判讀者一樣，`backend` 也可以寫 [`providers`](#providers) 裡的一個名字。`minutes` 最多 15 |
+| `interpreter.backend`、`interpreter.model`、`interpreter.effort`、`interpreter.minutes`、`interpreter.usd` | 審查者用的那個 CLI；那個 CLI 的小模型（Claude Code 是 `haiku`）；2 分鐘；不限金額 | 白話指令的翻譯：你在工作台的執行頁用一句話說要對哪幾張工單做什麼（「12 先暫停，15 排最前面」），它翻成指令給你確認，你按送出才算數（見[工作台](workbench.md#執行)）。它沒有任何工具，看得到的只有你那句話和工單的清單（編號、標題、狀態）；和判讀者一樣，`backend` 也可以寫 [`providers`](#providers) 裡的一個名字。`minutes` 最多 15 |
 
 這四組設定超出角色允許的範圍（例如設了 backend 沒有的值、`minutes` 超過上限）時，engine 不會啟動，並說明是哪一項。`awkit validate` 與工作台設定頁存檔前也做同一個檢查，不用等到開始工作才知道。這三組也可以在工作台的「設定 → 專案設定」改。
 
@@ -373,7 +374,7 @@ guardrails:
 
 ## `providers`
 
-其他廠商的 API。沒有工具、一段文字進去一段文字出來的角色可以改問它們：判讀者（`agents.judge.backend`）、分診（`agents.triage.backend`）、教訓的濃縮者（`lessons.distiller.provider`）、議會（[名冊](#名冊airosteryaml)的 `provider`）。寫程式、審查、解衝突、寫測試的角色要讀寫檔案、跑指令，只能用 Claude Code 或 Codex。
+其他廠商的 API。沒有工具、一段文字進去一段文字出來的角色可以改問它們：判讀者（`agents.judge.backend`）、分診（`agents.triage.backend`）、白話指令的翻譯（`agents.interpreter.backend`）、教訓的濃縮者（`lessons.distiller.provider`）、議會（[名冊](#名冊airosteryaml)的 `provider`）。寫程式、審查、解衝突、寫測試的角色要讀寫檔案、跑指令，只能用 Claude Code 或 Codex。
 
 ```yaml
 providers:

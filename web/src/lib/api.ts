@@ -424,6 +424,29 @@ export interface LaneCommandView {
   reply?: EngineReply;
 }
 
+/**
+ * A command of a draft the interpreter made of the person's plain words (interpret.Command, design.md §11, task 5.4):
+ * its kind, by the engine's name, and the fields its kind uses. A priority is always said: 0 takes it off.
+ */
+export interface DraftCommand {
+  kind: string;
+  issue?: number;
+  /** The tickets of a group (pin, unpin). */
+  issues?: number[];
+  note?: string;
+  priority: number;
+  parallel?: number;
+}
+
+/** A draft of commands, checked by the server. Nothing of it is given to the engine until the person sends it. */
+export interface DraftView {
+  commands: DraftCommand[];
+  /** How the interpreter read the words, in a sentence or two. */
+  explanation: string;
+  /** A run went when the words were read: its commands are taken at once, or kept for the next run. */
+  going: boolean;
+}
+
 /** What became of a stop: given to the engine, and answered; or the run's process ended from the workbench. */
 export interface StopView {
   engine: boolean;
@@ -484,6 +507,9 @@ export async function request<T>(method: string, path: string, body?: unknown): 
 
 const project = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 
+/** drafted marks a command as one of a draft made of the person's plain words, which they confirmed: the record says so. */
+const drafted = (words: boolean) => (words ? { words: true } : {});
+
 export const api = {
   session: () => request<Session>("GET", "/api/session"),
   saveOnboarding: (onboarding: Onboarding) => request<Onboarding>("PUT", "/api/onboarding", onboarding),
@@ -498,13 +524,17 @@ export const api = {
   stopRun: (id: string, now: boolean) => request<StopView>("POST", `${project(id)}/run/stop`, { now }),
   engine: (id: string) => request<EngineView>("GET", `${project(id)}/engine`),
   approval: (id: string, issue: number) => request<ApprovalView>("GET", `${project(id)}/lanes/${issue}/approval`),
-  approveLane: (id: string, issue: number) => request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/approve`, {}),
-  returnLane: (id: string, issue: number, note: string) => request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/reject`, { note }),
-  laneCommand: (id: string, issue: number, command: LaneCommand, body: { note?: string; priority?: number } = {}) =>
-    request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/${command}`, body),
-  pinLanes: (id: string, issues: number[]) => request<LaneCommandView>("POST", `${project(id)}/lanes/pin`, { issues }),
-  unpinLanes: (id: string, issues: number[]) => request<LaneCommandView>("POST", `${project(id)}/lanes/unpin`, { issues }),
-  setParallel: (id: string, parallel: number) => request<LaneCommandView>("POST", `${project(id)}/engine/parallel`, { parallel }),
+  approveLane: (id: string, issue: number, words = false) => request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/approve`, drafted(words)),
+  returnLane: (id: string, issue: number, note: string, words = false) =>
+    request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/reject`, { note, ...drafted(words) }),
+  laneCommand: (id: string, issue: number, command: LaneCommand, body: { note?: string; priority?: number } = {}, words = false) =>
+    request<LaneCommandView>("POST", `${project(id)}/lanes/${issue}/${command}`, { ...body, ...drafted(words) }),
+  pinLanes: (id: string, issues: number[], words = false) => request<LaneCommandView>("POST", `${project(id)}/lanes/pin`, { issues, ...drafted(words) }),
+  unpinLanes: (id: string, issues: number[], words = false) => request<LaneCommandView>("POST", `${project(id)}/lanes/unpin`, { issues, ...drafted(words) }),
+  setParallel: (id: string, parallel: number, words = false) =>
+    request<LaneCommandView>("POST", `${project(id)}/engine/parallel`, { parallel, ...drafted(words) }),
+  /** interpret asks for a draft of commands of the person's plain words; a 422 says, in their words, why none was made. */
+  interpret: (id: string, text: string) => request<DraftView>("POST", `${project(id)}/interpret`, { text }),
   runLogs: (id: string) => request<{ logs: RunLog[] }>("GET", `${project(id)}/run/logs`),
   runOutput: (id: string, log: string, since: number) => request<RunOutput>("GET", `${project(id)}/run/output?log=${encodeURIComponent(log)}&since=${since}`),
   lessons: (id: string) => request<LessonsView>("GET", `${project(id)}/lessons`),

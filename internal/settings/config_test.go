@@ -428,7 +428,7 @@ func TestApplyConfig_RefusesAgentsTheEngineWouldNot(t *testing.T) {
 // their limits and codex's efforts, from the roles themselves.
 func TestDefaultsOfConfig_TheAgents(t *testing.T) {
 	a := DefaultsOfConfig().Agents
-	if a.Minutes["tester"] != 15 || a.MaxMinutes["tester"] != 60 || len(a.Minutes) != 6 {
+	if a.Minutes["tester"] != 15 || a.MaxMinutes["tester"] != 60 || len(a.Minutes) != 7 {
 		t.Errorf("the tester's minutes = %v, max %v", a.Minutes, a.MaxMinutes)
 	}
 	if a.Minutes["judge"] != 2 || a.MaxMinutes["judge"] != 15 {
@@ -436,6 +436,9 @@ func TestDefaultsOfConfig_TheAgents(t *testing.T) {
 	}
 	if a.Minutes["triage"] != 2 || a.MaxMinutes["triage"] != 15 {
 		t.Errorf("the triage's minutes = %v, max %v", a.Minutes, a.MaxMinutes)
+	}
+	if a.Minutes["interpreter"] != 2 || a.MaxMinutes["interpreter"] != 15 {
+		t.Errorf("the interpreter's minutes = %v, max %v", a.Minutes, a.MaxMinutes)
 	}
 	if a.Minutes["implementer"] != 30 || a.MaxMinutes["implementer"] != 240 || a.Minutes["reviewer"] != 20 || a.Minutes["resolver"] != 20 || a.MaxMinutes["reviewer"] != 120 || a.MaxMinutes["resolver"] != 120 {
 		t.Errorf("minutes = %v, max %v", a.Minutes, a.MaxMinutes)
@@ -1029,5 +1032,83 @@ func TestMergeConfig_TheTriage(t *testing.T) {
 	merged, err = mergeConfig(was, mine, theirs)
 	if err != nil || merged.Engine.Triages != nil || merged.Agents.Triage.Backend != "agy" {
 		t.Errorf("set back: %+v, %+v, %v", merged.Engine.Triages, merged.Agents.Triage, err)
+	}
+}
+
+// The interpreter: the agent that reads a person's plain words as commands
+// (agents.interpreter), written after the other roles, beside what else is
+// there; left as it is, nothing is written. What a run would refuse is
+// refused.
+func TestApplyConfig_TheInterpreter(t *testing.T) {
+	cfg := readConfig(t, configFile)
+	if cfg.Agents.Interpreter != (AgentRole{}) {
+		t.Errorf("a file without it: %+v", cfg.Agents.Interpreter)
+	}
+	minutes := 3
+	cfg.Agents.Interpreter = AgentRole{Backend: "codex", Model: "gpt-5-mini", Effort: "low", Minutes: &minutes}
+	cfg.Agents.Triage = AgentRole{Backend: "agy"}
+	out, err := ApplyConfig([]byte(configFile), *cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// After the triage, as the page shows them.
+	if want := "  triage:\n    backend: agy\n  interpreter:\n    backend: codex\n    model: gpt-5-mini\n    effort: low\n    minutes: 3\n"; !strings.Contains(string(out), want) {
+		t.Errorf("the file has no %q:\n%s", want, out)
+	}
+	loaded, err := config.Parse("config.yaml", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Agents.Interpreter != (config.AgentRole{Backend: "codex", Model: "gpt-5-mini", Effort: "low", Minutes: 3}) || loaded.Agents.Triage.Backend != "agy" {
+		t.Errorf("as the workbench reads it: %+v, %+v", loaded.Agents.Interpreter, loaded.Agents.Triage)
+	}
+	back := readConfig(t, string(out))
+	if back.Agents.Interpreter.Backend != "codex" || back.Agents.Interpreter.Model != "gpt-5-mini" || back.Agents.Interpreter.Effort != "low" || *back.Agents.Interpreter.Minutes != 3 {
+		t.Errorf("read back %+v", back.Agents.Interpreter)
+	}
+	// Back to the defaults: it goes, and the triage stays.
+	back.Agents.Interpreter = AgentRole{}
+	if out, err = ApplyConfig(out, *back); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "interpreter") || !strings.Contains(string(out), "  triage:\n    backend: agy\n") {
+		t.Errorf("defaults are written down:\n%s", out)
+	}
+
+	// On a provider there is none of, and past its time.
+	cfg = readConfig(t, configFile)
+	cfg.Agents.Interpreter.Backend = "nowhere"
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "agents.interpreter") {
+		t.Errorf("an interpreter on no provider: %v", err)
+	}
+	sixteen := 16
+	cfg = readConfig(t, configFile)
+	cfg.Agents.Interpreter.Minutes = &sixteen
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "agents.interpreter") {
+		t.Errorf("an interpreter past its time: %v", err)
+	}
+}
+
+// What the person changed of the interpreter is kept over what the branch
+// has, and what they left is the branch's.
+func TestMergeConfig_TheInterpreter(t *testing.T) {
+	was := readConfig(t, configFile)
+	mine := readConfig(t, configFile)
+	theirs := readConfig(t, configFile)
+	theirs.Agents.Interpreter = AgentRole{Backend: "codex"}
+	merged, err := mergeConfig(was, mine, theirs)
+	if err != nil || merged.Agents.Interpreter.Backend != "codex" {
+		t.Errorf("the branch's: %+v, %v", merged.Agents.Interpreter, err)
+	}
+	mine.Agents.Interpreter = AgentRole{Backend: "agy"}
+	merged, err = mergeConfig(was, mine, theirs)
+	if err != nil || merged.Agents.Interpreter.Backend != "agy" || merged.Agents.Triage != (AgentRole{}) {
+		t.Errorf("mine: %+v, %+v, %v", merged.Agents.Interpreter, merged.Agents.Triage, err)
+	}
+	// Mine set it back to the default: the default, not the branch's.
+	was.Agents.Interpreter, theirs.Agents.Interpreter, mine.Agents.Interpreter = AgentRole{Backend: "codex"}, AgentRole{Backend: "codex"}, AgentRole{}
+	merged, err = mergeConfig(was, mine, theirs)
+	if err != nil || merged.Agents.Interpreter != (AgentRole{}) {
+		t.Errorf("set back: %+v, %v", merged.Agents.Interpreter, err)
 	}
 }

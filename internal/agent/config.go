@@ -21,6 +21,9 @@ type Agents struct {
 	// Triage says what becomes of a lane whose step ended with an error the
 	// engine has no move for: it has no tools.
 	Triage Profile
+	// Interpreter turns a person's plain words into a draft of commands: it
+	// has no tools.
+	Interpreter Profile
 }
 
 // FromConfig gives the engine's agents their settings: the implementer's
@@ -57,7 +60,24 @@ func FromConfig(cfg *config.Config) (Agents, error) {
 	if b := a.Triage.Backend; !IsCLI(b) && !cfg.IsProvider(b) {
 		return Agents{}, fmt.Errorf("agents.triage: no provider %q: the configuration's providers name none by that name", b)
 	}
+	if a.Interpreter, err = Resolve(Interpreter, a.Implementer, InterpreterOverride(cfg, a.Reviewer)); err != nil {
+		return Agents{}, fmt.Errorf("agents.interpreter: %w", err)
+	}
+	if b := a.Interpreter.Backend; !IsCLI(b) && !cfg.IsProvider(b) {
+		return Agents{}, fmt.Errorf("agents.interpreter: no provider %q: the configuration's providers name none by that name", b)
+	}
 	return a, nil
+}
+
+// InterpreterOverride is the interpreter's settings as the configuration
+// gives them (agents.interpreter). As the judge and the triage, one that
+// names no backend runs on the reviewer's.
+func InterpreterOverride(cfg *config.Config, reviewer Profile) Override {
+	o := OverrideOf(cfg.Agents.Interpreter)
+	if o.Backend == "" {
+		o.Backend = reviewer.Backend
+	}
+	return o
 }
 
 // TriageOverride is the triage's settings as the configuration gives them

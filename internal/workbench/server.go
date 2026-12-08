@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/doctor"
+	"github.com/silver2dream/ai-workflow-kit/internal/interpret"
 	"github.com/silver2dream/ai-workflow-kit/internal/kickoff"
 	"github.com/silver2dream/ai-workflow-kit/internal/status"
 )
@@ -72,6 +73,10 @@ type Options struct {
 	// AskPR asks GitHub about a pull request of a project, from the
 	// project's folder, for prFields; gh in that folder when nil.
 	AskPR func(ctx context.Context, root string, pr int) ([]byte, error)
+	// Interpreter is what reads a person's plain words as commands for a
+	// project (design.md §11, 5.4); the agent runtime's interpreter, as the
+	// project's configuration sets it up, when nil.
+	Interpreter func(root string) (*interpret.Interpreter, error)
 }
 
 // Server is the workbench of one awkit process.
@@ -87,6 +92,10 @@ type Server struct {
 	prs       map[string]prCache
 	// lanesMu has the owner's commands of a lane given one at a time.
 	lanesMu sync.Mutex
+	// interpreting are the projects a sentence of whose owner is being read:
+	// one at a time each.
+	interpretMu  sync.Mutex
+	interpreting map[string]bool
 }
 
 // New makes a workbench server with a new token.

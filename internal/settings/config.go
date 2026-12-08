@@ -187,6 +187,10 @@ type Agents struct {
 	// becomes of a ticket whose step ended with an error, on a CLI or a
 	// provider.
 	Triage AgentRole `json:"triage"`
+	// Interpreter is agents.interpreter: the agent with no tools that turns
+	// a person's plain words into a draft of commands, on a CLI or a
+	// provider.
+	Interpreter AgentRole `json:"interpreter"`
 }
 
 // AgentRole is one of them: the backend, its model and effort, and how long
@@ -364,7 +368,7 @@ func DefaultsOfConfig() ConfigDefaults {
 func agentLimits(defaults *config.Config) AgentLimits {
 	limits := AgentLimits{Minutes: map[string]int{}, MaxMinutes: map[string]int{}, CodexEfforts: agent.CodexEfforts(), AgyEfforts: append([]string{}, agycli.Efforts...)}
 	implementer := agent.ImplementerOf(defaults)
-	for _, role := range []agent.Role{agent.Implementer, agent.Reviewer, agent.Resolver, agent.Tester, agent.Judge, agent.Triage} {
+	for _, role := range []agent.Role{agent.Implementer, agent.Reviewer, agent.Resolver, agent.Tester, agent.Judge, agent.Triage, agent.Interpreter} {
 		limits.Minutes[string(role)] = agent.Defaults(role, implementer).Minutes
 		limits.MaxMinutes[string(role)] = agent.MaxMinutes(role)
 	}
@@ -392,7 +396,7 @@ func ReadConfig(data []byte) (*Config, error) {
 		Name: file.Project.Name, Description: file.Project.Description,
 		Integration: file.Git.IntegrationBranch, Release: release,
 		Repos:     []RepoCommands{},
-		Agents:    Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester), Judge: roleOf(file.Agents.Judge), Triage: roleOf(file.Agents.Triage)},
+		Agents:    Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester), Judge: roleOf(file.Agents.Judge), Triage: roleOf(file.Agents.Triage), Interpreter: roleOf(file.Agents.Interpreter)},
 		Providers: providersOf(file.Providers),
 		Distiller: Distiller{Provider: file.Lessons.Distiller.Provider, Model: file.Lessons.Distiller.Model},
 		Review: Review{ScoreThreshold: positive(file.Review.ScoreThreshold), MergeStrategy: file.Review.MergeStrategy, Written: WrittenTests{
@@ -570,7 +574,7 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		for _, r := range []struct {
 			key  string
 			role AgentRole
-		}{{"implementer", cfg.Agents.Implementer}, {"reviewer", cfg.Agents.Reviewer}, {"resolver", cfg.Agents.Resolver}, {"tester", cfg.Agents.Tester}, {"judge", cfg.Agents.Judge}, {"triage", cfg.Agents.Triage}} {
+		}{{"implementer", cfg.Agents.Implementer}, {"reviewer", cfg.Agents.Reviewer}, {"resolver", cfg.Agents.Resolver}, {"tester", cfg.Agents.Tester}, {"judge", cfg.Agents.Judge}, {"triage", cfg.Agents.Triage}, {"interpreter", cfg.Agents.Interpreter}} {
 			section(agents, r.key, func(role *yaml.Node) {
 				had := keysOf(role)
 				setOptional(role, "backend", strings.TrimSpace(r.role.Backend))
@@ -591,7 +595,7 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 				arrange(role, []string{"backend", "model", "effort", "minutes", "usd"}, had)
 			})
 		}
-		arrange(agents, []string{"implementer", "reviewer", "resolver", "tester", "judge", "triage"}, hadRoles)
+		arrange(agents, []string{"implementer", "reviewer", "resolver", "tester", "judge", "triage", "interpreter"}, hadRoles)
 	})
 	section(top, "review", func(review *yaml.Node) {
 		setOptionalInt(review, "score_threshold", positiveOrNil(cfg.Review.ScoreThreshold))

@@ -850,6 +850,26 @@ func TestEngine_NoRoundForACommandThatChangesNothing(t *testing.T) {
 	}
 }
 
+// Who gave a command, as the issue's comment says it: a command of a draft
+// the person confirmed says it was made of their words.
+func TestByWords(t *testing.T) {
+	for by, want := range map[string]string{
+		"":             "專案的主人",
+		"the owner":    "專案的主人",
+		ByWorkbench:    "工作台",
+		ByWords:        "工作台（照你說的話）",
+		"awkit lane":   "終端機（`awkit lane`）",
+		"silver2dream": "`silver2dream`",
+	} {
+		if got := byWords(Command{By: by}); got != want {
+			t.Errorf("by %q: %q, want %q", by, got, want)
+		}
+	}
+	if ByWorkbench != "the workbench" || ByWords != "the workbench (your words)" {
+		t.Errorf("who gave a command from the workbench: %q, %q", ByWorkbench, ByWords)
+	}
+}
+
 // A lane let go on goes back to the step that stopped it: review and
 // resolution are tried again, a refused merge or checks that did not run are
 // reviewed again, anything else is written again.

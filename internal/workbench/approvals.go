@@ -154,6 +154,8 @@ func (s *Server) handleLaneCommand(kind string) func(w http.ResponseWriter, r *h
 		var body struct {
 			// Note is the owner's reason for a return.
 			Note string `json:"note"`
+			// Words says the command is of a draft the person confirmed.
+			Words bool `json:"words"`
 		}
 		if err := readJSON(r, &body); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -182,7 +184,7 @@ func (s *Server) handleLaneCommand(kind string) func(w http.ResponseWriter, r *h
 				return
 			}
 		}
-		c := engine.Command{Kind: kind, Issue: issue}
+		c := engine.Command{Kind: kind, Issue: issue, By: byOf(body.Words)}
 		if note != "" {
 			c.Args = map[string]string{"note": note}
 		}

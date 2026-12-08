@@ -46,6 +46,10 @@ group("the engine's events", () => {
     expect(describe(event({ type: "engine_run", data: { event: "ended", reason: "all_tasks_complete" } })).text).toBe("engine 停了：工單都做完了");
     expect(describe(event({ type: "engine_run", data: { event: "ended", reason: "error_exit", error: "the journal" } }))).toMatchObject({ text: "engine 停了：error_exit（the journal）", tone: "caution" });
     expect(describe(event({ type: "engine_command", data: { command: { kind: "stop_now", by: "the workbench" }, reply: { result: "applied" } } })).text).toBe("收到「立刻停」（工作台），收下了");
+    // One the person confirmed of a draft made of their plain words says so.
+    expect(describe(event({ type: "engine_command", data: { command: { kind: "pause", by: "the workbench (your words)" }, reply: { result: "applied" } } })).text).toBe(
+      "收到「暫停」（工作台，照你說的話），收下了",
+    );
     expect(describe(event({ type: "engine_command", level: "warn", data: { command: { kind: "pause", by: "awkit lane" }, reply: { result: "rejected", reason: "#5 is paused already" } } }))).toMatchObject({
       text: "收到「暫停」（終端機），沒收下：#5 is paused already",
       tone: "caution",

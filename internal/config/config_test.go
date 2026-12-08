@@ -110,6 +110,7 @@ agents:
   tester: {backend: codex, model: gpt-5, effort: low, minutes: 12, usd: 0.5}
   judge: {backend: cheap, model: gpt-5-nano, effort: low, minutes: 3, usd: 0.05}
   triage: {backend: cheap, model: gpt-5-mini, effort: medium, minutes: 4, usd: 0.1}
+  interpreter: {backend: cheap, model: gpt-5-micro, effort: high, minutes: 5, usd: 0.2}
 review:
   score_threshold: 9
   merge_strategy: rebase
@@ -184,7 +185,8 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 			Resolver:    AgentRole{Backend: "claude-code", Model: "sonnet", Effort: "low", Minutes: 15, USD: 1},
 			Tester:      AgentRole{Backend: "codex", Model: "gpt-5", Effort: "low", Minutes: 12, USD: 0.5},
 			Judge:       AgentRole{Backend: "cheap", Model: "gpt-5-nano", Effort: "low", Minutes: 3, USD: 0.05},
-			Triage:      AgentRole{Backend: "cheap", Model: "gpt-5-mini", Effort: "medium", Minutes: 4, USD: 0.1}},
+			Triage:      AgentRole{Backend: "cheap", Model: "gpt-5-mini", Effort: "medium", Minutes: 4, USD: 0.1},
+			Interpreter: AgentRole{Backend: "cheap", Model: "gpt-5-micro", Effort: "high", Minutes: 5, USD: 0.2}},
 		Review: Review{ScoreThreshold: 9, MergeStrategy: "rebase", MultiModel: true,
 			SecondaryReviewers:  []SecondaryReviewer{{Backend: "codex", Model: "o3", FocusArea: "security"}},
 			JiTTest:             JiTTest{Enabled: &yes, MaxTests: 2, TimeoutSeconds: 30, FailurePolicy: "block", Model: "haiku", MaxRedo: &two},
@@ -602,6 +604,14 @@ func TestValidate(t *testing.T) {
 			c.Providers = map[string]Provider{"cheap": p}
 			c.Agents.Triage = AgentRole{Backend: "cheap"}
 		}, "agents.triage.model: no model: the provider cheap names none either (expected: a model of cheap here, or providers.cheap.model)"},
+		{"an interpreter on a provider there is none of", func(c *Config) { c.Agents.Interpreter.Backend = "cheap" },
+			"agents.interpreter.backend: invalid value: cheap (expected: claude-code, codex, agy, or the name of one of providers)"},
+		{"an interpreter on a provider with no model", func(c *Config) {
+			p := goodProvider()
+			p.Model = " "
+			c.Providers = map[string]Provider{"cheap": p}
+			c.Agents.Interpreter = AgentRole{Backend: "cheap"}
+		}, "agents.interpreter.model: no model: the provider cheap names none either (expected: a model of cheap here, or providers.cheap.model)"},
 		{"triages below none", func(c *Config) { n := -1; c.Engine.Triage.Max = &n },
 			"engine.triage.max: invalid value: -1 (expected: 0 (no triage: a step's error waits for you) to 10)"},
 		{"more triages than a ticket may have", func(c *Config) { n := 11; c.Engine.Triage.Max = &n },

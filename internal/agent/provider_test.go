@@ -235,3 +235,50 @@ func TestTriageOfTheConfiguration(t *testing.T) {
 		t.Errorf("with a judge on a provider: %+v, %v", a.Triage, err)
 	}
 }
+
+// The interpreter's settings are agents.interpreter's, on the reviewer's
+// backend where that names none: a small model with no tools, which may be
+// asked through a provider. Settings past its limits, and a provider there
+// is none of, are refused by its key.
+func TestInterpreterOfTheConfiguration(t *testing.T) {
+	cfg := config.Default()
+	a, err := FromConfig(cfg)
+	if err != nil || a.Interpreter.Role != Interpreter || a.Interpreter.Backend != a.Reviewer.Backend || a.Interpreter.Backend != ClaudeCode || a.Interpreter.Model != "haiku" ||
+		a.Interpreter.Tools != NoTools || a.Interpreter.Minutes != 2 || a.Interpreter.SchemaRetries != 1 || a.Interpreter.USD != 0 {
+		t.Fatalf("the interpreter with no agents.interpreter: %+v, %v", a.Interpreter, err)
+	}
+	// A reviewer on another CLI: the interpreter follows it, on that CLI's
+	// own model.
+	cfg.Agents.Reviewer = config.AgentRole{Backend: Codex}
+	if a, err := FromConfig(cfg); err != nil || a.Interpreter.Backend != Codex || a.Interpreter.Model != "" || a.Interpreter.Tools != NoTools {
+		t.Errorf("the interpreter of a project on codex: %+v, %v", a.Interpreter, err)
+	}
+	// Its own settings are its own, and no other helper's.
+	cfg.Agents.Interpreter = config.AgentRole{Backend: ClaudeCode, Model: "sonnet", Effort: "low", Minutes: 5, USD: 0.2}
+	a, err = FromConfig(cfg)
+	if err != nil || a.Interpreter != (Profile{Role: Interpreter, Backend: ClaudeCode, Model: "sonnet", Effort: "low", Tools: NoTools, Minutes: 5, USD: 0.2, SchemaRetries: 1}) {
+		t.Errorf("the interpreter as agents.interpreter sets it: %+v, %v", a.Interpreter, err)
+	}
+	if a.Triage.Backend != Codex || a.Triage.Minutes != 2 || a.Judge.Backend != Codex {
+		t.Errorf("the interpreter's settings changed another helper's: %+v, %+v", a.Triage, a.Judge)
+	}
+	cfg.Providers = map[string]config.Provider{"cheap": {API: config.ProviderOpenAI, BaseURL: "https://api.example.com/v1", KeyEnv: "CHEAP_KEY", Model: "gpt-small"}}
+	cfg.Agents.Interpreter = config.AgentRole{Backend: "cheap"}
+	if a, err := FromConfig(cfg); err != nil || a.Interpreter.Backend != "cheap" || a.Interpreter.Model != "" || a.Interpreter.Minutes != 2 {
+		t.Errorf("the interpreter on a provider: %+v, %v", a.Interpreter, err)
+	}
+	cfg.Agents.Interpreter = config.AgentRole{Backend: "other"}
+	if _, err := FromConfig(cfg); err == nil || !strings.Contains(err.Error(), `agents.interpreter: no provider "other"`) {
+		t.Errorf("a provider there is none of: %v", err)
+	}
+	cfg.Agents.Interpreter = config.AgentRole{Minutes: 16}
+	if _, err := FromConfig(cfg); err == nil || !strings.Contains(err.Error(), "agents.interpreter: the interpreter's time limit is 16 minutes: it must be 1 to 15") {
+		t.Errorf("past its time: %v", err)
+	}
+	// It is the reviewer's backend that it follows, not the triage's.
+	cfg.Agents.Interpreter = config.AgentRole{}
+	cfg.Agents.Triage = config.AgentRole{Backend: "cheap"}
+	if a, err := FromConfig(cfg); err != nil || a.Interpreter.Backend != Codex {
+		t.Errorf("with a triage on a provider: %+v, %v", a.Interpreter, err)
+	}
+}

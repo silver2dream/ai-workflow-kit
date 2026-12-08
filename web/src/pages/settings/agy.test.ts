@@ -14,7 +14,7 @@ const config = (set: Partial<Config> = {}): Config => ({
   integration_branch: "develop",
   release_branch: "main",
   repos: [],
-  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role(), judge: role(), triage: role() },
+  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role(), judge: role(), triage: role(), interpreter: role() },
   review: { score_threshold: null, merge_strategy: "", jittest: { enabled: false, max_tests: null, failure_policy: "", max_redo: null } },
   retries: { review_attempts: null, worker: null },
   verify_minutes: null,
@@ -27,8 +27,8 @@ const defaults = {
   backends: ["codex", "claude-code", "agy"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
   agents: {
-    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15, judge: 2, triage: 2 },
-    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60, judge: 15, triage: 15 },
+    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15, judge: 2, triage: 2, interpreter: 2 },
+    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60, judge: 15, triage: 15, interpreter: 15 },
     codex_efforts: ["minimal", "low", "medium", "high", "xhigh"],
     agy_efforts: ["low", "medium", "high", "xhigh", "max"],
   },
@@ -65,7 +65,7 @@ describe("agy on the settings page", () => {
 
   it("runs a role with tools wherever the agents run", () => {
     // Every role on agy, in containers (the default) and on this computer: nothing to say of it (design.md §5.5, 5.2b).
-    const all = { implementer: role({ backend: "agy" }), reviewer: role({ backend: "agy" }), resolver: role({ backend: " agy " }), tester: role({ backend: "agy" }), judge: role({ backend: "agy" }), triage: role({ backend: "agy" }) };
+    const all = { implementer: role({ backend: "agy" }), reviewer: role({ backend: "agy" }), resolver: role({ backend: " agy " }), tester: role({ backend: "agy" }), judge: role({ backend: "agy" }), triage: role({ backend: "agy" }), interpreter: role({ backend: "agy" }) };
     const c = config({ agents: all });
     const problems = configProblems(c, defaults);
     expect(problems.count).toBe(0);

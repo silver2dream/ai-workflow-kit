@@ -435,6 +435,10 @@ type Agents struct {
 	// no tools; its backend may be a provider of Providers, and none is the
 	// reviewer's backend, as the judge's.
 	Triage AgentRole `yaml:"triage"`
+	// Interpreter is the agent that turns a person's plain words, typed in
+	// the workbench, into a draft of commands for them to confirm (design.md
+	// §11, 5.4). It has no tools; its backend is set as the judge's.
+	Interpreter AgentRole `yaml:"interpreter"`
 }
 
 // Provider is the API of another vendor, which a role with no tools may be

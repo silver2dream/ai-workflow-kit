@@ -22,7 +22,7 @@ const config = (): Config => ({
   integration_branch: "develop",
   release_branch: "main",
   repos: [{ name: "root", path: "./", language: "go", setup: "", build: "", test: "" }],
-  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role(), judge: role(), triage: role() },
+  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role(), judge: role(), triage: role(), interpreter: role() },
   review: { score_threshold: 7, merge_strategy: "squash", jittest: { enabled: false, max_tests: null, failure_policy: "", max_redo: null } },
   retries: { review_attempts: null, worker: null },
   verify_minutes: null,
@@ -50,8 +50,8 @@ const defaults: Defaults["config"] = {
   strategies: ["squash", "merge", "rebase"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
   agents: {
-    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15, judge: 2, triage: 2 },
-    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60, judge: 15, triage: 15 },
+    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15, judge: 2, triage: 2, interpreter: 2 },
+    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60, judge: 15, triage: 15, interpreter: 15 },
     codex_efforts: ["minimal", "low", "medium", "high", "xhigh"],
   },
   jittest: { failure_policy: "warn", max_redo: 1, max_redo_limit: 5, policies: ["warn", "block"] },
@@ -94,13 +94,15 @@ interface DefaultsCase {
   tester_set?: Partial<Shown>;
   judge_set?: Partial<Shown>;
   triage_set?: Partial<Shown>;
+  interpreter_set?: Partial<Shown>;
   implementer: Shown;
   reviewer: Shown;
   resolver: Shown;
   tester: Shown;
   judge: Shown;
   triage: Shown;
-  /** The providers the file has, which the judge and the triage may run on. */
+  interpreter: Shown;
+  /** The providers the file has, which the judge, the triage and the interpreter may run on. */
   providers?: string[];
 }
 
@@ -126,12 +128,16 @@ describe("the agents' defaults", () => {
       // The triage follows the judge's rules, and is set apart from it.
       const triage = helperProfile("triage", asSet(c.triage_set), asSet(c.reviewer_set), implementer, defaults);
       expect(triage, `${c.name}, the triage`).toEqual({ usd: 0, ...c.triage });
+      // So does the interpreter.
+      const interpreter = helperProfile("interpreter", asSet(c.interpreter_set), asSet(c.reviewer_set), implementer, defaults);
+      expect(interpreter, `${c.name}, the interpreter`).toEqual({ usd: 0, ...c.interpreter });
     }
     expect(cases.some((c) => c.providers?.length && c.judge_set?.backend === c.providers[0])).toBe(true);
     expect(cases.some((c) => c.providers?.length && c.triage_set?.backend === c.providers[0])).toBe(true);
     expect(cases.some((c) => c.triage_set && c.judge_set && c.triage.backend !== c.judge.backend)).toBe(true);
-    expect(HELPER_ROLES).toEqual(["judge", "triage"]);
-    expect(LIMITED_ROLES).toEqual(["implementer", "reviewer", "resolver", "tester", "judge", "triage"]);
+    expect(cases.some((c) => c.providers?.length && c.interpreter_set?.backend === c.providers[0] && c.interpreter.backend !== c.triage.backend)).toBe(true);
+    expect(HELPER_ROLES).toEqual(["judge", "triage", "interpreter"]);
+    expect(LIMITED_ROLES).toEqual(["implementer", "reviewer", "resolver", "tester", "judge", "triage", "interpreter"]);
   });
 
   it("read the implementer as the form has it, saved or not", () => {

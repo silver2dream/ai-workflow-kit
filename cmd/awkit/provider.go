@@ -120,6 +120,9 @@ func listProviders(cfg *config.Config, stdout io.Writer) int {
 	if b := cfg.Agents.Triage.Backend; cfg.IsProvider(b) || b == config.AgyProvider {
 		used = append(used, "the triage asks "+b)
 	}
+	if b := cfg.Agents.Interpreter.Backend; cfg.IsProvider(b) || b == config.AgyProvider {
+		used = append(used, "the interpreter asks "+b)
+	}
 	if d := cfg.Lessons.Distiller.Provider; cfg.IsProvider(d) || d == config.AgyProvider {
 		used = append(used, "the distiller asks "+d)
 	}

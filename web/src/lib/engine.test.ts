@@ -94,6 +94,9 @@ describe("engine words", () => {
     }
     expect(KNOWN.paused && KNOWN.lane_stop).toBeTruthy();
     expect(byWords("awkit lane")).toBe("終端機");
+    // A command of a draft made of the person's plain words (engine.ByWords).
+    expect(byWords("the workbench (your words)")).toBe("工作台，照你說的話");
+    expect(byWords("the workbench")).toBe("工作台");
     expect(commandWords({ kind: "pause", issue: 5 })).toBe("工單 #5：暫停");
     expect(commandWords({ kind: "priority", issue: 5, args: { priority: "2" } })).toBe("工單 #5：優先 2");
     expect(commandWords({ kind: "priority", issue: 5, args: { priority: "0" } })).toBe("工單 #5：拿掉優先");
@@ -155,6 +158,7 @@ describe("engine words", () => {
     for (const did of ["retry", "retry_with_note", "rework", "needs_you", "skip", "stopped"]) expect(TRIAGE_ACTIONS[did], did).toBeTruthy();
     expect(CAUSES.triaged).toBeTruthy();
     expect(ROLES.triage).toBe("分診");
+    expect(ROLES.interpreter).toBe("白話指令");
     expect(triageSaid({ reason: "網路一時連不上。" })).toBe("分診的判斷：網路一時連不上。");
     // What kept the triage from being followed is said in its place, whatever it had answered.
     expect(triageSaid({ reason: "再試一次。", said: "這張工單已經分診 3 次，到上限了" })).toBe("沒有照分診做：這張工單已經分診 3 次，到上限了。");
