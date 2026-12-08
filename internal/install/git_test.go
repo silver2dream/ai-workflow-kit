@@ -128,6 +128,25 @@ func TestSetUpGit_ARepositoryInUse(t *testing.T) {
 	}
 }
 
+// A file of AWK's the project's .gitignore names is left out of the commit:
+// the rest is committed all the same.
+func TestSetUpGit_AnIgnoredFile(t *testing.T) {
+	gitEnv(t)
+	dir := t.TempDir()
+	withAWKFiles(t, dir)
+	writeIn(t, dir, ".gitignore", "CLAUDE.md\n")
+	done, err := SetUpGit(dir, trunks, awkFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(done.Committed, "CLAUDE.md") || !slices.Contains(done.Committed, ".ai/config.yaml") {
+		t.Errorf("committed %v", done.Committed)
+	}
+	if tracked := gitOut(t, dir, "ls-files"); strings.Contains(tracked, "CLAUDE.md") {
+		t.Errorf("an ignored file was committed:\n%s", tracked)
+	}
+}
+
 // A repository on another branch is refused: AWK's files go on the
 // release or the integration branch.
 func TestSetUpGit_OnAnotherBranch(t *testing.T) {

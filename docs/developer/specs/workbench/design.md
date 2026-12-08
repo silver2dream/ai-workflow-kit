@@ -237,7 +237,7 @@
 驗證：
 
 - Go：
-  - `internal/install`：`SetUpGit` 的空資料夾、使用中的 repo（人自己 staged 與沒 staged 的改動都原封不動）、在別的分支、還沒有 commit、在別的 repo 裡、整合分支從 `origin` 的建、git 不認得人；`AWKPaths`；表單共用的檢查與預設。
+  - `internal/install`：`SetUpGit` 的空資料夾、使用中的 repo（人自己 staged 與沒 staged 的改動都原封不動）、在別的分支、還沒有 commit、在別的 repo 裡、整合分支從 `origin` 的建、git 不認得人、專案的 `.gitignore` 忽略了 AWK 的某個檔（那個檔不放進去，其他照放）；`AWKPaths`；表單共用的檢查與預設。
   - `internal/connect`（替身 gh 在暫存資料夾建 bare repo，`insteadOf` 指過去）：建 repo 與推分支、重做不再建也不再推、推到一半失敗後重做只推剩下的、git 登入不了、GitHub 上已經有同名的、`origin` 上的分支和這裡不同、接上已有的 repo、`origin` 是別的 repo、建整合分支、十種不能開始的情況、名稱與網址的檢查。
   - `cmd/awkit`：`awkit connect` 的用法、接上與重做、沒有 `origin`、一次只跑一個；`awkit init` 摘要的新一步。
   - `internal/workbench`：每種資料夾看起來的樣子與九種擋下的原因；從無到有（設定、規則裡已決定的事、只 commit AWK 的檔）、加骨架、`awkit init` 做過的、表單的每種錯、擋下的資料夾不寫任何東西、git 不認得人；`/api/github`；`/connect` 不勾確認不建、名稱不一字不差不建、一次一個、開始中的紀錄、程序不見了；串流的 `connect` 區塊。

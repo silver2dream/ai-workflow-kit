@@ -106,11 +106,28 @@ func SetUpGit(dir string, branches Branches, paths []string) (*GitSetup, error) 
 		return nil, fmt.Errorf("the repository is on %s: AWK's files are committed on %s or %s, so check one of them out first", head, branches.Release, branches.Integration)
 	}
 
-	// What is there of AWK's files, and not ignored.
+	// What is there of AWK's files, and not ignored: git add refuses a path
+	// the project's .gitignore names (a tracked one it takes).
 	var present []string
 	for _, p := range paths {
 		if _, err := os.Lstat(filepath.Join(abs, filepath.FromSlash(p))); err == nil {
 			present = append(present, p)
+		}
+	}
+	if len(present) > 0 {
+		// Exit 0: some are ignored, and named; 1: none is.
+		if ignored, err := git(append([]string{"check-ignore", "--"}, present...)...); err == nil {
+			skip := map[string]bool{}
+			for line := range strings.SplitSeq(strings.ReplaceAll(ignored, "\r\n", "\n"), "\n") {
+				skip[filepath.ToSlash(strings.TrimSpace(line))] = true
+			}
+			kept := present[:0]
+			for _, p := range present {
+				if !skip[p] {
+					kept = append(kept, p)
+				}
+			}
+			present = kept
 		}
 	}
 	if len(present) > 0 {
