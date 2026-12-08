@@ -118,10 +118,15 @@ describe("a draft of commands", () => {
     });
     expect(draftSent(EVERY[4], taken(true))).toEqual({ ok: true, title: "#9 的優先改成 1", description: "接下來挑工單、排合併佇列，都照這個順序。" });
     expect(draftSent(command("priority", { issue: 9, priority: 0 }), taken(true)).title).toBe("#9 拿掉了優先");
-    expect(draftSent(EVERY[5], taken(false))).toEqual({ ok: true, title: "#9、#20 一起做", description: "現在沒有在工作：下一次開始工作時，engine 一開始就會收下。" });
+    expect(draftSent(EVERY[5], taken(true)).title).toBe("#9、#20 一起做");
+    // One that waits says that it waits: its row names the command already.
+    for (const c of EVERY) {
+      expect(draftSent(c, taken(false)), c.kind).toEqual({ ok: true, title: "送出了，等 engine 收下", description: "現在沒有在工作：下一次開始工作時，它一開始就會收下。" });
+      expect(draftSent(c, taken(true, false)), c.kind).toEqual({ ok: true, title: "送出了，engine 還沒回覆", description: "它收下之後，下面「每張工單走到哪」會更新。" });
+    }
     expect(draftSent(EVERY[11], taken(true)).title).toBe("這一輪同時做 3 件事");
     expect(draftSent(EVERY[9], taken(true))).toEqual({ ok: true, title: "#7 核可了", description: "它進合併佇列了：CI 過了就合併。" });
-    expect(draftSent(EVERY[10], taken(true, false))).toEqual({ ok: true, title: "#7 退回了", description: "已經交給 engine，它還沒回覆；收下之後這裡會更新。" });
+    expect(draftSent(EVERY[10], taken(true))).toEqual({ ok: true, title: "#7 退回了", description: "它交回執行者了，你寫的說明會交給它。" });
 
     expect(draftRefused(EVERY[0], new ApiError("the engine did not take it: #12 is paused already", 409))).toEqual({
       ok: false,

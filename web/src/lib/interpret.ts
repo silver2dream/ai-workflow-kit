@@ -119,8 +119,14 @@ export function giveDrafted(id: string, c: DraftCommand, note: string): Promise<
   }
 }
 
-/** draftSent says what became of a command the server took, as its button's own message says it. */
+/**
+ * draftSent says what became of a command the server took. Its row names the command, so one that waits says only that
+ * it waits (for the next run, or for the engine's answer); one the engine answered is said as its button's own message
+ * says it.
+ */
 export function draftSent(c: DraftCommand, v: LaneCommandView): DraftResult {
+  if (!v.going) return { ok: true, title: "送出了，等 engine 收下", description: "現在沒有在工作：下一次開始工作時，它一開始就會收下。" };
+  if (!v.answered) return { ok: true, title: "送出了，engine 還沒回覆", description: "它收下之後，下面「每張工單走到哪」會更新。" };
   if (c.kind === "approve" || c.kind === "reject") return { ok: true, ...sentWords(c.kind, c.issue ?? 0, v) };
   const value = c.kind === "priority" ? c.priority : c.kind === "set_parallel" ? c.parallel : undefined;
   return { ok: true, ...laneSentWords(c.kind as LaneKind, ticketsOf(c), v, value) };
