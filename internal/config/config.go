@@ -236,6 +236,35 @@ type Engine struct {
 	// Anomalies are the rules that pause a lane for a person when its work
 	// looks wrong (design.md §9.6).
 	Anomalies Anomalies `yaml:"anomalies"`
+	// Triage bounds the triage of a step's error (design.md §11, 5.3).
+	Triage Triage `yaml:"triage"`
+}
+
+// Triage is how the engine has a step's error triaged: an error the step
+// has no move for is put to an agent with no tools (agents.triage), which
+// chooses what becomes of that one lane.
+type Triage struct {
+	// Max is how often one lane's errors may be triaged. Left out, it is
+	// DefaultTriages; 0 asks no model: a lane whose step ends with such an
+	// error waits for a person.
+	Max *int `yaml:"max"`
+}
+
+const (
+	// DefaultTriages is how often a lane's errors are triaged where the
+	// file does not say.
+	DefaultTriages = 3
+	// MaxTriages is the most a file may set: each triage that has a step
+	// done again is one more run of that step's agent.
+	MaxTriages = 10
+)
+
+// Limit is how often one lane's errors may be triaged.
+func (t Triage) Limit() int {
+	if t.Max == nil {
+		return DefaultTriages
+	}
+	return *t.Max
 }
 
 // Anomalies are the engine's anomaly rules: a lane that meets one is paused
@@ -401,6 +430,11 @@ type Agents struct {
 	// (design.md §9.7, §9.4). Its backend may be a provider of Providers
 	// (design.md §5.5, 5.1); none is the reviewer's backend.
 	Judge AgentRole `yaml:"judge"`
+	// Triage is the agent asked what becomes of a lane whose step ended
+	// with an error the engine has no move for (design.md §11, 5.3). It has
+	// no tools; its backend may be a provider of Providers, and none is the
+	// reviewer's backend, as the judge's.
+	Triage AgentRole `yaml:"triage"`
 }
 
 // Provider is the API of another vendor, which a role with no tools may be

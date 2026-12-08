@@ -132,6 +132,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 | `resolver.backend`、`resolver.model`、`resolver.effort`、`resolver.minutes`、`resolver.usd` | 跟執行者一樣（`implementer` 的 backend、模型、effort）；20 分鐘；不限金額 | engine 的解衝突者（`awkit run` 用它；`AWKIT_ENGINE=principal` 時不用）：在 rebase 停住的 worktree 裡只改衝突的檔案，engine 檢查後才繼續、push。`minutes` 最多 120 |
 | `tester.backend`、`tester.model`、`tester.effort`、`tester.minutes`、`tester.usd` | `claude-code`、`sonnet`；15 分鐘；不限金額 | engine 的測試者：[`review.jittest`](#review) 打開時，審查前替這次的改動另寫一批測試的那個角色。沒打開就用不到。`minutes` 最多 60。`model` 沒寫而測試者是 Claude Code 時，讀以前的 `review.jittest.model` |
 | `judge.backend`、`judge.model`、`judge.effort`、`judge.minutes`、`judge.usd` | 審查者用的那個 CLI；那個 CLI 的小模型（Claude Code 是 `haiku`）；2 分鐘；不限金額 | 判讀者：注入判讀、內容審核與寫到 GitHub 的個資，都是它讀（見 [`guardrails`](#guardrails)）。它沒有任何工具，所以 `backend` 除了 `claude-code`、`codex`、`agy`，也可以寫 [`providers`](#providers) 裡的一個名字，改問那一家的 API；`model` 沒寫就用那個 provider 的 `model`。`minutes` 最多 15 |
+| `triage.backend`、`triage.model`、`triage.effort`、`triage.minutes`、`triage.usd` | 審查者用的那個 CLI；那個 CLI 的小模型（Claude Code 是 `haiku`）；2 分鐘；不限金額 | 分診：一張工單的某個步驟出了 engine 沒有固定處置的錯（例如 `git fetch` 失敗、PR 讀不到）時，engine 問它這張工單接下來怎麼辦（見 [`engine`](#engine) 的「步驟出錯時」）。它沒有任何工具，看得到的只有錯誤與那一步的 log；和判讀者一樣，`backend` 也可以寫 [`providers`](#providers) 裡的一個名字。`minutes` 最多 15 |
 
 這四組設定超出角色允許的範圍（例如設了 backend 沒有的值、`minutes` 超過上限）時，engine 不會啟動，並說明是哪一項。`awkit validate` 與工作台設定頁存檔前也做同一個檢查，不用等到開始工作才知道。這三組也可以在工作台的「設定 → 專案設定」改。
 
@@ -222,10 +223,20 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 | `anomalies.rounds` | `3` | 一張工單最多被送回執行者幾次（審查要求修改、合併前的檢查沒過），再多就暫停。`0` 是不檢查 |
 | `anomalies.spike` | `3` | 一次 AI 執行用的 token，最多是平常的幾倍（同一個角色、同一個工具最近 20 次的中位數，至少要有 5 次才比），再多就暫停。`0` 是不檢查；要檢查至少是 `1` |
 | `anomalies.repeated` | `3` | 同一條防護規則在一張工單的幾個步驟裡擋下或標記 AI 的動作，就暫停。只算 AI 自己做的事：被擋下的工具呼叫、AI 回報內容想操控它。`0` 是不檢查 |
+| `triage.max` | `3` | 一張工單的步驟出錯時，最多問分診幾次（見下面「步驟出錯時」）。`0` 是不問 AI：步驟一出錯，那張工單就等你處理。最多 `10` |
 
 **預算到了。** 一張工單的用量到了它的預算，那一步做完就暫停，issue 上會留言說用了多少；按「接著做」（`awkit lane resume`）讓它再走一步，要讓它一路做完就把預算調高。審查通過、在合併佇列等合併的不暫停，合併不花錢。一輪的用量到了 `run_usd` 或 `run_minutes`，不再開始新的執行者、審查與解衝突，在跑的做完，合併佇列照樣把審查通過的合併完，這一輪就停下，原因是「預算用完了」。工單已經都做完、或剩下的都在等你時，照那個原因結束。`awkit status` 列出這一輪與每張工單用了多少：金額（只算回報的）、分鐘、token；工作台的執行頁與工單側欄也有，還有對預算的進度條。`budget` 與 `anomalies` 也可以在工作台的「設定 → 專案設定 → 預算與異常」改。
 
 **看起來不對勁時。** 上面三條異常規則（`anomalies`）有一條成立，那張工單那一步做完就暫停，issue 上留言說發現了什麼、要看哪裡；看過之後按「接著做」，那條規則的計數從頭算。在合併佇列等合併、已經在等你的工單不會因此暫停。被暫停的原因也寫進防護紀錄（`awkit events --all --type guardrail_verdict`）。
+
+**步驟出錯時。** 寫工單、審查、解衝突、合併這幾步，遇到 engine 沒有固定處置的錯（例如 `git fetch` 失敗、worktree 準備不了、PR 讀不到），只影響那一張工單，其他工單照常做。engine 把錯誤與那一步的 log 交給「分診」（[`agents.triage`](#agents)，沒有任何工具的 AI），它從固定的幾個處置裡選一個，engine 核對過才照做：
+
+- **再做一次**：同一步原樣重做。重做之前會先等一下（這張工單第一次 30 秒、第二次 60 秒、第三次 90 秒），因為這類錯多半是網路或 GitHub 一時失敗。
+- **補說明後重做**：把工單交回執行者，並把分診寫的說明一起給它。執行者把那段說明當成資料看，不當成指示。
+- **交給你**：那張工單標上 `needs-human-review`，issue 上留言寫錯誤與分診的理由。處理好之後按「接著做」（`awkit lane resume <N>`）或移除標籤，它從出錯的那一步重做。
+- **建議先不做這張**：AWK 不會自己取消工單。它一樣標上 `needs-human-review`、留言寫理由，由你決定：同意就取消這張（工作台的「不做這張」或 `awkit lane cancel <N>`），不同意就按「接著做」。
+
+一張工單最多分診 `triage.max` 次，到了之後再出錯就直接交給你；你放行之後重新算。分診自己出狀況（逾時、答非所問、整輪預算已經用完）也是交給你，整輪不會因此停下。每次分診是一次很短的 AI 執行，算在那張工單的用量裡。
 
 同時進行的工單不會改到同樣的檔案：一張工單的 `paths` 和進行中的工單有交集時，它會等那張做完。沒寫 `paths` 的舊工單（schema 1）當作可能改到任何檔案：其他工單都做完它才開工，它在做的時候其他工單也等它。
 
@@ -362,7 +373,7 @@ guardrails:
 
 ## `providers`
 
-其他廠商的 API。沒有工具、一段文字進去一段文字出來的角色可以改問它們：判讀者（`agents.judge.backend`）、教訓的濃縮者（`lessons.distiller.provider`）、議會（[名冊](#名冊airosteryaml)的 `provider`）。寫程式、審查、解衝突、寫測試的角色要讀寫檔案、跑指令，只能用 Claude Code 或 Codex。
+其他廠商的 API。沒有工具、一段文字進去一段文字出來的角色可以改問它們：判讀者（`agents.judge.backend`）、分診（`agents.triage.backend`）、教訓的濃縮者（`lessons.distiller.provider`）、議會（[名冊](#名冊airosteryaml)的 `provider`）。寫程式、審查、解衝突、寫測試的角色要讀寫檔案、跑指令，只能用 Claude Code 或 Codex。
 
 ```yaml
 providers:

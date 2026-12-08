@@ -142,10 +142,11 @@ func (e *Engine) spend(sp Spend) {
 		e.logf("#%d: what its agents used could not be kept: %v", sp.Issue, err)
 	}
 	e.runSpent.Add(sp)
-	if sp.Role != SpendJudge {
+	if sp.Role != SpendJudge && sp.Role != SpendTriage {
 		// A run of the judge reads one part of a text, from a line to the
 		// most it is given at once: how much it used says how long the part
-		// was, and nothing about how the lane's work goes.
+		// was, and nothing about how the lane's work goes. So with the
+		// triage, which reads an error and its log.
 		e.checkSpike(sp)
 	}
 	if e.OnSpent != nil {
