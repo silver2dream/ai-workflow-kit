@@ -132,7 +132,7 @@ func (s *Server) handleStopRun(w http.ResponseWriter, r *http.Request, root stri
 		if body.Now {
 			kind = engine.CommandStopNow
 		}
-		_, reply, answered, err := engine.Ask(root, engine.Command{Kind: kind, By: "the workbench"}, s.opts.StopWait)
+		_, reply, answered, err := engine.Ask(root, engine.Command{Kind: kind, By: engine.ByWorkbench}, s.opts.StopWait)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "the engine cannot be given the stop: "+err.Error())
 			return

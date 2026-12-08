@@ -73,6 +73,10 @@ func TestCheckProviders(t *testing.T) {
 	if r := check(providerProject(t, "agents: {triage: {backend: local}, judge: {backend: cheap}}\n", "")); !r.Passed || r.Message != "cheap answers with CHEAP_KEY (used by the judge); local answers with LOCAL_KEY (used by the triage)" {
 		t.Errorf("the triage's: %+v", r)
 	}
+	// So is the interpreter.
+	if r := check(providerProject(t, "agents: {interpreter: {backend: local}, judge: {backend: cheap}}\n", "")); !r.Passed || r.Message != "cheap answers with CHEAP_KEY (used by the judge); local answers with LOCAL_KEY (used by the interpreter)" {
+		t.Errorf("the interpreter's: %+v", r)
+	}
 
 	// One a role uses does not answer: the check fails, naming who.
 	reaching(t, map[string]error{"cheap": errors.New("it refused the key in CHEAP_KEY (401)")})

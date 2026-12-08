@@ -317,6 +317,7 @@ func (c *Config) validateProviders() []ValidationError {
 	for _, role := range []struct{ field, backend string }{
 		{"agents.judge.backend", c.Agents.Judge.Backend},
 		{"agents.triage.backend", c.Agents.Triage.Backend},
+		{"agents.interpreter.backend", c.Agents.Interpreter.Backend},
 	} {
 		if b := role.backend; b != "" && !oneOf(b, AgentBackends) && !c.IsProvider(b) {
 			errors = append(errors, ValidationError{Field: role.field, Message: fmt.Sprintf("invalid value: %s", b), Expected: strings.Join(AgentBackends, ", ") + ", or the name of one of providers"})
@@ -330,6 +331,7 @@ func (c *Config) validateProviders() []ValidationError {
 	for _, use := range []struct{ field, provider, model string }{
 		{"agents.judge.model", c.Agents.Judge.Backend, c.Agents.Judge.Model},
 		{"agents.triage.model", c.Agents.Triage.Backend, c.Agents.Triage.Model},
+		{"agents.interpreter.model", c.Agents.Interpreter.Backend, c.Agents.Interpreter.Model},
 		{"lessons.distiller.model", c.Lessons.Distiller.Provider, c.Lessons.Distiller.Model},
 	} {
 		if c.IsProvider(use.provider) && strings.TrimSpace(use.model) == "" && strings.TrimSpace(c.Providers[use.provider].Model) == "" {

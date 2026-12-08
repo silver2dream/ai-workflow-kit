@@ -36,7 +36,9 @@ func (s *Server) giveCommand(w http.ResponseWriter, root string, c engine.Comman
 // of it with the status of the answer: what is not given, or was not
 // taken, is an error.
 func (s *Server) send(root string, c engine.Command) (LaneCommandView, int, error) {
-	c.By = "the workbench"
+	if c.By == "" {
+		c.By = engine.ByWorkbench
+	}
 	var view LaneCommandView
 	if run, found := engine.ReadRun(root); found && run.Alive(s.opts.Now()) {
 		sent, reply, answered, err := engine.Ask(root, c, s.opts.StopWait)
@@ -110,6 +112,15 @@ func givenAlready(w http.ResponseWriter, root string, issue int, kinds ...string
 	return false
 }
 
+// byOf is who gave a command of the page: the person with a control, or by
+// confirming a draft made of their plain words (words).
+func byOf(words bool) string {
+	if words {
+		return engine.ByWords
+	}
+	return engine.ByWorkbench
+}
+
 // noteOf is a request's note, trimmed; or why it cannot be one.
 func noteOf(note string, needed bool) (string, string) {
 	note = strings.TrimSpace(note)
@@ -131,12 +142,14 @@ func (s *Server) handleLane(kind string) func(w http.ResponseWriter, r *http.Req
 			Note string `json:"note"`
 			// Priority goes with priority: 1 first, 0 none.
 			Priority *int `json:"priority"`
+			// Words says the command is of a draft the person confirmed.
+			Words bool `json:"words"`
 		}
 		if err := readJSON(r, &body); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		c := engine.Command{Kind: kind, Issue: laneIssue(r)}
+		c := engine.Command{Kind: kind, Issue: laneIssue(r), By: byOf(body.Words)}
 		switch kind {
 		case engine.CommandPause, engine.CommandNote:
 			note, problem := noteOf(body.Note, kind == engine.CommandNote)
@@ -177,6 +190,7 @@ func (s *Server) handlePin(kind string) func(w http.ResponseWriter, r *http.Requ
 	return func(w http.ResponseWriter, r *http.Request, root string) {
 		var body struct {
 			Issues []int `json:"issues"`
+			Words  bool  `json:"words"`
 		}
 		if err := readJSON(r, &body); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -203,14 +217,15 @@ func (s *Server) handlePin(kind string) func(w http.ResponseWriter, r *http.Requ
 				return
 			}
 		}
-		s.giveCommand(w, root, engine.Command{Kind: kind, Args: map[string]string{"issues": strings.Join(issues, ",")}})
+		s.giveCommand(w, root, engine.Command{Kind: kind, Args: map[string]string{"issues": strings.Join(issues, ",")}, By: byOf(body.Words)})
 	}
 }
 
 // handleParallel sets how many steps the run that goes runs at once.
 func (s *Server) handleParallel(w http.ResponseWriter, r *http.Request, root string) {
 	var body struct {
-		Parallel int `json:"parallel"`
+		Parallel int  `json:"parallel"`
+		Words    bool `json:"words"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -226,5 +241,5 @@ func (s *Server) handleParallel(w http.ResponseWriter, r *http.Request, root str
 	}
 	s.lanesMu.Lock()
 	defer s.lanesMu.Unlock()
-	s.giveCommand(w, root, engine.Command{Kind: engine.CommandParallel, Args: map[string]string{"parallel": strconv.Itoa(body.Parallel)}})
+	s.giveCommand(w, root, engine.Command{Kind: engine.CommandParallel, Args: map[string]string{"parallel": strconv.Itoa(body.Parallel)}, By: byOf(body.Words)})
 }

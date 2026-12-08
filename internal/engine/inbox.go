@@ -52,10 +52,18 @@ type Command struct {
 	Kind  string            `json:"kind"`
 	Issue int               `json:"issue,omitempty"`
 	Args  map[string]string `json:"args,omitempty"`
-	// By says who gave it: "awkit stop", "workbench", a person's login.
+	// By says who gave it: "awkit stop", ByWorkbench, a person's login.
 	By string    `json:"by"`
 	At time.Time `json:"at"`
 }
+
+// Who gave a command from the workbench: with a control of the page, or by
+// confirming a draft the interpreter made of their plain words (design.md
+// §11, 5.4). The second says so, for whoever reads the record later.
+const (
+	ByWorkbench = "the workbench"
+	ByWords     = "the workbench (your words)"
+)
 
 // Reply is what became of a command.
 type Reply struct {

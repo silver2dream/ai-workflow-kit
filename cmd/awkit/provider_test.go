@@ -99,6 +99,15 @@ func TestCmdProvider_List(t *testing.T) {
 	if code := runProvider(nil, &out, &errOut); code != 0 || !strings.Contains(out.String(), "the judge asks cheap; the triage asks cheap; the distiller asks cheap.") {
 		t.Errorf("a triage on a provider: %d\n%s%s", code, out.String(), errOut.String())
 	}
+	// So is the interpreter.
+	read := strings.Replace(triaged, "triage: {backend: cheap}", "triage: {backend: cheap}, interpreter: {backend: cheap}", 1)
+	if err := os.WriteFile(filepath.Join(".ai", "config.yaml"), []byte(read), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := runProvider(nil, &out, &errOut); code != 0 || !strings.Contains(out.String(), "the judge asks cheap; the triage asks cheap; the interpreter asks cheap; the distiller asks cheap.") {
+		t.Errorf("an interpreter on a provider: %d\n%s%s", code, out.String(), errOut.String())
+	}
 }
 
 // Try asks the provider named a fixed question, or the one given, and says

@@ -75,7 +75,8 @@ func (p *PreflightChecker) CheckProviders() CheckResult {
 }
 
 // providerUsers are the roles that name each provider: the judge
-// (agents.judge.backend), the triage (agents.triage.backend), the distiller
+// (agents.judge.backend), the triage (agents.triage.backend), the
+// interpreter (agents.interpreter.backend), the distiller
 // (lessons.distiller.provider) and the council (the roster's provider).
 func providerUsers(cfg *config.Config, root string) map[string][]string {
 	users := map[string][]string{}
@@ -84,6 +85,9 @@ func providerUsers(cfg *config.Config, root string) map[string][]string {
 	}
 	if b := cfg.Agents.Triage.Backend; cfg.IsProvider(b) {
 		users[b] = append(users[b], "the triage")
+	}
+	if b := cfg.Agents.Interpreter.Backend; cfg.IsProvider(b) {
+		users[b] = append(users[b], "the interpreter")
 	}
 	if n := cfg.Lessons.Distiller.Provider; cfg.IsProvider(n) {
 		users[n] = append(users[n], "the distiller")
