@@ -254,7 +254,7 @@ export function SettingsPage() {
               )}
               {shownRoster ? (
                 <fieldset disabled={applying} className="min-w-0">
-                  <RosterForm roster={shownRoster as DraftRoster} defaults={data.defaults} problems={rProblems} providers={shownProviders} onChange={setRoster} />
+                  <RosterForm roster={shownRoster as DraftRoster} defaults={data.defaults} problems={rProblems} providers={shownProviders} templates={data.role_templates ?? []} onChange={setRoster} />
                 </fieldset>
               ) : (
                 <Problem title="讀不了議會名單">

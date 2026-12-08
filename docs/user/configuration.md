@@ -608,6 +608,8 @@ awkit guard egress try --work . -- bash -c "cd /work && go build ./..."
 
 `awkit plan` 開會時坐在桌邊的角色。`awkit init` 依 preset 與專案的 repo 寫下第一份：每個角色負責一個資料夾，工程的資料夾跟著各 repo（`<repo>/docs/`；整個 repository 就是一個 repo 時是 `docs/engineering/`），和專案起始的規則說的位置一致。這個檔案是你的，升級不會動它。名冊裡未知的鍵是錯誤，`awkit validate` 會檢查。
 
+要加角色，工作台設定頁的「加一個角色」有一份寫好的角色庫：兩個 preset 名冊裡的角色（照這個專案的 repo 寫出負責的文件），加上前端工程師（`docs/frontend/`）、後端工程師（`docs/backend/`）、UI 設計（`docs/ui/`）與資安（`docs/security/`）。角色庫在 `internal/council/roles/library.yaml`；兩個 preset 一開始都不放前端與後端，因為 generic 不知道專案是不是網站，godot-go 的技術文件由技術負責人一個人寫。
+
 ```yaml
 language: ""           # 議會用什麼語言寫；空的時候跟需求的語言走
 model: sonnet          # 沒有自己指定模型的角色用這個

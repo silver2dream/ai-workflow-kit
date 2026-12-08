@@ -27,6 +27,18 @@ func TestSettings_Read(t *testing.T) {
 	if view.Defaults.Roster.Model == "" || view.Defaults.Config.ScoreThreshold != 7 || view.Busy != nil || view.Apply != nil || view.Origin {
 		t.Errorf("defaults %+v, busy %+v, apply %+v, origin %v", view.Defaults, view.Busy, view.Apply, view.Origin)
 	}
+	// The roles "add a role" offers, written for the project's repo: the
+	// presets' and the library's.
+	var offered []string
+	for _, tmpl := range view.RoleTemplates {
+		offered = append(offered, tmpl.ID)
+		if tmpl.ID == "architect" && (len(tmpl.Owns) != 1 || tmpl.Owns[0] != "docs/engineering/") {
+			t.Errorf("the architect of a project of one repo at its root owns %v", tmpl.Owns)
+		}
+	}
+	if len(offered) != 14 || offered[0] != "product-owner" || offered[len(offered)-1] != "security" {
+		t.Errorf("role templates = %v", offered)
+	}
 	// The engine's agents, and what their settings may be.
 	if a := view.Defaults.Config.Agents; a.MaxMinutes["reviewer"] != 120 || a.Minutes["resolver"] != 20 || len(a.CodexEfforts) == 0 {
 		t.Errorf("the agents' limits: %+v", a)
