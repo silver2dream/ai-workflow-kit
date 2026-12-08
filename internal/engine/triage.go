@@ -16,6 +16,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
+	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 )
@@ -86,9 +87,11 @@ const (
 	// The most of a triage's reason and note, in characters.
 	maxTriageReason = 600
 	maxTriageNote   = 1200
-	// The most of an error, and of its log, the triage is given.
-	maxTriageError = 2000
-	maxTriageLog   = 4000
+	// The most of an error, and of its log, the triage is given; and of
+	// each earlier error of the ticket.
+	maxTriageError  = 2000
+	maxTriageLog    = 4000
+	maxEarlierError = 400
 	// triageWait is how long a step waits to be done again, times the count
 	// of the lane's triages: an error that passes by itself has the time to.
 	triageWait = 30 * time.Second
@@ -198,17 +201,26 @@ func choices(step string, actions []string, triaged, max int) string {
 // Ask asks the triage what to do with a lane whose step ended with an
 // error: the error, the last lines of the step's log, and the actions the
 // step allows. It gives the answer, checked, or why there is none to act
-// on. triaged is how often the lane was triaged before.
-func (t *Triage) Ask(ctx context.Context, issue int, step string, triaged int, errText, log string) (TriageAnswer, *untaken) {
+// on. earlier are the triages that had the lane go on before, the oldest
+// first: the triage is told their errors, to tell one that came back from a
+// new one.
+func (t *Triage) Ask(ctx context.Context, issue int, step string, earlier []TriageEvent, errText, log string) (TriageAnswer, *untaken) {
 	actions := TriageActions(step)
+	triaged := len(earlier)
 	evidence := "The error:\n\n" + errText
 	if strings.TrimSpace(log) != "" {
 		evidence += "\n\nThe last lines the engine logged of this step:\n\n" + log
 	}
+	if triaged > 0 {
+		evidence += "\n\nThe errors this ticket was triaged for before, the oldest first, and what the engine did of each:\n"
+		for i, e := range earlier {
+			evidence += fmt.Sprintf("\n%d. In the %s step: %s\n   The engine did: %s.", i+1, e.Step, oneLine(e.Error, maxEarlierError), e.Did)
+		}
+	}
 	c, err := agent.Build(agent.Triage, []agent.Input{
 		{Kind: agent.KindInstructions, Source: "awkit", Title: "Your task", Text: strings.TrimSpace(triageInstructions)},
 		{Kind: agent.KindActions, Source: "awkit", Title: "The step and your choices", Text: choices(step, actions, triaged, t.Max)},
-		{Kind: agent.KindLog, Source: fmt.Sprintf("the %s step of issue #%d", step, issue), Title: "The error and the log", Text: evidence, MaxChars: maxTriageError + maxTriageLog + 200},
+		{Kind: agent.KindLog, Source: fmt.Sprintf("the %s step of issue #%d", step, issue), Title: "The error and the log", Text: evidence, MaxChars: maxTriageError + maxTriageLog + config.MaxTriages*(maxEarlierError+200) + 400},
 	}, true)
 	if err != nil {
 		return TriageAnswer{}, &untaken{Note: "the triage could not be asked: " + err.Error(), Said: "分診問不成（engine 自己的問題，細節在 `awkit events`）"}
@@ -339,7 +351,7 @@ func (e *Engine) failed(ctx context.Context, lane Lane, step string, cause error
 	why := e.untriaged(*l)
 	if why == nil {
 		ev.Offered = TriageActions(step)
-		answer, why = e.Triage.Ask(e.forLane(ctx, *l), l.Issue, step, l.Attempts.Triages, errText, e.tail.of(l.Issue))
+		answer, why = e.Triage.Ask(e.forLane(ctx, *l), l.Issue, step, e.earlier(*l), errText, e.tail.of(l.Issue))
 		if ctx.Err() != nil {
 			// Stopped while the triage was asked.
 			return cause
@@ -398,6 +410,39 @@ func (e *Engine) failed(ctx context.Context, lane Lane, step string, cause error
 	ev.Did, ev.Triaged = answer.Action, l.Attempts.Triages+1
 	e.triaged(ev, trace.LevelInfo)
 	return nil
+}
+
+// earlier are the triages that had a lane go on, since its count of them
+// last started (a person who lets the lane go on starts it again), the
+// oldest first. They are read from the event log, where each triage is
+// written; one that cannot be read is said, and the triage is told of none.
+func (e *Engine) earlier(l Lane) []TriageEvent {
+	n := l.Attempts.Triages
+	if n <= 0 {
+		return nil
+	}
+	var went []TriageEvent
+	path := filepath.Join(e.Root, filepath.FromSlash(layout.StateDir), "events", Session+".jsonl")
+	err := scanEvents(path, [][]byte{[]byte(TypeTriage)}, func(ev trace.Event) {
+		if ev.Type != TypeTriage || ev.IssueID != l.Issue {
+			return
+		}
+		var t TriageEvent
+		if decode(ev.Data, &t) != nil {
+			return
+		}
+		if t.Did == TriageRetry || noted(t.Did) {
+			went = append(went, t)
+		}
+	})
+	if err != nil {
+		e.logf("#%d: its earlier triages cannot be read, and the triage is told of none: %v", l.Issue, err)
+		return nil
+	}
+	if len(went) > n {
+		went = went[len(went)-n:]
+	}
+	return went
 }
 
 // untriaged says why a lane's error is not put to the triage; nil when it

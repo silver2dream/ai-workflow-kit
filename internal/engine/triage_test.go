@@ -449,6 +449,19 @@ func TestTriage_WaitsLongerEachTime(t *testing.T) {
 			t.Errorf("ask %d is not told %q", i+1, told)
 		}
 	}
+	// It is told the errors the ticket was triaged for before, as data: an
+	// error that came back is not one that passes.
+	const before = "The errors this ticket was triaged for before, the oldest first, and what the engine did of each:"
+	once := "\n1. In the review step: " + errFetch.Error() + "\n   The engine did: retry."
+	if p := f.agents.asked[0].Prompt; strings.Contains(p, before) || strings.Contains(p, "The engine did:") {
+		t.Errorf("the first ask is told of earlier errors:\n%s", p)
+	}
+	if p := f.agents.asked[1].Prompt; !strings.Contains(p, before+"\n"+once) || strings.Contains(p, "\n2. In the") || strings.Index(p, before) < strings.Index(p, `<data id="c3"`) {
+		t.Errorf("the second ask:\n%s", p)
+	}
+	if p := f.agents.asked[2].Prompt; !strings.Contains(p, before+"\n"+once+strings.Replace(once, "\n1. ", "\n2. ", 1)) {
+		t.Errorf("the third ask:\n%s", p)
+	}
 	// The wait is before the move: until it is over, the lane is at its
 	// step, and nothing else takes it up.
 	g := newTriageFixture(t, 3)
@@ -1174,5 +1187,77 @@ func TestLook_TheTriageALaneWaitsOver(t *testing.T) {
 		if !strings.Contains(string(data), part) {
 			t.Errorf("the view has no %s:\n%s", part, data)
 		}
+	}
+}
+
+// The earlier triages a lane's next one is told of: those that had it go on,
+// since its count of them last started, the oldest first, and no other
+// lane's. A person who let it go on looked: what was before is not told.
+func TestEngine_TheEarlierTriagesOfALane(t *testing.T) {
+	f := newTriageFixture(t, 5, task(12), task(13))
+	fail := func(issue int, step string, err string, reply agent.Result) {
+		t.Helper()
+		f.agents.replies = []agent.Result{reply}
+		f.agents.asked = nil
+		if e := f.e.failed(context.Background(), f.lane(issue), step, errors.New(err)); e != nil {
+			t.Fatal(e)
+		}
+	}
+	said := func(l Lane) string {
+		var out []string
+		for _, e := range f.e.earlier(l) {
+			out = append(out, e.Step+"/"+e.Error+"/"+e.Did)
+		}
+		return strings.Join(out, " | ")
+	}
+	f.at(12, StepReview)
+	f.at(13, StepReview)
+	if got := f.e.earlier(f.lane(12)); got != nil {
+		t.Fatalf("a lane that was not triaged: %+v", got)
+	}
+	fail(12, StepReview, "one", triageSays(TriageRetry, "再試。", ""))
+	fail(13, StepReview, "of another lane", triageSays(TriageRetry, "再試。", ""))
+	fail(12, StepReview, "two", triageSays(TriageRework, "退回。", "Fix it."))
+	if got := said(f.lane(12)); got != "review/one/retry | review/two/rework" {
+		t.Errorf("#12 is told of: %s", got)
+	}
+	if got := said(f.lane(13)); got != "review/of another lane/retry" {
+		t.Errorf("#13 is told of: %s", got)
+	}
+	// As many as its count: a count that started again leaves the older out.
+	counted := f.lane(12)
+	counted.Attempts.Triages = 1
+	if got := said(counted); got != "review/two/rework" {
+		t.Errorf("with a count of one: %s", got)
+	}
+	// A triage that handed it to a person is none that had it go on; let go
+	// on, its next triage is told of nothing before.
+	f.put(12, to(Implementing, CauseDispatched))
+	fail(12, StepImplement, "three", triageSays(TriageNeedsYou, "要人看。", ""))
+	if l := f.lane(12); l.State != NeedsYou || said(l) != "review/one/retry | review/two/rework" {
+		t.Fatalf("handed over: %+v, told of %s", l, said(l))
+	}
+	if result, reason := f.e.command(context.Background(), Command{Kind: CommandResume, Issue: 12}); result != Applied {
+		t.Fatalf("resume: %s", reason)
+	}
+	if l := f.lane(12); l.Attempts.Triages != 0 || f.e.earlier(l) != nil {
+		t.Errorf("let go on: %+v, told of %s", l, said(l))
+	}
+	f.put(12, to(Implementing, CauseDispatched))
+	fail(12, StepImplement, "four", triageSays(TriageRetry, "再試。", ""))
+	if p := f.agents.asked[0].Prompt; !strings.Contains(p, "This ticket was not triaged before.") || strings.Contains(p, "The engine did:") {
+		t.Errorf("the ask after it was let go on:\n%s", p)
+	}
+	if got := said(f.lane(12)); got != "implement/four/retry" {
+		t.Errorf("after it was let go on: %s", got)
+	}
+	// An earlier error is told in short, on one line.
+	long := "a\nlong error " + strings.Repeat("x", 500)
+	f.put(12, to(Implementing, CauseDispatched))
+	fail(12, StepImplement, long, triageSays(TriageRetry, "再試。", ""))
+	f.put(12, to(Implementing, CauseDispatched))
+	fail(12, StepImplement, "five", triageSays(TriageRetry, "再試。", ""))
+	if p := f.agents.asked[0].Prompt; !strings.Contains(p, "2. In the implement step: a long error "+strings.Repeat("x", 387)+" […]\n   The engine did: retry.") {
+		t.Errorf("a long earlier error:\n%s", p)
 	}
 }
