@@ -655,6 +655,7 @@ func TestPrintStatus_TheAnomalies(t *testing.T) {
 	out := statusText(view)
 	for _, want := range []string{
 		"PR #11, errors of its steps triaged 2 of 3, since " + clock + "\n",
+		"          awkit lane resume 4 has it go on from the step that failed, once what the error says is dealt with\n",
 		"          a step of it ended with an error the engine has no move for: its review ended with an error: git fetch: no host. The triage: 要人看。\n",
 		"    #5    paused (it was back to its implementer), PR #12, sent back to its implementer 4 of 3, since " + clock + "\n",
 		"          paused by the engine: it was sent back to its implementer more often than the anomaly rule allows (it was sent back to its implementer 4 times, more than the 3 the rule allows)\n",
@@ -676,5 +677,23 @@ func TestPrintStatus_TheAnomalies(t *testing.T) {
 	view.Engine.Limits.Rounds = 0
 	if out := statusText(view); !strings.Contains(out, "sent back to its implementer 1, since") {
 		t.Errorf("the rule off:\n%s", out)
+	}
+	// A ticket the triage proposes to leave out: the two answers are said,
+	// and no other ticket is told to cancel.
+	skip := &view.Engine.Lanes[len(view.Engine.Lanes)-1]
+	if skip.Issue != 4 {
+		t.Fatalf("the last lane is #%d", skip.Issue)
+	}
+	skip.Why = engine.WhyTriageSkip
+	out = statusText(view)
+	if !strings.Contains(out, "          the triage of a step's error proposes to leave the ticket out: its review ended with an error") ||
+		!strings.Contains(out, "          awkit lane cancel 4 leaves it out, as the triage proposes; awkit lane resume 4 has it go on from the step that failed\n") ||
+		strings.Count(out, "awkit lane cancel") != 1 || strings.Contains(out, "awkit lane resume 4 lets it go on once it is dealt with") {
+		t.Errorf("a ticket the triage would leave out:\n%s", out)
+	}
+	// Another reason to wait is said as it was.
+	skip.Why, skip.Note = engine.WhyMergeBlocked, "protected"
+	if out := statusText(view); !strings.Contains(out, "          awkit lane resume 4 lets it go on once it is dealt with\n") || strings.Contains(out, "the step that failed") {
+		t.Errorf("another reason:\n%s", out)
 	}
 }
