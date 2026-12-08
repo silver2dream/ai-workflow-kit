@@ -245,7 +245,7 @@ func TestReview_TheTesterWritesTests(t *testing.T) {
 		t.Fatalf("the tests ran %d times, %d reviews were submitted", f.tested, len(f.submitted))
 	}
 	got := f.submitted[0].GeneratedTests
-	if !f.submitted[0].EngineGenerates || got == nil || got.Generated != 1 || got.Passed != 1 || got.Failed != 0 || got.Skipped != 0 || got.Redone != 0 || got.Summary != "the edges of the score" {
+	if got == nil || got.Generated != 1 || got.Passed != 1 || got.Failed != 0 || got.Skipped != 0 || got.Redone != 0 || got.Summary != "the edges of the score" {
 		t.Fatalf("the written tests the review was given: %+v", got)
 	}
 	if o := got.Tests[0]; o.State != jittest.StatePassed || o.Test.Filename != "score_jittest_test.go" || o.Test.Content != edgeTest || !slices.Equal(o.Test.Names, []string{"Testscore"}) {
@@ -538,7 +538,7 @@ func TestReview_NoTesterUnlessTurnedOn(t *testing.T) {
 	if tr := f.review(); tr.To != Merged {
 		t.Fatalf("transition: %+v", tr)
 	}
-	if len(f.ofRole(agent.Tester)) != 0 || f.tested != 1 || f.submitted[0].GeneratedTests != nil || !f.submitted[0].EngineGenerates {
+	if len(f.ofRole(agent.Tester)) != 0 || f.tested != 1 || f.submitted[0].GeneratedTests != nil {
 		t.Fatalf("the tester ran %d times; the tests %d; the review was given %+v", len(f.ofRole(agent.Tester)), f.tested, f.submitted[0].GeneratedTests)
 	}
 	if strings.Contains(f.ofRole(agent.Reviewer)[0].Prompt, "another agent") {

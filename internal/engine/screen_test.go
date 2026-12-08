@@ -15,6 +15,7 @@ import (
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/classifier"
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/lessons"
 	"github.com/silver2dream/ai-workflow-kit/internal/reviewer"
@@ -363,7 +364,7 @@ func TestImplement_TheClassifier(t *testing.T) {
 		}
 		// The last attempt a lane has: it waits for a person, as when its
 		// implementer failed.
-		f.lane.Attempts.Failures = worker.DefaultMaxRetries - 1
+		f.lane.Attempts.Failures = (config.DefaultRetries + 1) - 1
 		if tr := f.implement(); tr.To != NeedsYou || tr.Why != WhyWorkerFailed || !strings.Contains(tr.Note, "the model is down") {
 			t.Fatalf("the last attempt: %+v", tr)
 		}

@@ -65,3 +65,16 @@
 .claude/skills/post-mortem/phases
 .claude/skills/release-checklist/phases/verify-release.md
 .claude/skills/release-checklist/phases
+
+# The version after the engine became the default (task 5.5) - the
+# Principal's workflow is gone: its skill, and the two subagents it handed a
+# review and a conflict to. The format of a ticket is the ticket skill now.
+.claude/skills/principal-workflow/SKILL.md
+.claude/skills/principal-workflow/references/after-compaction.md
+.claude/skills/principal-workflow/references/conflict-resolution.md
+.claude/skills/principal-workflow/references/contracts.md
+.claude/skills/principal-workflow/references/ticket.md
+.claude/skills/principal-workflow/references
+.claude/skills/principal-workflow
+.claude/agents/pr-reviewer.md
+.claude/agents/conflict-resolver.md

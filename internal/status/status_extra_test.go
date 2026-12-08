@@ -61,27 +61,6 @@ func TestReadIntFile_Invalid(t *testing.T) {
 // parseIssueIDFromFilename (status.go)
 // ---------------------------------------------------------------------------
 
-func TestParseIssueIDFromFilename_Valid(t *testing.T) {
-	id := parseIssueIDFromFilename("issue-42.json")
-	if id != 42 {
-		t.Errorf("parseIssueIDFromFilename('issue-42.json') = %d, want 42", id)
-	}
-}
-
-func TestParseIssueIDFromFilename_Invalid(t *testing.T) {
-	id := parseIssueIDFromFilename("not-an-issue.txt")
-	if id != 0 {
-		t.Errorf("parseIssueIDFromFilename(invalid) = %d, want 0", id)
-	}
-}
-
-func TestParseIssueIDFromFilename_LargeNumber(t *testing.T) {
-	id := parseIssueIDFromFilename("issue-1234.json")
-	if id != 1234 {
-		t.Errorf("parseIssueIDFromFilename('issue-1234.json') = %d, want 1234", id)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // readSessionLog (status.go)
 // ---------------------------------------------------------------------------
@@ -153,11 +132,6 @@ func TestCollectConfigInfo_ValidYaml(t *testing.T) {
     - git-workflow
   custom:
     - backend-go
-agents:
-  builtin:
-    - pr-reviewer
-  custom:
-    - name: my-agent
 `
 	os.WriteFile(layout.Config(dir), []byte(yaml), 0644)
 
@@ -167,12 +141,6 @@ agents:
 	}
 	if len(info.RulesCustom) != 1 || info.RulesCustom[0] != "backend-go" {
 		t.Errorf("RulesCustom = %v, want [backend-go]", info.RulesCustom)
-	}
-	if len(info.AgentsBuiltin) != 1 || info.AgentsBuiltin[0] != "pr-reviewer" {
-		t.Errorf("AgentsBuiltin = %v, want [pr-reviewer]", info.AgentsBuiltin)
-	}
-	if len(info.AgentsCustom) != 1 || info.AgentsCustom[0] != "my-agent" {
-		t.Errorf("AgentsCustom = %v, want [my-agent]", info.AgentsCustom)
 	}
 }
 
@@ -208,23 +176,22 @@ func TestFileExists_Status_Missing(t *testing.T) {
 	}
 }
 
-// What is shown is what is in effect: a file that names no rules and no
-// built-in agents still gets the kit's, and an agent without a name is not
-// listed.
+// What is shown is what is in effect: a file that names no rules of the kit
+// still gets the kit's.
 func TestCollectConfigInfo_ShowsWhatIsInEffect(t *testing.T) {
 	dir := t.TempDir()
 	configDir := filepath.Dir(layout.Config(dir))
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	content := "agents:\n  custom:\n    - {description: nameless}\n    - {name: sec-check, description: Security}\n"
+	content := "rules:\n  custom: [mine]\n"
 	if err := os.WriteFile(layout.Config(dir), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	info := collectConfigInfo(dir)
 
-	want := ConfigInfo{RulesKit: []string{"git-workflow"}, AgentsBuiltin: []string{"pr-reviewer", "conflict-resolver"}, AgentsCustom: []string{"sec-check"}}
+	want := ConfigInfo{RulesKit: []string{"git-workflow"}, RulesCustom: []string{"mine"}}
 	if !reflect.DeepEqual(info, want) {
 		t.Errorf("collectConfigInfo = %+v, want %+v", info, want)
 	}

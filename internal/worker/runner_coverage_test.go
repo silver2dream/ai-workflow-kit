@@ -621,8 +621,6 @@ worker:
   backend: claude-code
   claude_code:
     model: claude-sonnet-5-5
-    max_turns: 50
-    dangerously_skip_permissions: true
 `
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "workflow.yaml")
@@ -637,12 +635,6 @@ worker:
 	}
 	if cfg.Worker.ClaudeCode.Model != "claude-sonnet-5-5" {
 		t.Errorf("expected model, got %q", cfg.Worker.ClaudeCode.Model)
-	}
-	if cfg.Worker.ClaudeCode.MaxTurns != 50 {
-		t.Errorf("expected max_turns 50, got %d", cfg.Worker.ClaudeCode.MaxTurns)
-	}
-	if !cfg.Worker.ClaudeCode.DangerouslySkipPermissions {
-		t.Error("expected dangerously_skip_permissions true")
 	}
 }
 
@@ -770,8 +762,8 @@ func TestLoadWorkflowConfig_IsTheSharedReader(t *testing.T) {
 	if cfg.Timeouts.GHSeconds != 60 || cfg.Timeouts.GitSeconds != 120 || cfg.Timeouts.CodexMinutes != 30 || cfg.Worker.Backend != "codex" {
 		t.Errorf("the defaults are not filled in: %+v %+v", cfg.Timeouts, cfg.Worker)
 	}
-	if cfg.Escalation.RetryCount != 0 || cfg.Escalation.RetryDelaySeconds != 5 {
-		t.Errorf("escalation = %+v, want no retries and the default delay", cfg.Escalation)
+	if cfg.Escalation.RetryCount != 0 {
+		t.Errorf("escalation = %+v, want no retries", cfg.Escalation)
 	}
 	if got := cfg.BaseBranch(); got != "develop" {
 		t.Errorf("the base branch of a file that names none = %q", got)

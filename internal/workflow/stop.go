@@ -113,17 +113,12 @@ func ValidExitReasons() []string {
 		"all_tasks_complete",
 		"user_stopped",
 		"error_exit",
-		"max_failures",
-		"escalation_triggered",
 		"interrupted",
 		"max_loop_reached",
-		"max_consecutive_failures",
-		"contract_violation",
 		"none",
 		// The engine's run spent what its budget allows (engine.budget).
 		"budget_exhausted",
-		// Reasons `awkit analyze-next` reports in exit_reason. The Principal is
-		// told to pass them straight to `awkit stop-workflow <exit_reason>`.
+		// Reasons the analyzer ends a run with (analyzer.Decide).
 		"worker_failed",
 		"needs_human_review",
 		"review_max_retries",

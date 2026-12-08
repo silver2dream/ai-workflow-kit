@@ -28,8 +28,8 @@ import (
 // the review needs and runs the tests itself. A reviewer that can only read
 // judges the change, and answers in the review's schema. What follows from
 // its answer — the evidence gate on the engine's run of the tests, the
-// score, a maintainer's word, the merge — is decided as the Principal's
-// workflow decides it (reviewer.SubmitReview), and what that does on GitHub
+// score, a maintainer's word, the merge — is decided by
+// reviewer.SubmitReview, and what that does on GitHub
 // goes through the engine's publisher, which leaves the labels to the lane.
 // The step says where the lane goes; the engine's loop records it.
 
@@ -38,8 +38,8 @@ type AgentRunner interface {
 	Run(ctx context.Context, env agent.Envelope) agent.Result
 }
 
-// EnginePublisher is what the engine's review does on GitHub: what the
-// Principal's does, without the labels. The engine keeps a ticket's state in
+// EnginePublisher is what the engine's review does on GitHub: the gh
+// publisher's, without the labels. The engine keeps a ticket's state in
 // its lane; the labels show that state (labels.go), and are written as the
 // lane moves, not by the review.
 type EnginePublisher struct{ reviewer.Publisher }
@@ -359,11 +359,11 @@ func (s *ReviewStep) Review(ctx context.Context, lane Lane) (Transition, error) 
 		ScoreThreshold: settings.ScoreThreshold, MergeStrategy: settings.MergeStrategy,
 		GHTimeout: s.GHTimeout, TestTimeout: settings.TestTimeout,
 		Publisher: s.Publisher, TestRun: run, Diff: diff,
-		EngineGenerates: true, GeneratedTests: written,
+		GeneratedTests: written,
 		// What the review approves goes to the merge queue (merge.go).
 		Queue: true,
 	}
-	// The project's review hooks fire as they do for the Principal's.
+	// The project's review hooks fire (pre_review, post_review).
 	if cfg, err := analyzer.LoadConfig(config.Path(s.Root)); err == nil {
 		opts.HookRunner = hooks.NewHookRunner(cfg.Hooks, s.Root, os.Stderr)
 	}

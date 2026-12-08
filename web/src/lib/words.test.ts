@@ -47,7 +47,7 @@ group("describe", () => {
     }
   });
 
-  it("tells each old way that is still read apart: a ticket's, a review's, the Principal's", () => {
+  it("tells each old way that is still read apart: a ticket's, a review's, one an old run left", () => {
     expect(describe(event({ type: "ticket_schema_v1", level: "warn", issue_id: 7, data: { removed: "x" } }))).toMatchObject({
       text: "工單 #7 用的是舊的工單格式（schema 1）：沒寫會動到的路徑和風險，當成可能動到任何檔案、中風險。兩個版本後不再接受",
       tone: "caution",
@@ -59,7 +59,7 @@ group("describe", () => {
       "用了舊的做法：submit-review --body（v0.16 移除）",
     );
     expect(describe(event({ type: "deprecated_path", level: "warn", data: { path: "analyze-next", removed: "in the version after" } })).text).toBe(
-      "用了舊的主控做法：analyze-next（下一版移除）",
+      "用了舊的做法：analyze-next",
     );
   });
 

@@ -148,8 +148,8 @@ func (g ghCLI) Comment(ctx context.Context, issue int, body string) error {
 	return err
 }
 
-// Mergeable asks as the Principal's workflow asks: GitHub works mergeability
-// out lazily, and an UNKNOWN is asked again.
+// Mergeable asks as the analyzer asks: GitHub works mergeability out lazily,
+// and an UNKNOWN is asked again.
 func (g ghCLI) Mergeable(ctx context.Context, pr int) (string, error) {
 	return analyzer.NewGitHubClient(g.timeout).PRMergeable(ctx, pr)
 }

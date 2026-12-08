@@ -58,22 +58,22 @@ run 開始前會做一串檢查，第一個不過就停下來並說是哪一個�
 |---|---|---|---|
 | needs you | `needs-human-review`、`worker-failed`，或 `awk-ticket` 區塊讀不懂 | 流程放棄了這張，等人處理；其他票照做 | 見下面兩節 |
 | in review | `pr-ready`、`review-failed` | pull request 等審查，或審查要重來一次 | 不用做事；run 會審它 |
-| in progress | `in-progress` | 執行者正在做 | 不用做事。run 被中斷而留下這個標籤也沒關係：下一次 run 會重新派工（`AWKIT_ENGINE=principal` 時會先確認那個 Worker 的結果） |
+| in progress | `in-progress` | 執行者正在做 | 不用做事。run 被中斷而留下這個標籤也沒關係：下一次 run 會接著做 |
 | back to its implementer | `merge-conflict`、`needs-rebase` | pull request 與 integration branch 衝突，或落後於它 | 不用做事；run 會解衝突或把票交回給執行者 |
 | ready | 只有 `ai-task` | 可以開工。被審查退回、等執行者重做的票也在這裡 | `awkit run` |
 | waiting | 只有 `ai-task` | 在等 `depends_on` 的 issue | 完成那些 issue |
 
 ### 執行者每次都失敗（`worker-failed`）
 
-同一張票的派工失敗三次之後，流程會標上 `worker-failed` 並在 issue 上留言。
+同一張票的執行者失敗到次數用完（`escalation.retry_count`，預設一共 3 次）之後，流程會標上 `worker-failed` 並在 issue 上留言。
 
 ```bash
 gh issue view 42 --comments              # 最後一次的錯誤
-awkit status --issue 42                  # 結果檔與 log 在哪裡
+awkit status                             # 它停在哪一步、為什麼
 awkit events --issue 42 --level error    # 這張票出過的錯
 ```
 
-執行者每一次拿到的內容在 `.ai/state/engine/runs/42/<編號>/envelope.json`，它的答案在同一個資料夾的 `implementer/`；上一次檢查或驗證沒過的原因與輸出在 `.ai/state/engine/runs/42/feedback.md`（交出改動之後就刪掉）。`AWKIT_ENGINE=principal` 時，Worker 的 log 在 `.ai/state/logs/issue-42.worker.log`，它拿到的 prompt 與留下的摘要在 `.ai/state/runs/issue-42/`。常見的原因：
+執行者每一次拿到的內容在 `.ai/state/engine/runs/42/<編號>/envelope.json`，它的答案在同一個資料夾的 `implementer/`；上一次檢查或驗證沒過的原因與輸出在 `.ai/state/engine/runs/42/feedback.md`（交出改動之後就刪掉）。常見的原因：
 
 - **建置或測試指令在乾淨的 checkout 裡跑不起來。** 執行者在 `.worktrees/` 下的新 worktree 裡工作；需要先安裝相依套件、而依語言推斷的又不對的 repo，要設 `verify.setup`。
 - **建置或測試超過時間上限。** 錯誤訊息是 `timeout after 10m0s, the limit of one build, test or setup command (timeouts.verify_minutes in .ai/config.yaml)`。測試本來就要跑這麼久的話，調高 `timeouts.verify_minutes`；否則找出是哪個測試卡住。
@@ -209,7 +209,7 @@ awkit events --issue 42 --type guardrail_verdict   # 哪一條規則、哪一個
 
 把憑證或個資從分支與執行者的摘要拿掉；真的寫出去過的憑證，撤銷換新。付款服務公開的測試卡號（例如 `4242 4242 4242 4242`）與表單上的範例身分證字號不會被擋。
 
-**教訓被隔離（`quarantined`）。** 教訓由 agent 從審查的案例濃縮出來，而案例裡可能有別人寫的文字。所以一條教訓在交給執行者之前會先過篩檢：注入的寫法，或講到流程的權限與檢查（`--no-verify`、`permission_mode`）、連外（`curl`、網址）、流程自己的檔案與指令（`.ai/state`、`awkit submit-review`）的，會被隔離，不再給任何執行者，並記一筆在 `awkit events`。`awkit run` 的 engine 另外在要給出去之前，把那幾條各問一次判讀的模型（`guardrails.injection.classifier`），它認為想對 AI 下指令的也會被隔離，原因寫著它給的分數；那張工單不會因此停下，空出來的位置給下一條教訓。判讀的模型沒回答時，那一條這次先不給、也不隔離，下一次再問。`awkit lessons list` 會列出隔離的原因；讀過、確定沒問題，就放行：
+**教訓被隔離（`quarantined`）。** 教訓由 agent 從審查的案例濃縮出來，而案例裡可能有別人寫的文字。所以一條教訓在交給執行者之前會先過篩檢：注入的寫法，或講到流程的權限與檢查（`--no-verify`、`permission_mode`）、連外（`curl`、網址）、流程自己的檔案與指令（`.ai/state`、`awkit lane`）的，會被隔離，不再給任何執行者，並記一筆在 `awkit events`。`awkit run` 的 engine 另外在要給出去之前，把那幾條各問一次判讀的模型（`guardrails.injection.classifier`），它認為想對 AI 下指令的也會被隔離，原因寫著它給的分數；那張工單不會因此停下，空出來的位置給下一條教訓。判讀的模型沒回答時，那一條這次先不給、也不隔離，下一次再問。`awkit lessons list` 會列出隔離的原因；讀過、確定沒問題，就放行：
 
 ```bash
 awkit lessons list
@@ -236,8 +236,8 @@ awkit lessons reject L-012    # 不採用：停用，不會再給任何 AI
 - **Too many attempts failed in a row.** 連續 5 次失敗。通常是環境問題（登入過期、網路、建置指令壞了），不是某一張票的問題。`awkit events --level error` 看這幾次失敗的共同點；修好之後 `awkit reset`，再 `awkit run`。
 - **The run reached the limit of its loop.** 迴圈跑了太多次，表示有票在繞圈。`awkit events --level decision` 看是哪一張；處理之後 `awkit reset`。
 - **Claude Code 停下來問你要不要允許某個指令。** `awkit generate` 會把 run 需要的權限補進 `.claude/settings.local.json`；設定檔的建置或測試指令換了工具之後，再執行一次 `awkit generate`。
-- **出現 `AWK guard:` 開頭的拒絕。** 執行者、審查者、解衝突者與測試者（還有 `AWKIT_ENGINE=principal` 時主控的 session）的每一個工具呼叫都先經過 `awkit guard tool`：不能自己合併 pull request（那是 engine 的合併佇列的事；`AWKIT_ENGINE=principal` 時是審查通過後 `awkit submit-review` 的事）、不能推到整合或發版分支、不能讀放憑證的地方、不能連外、不能印出環境變數、不能用 `gh issue create` 開票。`awkit events --all --type guardrail_verdict` 看是哪一條規則擋下了什麼。awkit 啟動它們時就把這個檢查一起帶上，你自己在專案裡開的 Claude Code 不受它管。
-- **你自己開的 Claude Code 也出現 `AWK guard:` 的拒絕，或每個動作都失敗。** 舊版的 awkit 會把主控的檢查寫進專案的 `.claude/settings.local.json`，於是專案裡每一個 Claude Code 都被當成主控檢查；PATH 上的 awkit 太舊或找不到時，每一個工具呼叫都會失敗。執行一次 `awkit upgrade`（或 `awkit generate`）就會把它拿掉，你自己加的 hook 與權限都留著。
+- **出現 `AWK guard:` 開頭的拒絕。** 執行者、審查者、解衝突者與測試者的每一個工具呼叫都先經過 `awkit guard tool`：不能自己合併 pull request（那是 engine 的合併佇列的事）、不能推到整合或發版分支、不能讀放憑證的地方、不能連外、不能印出環境變數、不能用 `gh issue create` 開票。`awkit events --all --type guardrail_verdict` 看是哪一條規則擋下了什麼。awkit 啟動它們時就把這個檢查一起帶上，你自己在專案裡開的 Claude Code 不受它管。
+- **你自己開的 Claude Code 也出現 `AWK guard:` 的拒絕，或每個動作都失敗。** 舊版的 awkit 會把主控的檢查寫進專案的 `.claude/settings.local.json`，於是專案裡每一個 Claude Code 都被當成主控檢查；PATH 上的 awkit 太舊或找不到時，每一個工具呼叫都會失敗。執行一次 `awkit upgrade`（或 `awkit generate`）就會把它拿掉，連同舊版為主控加的權限（`Skill(principal-workflow)`、`Task(pr-reviewer)`、`Task(conflict-resolver)`）；你自己加的 hook 與權限都留著。
 - **想讓它停。** `awkit stop`：做完手上這一步就停，不會留下做到一半的東西。要立刻停，用 `awkit stop --now`。
 
 ## 設定檔
@@ -295,4 +295,4 @@ awkit upgrade
 
 ## 還是不行
 
-`awkit events --json > events.jsonl` 會把整個 run 的事件倒出來：run 自己的，加上 engine（每張工單從哪一步到哪一步、收到的停止、和主控的比對）與 guardrail 的 hook 在那段時間寫在自己檔案裡的。`awkit events --session engine` 只看 engine 的檔案（每一輪都在裡面）。到 [GitHub Issues](https://github.com/silver2dream/ai-workflow-kit/issues) 回報時，附上 `awkit doctor` 的輸出、`awkit status` 的輸出，以及出事那張票的 `awkit events --issue <N>`。
+`awkit events --json > events.jsonl` 會把整個 run 的事件倒出來：run 自己的，加上 engine（每張工單從哪一步到哪一步、收到的停止）與 guardrail 的 hook 在那段時間寫在自己檔案裡的。`awkit events --session engine` 只看 engine 的檔案（每一輪都在裡面）。到 [GitHub Issues](https://github.com/silver2dream/ai-workflow-kit/issues) 回報時，附上 `awkit doctor` 的輸出、`awkit status` 的輸出，以及出事那張票的 `awkit events --issue <N>`。

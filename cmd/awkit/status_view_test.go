@@ -312,15 +312,11 @@ func TestCmdStatus_ShowsTheTickets(t *testing.T) {
 		t.Errorf("awkit status --json, the engine: %+v", parsed.Engine)
 	}
 
-	// Offline, and for one issue's files, GitHub is not asked.
+	// Offline, GitHub is not asked.
 	asked = 0
 	out = captureStdout(t, func() { cmdStatus([]string{"--offline"}) })
 	if asked != 0 || !strings.Contains(out, "Tickets   not asked for (--offline)") {
 		t.Errorf("awkit status --offline asked GitHub %d times:\n%s", asked, out)
-	}
-	out = captureStdout(t, func() { cmdStatus([]string{"--issue", "9"}) })
-	if asked != 0 || !strings.Contains(out, "Artifacts(issue=9):") || strings.Contains(out, "Tickets") {
-		t.Errorf("awkit status --issue 9 asked GitHub %d times:\n%s", asked, out)
 	}
 }
 

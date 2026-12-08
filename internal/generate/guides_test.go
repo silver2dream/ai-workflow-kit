@@ -75,19 +75,20 @@ func godotGoProject() Config {
 	}
 }
 
-// CLAUDE.md is loaded into every session of the project, the Principal's for
-// each of its loop iterations. It says who the reader is and where each thing
-// is defined, and leaves the things themselves where they are defined.
+// CLAUDE.md is loaded into every Claude Code session of the project. It says
+// who the reader is and where each thing is defined, and leaves the things
+// themselves where they are defined. It no longer speaks of the Principal,
+// its skill or its subagents: awkit's engine runs the workflow.
 func TestGenerateClaudeMd_IsAMap(t *testing.T) {
 	got := generated(t, generateClaudeMd, godotGoProject())
 
 	for _, want := range []string{
-		"you are the **Principal**",
 		"you are a **Worker**. Read `AGENTS.md` instead of this file.",
-		"you are working with a person, and none of these roles is yours",
+		"You were started by awkit for one task with instructions of its own",
+		"you are working with a person, and neither role is yours",
+		"`awkit run` does the tickets; a ticket the person asks you for is written as the `ticket` skill says.",
 		"| Repos, branches, verify commands, labels, review and retry settings | `.ai/config.yaml` |",
-		"`.claude/skills/principal-workflow/SKILL.md`",
-		"| What a ticket must contain | `.claude/skills/principal-workflow/references/ticket.md` |",
+		"| What a ticket must contain | `.claude/skills/ticket/SKILL.md` |",
 		"| Branches, commit format, pull requests | `.claude/rules/_kit/git-workflow.md` |",
 		"| How code and documents are written here | The rule files under `.claude/rules/`. Each names the files it is about; `AGENTS.md` lists them |",
 		"`docs/README.md` (the index) and `docs/decisions.md` (append-only)",
@@ -96,7 +97,6 @@ func TestGenerateClaudeMd_IsAMap(t *testing.T) {
 		"- Name: demo (monorepo)",
 		"- Repos: `backend` (`backend/`, go), `frontend` (`frontend/`, csharp)",
 		"merged into `develop`; `main` is the release branch",
-		"do not read `.ai/state/logs/` to follow the Worker",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("CLAUDE.md lacks %q", want)
@@ -104,19 +104,20 @@ func TestGenerateClaudeMd_IsAMap(t *testing.T) {
 	}
 
 	// What it used to carry and its definition places carry now.
-	for _, gone := range []string{"phases/", "tasks/create-task", "Quick Reference", "REPO TYPE SUPPORT", "File Locations", "MUST FOLLOW", "awkit reset"} {
+	for _, gone := range []string{"phases/", "tasks/create-task", "Quick Reference", "REPO TYPE SUPPORT", "File Locations", "MUST FOLLOW", "awkit reset",
+		"Principal", "principal-workflow", "pr-reviewer", "conflict-resolver", "subagent", "dispatch-worker", "While a command runs"} {
 		if strings.Contains(got, gone) {
 			t.Errorf("CLAUDE.md still carries %q", gone)
 		}
 	}
-	if lines := strings.Count(got, "\n"); lines > 45 {
-		t.Errorf("CLAUDE.md is %d lines: it is a map, and every line of it is read on every iteration of a run", lines)
+	if lines := strings.Count(got, "\n"); lines > 40 {
+		t.Errorf("CLAUDE.md is %d lines: it is a map, and every line of it is read by every session of the project", lines)
 	}
 
 	// Every file of the kit it names is one the kit ships.
 	named := regexp.MustCompile("`([.]claude/(?:skills|rules/_kit)/[A-Za-z0-9_./-]+[.]md)`").FindAllStringSubmatch(got, -1)
-	if len(named) < 3 {
-		t.Fatalf("CLAUDE.md names %d files of the kit, want the skill, the ticket reference and the git rule", len(named))
+	if len(named) < 2 {
+		t.Fatalf("CLAUDE.md names %d files of the kit, want the ticket skill and the git rule", len(named))
 	}
 	for _, match := range named {
 		if _, err := fs.Stat(awkit.KitFS, match[1]); err != nil {
@@ -488,8 +489,6 @@ func TestGenerate_SaysWhatItWrites(t *testing.T) {
 		"[generate] wrote CLAUDE.md\n",
 		"[generate] wrote AGENTS.md\n",
 		"[generate] wrote .claude/rules/_kit/git-workflow.md\n",
-		"[generate] wrote .claude/settings.local.json\n",
-		"[generate] wrote .claude/agents/pr-reviewer.md\n",
 		"[generate] wrote .github/workflows/ci.yml\n",
 		"[generate] WARNING: custom rule 'backend' not found",
 	} {
@@ -530,7 +529,7 @@ func TestGenerate_Quiet(t *testing.T) {
 		}
 		wrote[filepath.ToSlash(rel)] = true
 	}
-	for _, want := range []string{"CLAUDE.md", "AGENTS.md", ".claude/rules/_kit/git-workflow.md", ".claude/settings.local.json", ".github/workflows/ci.yml"} {
+	for _, want := range []string{"CLAUDE.md", "AGENTS.md", ".claude/rules/_kit/git-workflow.md", ".github/workflows/ci.yml"} {
 		if !wrote[want] {
 			t.Errorf("GeneratedFiles lacks %s: %v", want, result.GeneratedFiles)
 		}

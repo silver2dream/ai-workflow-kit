@@ -30,8 +30,6 @@ func TestLocations(t *testing.T) {
 		{"the runs", Runs(root), at(".ai", "state", "runs")},
 		{"the run of an issue", Run(root, 12), at(".ai", "state", "runs", "issue-12")},
 		{"the logs", Logs(root), at(".ai", "state", "logs")},
-		{"the Principal's log", PrincipalLog(root), at(".ai", "state", "logs", "principal.log")},
-		{"a Worker's log", WorkerLog(root, 12), at(".ai", "state", "logs", "issue-12.worker.log")},
 		{"the short-lived files", Temp(root), at(".ai", "state", "tmp")},
 		{"the ticket of a dispatch", Ticket(root, 12), at(".ai", "state", "tmp", "ticket-12.md")},
 	}

@@ -16,7 +16,6 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/migrate"
 	"github.com/silver2dream/ai-workflow-kit/internal/stopmark"
-	"github.com/silver2dream/ai-workflow-kit/internal/upgrade"
 )
 
 const (
@@ -60,7 +59,6 @@ func (d *Doctor) RunAll(ctx context.Context) []CheckResult {
 
 	// 1. Check local state files
 	results = append(results, d.CheckLoopCount()...)
-	results = append(results, d.CheckConsecutiveFailures()...)
 	results = append(results, d.CheckAttempts()...)
 	results = append(results, d.CheckStopMarker())
 	results = append(results, d.CheckLockFile())
@@ -78,9 +76,6 @@ func (d *Doctor) RunAll(ctx context.Context) []CheckResult {
 
 	// 5. Check config version
 	results = append(results, d.CheckConfigVersion()...)
-
-	// 6. Check Claude settings permissions
-	results = append(results, d.CheckClaudeSettings()...)
 
 	// 7. Check JiTTest calibration suggestion
 	results = append(results, d.CheckJiTTestCalibration()...)
@@ -116,27 +111,6 @@ func (d *Doctor) CheckLoopCount() []CheckResult {
 			Name:     "Loop Count",
 			Status:   "warning",
 			Message:  fmt.Sprintf("loop_count = %d (previous session state)", count),
-			CanClean: true,
-			CleanKey: "state",
-		}}
-	}
-	return nil
-}
-
-// CheckConsecutiveFailures checks the consecutive failures count
-func (d *Doctor) CheckConsecutiveFailures() []CheckResult {
-	failFile := filepath.Join(d.StateRoot, ".ai", "state", "consecutive_failures")
-	data, err := os.ReadFile(failFile)
-	if err != nil {
-		return nil
-	}
-
-	count, _ := strconv.Atoi(strings.TrimSpace(string(data)))
-	if count > 0 {
-		return []CheckResult{{
-			Name:     "Consecutive Failures",
-			Status:   "warning",
-			Message:  fmt.Sprintf("consecutive_failures = %d", count),
 			CanClean: true,
 			CleanKey: "state",
 		}}
@@ -411,32 +385,6 @@ func (d *Doctor) CheckOrphanTmpFiles() []CheckResult {
 			CleanKey: "orphans",
 		}}
 	}
-	return nil
-}
-
-// CheckClaudeSettings checks if settings.local.json has required Task tool permissions
-func (d *Doctor) CheckClaudeSettings() []CheckResult {
-	settingsPath := filepath.Join(d.StateRoot, ".claude", "settings.local.json")
-	if _, err := os.Stat(settingsPath); os.IsNotExist(err) {
-		return []CheckResult{{
-			Name:     "Claude Settings",
-			Status:   "warning",
-			Message:  ".claude/settings.local.json not found (run 'awkit generate')",
-			CanClean: false,
-		}}
-	}
-
-	missing := upgrade.CheckPermissions(d.StateRoot)
-	if len(missing) > 0 {
-		return []CheckResult{{
-			Name:     "Claude Settings",
-			Status:   "warning",
-			Message:  fmt.Sprintf("missing permissions: %s (run 'awkit upgrade')", strings.Join(missing, ", ")),
-			CanClean: true,
-			CleanKey: "upgrade",
-		}}
-	}
-
 	return nil
 }
 

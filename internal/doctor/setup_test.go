@@ -47,8 +47,6 @@ func (f *fakeProbe) CheckGitHubRepo() kickoff.CheckResult { return f.answer("Git
 func (f *fakeProbe) CheckRepoWritePermission() kickoff.CheckResult {
 	return f.answer("Repo Write Access")
 }
-func (f *fakeProbe) CheckPermissions() kickoff.CheckResult { return f.answer("Permissions") }
-func (f *fakeProbe) CheckAgents() kickoff.CheckResult      { return f.answer("Agents") }
 func (f *fakeProbe) CheckAgentImage() kickoff.CheckResult  { return f.answer("Agent image") }
 func (f *fakeProbe) CheckAgentLogins() kickoff.CheckResult { return f.answer("Agent logins") }
 func (f *fakeProbe) CheckClassifier() kickoff.CheckResult {
@@ -120,7 +118,7 @@ func TestSetupChecks_AsksEverything(t *testing.T) {
 	probe := &fakeProbe{}
 	results := Setup(probe)
 
-	want := []string{"gh CLI", "gh Auth", "claude CLI", "Config", "implementer backend", "Repo Paths", "Permissions", "Agents", "Agent image", "Container runtime", "Agent logins", "Injection classifier", "Git Remote", "Integration Branch", "GitHub Repo", "Repo Write Access", "Git Status"}
+	want := []string{"gh CLI", "gh Auth", "claude CLI", "Config", "implementer backend", "Repo Paths", "Agent image", "Container runtime", "Agent logins", "Injection classifier", "Git Remote", "Integration Branch", "GitHub Repo", "Repo Write Access", "Git Status"}
 	if !reflect.DeepEqual(probe.asked, want) {
 		t.Errorf("asked %v\nwant  %v", probe.asked, want)
 	}
@@ -232,7 +230,7 @@ func TestSetupChecks_SkipsWhatCannotBeAnswered(t *testing.T) {
 		asked   []string
 	}{
 		{"no gh", "gh CLI", []string{"gh Auth", "GitHub Repo", "Repo Write Access"}, []string{"claude CLI", "Config", "Git Remote", "Integration Branch"}},
-		{"no configuration", "Config", []string{"Repo Paths", "Permissions", "Agents", "Integration Branch"}, []string{"gh Auth", "Git Remote", "GitHub Repo", "Repo Write Access", "implementer backend"}},
+		{"no configuration", "Config", []string{"Repo Paths", "Agent image", "Integration Branch"}, []string{"gh Auth", "Git Remote", "GitHub Repo", "Repo Write Access", "implementer backend"}},
 		{"no remote", "Git Remote", []string{"Integration Branch", "GitHub Repo", "Repo Write Access"}, []string{"gh Auth", "Config", "Repo Paths"}},
 	} {
 		probe := &fakeProbe{failing: map[string]string{tc.failing: "not there"}}

@@ -64,46 +64,6 @@ func TestCheckScope(t *testing.T) {
 	}
 }
 
-// The prompt names the ticket's paths, the owner's notes as the owner's
-// word, and why the last attempt was refused for its scope, fenced as data.
-func TestBuildWorkerPrompt_ScopeAndTheOwnersNotes(t *testing.T) {
-	prompt := buildWorkerPrompt(workerPromptInputs{
-		Ticket: "# Task", IssueID: 7,
-		Paths:        []string{"rally/**", "docs/rules.md"},
-		OwnerNotes:   "Keep the old name as an alias.",
-		ScopeFailure: "the change touches files outside the ticket's paths: go.mod",
-	})
-	for _, want := range []string{
-		"WHAT YOU MAY CHANGE", "- rally/**\n- docs/rules.md\n",
-		"THE OWNER'S NOTES ON THIS TICKET", "Keep the old name as an alias.",
-		"YOUR LAST ATTEMPT WAS REFUSED", "outside the ticket's paths: go.mod",
-	} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("the prompt lacks %q:\n%s", want, prompt)
-		}
-	}
-	if strings.Index(prompt, "THE OWNER'S NOTES") < strings.Index(prompt, "WHAT YOU MAY CHANGE") {
-		t.Error("the notes come before the paths")
-	}
-	// The notes are the owner's: they are not fenced as data; the scope
-	// check's words name files the change wrote, and are.
-	pieces := promptPieces(workerPromptInputs{Ticket: "# Task", IssueID: 7, OwnerNotes: "x", ScopeFailure: "y"})
-	trust := map[string]string{}
-	for _, p := range pieces {
-		trust[p.Source] = string(p.Trust)
-	}
-	if trust["the owner's notes on issue #7"] != "owner" || trust["the scope check of the last attempt"] != "agent" {
-		t.Errorf("trust: %v", trust)
-	}
-
-	plain := buildWorkerPrompt(workerPromptInputs{Ticket: "# Task", IssueID: 7})
-	for _, absent := range []string{"WHAT YOU MAY CHANGE", "THE OWNER'S NOTES", "YOUR LAST ATTEMPT WAS REFUSED"} {
-		if strings.Contains(plain, absent) {
-			t.Errorf("a prompt with none has %q", absent)
-		}
-	}
-}
-
 // A ticket without paths, or of a submodule, is not held to them.
 func TestHoldToScope(t *testing.T) {
 	ctx := context.Background()

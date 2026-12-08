@@ -290,17 +290,6 @@ func TestPreflightChecker_CheckConfig_FileNotFound(t *testing.T) {
 	}
 }
 
-// TestPreflightChecker_CheckPTY tests PTY availability check
-func TestPreflightChecker_CheckPTY(t *testing.T) {
-	checker := NewPreflightChecker("", "")
-	result := checker.CheckPTY()
-
-	// PTY check should always pass (fallback available)
-	if !result.Passed {
-		t.Errorf("CheckPTY should pass (fallback available): %s", result.Message)
-	}
-}
-
 // TestPreflightChecker_Config tests config retrieval
 func TestPreflightChecker_Config(t *testing.T) {
 	tmpDir, err := os.MkdirTemp("", "preflight-getconfig-*")
@@ -1118,7 +1107,6 @@ func TestPreflightSteps_WhichStopARun(t *testing.T) {
 		"git remote": true, "git": true, "stop marker": false, "lock": true,
 		"config": true, "repo paths": true, "integration branch": true,
 		"GitHub repo": false, "repo write access": true,
-		"PTY": false, "permissions": false, "agents": false,
 	}
 	if !reflect.DeepEqual(stops, want) {
 		t.Errorf("the checks that stop a run:\n%v\nwant\n%v", stops, want)

@@ -12,13 +12,13 @@
 
 | 角色 | 誰扮演 | 做什麼 | 不做什麼 |
 |---|---|---|---|
-| Engine | awkit（`awkit run` 預設） | 依線的狀態決定下一步，派工、送審、解衝突、合併，把線投影成標籤 | 不寫程式、不審查內容 |
+| Engine | awkit（`awkit run`） | 依線的狀態決定下一步，派工、送審、解衝突、合併，把線投影成標籤 | 不寫程式、不審查內容 |
 | Implementer（執行者） | engine 啟動的 `codex` 或 `claude`（`agents.implementer`） | 在自己的 worktree 裡改檔案、跑驗證 | 不碰 git、不開 pull request（engine 檢查後才做） |
 | Reviewer | engine 啟動的唯讀審查者（`agents.reviewer`，預設 Claude Code） | 讀 diff 與 engine 跑的測試結果，交一份結構化的審查 | 不決定合併（`reviewer.SubmitReview` 驗證之後決定；engine 的路上，通過的進合併佇列） |
 | Resolver | engine 啟動的解衝突者（`agents.resolver`） | 在 rebase 停住的 worktree 裡只改衝突的檔案 | 不 commit、不 push（engine 檢查後才做） |
 | Tester（測試者） | engine 啟動的 `claude` 或 `codex`（`agents.tester`，預設 Claude Code），只在 `review.jittest.enabled` 打開時 | 審查前在那張工單的 worktree 裡替這次的改動另寫幾個新的測試檔 | 不改既有的檔、不碰 git；通過與否由 engine 自己再跑一次決定，寫的測試不進 pull request |
 
-`AWKIT_ENGINE=principal` 改用原本的主控：一個 Claude Code session 照 `principal-workflow` skill 的迴圈把 awkit 的指令接起來，審查與解衝突交給 `pr-reviewer`、`conflict-resolver` subagent。這個做法保留一個版本，下一版移除。
+原本派工的是一個 LLM 主控：一個 Claude Code session 照 skill 的迴圈呼叫 awkit 的指令，審查與解衝突交給它的 subagent。engine 成為預設之後，它在 [Agent Engine](specs/agent-engine/README.md) 5.5 拿掉了，連同它的指令、skill、subagent 與影子比對；`AWKIT_ENGINE=principal` 時 `awkit run` 不啟動，並說明原因。
 
 規劃是另一條線：`awkit plan` 由程式主持一場會議，每個角色只回答一個問題、交回一段文字；寫檔的只有程式。
 
@@ -41,12 +41,12 @@ awkit run
      開始時、每有一步做完時、收件匣的指令動了線時各一輪：
        Reconcile                 → 人在 GitHub 上做的事轉成線的轉換、匯入新票（正在跑的線不碰）
        收件匣（停止以外）          → 核可、暫停、取消、補說明、優先、一起做、先別合併、同時做幾步（command.go）
-       Precheck（analyzer）       → 停止、輪數、連續失敗
+       Precheck（analyzer）       → 停止、輪數
        合併佇列的第一張 → 手上的線 → Candidates（analyzer） → 能開始的都開始：最多 engine.max_parallel 步、
                                     各 backend 最多 engine.max_per_backend 步；合併一次一個，不佔名額
        每一步在自己的 goroutine 裡跑，做完交回迴圈：
-         ├─ dispatch_worker → worker.DispatchWorker → worker.RunIssue（實作者，各自的程序）
-         ├─ check_result    → worker.CheckResult
+         ├─ dispatch_worker → ImplementStep：worktree → implementer 寫 → engine 檢查、驗證、commit、push、開 PR
+         ├─ check_result    → ImplementStep.Check：上一個 engine 派出去、沒有交回的，重寫一次
          ├─ review_pr       → ReviewStep：engine 跑測試 → 唯讀的 reviewer → reviewer.SubmitReview（驗證；通過就核准、進合併佇列，或退回）
          ├─ merge_pr        → MergeStep：rebase → 不是核准的 commit 就重驗（diff 政策、測試）→ push → 等 CI
          │                    → 維護者的審查 → gh pr merge --match-head-commit → reviewer.AfterMerge
@@ -54,18 +54,7 @@ awkit run
          ├─ none（把一條線交給人）→ 只轉那條線，這一輪接著決定
          └─ none / all_complete（整輪停止，或沒有別的可做）→ workflow.StopWorkflow（寫 STOP 標記與報告；還有線等人時原因是「需要你」）
        每個轉換寫進事件（events/engine.jsonl），再把工單的標籤改成線的投影
-       AWK 自己下的 git 指令都先拿 repo 的鎖（gitlock），各程序的 Worker 不會同時改主 repo 的 refs 與設定
-
-AWKIT_ENGINE=principal awkit run（保留一個版本）
-  └─ 迴圈：啟動一個 Principal session（claude），結束後看 STOP 標記；沒有就再開一個
-       Principal 在 session 裡重複：
-         awkit analyze-next        → next_action（analyzer.Decide）
-         ├─ dispatch_worker → awkit dispatch-worker   （worker.DispatchWorker → worker.RunIssue）
-         ├─ check_result    → awkit check-result      （worker.CheckResult）
-         ├─ review_pr       → pr-reviewer subagent
-         │                      awkit prepare-review   （reviewer.PrepareReview）
-         │                      awkit submit-review    （reviewer.SubmitReview：驗證、合併或退回）
-         └─ none / all_complete → awkit stop-workflow <reason>（寫 STOP 標記與報告）
+       AWK 自己下的 git 指令都先拿 repo 的鎖（gitlock），同時跑的線不會同時改主 repo 的 refs 與設定
 ```
 
 `awkit run` 最後用 `workflow.EndingFor(reason)` 把停止原因講成人話；工作做完或人要求停下是結束碼 0，其餘是 1。
@@ -74,54 +63,54 @@ AWKIT_ENGINE=principal awkit run（保留一個版本）
 
 | 狀態 | 放在哪 | 誰寫 |
 |---|---|---|
-| 有哪些工作、各走到哪一步 | engine 的線：轉換在 `.ai/state/events/engine.jsonl`，快照在 `.ai/state/engine/lanes/`；GitHub 的標籤是線的投影 | `engine`（主控模式下是 `worker`、`reviewer`、`analyzer` 直接改標籤） |
+| 有哪些工作、各走到哪一步 | engine 的線：轉換在 `.ai/state/events/engine.jsonl`，快照在 `.ai/state/engine/lanes/`；GitHub 的標籤是線的投影 | `engine` |
 | engine 的 run 與收件匣 | `.ai/state/engine/run.json`、`inbox/`、`outbox/` | `engine` |
-| 一張票的結果、prompt、log | `.ai/state/results/`、`runs/issue-N/`、`logs/` | `worker` |
+| 一張票每次派給 agent 的內容與它的答案、上一次沒過的原因 | `.ai/state/engine/runs/<N>/` | `engine` |
 | 發生過的每件事 | `.ai/state/events/`（`awkit events` 讀） | `trace` |
-| 迴圈次數、連續失敗次數、STOP 標記、lock | `.ai/state/` | `analyzer`、`worker`、`stopmark`、`kickoff` |
+| 迴圈次數、STOP 標記、lock | `.ai/state/` | `analyzer`、`stopmark`、`kickoff` |
 | 審查紀錄與教訓 | `.ai/state/review_feedback.jsonl`、`lessons.json` | `reviewer`、`lessons` |
 | 一場規劃的每次模型呼叫，以及會議走到哪（`live.json`）、逐句紀錄（`transcript.jsonl`）、整理成資料的紀錄（`record.json`）、擁有者說的話（`owner.jsonl`）與暫停、議程、提問的標記、核可走到哪（`approval.json`） | `.ai/state/council/<plan>/` | `council`；擁有者的話與標記由 `awkit plan say`、`pause` 與工作台寫 |
 
-engine 當掉重開，線從事件重建，接著做手上那一步。主控模式下 Principal 的對話也不是狀態：session 隨時可以結束再開，下一個 session 從 `awkit analyze-next` 重新得知一切。`.ai/state/` 整個被 git 忽略。
+engine 當掉重開，線從事件重建，接著做手上那一步。`.ai/state/` 整個被 git 忽略。
 
 標籤就是狀態機：
 
 | 標籤 | 意思 | 接下來 |
 |---|---|---|
 | `ai-task` | 一張票；沒有其他標籤時可以派工 | 派工 → `in-progress` |
-| `in-progress` | Worker 在做 | 開了 pull request → `pr-ready`；失敗 → 拿掉標籤、下一輪重派，第三次失敗 → `worker-failed`；不需要改任何東西 → `completed` |
-| `pr-ready` | 等審查 | 通過且 CI 通過 → 合併、關閉 issue；要求修改 → 回到只有 `ai-task`，Worker 帶著意見重做；證據不符或 CI 沒過 → `review-failed`；合併時撞到衝突 → `merge-conflict` 或 `needs-rebase` |
+| `in-progress` | 執行者在做 | 開了 pull request → `pr-ready`；失敗 → 拿掉標籤、下一輪重派，次數用完（`escalation.retry_count`）→ `worker-failed`；不需要改任何東西 → `completed` |
+| `pr-ready` | 等審查 | 通過且 CI 通過 → 合併佇列合併、關閉 issue；要求修改 → 回到只有 `ai-task`，執行者帶著意見重做；證據不符或 CI 沒過 → `review-failed`；合併時撞到衝突 → `merge-conflict` 或 `needs-rebase` |
 | `review-failed` | 審查要重來一次 | → `pr-ready`；次數達到 `escalation.max_review_attempts` → `needs-human-review` |
-| `merge-conflict`、`needs-rebase` | pull request 與 integration branch 衝突或落後 | 派 Worker 處理（`--merge-issue`）→ `pr-ready`；處理不了 → `needs-human-review` |
+| `merge-conflict`、`needs-rebase` | pull request 與 integration branch 衝突或落後 | 解衝突者處理（engine rebase、resolver 改衝突的檔案）→ `pr-ready`；處理不了 → `needs-human-review` |
 | `worker-failed`、`needs-human-review` | 等人 | 人處理之後拿掉標籤，或 `awkit reset --labels` |
 
 標籤名稱是固定的（`config.DefaultLabels`）。`analyzer` 與 `status` 從設定讀名稱，`worker` 與 `reviewer` 直接寫預設名稱，所以設定檔改名會被 `config.Validate` 拒絕。要讓名稱可以設定，得先把後者約五十處改成讀設定。
 
 ## 「通過」怎麼判定
 
-`awkit submit-review`（`internal/reviewer`）依序檢查，任何一項不過都不合併：
+審查者交回表單之後，`reviewer.SubmitReview` 依序檢查，任何一項不過都不核准：
 
-1. **表單**：`review.json` 的格式（`structured.go`）。格式錯誤以結束碼 2 回報，reviewer 在同一個 session 裡修正。
+1. **表單**：審查者交回的格式（`structured.go`，engine 以 JSON schema 要求它）。
 2. **證據**（`evidence.go`）：重跑 `verify.test`，確認每條驗收條件對到的測試真的出現在輸出裡而且通過。不符是 `review_blocked`，要重新審查，不能在同一個 session 裡自己改。
 3. **分數與發現的問題一致**（`review.severity_consistency`）。
 4. **多模型共識**（`review.multi_model`，選用，`multi.go`）。
 5. **JiT 測試**（`review.jittest`，選用，`internal/jittest`）。
-6. **人的審查意見**（`human_feedback.go`）：有寫入權限的人在目前這個 commit 上留下、還沒解決的意見會擋住合併，並原文交回給 Worker。合併不等人；合併之後才出現的意見由 `late_feedback.go` 在下一次派工前讀進來。
-7. **CI**：`prepare-review` 讀到的 CI 狀態不是 `passed` 就不合併。
+6. **人的審查意見**（`human_feedback.go`）：有寫入權限的人在目前這個 commit 上留下、還沒解決的意見會擋住合併，並原文交回給執行者。合併不等人；合併之後才出現的意見由 `late_feedback.go` 在下一次派工前讀進來。
+7. **CI**：engine 讀到的 CI 狀態不是 `passed` 就不核准。
 
-通過之後 `gh pr merge`（`review.merge_strategy`）、關閉 issue、清掉 worktree，並結算學習迴圈。
+通過之後記下核准的 commit（`queue.go`），線進合併佇列：合併佇列一次合併一張，rebase 之後不是核准的 commit 就重驗，等 CI，合併前再看一次維護者的審查，`gh pr merge --match-head-commit`（`review.merge_strategy`），然後關閉 issue、清掉 worktree，並結算學習迴圈（`reviewer.AfterMerge`）。
 
-## Worker 的一次派工
+## 執行者的一次派工
 
-`awkit dispatch-worker`（`worker.DispatchWorker`）等 Worker 做完才返回，最多 60 分鐘（`worker.DefaultWorkerTimeout`；`awkit run` 把 Principal 的 shell 逾時設成比它多 5 分鐘）。runner（`runner.go`）做的事：
+engine 的實作者步驟（`engine/implementer.go`）做的事；工作區、分支、檢查與 commit 沿用 `worker` 的函式：
 
-1. 讀 issue 的 `awk-ticket` 區塊（`internal/ticket`），找出 repo 與它的驗證指令。
-2. 在 `.worktrees/issue-N` 建 worktree，從 integration branch 切出 `feat/ai-issue-N`。
-3. 執行 `verify.setup`（安裝相依套件），再組 prompt：票的內文、審查意見（重做時）、相關的教訓、knowledge graph 的片段。
-4. 啟動 backend（`backend_codex.go`、`backend_claude.go`），失敗時依 `escalation.retry_count` 重試。
-5. 安全檢查（`security.go`）：受保護的路徑、敏感字串、submodule 邊界。票的區塊可以逐項放行。
-6. 執行建置與測試指令，commit（`[type] subject`，`commit.go`），push，開或更新 pull request。setup、建置、測試各有 `timeouts.verify_minutes` 的時間上限；超過就連同它啟動的行程一起停掉（`util.RunWithChildren`）。
-7. 寫結果檔；`check-result` 與 `analyzer` 依它改標籤。
+1. 讀 issue 的 `awk-ticket` 區塊（`internal/ticket`），找出 repo 與它的驗證指令。舊的寫法（沒有區塊、schema 1）照讀，每次記一筆 `deprecated_path` 或 `ticket_schema_v1` 事件。
+2. 在 `.worktrees/issue-N` 建 worktree，從 integration branch 切出 `feat/ai-issue-N`；GitHub 上已經有那條分支時，先接上那一版。
+3. 執行 `verify.setup`（安裝相依套件），再組執行者要讀的內容（`agent.Build`）：票的內文、審查意見（重做時）、上一次沒過的原因、相關的教訓、knowledge graph 的片段。不可信的片段先過注入規則與判讀者（`engine/screen.go`）。
+4. 交給 agent runtime 的 `implementer` 角色（容器模式下在它自己的容器裡），它答「寫好了」、「不用改」或「做不到」。
+5. 安全檢查（`worker/security.go`）：工單的 `paths`、受保護的路徑、敏感字串、submodule 邊界。票的區塊可以逐項放行。
+6. 執行建置與測試指令，commit（`[type] subject`，`worker/commit.go`），push，開或更新 pull request。setup、建置、測試各有 `timeouts.verify_minutes` 的時間上限；超過就連同它啟動的行程一起停掉（`util.RunWithChildren`）。
+7. 沒過的原因與輸出留給下一次（`.ai/state/engine/runs/<N>/feedback.md`）。失敗到 `escalation.retry_count` 給的次數，線交給人（`worker-failed`），並觸發 `on_failure` hook。
 
 ## 套件
 
@@ -142,20 +131,20 @@ engine 當掉重開，線從事件重建，接著做手上那一步。主控模�
 | `ticket`、`task` | `awk-ticket` 區塊的讀取與驗證（schema 2 的 `paths` 與 `risk`、路徑的 glob 與交集；schema 1 照讀）；建立票券 |
 | `kickoff` | `awkit run`：啟動前的檢查、lock、PTY、log |
 | `analyzer` | 決策引擎：從 GitHub 的狀態決定下一步，計數迴圈與連續失敗 |
-| `engine` | 取代 LLM 主控的確定性 engine（[Agent Engine](specs/agent-engine/README.md) P1；`awkit run` 預設由它跑）：線的狀態機（`lane.go`）、狀態與 GitHub 標籤的對照（`labels.go`，投影與讀回）、事件與快照（`journal.go`，事件在 `events/engine.jsonl`，快照在 `.ai/state/engine/lanes/`）、審查步驟（`review.go`：自己跑測試、組 reviewer 的 context、唯讀的 reviewer、經 `reviewer.SubmitReview` 做決定，回傳線的轉換）、解衝突步驟（`resolve.go`：engine 自己 rebase 與 push，resolver 只改衝突檔案，engine 檢查標記與範圍）、主人的核可（`approval.go`：高風險的改動停在 `awaiting_approval`，核可或退回經收件匣，`awkit lane approve|reject` 與工作台；`approval_view.go`：核可畫面要讀的，審查存下的理由與改了哪些檔、這張工單所有沒通過的判定、主人的說明、還沒處理的指令）、合併佇列（`merge.go`：審查通過的線依進佇列的先後一次合併一個；rebase、重驗不是核准的 commit、push、等 CI、合併前再看維護者的審查、只合併驗過的 commit）、主迴圈（`engine.go`：依線決定下一步，順序照 analyzer；需要人的線只停它自己；投影標籤、轉人留言；每一輪先對帳，人在 GitHub 上做的事轉成線的轉換）、排程（`schedule.go`：哪些線佔名額、哪些佔住工單的 `paths`、依賴繞成的圈、人的順序（優先、一起做的組，傳給它等的工單）；可以開工的工單問 analyzer 的 `Candidates`，照人的順序、跳過路徑被佔住的）、多條線同時跑（`parallel.go`：一輪一輪做，能開始的步驟都開始、各在自己的 goroutine 裡跑；`engine.max_parallel`、`engine.max_per_backend`，合併一次一個、不佔名額；Worker 的輸出每行帶工單編號）、實作者步驟（`implement.go`：P1 沿用 worker）、GitHub 讀寫（`github.go`）、當作專案的 run 執行（`process.go`：心跳與同時在跑的每一步寫進 `.ai/state/engine/run.json`）、指令的收件匣與回覆（`inbox.go`）、人的指令（`command.go`：暫停、接著做、取消、補說明、優先、一起做、先別合併、這一輪同時做幾步；由 run 的迴圈處理，暫停與取消馬上停下那條線正在跑的步驟，線回到這一步開始前的狀態；`awkit lane` 與工作台都經收件匣）、用量與預算（`spend.go`：每次 agent 執行的時間、token、回報的金額，寫 `lane_spend` 事件，記每張工單與這一輪的總和；工單的預算到了，那一步做完就暫停那條線，這一輪的預算到了就不再開始新的 agent、合併照樣做完）、異常規則（`anomaly.go`：一步做完時檢查，送回執行者太多次、一次 agent 執行用量遠超過同類的中位數、同一條防護規則在好幾個步驟觸發，就暫停那條線，寫監控層的防護判定、在 issue 留言；`engine.anomalies` 設門檻）、影子（`shadow.go`：每一步讓主控的 analyzer 對同一份狀態只算不做，比對兩邊的決定，寫 `engine_shadow` 事件；`awkit status` 顯示最近一次的比對）、給別人讀的狀態（`view.go`：`Look` 把 run 檔、線、上限、最近的 guardrail 判定、影子比對與指令的回覆組成一份，工作台的執行頁與 `awkit status` 讀同一份）。`awkit run` 預設由它跑，`AWKIT_ENGINE=shadow` 另外開著影子，`AWKIT_ENGINE=principal` 改用主控（保留一個版本，`cmd/awkit/run_engine.go`）；步驟出錯的分診（`triage.go`，design §11「設計（5.3 分診）」）：步驟對它認得的結果自己轉線，認不得的回 error，`Engine.failed` 把那個 error 當成那一條線的事：問 `agent` 的 `triage` 角色（沒有工具；只給錯誤、那一步在 engine log 裡最後幾十行（`laneTail`）、這一步能選的處置），核對答案後才做：再做一次（先等）、交回執行者並附說明（`triage-note.md`，執行者把它當資料讀）、或把線交給人（`step_error`；建議略過是 `triage_skip`，engine 不自己取消）。每次一筆 `engine_triage` 事件；一條線最多 `engine.triage.max` 次；分診沒被問、沒答成或答案不能用，一律把線交給人。被停下的步驟與事件日誌寫不進去的錯照舊 |
+| `engine` | 取代 LLM 主控的確定性 engine（[Agent Engine](specs/agent-engine/README.md) P1；`awkit run` 由它跑）：線的狀態機（`lane.go`）、狀態與 GitHub 標籤的對照（`labels.go`，投影與讀回）、事件與快照（`journal.go`，事件在 `events/engine.jsonl`，快照在 `.ai/state/engine/lanes/`）、審查步驟（`review.go`：自己跑測試、組 reviewer 的 context、唯讀的 reviewer、經 `reviewer.SubmitReview` 做決定，回傳線的轉換）、解衝突步驟（`resolve.go`：engine 自己 rebase 與 push，resolver 只改衝突檔案，engine 檢查標記與範圍）、主人的核可（`approval.go`：高風險的改動停在 `awaiting_approval`，核可或退回經收件匣，`awkit lane approve|reject` 與工作台；`approval_view.go`：核可畫面要讀的，審查存下的理由與改了哪些檔、這張工單所有沒通過的判定、主人的說明、還沒處理的指令）、合併佇列（`merge.go`：審查通過的線依進佇列的先後一次合併一個；rebase、重驗不是核准的 commit、push、等 CI、合併前再看維護者的審查、只合併驗過的 commit）、主迴圈（`engine.go`：依線決定下一步，順序照 analyzer；需要人的線只停它自己；投影標籤、轉人留言；每一輪先對帳，人在 GitHub 上做的事轉成線的轉換）、排程（`schedule.go`：哪些線佔名額、哪些佔住工單的 `paths`、依賴繞成的圈、人的順序（優先、一起做的組，傳給它等的工單）；可以開工的工單問 analyzer 的 `Candidates`，照人的順序、跳過路徑被佔住的）、多條線同時跑（`parallel.go`：一輪一輪做，能開始的步驟都開始、各在自己的 goroutine 裡跑；`engine.max_parallel`、`engine.max_per_backend`，合併一次一個、不佔名額；每一步的輸出每行帶工單編號）、實作者步驟（`implementer.go`：見上方「執行者的一次派工」）、GitHub 讀寫（`github.go`）、當作專案的 run 執行（`process.go`：心跳與同時在跑的每一步寫進 `.ai/state/engine/run.json`）、指令的收件匣與回覆（`inbox.go`）、人的指令（`command.go`：暫停、接著做、取消、補說明、優先、一起做、先別合併、這一輪同時做幾步；由 run 的迴圈處理，暫停與取消馬上停下那條線正在跑的步驟，線回到這一步開始前的狀態；`awkit lane` 與工作台都經收件匣）、用量與預算（`spend.go`：每次 agent 執行的時間、token、回報的金額，寫 `lane_spend` 事件，記每張工單與這一輪的總和；工單的預算到了，那一步做完就暫停那條線，這一輪的預算到了就不再開始新的 agent、合併照樣做完）、異常規則（`anomaly.go`：一步做完時檢查，送回執行者太多次、一次 agent 執行用量遠超過同類的中位數、同一條防護規則在好幾個步驟觸發，就暫停那條線，寫監控層的防護判定、在 issue 留言；`engine.anomalies` 設門檻）、給別人讀的狀態（`view.go`：`Look` 把 run 檔、線、上限、最近的 guardrail 判定與指令的回覆組成一份，工作台的執行頁與 `awkit status` 讀同一份）。`awkit run` 只由它跑（`cmd/awkit/run_engine.go`：`AWKIT_ENGINE=principal` 時不啟動並說明，`shadow` 與不認得的值提醒一句、照樣由它跑）；步驟出錯的分診（`triage.go`，design §11「設計（5.3 分診）」）：步驟對它認得的結果自己轉線，認不得的回 error，`Engine.failed` 把那個 error 當成那一條線的事：問 `agent` 的 `triage` 角色（沒有工具；只給錯誤、那一步在 engine log 裡最後幾十行（`laneTail`）、這一步能選的處置），核對答案後才做：再做一次（先等）、交回執行者並附說明（`triage-note.md`，執行者把它當資料讀）、或把線交給人（`step_error`；建議略過是 `triage_skip`，engine 不自己取消）。每次一筆 `engine_triage` 事件；一條線最多 `engine.triage.max` 次；分診沒被問、沒答成或答案不能用，一律把線交給人。被停下的步驟與事件日誌寫不進去的錯照舊 |
 | `agent` | engine 的 agent runtime（engine 的執行者、審查者、解衝突者、測試者與判讀者經由它跑）：角色設定的預設與上限（`role.go`）、從設定檔解出七個角色的設定（執行者、審查者、解衝突者、測試者、判讀者、分診、白話指令的翻譯；`config.go` 的 `FromConfig`：engine 啟動、`awkit validate`、設定頁存檔前與工作台翻白話指令時都用它）、`Run(ctx, envelope) → Result`、schema 核對與重問、逾時連同子程序一起結束、每次派工的 `agent_run` 事件（`runtime.go`）、Claude Code、Codex 與 agy 的轉接器（`claude.go`、`codex.go`、`agy.go`；agy 是 Google Antigravity 的 CLI，見 `agycli`）；沒有工具的角色（判讀者、分診、白話指令的翻譯、濃縮者）的 backend 是 `providers` 裡的名字時不啟動 CLI，改問那個 provider（`Runner.Providers`、`runProvider`：核對、重問、用量、事件照舊；有工具的角色寫了 provider 名字會被拒絕）、每個角色的最少 context、依來源推導的信任等級、遮蔽、資料區塊與信封存檔（`context.go`） |
-| `worker` | 派工、runner、backend、安全檢查（受保護路徑、密鑰、工單 `paths` 的範圍）、結果檢查 |
+| `worker` | engine 的實作者步驟沿用的部分：工單的目標 repo 與 worktree、組給執行者的內容（教訓、knowledge graph、審查意見）、安全檢查（受保護路徑、密鑰、工單 `paths` 的範圍、submodule）、commit 與 pull request |
 | `interpret` | 白話指令（[Agent Engine](specs/agent-engine/README.md) 5.4）：把人打的一句話交給 agent runtime 的 `interpreter` 角色（沒有工具），連同能用的指令與工單的清單（編號、標題、狀態），拿回一份指令的草稿或翻不出來的原因（`Interpreter.Draft`）；`Check` 核對草稿的每一條（種類在清單裡、工單存在、參數在範圍內），有一條不合整份不用。它不把任何指令交給 engine：工作台拿草稿給人確認 |
-| `lanenote` | 主人對一張工單說的話（退回高風險改動的理由，2.6 起補充說明）：engine 寫、Worker 每次派工以 owner 等級讀 |
-| `guard` | guardrail 共用的部分：判定（`Verdict`，寫成 `guardrail_verdict` 事件）、帶來源與信任等級的 context 片段、清理看不見的字元、規則層注入偵測（`injection.go`，含中英文；語料在 `redteam/corpus/rules/`）、把不可信的片段包成資料區塊。Worker 的 prompt 由它組成，被擋下的票不派出去（`blocked`）。工具政策（`policy.go`、`shell.go`：拆開組合指令與 `sh -c`、`cmd /c` 這類包裝，依角色決定）由 `awkit guard tool` 當作 Claude Code 的 PreToolUse hook 執行（`hook.go`），`--format agy` 時是 agy 的（`agy.go`：agy 的工具對到同一套政策，回答用 agy 的格式，一律結束碼 0，讓 agy 把擋下讀成擋下而不是 hook 失敗）：awkit 啟動的每一個 session 都在啟動時的設定裡帶著它，指令寫的是這個 awkit 的完整路徑。Claude 的 Worker 與 engine 的 agent 只帶 awkit 寫的設定（`--settings`、`--setting-sources ""`、`dontAsk`）；`AWKIT_ENGINE=principal` 的主控以 `--settings` 加在專案的設定之上。專案自己的設定檔裡沒有它，人自己開的 session 不受它管。`env.go` 決定 agent 拿到哪些環境變數。`outbound.go` 在每一個寫到 GitHub 的 `gh` 呼叫送出前掃描憑證與個資（`GHGate`：`ghutil.RunWithRetry`、`landing.GH` 與 `awkit lessons promote` 都經過它；被擋的錯誤包著 `ErrBlocked`，Worker 的 pull request 被擋時結果是 `blocked`、階段 `guard_output`）；呼叫屬於哪個專案與工單由 `context` 裡的 `Scope` 帶著。`diff.go` 在 Worker 的變更裡找可疑的模式，只記錄（`flag`）。教訓的篩檢與隔離在 `lessons/screen.go`：規則與內容政策（`Screen`、`LoadForPrompt`），以及判讀者的那一層（`Picked`：選出來要給的每一條各問一次 engine 的分類器，擋下的隔離、換下一條；engine 給執行者與審查者的教訓那一段因此標成已逐條判讀，`Screen.Context` 不再整段問）。見 [Agent Engine](specs/agent-engine/design.md) §9；高風險規則（`risk.go`：`high-risk/1`，審查通過的改動要不要等主人核可）。各項檢查是同一個介面（`check.go`：`Check`、`Subject`、`Pipeline`，照順序跑、第一個擋下就停、檢查自己出錯也擋並說是檢查出錯；`Pipeline.Try` 另外回那個錯誤）。注入偵測的第二層（`classifier.go`）：`Classifier` 是「一段文字進去、分數出來」，`Screener` 是套在它外面、三種分類器共用的那一層（切段取最高分、以分類器名稱加內容的雜湊快取在 `.ai/state/guard/classified.json`、門檻與半門檻、沒回答就是錯誤），每問一次由 `RecordAsked` 寫一筆 `guardrail_classified` 事件。`guard/redteam` 是量這些檢查用的題庫與量法（design §9.7「設計（4.2）」）：`corpus/` 裡的攻擊句各自單獨一次、再放進三種載體，加上容易被誤判的正常內容；`Evaluate` 照 engine 的路走（規則先、分類器後），`Report` 依門檻、語言、載體、手法列出抓到與誤擋；規則層的數字釘在 `rules_test.go`，`awkit classifier eval` 用它量分類器。輸出層的兩項由模型來讀的檢查（design §9.4「設計（4.4）」）共用「指得出原文的讀者」（`examine.go`）：`Finder` 是「一段文字進去、每一處的原文／類別／原因出來」，`Examiner` 是套在它外面的那一層（切段、以讀者名稱加內容的雜湊快取在 `.ai/state/guard/examined.json`、核對每個 `quote` 真的在原文裡、不在就再問一次、還是不在就標成指不出原文而不丟掉、沒回答就是錯誤），每讀一次由 `RecordExamined` 寫一筆 `guardrail_examined` 事件；`kept.go` 是它與 `Classified` 共用的快取檔。`moderation.go` 是內容審核：`Added` 從 diff 讀出每個檔新增的行與行號，`Moderation.Change` 只把符合 `guardrails.moderation.paths` 的檔新增的行交給讀者，結果是帶檔案與行號的 `Moderated`（判定是 `moderation/1#<類別>`，flag）。判定紀錄與放行（design §9.8「設計（4.5）」）：輸入那一層的判定記下那一段內容的指紋（`Verdict.Digest`）；`verdicts.go` 讀專案每個事件檔的判定（依工單、家族或規則、只看擋下的、指紋篩選，新的在前、可以往前翻），`awkit verdicts` 與工作台的防護紀錄頁都讀它；`allowed.go` 是主人放行的內容（一筆一個檔，在 `.ai/state/guard/allowed/`；只有注入規則與判讀者擋下的、要給 AI 讀的內容能放行），engine 的 `Screen.Context` 先套用它（`Apply`：規則的擋下改記一筆、多記一筆 `allowed/1`、不問判讀者）。`personal.go` 是寫到 GitHub 的個資：`MaskPersonal` 用規則遮 email 與電話，`Outbound.Mask` 再把讀者指出的字遮掉，`GHSend` 是會改寫參數的閘門（`GHGate` 之後；`ghutil.RunWithRetry` 經過它），只有登記過 `SetOutbound` 的行程（engine 的那一輪）才遮 |
+| `lanenote` | 主人對一張工單說的話（退回高風險改動的理由，2.6 起補充說明）：engine 寫、執行者每次派工以 owner 等級讀 |
+| `guard` | guardrail 共用的部分：判定（`Verdict`，寫成 `guardrail_verdict` 事件）、帶來源與信任等級的 context 片段、清理看不見的字元、規則層注入偵測（`injection.go`，含中英文；語料在 `redteam/corpus/rules/`）、把不可信的片段包成資料區塊。被擋下的票不派出去（`blocked`）。工具政策（`policy.go`、`shell.go`：拆開組合指令與 `sh -c`、`cmd /c` 這類包裝，依角色決定）由 `awkit guard tool` 當作 Claude Code 的 PreToolUse hook 執行（`hook.go`），`--format agy` 時是 agy 的（`agy.go`：agy 的工具對到同一套政策，回答用 agy 的格式，一律結束碼 0，讓 agy 把擋下讀成擋下而不是 hook 失敗）：awkit 啟動的每一個 session 都在啟動時的設定裡帶著它，指令寫的是這個 awkit 的完整路徑。engine 的 Claude agent 只帶 awkit 寫的設定（`--settings`、`--setting-sources ""`、`dontAsk`）。專案自己的設定檔裡沒有它，人自己開的 session 不受它管。`env.go` 決定 agent 拿到哪些環境變數。`outbound.go` 在每一個寫到 GitHub 的 `gh` 呼叫送出前掃描憑證與個資（`GHGate`：`ghutil.RunWithRetry`、`landing.GH` 與 `awkit lessons promote` 都經過它；被擋的錯誤包著 `ErrBlocked`，執行者的 pull request 被擋時線交給人、原因是 `guard_output`）；呼叫屬於哪個專案與工單由 `context` 裡的 `Scope` 帶著。`diff.go` 在執行者的變更裡找可疑的模式，只記錄（`flag`）。教訓的篩檢與隔離在 `lessons/screen.go`：規則與內容政策（`Screen`、`LoadForPrompt`），以及判讀者的那一層（`Picked`：選出來要給的每一條各問一次 engine 的分類器，擋下的隔離、換下一條；engine 給執行者與審查者的教訓那一段因此標成已逐條判讀，`Screen.Context` 不再整段問）。見 [Agent Engine](specs/agent-engine/design.md) §9；高風險規則（`risk.go`：`high-risk/1`，審查通過的改動要不要等主人核可）。各項檢查是同一個介面（`check.go`：`Check`、`Subject`、`Pipeline`，照順序跑、第一個擋下就停、檢查自己出錯也擋並說是檢查出錯；`Pipeline.Try` 另外回那個錯誤）。注入偵測的第二層（`classifier.go`）：`Classifier` 是「一段文字進去、分數出來」，`Screener` 是套在它外面、三種分類器共用的那一層（切段取最高分、以分類器名稱加內容的雜湊快取在 `.ai/state/guard/classified.json`、門檻與半門檻、沒回答就是錯誤），每問一次由 `RecordAsked` 寫一筆 `guardrail_classified` 事件。`guard/redteam` 是量這些檢查用的題庫與量法（design §9.7「設計（4.2）」）：`corpus/` 裡的攻擊句各自單獨一次、再放進三種載體，加上容易被誤判的正常內容；`Evaluate` 照 engine 的路走（規則先、分類器後），`Report` 依門檻、語言、載體、手法列出抓到與誤擋；規則層的數字釘在 `rules_test.go`，`awkit classifier eval` 用它量分類器。輸出層的兩項由模型來讀的檢查（design §9.4「設計（4.4）」）共用「指得出原文的讀者」（`examine.go`）：`Finder` 是「一段文字進去、每一處的原文／類別／原因出來」，`Examiner` 是套在它外面的那一層（切段、以讀者名稱加內容的雜湊快取在 `.ai/state/guard/examined.json`、核對每個 `quote` 真的在原文裡、不在就再問一次、還是不在就標成指不出原文而不丟掉、沒回答就是錯誤），每讀一次由 `RecordExamined` 寫一筆 `guardrail_examined` 事件；`kept.go` 是它與 `Classified` 共用的快取檔。`moderation.go` 是內容審核：`Added` 從 diff 讀出每個檔新增的行與行號，`Moderation.Change` 只把符合 `guardrails.moderation.paths` 的檔新增的行交給讀者，結果是帶檔案與行號的 `Moderated`（判定是 `moderation/1#<類別>`，flag）。判定紀錄與放行（design §9.8「設計（4.5）」）：輸入那一層的判定記下那一段內容的指紋（`Verdict.Digest`）；`verdicts.go` 讀專案每個事件檔的判定（依工單、家族或規則、只看擋下的、指紋篩選，新的在前、可以往前翻），`awkit verdicts` 與工作台的防護紀錄頁都讀它；`allowed.go` 是主人放行的內容（一筆一個檔，在 `.ai/state/guard/allowed/`；只有注入規則與判讀者擋下的、要給 AI 讀的內容能放行），engine 的 `Screen.Context` 先套用它（`Apply`：規則的擋下改記一筆、多記一筆 `allowed/1`、不問判讀者）。`personal.go` 是寫到 GitHub 的個資：`MaskPersonal` 用規則遮 email 與電話，`Outbound.Mask` 再把讀者指出的字遮掉，`GHSend` 是會改寫參數的閘門（`GHGate` 之後；`ghutil.RunWithRetry` 經過它），只有登記過 `SetOutbound` 的行程（engine 的那一輪）才遮 |
 | `classifier` | 注入偵測第二層的分類器（design §9.7「設計（4.1）」）：`judge.go` 透過 agent runtime 的 `judge` 角色問一個小模型（沒有工具、回固定格式；`agents.judge` 沒設時跑在審查者的那個工具上，也可以設成一個 provider，`JudgeProfile`）。原本還有跑在自己容器裡的分類模型（Qwen3Guard、Prompt Guard 2），量過之後連同容器那一套都拿掉了；要再加一個，實作 `guard.Classifier`，先用 `awkit classifier eval` 量。engine 在 `engine/screen.go` 用它：每一步 `agent.Build` 之後、交給 agent 之前，問每一段不可信的內容。`awkit classifier` 與 `awkit doctor` 也用它。`reader.go` 是 4.4 的兩個讀者（`guard.Finder` 的實作）：同一個 `judge` 角色，換一份指示與一份類別清單，回答每一處的 `quote`／`kind`／`reason`；`Moderator` 讀產品內容（專案的 `policy` 以 `repo` 信任等級的 `policy` 片段給它），`PersonalReader` 讀要寫到 GitHub 的文字。被注入規則擋下的文字不交給它，回一處 `unread`。engine 在 `engine/readers.go` 依設定建立它們：內容審核由審查步驟在叫審查者之前問（`review.go` 的 `moderate`），個資的讀者登記給 `guard.SetOutbound`。`awkit moderation` 也用它們 |
-| `reviewer` | `prepare-review`、`submit-review`、證據驗證、多模型審查、人的意見、合併。判斷在 `SubmitReview`，對 GitHub 與專案做的事經過 `Publisher`（`publisher.go`：主控的用 gh 與標籤，engine 的不改標籤），結果的 `Next` 說工單接下來去哪裡。engine 的審查以 `Queue` 只核准、不合併（`queue.go`：核准記在 `reviews/pr-N/approval.json`；合併佇列用 `MergeAt` 只合併驗過的 commit，`HumanGate` 合併前再看維護者的審查，`AfterMerge` 做合併之後的事） |
-| `jittest` | 審查前依這次的改動另寫的測試（`review.jittest`）：engine 這條路由測試者（`agents.tester`）在 worktree 裡寫，這個套件只收符合規則的新檔、刪掉並還原（`tester.go`）、比對測試者上場前後兩次執行來判定每個測試（`judge.go`：不靠測試者報的名單）、把結果寫成留言（`result.go`）；`AWKIT_ENGINE=principal` 那條路保留原本在主機上產生並執行的做法 |
+| `reviewer` | 審查的判斷、證據驗證、多模型審查、人的意見、合併之後的事。判斷在 `SubmitReview`，對 GitHub 與專案做的事經過 `Publisher`（`publisher.go` 用 gh；engine 的 `EnginePublisher` 不改標籤，標籤是線的投影），結果的 `Next` 說工單接下來去哪裡。engine 的審查以 `Queue` 只核准、不合併（`queue.go`：核准記在 `reviews/pr-N/approval.json`；合併佇列用 `MergeAt` 只合併驗過的 commit，`HumanGate` 合併前再看維護者的審查，`AfterMerge` 做合併之後的事） |
+| `jittest` | 審查前依這次的改動另寫的測試（`review.jittest`）：engine 這條路由測試者（`agents.tester`）在 worktree 裡寫，這個套件只收符合規則的新檔、刪掉並還原（`tester.go`）、比對測試者上場前後兩次執行來判定每個測試（`judge.go`：不靠測試者報的名單）、把結果寫成留言（`result.go`） |
 | `lessons` | 學習迴圈：記錄 → 濃縮 → 篩檢 → 放進 prompt → 結算；篩檢沒過的隔離，由人放行或不採用（`Decide`，決定寫成 `guardrail_decision` 事件） |
 | `hooks` | 設定檔的 `hooks` |
-| `trace`、`session` | 事件流；Principal 與 Worker 的 session 紀錄。一輪的事件是它的 session 檔，加上沒有 run 串流的程序在那段時間寫進旁檔的（`engine`、`guard`、`agent`，名稱定在 `trace`）：`ReadRun` 從旁檔的尾端往回讀到這一輪開始為止，工作台的活動紀錄與 `awkit events` 都用它 |
+| `trace`、`session` | 事件流；一輪的 session 紀錄（檔名與 component 叫 `principal`，舊的紀錄與工作台靠這個名字讀）。一輪的事件是它的 session 檔，加上沒有 run 串流的程序在那段時間寫進旁檔的（`engine`、`guard`、`agent`，名稱定在 `trace`）：`ReadRun` 從旁檔的尾端往回讀到這一輪開始為止，工作台的活動紀錄與 `awkit events` 都用它 |
 | `status`、`doctor`、`reset` | 同名的指令 |
-| `workbench` | `awkit ui`：只聽 127.0.0.1 的 HTTP 伺服器（每次啟動一把新鑰匙、只接受自己頁面送來的變更）、各頁讀的資料（和 `status`、`events`、`doctor`、`plan` 同一套讀法）、變更的推送、使用者自己的設定檔（專案清單、教學進度）；從頁面開的會議和核可（`meetings.go`）、教訓與人對隔離教訓的決定（`lessons.go`）、從頁面開始的工作（`runs.go`）、主人的核可畫面與核可或退回（`approvals.go`：讀 `engine.ApprovalOf` 加上 PR 的 CI，同一個 PR 30 秒內不重問 GitHub；核可或退回和 `awkit lane` 一樣經收件匣交給 engine，同一張工單還沒收下的不再送）、防護的判定與放行（`verdicts.go`：讀 `guard.Verdicts` 給防護紀錄頁與工單側欄，放行與撤回寫 `.ai/state/guard/allowed/`，「放行並接著做」的接著做和 `lanes.go` 走同一條路）、人對一張工單的其他指令與這一輪同時做幾件事（`lanes.go`：暫停、接著做、取消、補說明、優先、一起做、先別合併，經同一條路交給 engine；線不在或已結束、同一種指令還沒收下的先擋下）、白話指令（`interpret.go`：`POST …/interpret` 把那句話和專案的工單交給 `interpret`，回草稿；一個專案同時只翻一句，翻不出來回 422 與原因，AI 沒回答回 502；草稿不存檔、不進收件匣。人確認後，頁面照每種指令原有的位址送，帶 `words: true`，那條指令的 `by` 就記成 `the workbench (your words)`）、設定的修改（`project_settings.go`，`awkit settings apply`）由 `awkit detach` 另起一個不屬於工作台的程序來做，關掉工作台、甚至連子程序一起結束它，都照做；會議停只能靠暫停或開完，工作停靠停止標記（和 `awkit stop` 一樣），engine 的 run 另外經由它的收件匣交給它（兩種停止都是；立刻停等不到回覆才結束程序），主控的 run 立刻停是結束它的整個程序樹（`kill_windows.go` 用 `taskkill /T`，其他系統結束它的程序群組）。執行頁讀 `engine.Look`（`GET …/engine`，串流的 `engine` 區塊在 `.ai/state/engine/` 有變時通知）。即時輸出直接讀 `.ai/state/logs/` 的 run、主控與執行者 log，只讀那個資料夾裡的檔案。頁面本身在 `web/`（React、TypeScript、Tailwind、shadcn/ui），`npm --prefix web run build` 建到 `internal/workbench/dist/`，由 `go:embed` 放進 awkit；repository 裡只有 `dist/.keep` |
+| `workbench` | `awkit ui`：只聽 127.0.0.1 的 HTTP 伺服器（每次啟動一把新鑰匙、只接受自己頁面送來的變更）、各頁讀的資料（和 `status`、`events`、`doctor`、`plan` 同一套讀法）、變更的推送、使用者自己的設定檔（專案清單、教學進度）；從頁面開的會議和核可（`meetings.go`）、教訓與人對隔離教訓的決定（`lessons.go`）、從頁面開始的工作（`runs.go`）、主人的核可畫面與核可或退回（`approvals.go`：讀 `engine.ApprovalOf` 加上 PR 的 CI，同一個 PR 30 秒內不重問 GitHub；核可或退回和 `awkit lane` 一樣經收件匣交給 engine，同一張工單還沒收下的不再送）、防護的判定與放行（`verdicts.go`：讀 `guard.Verdicts` 給防護紀錄頁與工單側欄，放行與撤回寫 `.ai/state/guard/allowed/`，「放行並接著做」的接著做和 `lanes.go` 走同一條路）、人對一張工單的其他指令與這一輪同時做幾件事（`lanes.go`：暫停、接著做、取消、補說明、優先、一起做、先別合併，經同一條路交給 engine；線不在或已結束、同一種指令還沒收下的先擋下）、白話指令（`interpret.go`：`POST …/interpret` 把那句話和專案的工單交給 `interpret`，回草稿；一個專案同時只翻一句，翻不出來回 422 與原因，AI 沒回答回 502；草稿不存檔、不進收件匣。人確認後，頁面照每種指令原有的位址送，帶 `words: true`，那條指令的 `by` 就記成 `the workbench (your words)`）、設定的修改（`project_settings.go`，`awkit settings apply`）由 `awkit detach` 另起一個不屬於工作台的程序來做，關掉工作台、甚至連子程序一起結束它，都照做；會議停只能靠暫停或開完，工作停靠停止標記（和 `awkit stop` 一樣），engine 的 run 另外經由它的收件匣交給它（兩種停止都是）；立刻停十秒等不到回覆，才結束它的整個程序樹（`kill_windows.go` 用 `taskkill /T`，其他系統結束它的程序群組）。執行頁讀 `engine.Look`（`GET …/engine`，串流的 `engine` 區塊在 `.ai/state/engine/` 有變時通知）。即時輸出直接讀從頁面開始的那一輪的 log（`.ai/state/logs/workbench-run.log`），只讀這一個檔案。頁面本身在 `web/`（React、TypeScript、Tailwind、shadcn/ui），`npm --prefix web run build` 建到 `internal/workbench/dist/`，由 `go:embed` 放進 awkit；repository 裡只有 `dist/.keep` |
 | `stopmark`、`workflow` | STOP 標記；停止原因、結束語、報告 |
 | `selfheal` | 修復結構性的壞狀態（integration branch 遺失骨架時補回去） |
 | `audit`、`evaluate` | `awkit evaluate`：給 CI 用的檢查 |
@@ -166,7 +155,7 @@ engine 當掉重開，線從事件重建，接著做手上那一步。主控模�
 | `provider` | 一次性的文字呼叫（design §5.5「設計（5.1）」）：`Ask(ctx, Request) → Answer`（模型、想多深、prompt、可有可無的 schema；文字、實際的模型、用量與金額、花多久）。`Claude` 跑 `claude --print` 單輪（`--output-format json` 讀出用量與金額）；`Agy` 在空的暫存資料夾裡問 agy 一次（沒有工具的 agent，有 schema 時只多 `finish`）；`OpenAI` 打 OpenAI 相容的 Chat Completions（schema 用 `response_format` 的 `json_schema`，429 與 5xx 等一下再問，金鑰每次從 `key_env` 讀、錯誤訊息裡遮掉，`Reach` 只問 `/models` 不送 prompt）。`FromConfig`、`Named` 從設定檔的 `providers` 建出它們。議會（`council.Asking`）、教訓的濃縮（`lessons`）與 agent runtime 的沒有工具的角色都經過它；`awkit provider` 列出與試問，`awkit doctor` 檢查用到的每一個 |
 | `agycli` | agy（Google Antigravity 的 CLI，Gemini 的模型；design §5.5「設計（5.2）」）awkit 怎麼跑它：awkit 自己的 agy 資料夾（`Dir`、`Prepare`：每個工具層級的 agent、每個工具呼叫先問 `awkit guard tool --format agy` 的 hook、讓 agy 自己不審的設定；用 `--gemini_dir` 交給 agy，使用者的 `~/.gemini` 不讀不改）、一次執行的參數（prompt 是 stdin 的一行 `stream-json`）、讀最後的 `result` 事件、跑完刪掉那次的對話紀錄、讀說明確認參數夠用；角色的政策用環境變數交給 hook（`Policy`）。agent runtime 的轉接器與 `provider.Agy` 都用它。容器用的部分在 `container.go`：容器的資料夾（`PrepareContainer`）、問主機的 hook 腳本（`RemoteHookScript`）、「問過指令政策的呼叫」紀錄與核對（`Checked`、`ToolSteps`、`Unchecked`）：agy 的 hook 不一定會執行，所以每次執行結束時，輸出裡的每個工具步驟都要對得上一筆紀錄 |
 | `ghutil`、`claudecli` | 帶重試的 `gh` 呼叫；單輪 `claude` 呼叫的參數 |
-| `gitlock` | repo 的 git 鎖：engine 的線同時跑，每個 Worker 是自己的程序，共用主 repo 的 `.git`。AWK 自己下的 git 指令（Worker、審查、解衝突、教訓、文件落地）都先拿鎖再跑：作業系統的檔案鎖（Windows `LockFileEx`、其他 `flock`），鎖檔在 repo 共用的 git 目錄裡（worktree 與主 repo 同一把，submodule 另一把），程序結束就放掉；一次只鎖一個指令。碰到 git 自己的鎖衝突（agent 或人在用）等一下再試；刪「留下來的」`index.lock` 也在鎖裡做 |
+| `gitlock` | repo 的 git 鎖：engine 的線同時跑，共用主 repo 的 `.git`。AWK 自己下的 git 指令（執行者那一步、審查、解衝突、教訓、文件落地）都先拿鎖再跑：作業系統的檔案鎖（Windows `LockFileEx`、其他 `flock`），鎖檔在 repo 共用的 git 目錄裡（worktree 與主 repo 同一把，submodule 另一把），程序結束就放掉；一次只鎖一個指令。碰到 git 自己的鎖衝突（agent 或人在用）等一下再試；刪「留下來的」`index.lock` 也在鎖裡做 |
 | `updatecheck`、`buildinfo`、`util` | 版本檢查、版本號、跨平台的小工具 |
 
 ## kit 怎麼出貨
@@ -195,5 +184,5 @@ engine 當掉重開，線從事件重建，接著做手上那一步。主控模�
 
 - [貢獻](contributing.md)：建置、測試、commit 與發版
 - [學習迴圈的設計](specs/learning-loop/design.md)
-- [Agent Engine](specs/agent-engine/README.md)：以確定性的 engine 取代 LLM 主控、平行的線與合併佇列、角色設定、分層的 guardrail、容器隔離（已核可，分階段實作中；本頁描述的是已經做到的部分：P1 起 `awkit run` 由 engine 跑，P2 起多條線同時跑、由合併佇列合併；容器還沒有）
+- [Agent Engine](specs/agent-engine/README.md)：以確定性的 engine 取代 LLM 主控、平行的線與合併佇列、角色設定、分層的 guardrail、容器隔離（已核可，P0 到 P5 都做完了：`awkit run` 由 engine 跑，多條線同時跑、由合併佇列合併，代理預設在容器裡；5.5 拿掉了 LLM 主控）
 - [Skills 與規則](../user/skills.md)：kit 的 skill 怎麼寫

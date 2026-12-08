@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	awkit "github.com/silver2dream/ai-workflow-kit"
 	projectconfig "github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/rules"
@@ -145,8 +144,6 @@ type (
 	RepoConfig      = projectconfig.Repo
 	VerifyConfig    = projectconfig.Verify
 	RulesConfig     = projectconfig.Rules
-	AgentsConfig    = projectconfig.Agents
-	CustomAgentDef  = projectconfig.CustomAgent
 	ValidationError = projectconfig.ValidationError
 )
 
@@ -243,7 +240,7 @@ func Generate(opts Options) (*Result, error) {
 	settingsPath := filepath.Join(claudeDir, "settings.local.json")
 
 	// Add files to result
-	result.GeneratedFiles = append(result.GeneratedFiles, claudePath, agentsPath, gitWorkflowPath, settingsPath)
+	result.GeneratedFiles = append(result.GeneratedFiles, claudePath, agentsPath, gitWorkflowPath)
 
 	// If dry-run, just return the list
 	if opts.DryRun {
@@ -288,10 +285,10 @@ func Generate(opts Options) (*Result, error) {
 		say.say("WARNING: %s", warning)
 	}
 
-	// The local settings of Claude Code are the person's own: what a run
-	// needs is added to them, nothing in them is replaced, and the hook an
-	// earlier awkit put there is taken out (settings.go).
-	switch changed, err := generateClaudeSettings(settingsPath, config); {
+	// The local settings of Claude Code are the person's own: what an
+	// earlier awkit put there for the Principal's workflow is taken out, and
+	// nothing else is touched (settings.go).
+	switch changed, err := generateClaudeSettings(settingsPath); {
 	case err != nil:
 		warn(err.Error())
 	case changed:
@@ -301,14 +298,10 @@ func Generate(opts Options) (*Result, error) {
 		warn(warning)
 	}
 
-	// The subagents the Principal hands work to: the kit's, and the ones the
-	// configuration defines.
-	agentWarnings, err := installAgentsDir(layout.Agents(opts.StateRoot), config.Agents, say)
-	if err != nil {
-		return nil, fmt.Errorf("failed to install agents: %w", err)
-	}
-	for _, warning := range agentWarnings {
-		warn(warning)
+	// The subagents an earlier awkit wrote for the Principal's workflow go
+	// with it; the project's own stay.
+	if err := removeGeneratedAgents(layout.Agents(opts.StateRoot), say); err != nil {
+		warn(fmt.Sprintf("the subagents an earlier awkit wrote could not all be taken out: %v", err))
 	}
 
 	// CI workflows, as the policy says. They come last: a workflow that cannot
@@ -359,23 +352,21 @@ func generateClaudeMd(path string, ctx *TemplateContext) error {
 	sb.WriteString("AWK (AI Workflow Kit) works on this project: a ticket is a GitHub issue, awkit's engine hands each ticket to a Worker, a reviewer checks the pull request, and what passes is merged. This file is a map. What it points to is where each thing is defined.\n\n")
 
 	sb.WriteString("## Who you are\n\n")
-	sb.WriteString("- Your task is to run the AWK principal workflow (" + code("AWKIT_ENGINE=principal awkit run") + " starts a session with exactly that; by default " + code("awkit run") + " runs awkit's engine, which starts no Principal): you are the **Principal**. Use the " + code("principal-workflow") + " skill and follow its loop. You hand out work and act on what comes back. You do not write code, review a pull request or merge one yourself.\n")
 	sb.WriteString("- You were given one ticket to implement: you are a **Worker**. Read " + code("AGENTS.md") + " instead of this file.\n")
-	sb.WriteString("- You are a subagent (" + code("pr-reviewer") + ", " + code("conflict-resolver") + "), or were started for one task with instructions of its own: follow those.\n")
-	sb.WriteString("- Otherwise you are working with a person, and none of these roles is yours. The rules in the table below still hold for what you change.\n\n")
+	sb.WriteString("- You were started by awkit for one task with instructions of its own (a review, a conflict, a seat on the planning council): follow those.\n")
+	sb.WriteString("- Otherwise you are working with a person, and neither role is yours. The rules in the table below still hold for what you change. " + code("awkit run") + " does the tickets; a ticket the person asks you for is written as the " + code("ticket") + " skill says.\n\n")
 
 	sb.WriteString("## Where things are defined\n\n")
 	sb.WriteString("Each topic has one place of definition. When another file disagrees with it, that place is right and the other file is corrected.\n\n")
 	sb.WriteString("| Topic | Defined in |\n")
 	sb.WriteString("|---|---|\n")
 	sb.WriteString("| Repos, branches, verify commands, labels, review and retry settings | " + code(layout.ConfigFile) + " |\n")
-	sb.WriteString("| The workflow loop: what to do for each next action, and when to stop | " + code(layout.SkillsDir+"/principal-workflow/SKILL.md") + " |\n")
-	sb.WriteString("| What a ticket must contain | " + code(layout.SkillsDir+"/principal-workflow/references/ticket.md") + " |\n")
+	sb.WriteString("| What a ticket must contain | " + code(layout.SkillsDir+"/ticket/SKILL.md") + " |\n")
 
 	// The kit's git rule has a row of its own. The other rule files share
-	// one, however many they are: this file is read on every iteration of a
-	// run, a rule is loaded by the files it names, and which rule is about
-	// which files is in AGENTS.md.
+	// one, however many they are: this file is loaded into every session of
+	// the project, a rule is loaded by the files it names, and which rule is
+	// about which files is in AGENTS.md.
 	others := 0
 	for _, rule := range ctx.RuleFiles {
 		if rule.Kit && rule.Name == gitWorkflowRule {
@@ -417,13 +408,10 @@ func generateClaudeMd(path string, ctx *TemplateContext) error {
 	}
 	sb.WriteString("\n")
 	if ctx.Git.IntegrationBranch == ctx.Git.ReleaseBranch {
-		sb.WriteString("- Branch: pull requests are merged into " + code(ctx.Git.IntegrationBranch) + "; there is no separate release branch\n\n")
+		sb.WriteString("- Branch: pull requests are merged into " + code(ctx.Git.IntegrationBranch) + "; there is no separate release branch\n")
 	} else {
-		sb.WriteString("- Branches: pull requests are merged into " + code(ctx.Git.IntegrationBranch) + "; " + code(ctx.Git.ReleaseBranch) + " is the release branch\n\n")
+		sb.WriteString("- Branches: pull requests are merged into " + code(ctx.Git.IntegrationBranch) + "; " + code(ctx.Git.ReleaseBranch) + " is the release branch\n")
 	}
-
-	sb.WriteString("## While a command runs (Principal)\n\n")
-	sb.WriteString("A run lasts many loop iterations, and everything you read or write stays in your context for all of them. " + code("awkit") + " commands do their own waiting: " + code("awkit dispatch-worker") + " returns when the Worker has finished, and its output carries the result. So while a command runs, wait for it: do not read " + code(layout.LogsDir+"/") + " to follow the Worker, do not poll, do not narrate progress. When it returns, act on what it printed, as the skill describes.\n")
 
 	return os.WriteFile(path, []byte(sb.String()), 0644)
 }
@@ -433,7 +421,7 @@ func generateAgentsMd(path string, ctx *TemplateContext) error {
 
 	sb.WriteString("# AGENTS.md (Worker Agent Guide)\n\n")
 	sb.WriteString("## Role: Senior Engineer (Worker)\n\n")
-	sb.WriteString("You are a **Senior Engineer (Worker)**, responsible for executing coding tasks assigned by the Principal Engineer.\n\n")
+	sb.WriteString("You are a **Senior Engineer (Worker)**, responsible for executing the coding task awkit's engine hands you.\n\n")
 	sb.WriteString("**Your responsibilities:**\n")
 	sb.WriteString("- Read the Ticket (Issue body) to understand requirements\n")
 	sb.WriteString("- Write/modify code to complete the task\n")
@@ -489,7 +477,7 @@ func generateAgentsMd(path string, ctx *TemplateContext) error {
 	sb.WriteString("Write the plan FIRST. The runner includes it in the PR description for reviewers.\n\n")
 	sb.WriteString("### 5. Review feedback handling\n")
 	sb.WriteString("If you see a " + bt + "PREVIOUS REVIEW FEEDBACK" + bt + " section in your prompt:\n")
-	sb.WriteString("- This means Principal rejected your previous work\n")
+	sb.WriteString("- This means the reviewer sent your previous work back\n")
 	sb.WriteString("- **Address ALL issues mentioned in the feedback**\n")
 	sb.WriteString("- Pay special attention to:\n")
 	sb.WriteString("  - Score Reason (why it failed)\n")
@@ -644,106 +632,23 @@ func generateGitWorkflowMd(path string, ctx *TemplateContext) error {
 	return os.WriteFile(path, []byte(sb.String()), 0644)
 }
 
-// builtinAgentFiles lists the agent definitions installed from the kit.
-var builtinAgentFiles = []string{"pr-reviewer.md", "conflict-resolver.md"}
-
-// installAgentsDir writes the subagents: the kit's, and the ones the
-// configuration defines. What it could not tidy up afterwards comes back as
-// warnings.
-func installAgentsDir(agentsDir string, agents AgentsConfig, say progress) (warnings []string, err error) {
-	if err := os.MkdirAll(agentsDir, 0755); err != nil {
-		return nil, err
-	}
-
-	// Built-in agent definitions have a single source of truth: the files the
-	// kit ships under .claude/agents/ (embedded in KitFS). Hardcoded copies in
-	// this file drifted, and generate then overwrote the current definitions
-	// with stale ones.
-	for _, name := range builtinAgentFiles {
-		content, err := awkit.KitFS.ReadFile(".claude/agents/" + name)
-		if err != nil {
-			return nil, fmt.Errorf("built-in agent %s is missing from the kit: %w", name, err)
-		}
-		agentPath := filepath.Join(agentsDir, name)
-		if err := os.WriteFile(agentPath, content, 0644); err != nil {
-			return nil, err
-		}
-		say.say("wrote %s", say.path(agentPath))
-	}
-
-	// Generate custom agent definitions
-	for _, agent := range agents.Custom {
-		body := generateCustomAgentBody(agent)
-		agentPath := filepath.Join(agentsDir, agent.Name+".md")
-		if err := os.WriteFile(agentPath, []byte(body), 0644); err != nil {
-			return nil, err
-		}
-		say.say("wrote %s", say.path(agentPath))
-	}
-
-	// Clean stale agent files not in config
-	builtinNames := map[string]bool{"pr-reviewer": true, "conflict-resolver": true}
-	customNames := make(map[string]bool)
-	for _, agent := range agents.Custom {
-		customNames[agent.Name] = true
-	}
-	if err := cleanStaleAgents(agentsDir, builtinNames, customNames, say); err != nil {
-		warnings = append(warnings, fmt.Sprintf("failed to clean stale agents: %v", err))
-	}
-
-	return warnings, nil
-}
-
-func generateCustomAgentBody(agent CustomAgentDef) string {
-	var sb strings.Builder
-
-	// YAML frontmatter
-	tools := agent.Tools
-	if tools == "" {
-		tools = "Read, Grep, Glob, Bash"
-	}
-	model := agent.Model
-	if model == "" {
-		model = "opus"
-	}
-
-	sb.WriteString("---\n")
-	sb.WriteString(fmt.Sprintf("name: %s\n", agent.Name))
-	sb.WriteString(fmt.Sprintf("description: %s\n", agent.Description))
-	sb.WriteString(fmt.Sprintf("tools: %s\n", tools))
-	sb.WriteString(fmt.Sprintf("model: %s\n", model))
-	sb.WriteString("---\n\n")
-	sb.WriteString(GeneratedAgentMark + "\n\n")
-
-	// Body
-	sb.WriteString(fmt.Sprintf("You are the **%s** agent.\n\n", agent.Name))
-	sb.WriteString(fmt.Sprintf("## Description\n\n%s\n\n", agent.Description))
-
-	if agent.Trigger != "" {
-		sb.WriteString(fmt.Sprintf("## Trigger\n\nThis agent is triggered on: `%s`\n\n", agent.Trigger))
-	}
-	if agent.Condition != "" {
-		sb.WriteString(fmt.Sprintf("## Condition\n\n%s\n\n", agent.Condition))
-	}
-
-	sb.WriteString("## Instructions\n\n")
-	sb.WriteString("Follow the project conventions defined in `CLAUDE.md` and `AGENTS.md`.\n")
-	sb.WriteString("Use the available tools to complete your assigned task.\n")
-
-	return sb.String()
-}
-
-// GeneratedAgentMark is in every subagent file the generator writes for a
-// custom agent of the configuration. A file in the agents directory without
-// it is the project's own.
+// GeneratedAgentMark was in every subagent file earlier awkit wrote for a
+// custom agent of the configuration (agents.custom). A file in the agents
+// directory without it is the project's own.
 const GeneratedAgentMark = "<!-- Generated by awkit from agents.custom in the configuration. -->"
 
-// cleanStaleAgents removes the subagents the generator wrote for custom
-// agents the configuration no longer names. A file it did not write is the
+// removeGeneratedAgents takes out the subagents earlier awkit wrote for
+// agents.custom: they were the Principal's, which started them, and nothing
+// awkit runs now does (task 5.5). A file awkit did not write is the
 // project's own and stays: the agents directory is Claude Code's, and the
-// project may keep subagents of its own there.
-func cleanStaleAgents(agentsDir string, builtinNames, customNames map[string]bool, say progress) error {
+// project may keep subagents of its own there. The kit's two subagents
+// carried no mark; awkit upgrade takes them out (internal/install's
+// deprecated list), and the directory with them when nothing else is left.
+func removeGeneratedAgents(agentsDir string, say progress) error {
 	entries, err := os.ReadDir(agentsDir)
+	if os.IsNotExist(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -756,10 +661,6 @@ func cleanStaleAgents(agentsDir string, builtinNames, customNames map[string]boo
 		if !strings.HasSuffix(name, ".md") {
 			continue
 		}
-		agentName := strings.TrimSuffix(name, ".md")
-		if builtinNames[agentName] || customNames[agentName] {
-			continue
-		}
 		stalePath := filepath.Join(agentsDir, name)
 		if content, err := os.ReadFile(stalePath); err != nil || !strings.Contains(string(content), GeneratedAgentMark) {
 			continue
@@ -767,7 +668,7 @@ func cleanStaleAgents(agentsDir string, builtinNames, customNames map[string]boo
 		if err := os.Remove(stalePath); err != nil {
 			return err
 		}
-		say.say("removed %s (the configuration no longer names the agent)", say.path(stalePath))
+		say.say("removed %s (awkit no longer writes subagents)", say.path(stalePath))
 	}
 	return nil
 }

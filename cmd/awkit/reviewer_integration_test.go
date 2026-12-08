@@ -219,10 +219,11 @@ func TestReviewer_WorkerImplementationFilesExist(t *testing.T) {
 func TestReviewer_WorkerHandlesAGENTSmd(t *testing.T) {
 	repoRoot := getReviewerTestRepoRoot(t)
 
-	// Check runner.go or ticket.go for AGENTS reference
+	// The engine's implementer is told to read AGENTS.md (its instructions),
+	// and is given it with the project's rules (agent.KindRules).
 	files := []string{
-		filepath.Join(repoRoot, "internal", "worker", "runner.go"),
-		filepath.Join(repoRoot, "internal", "worker", "ticket.go"),
+		filepath.Join(repoRoot, "internal", "engine", "implement_instructions.md"),
+		filepath.Join(repoRoot, "internal", "agent", "context.go"),
 	}
 
 	found := false

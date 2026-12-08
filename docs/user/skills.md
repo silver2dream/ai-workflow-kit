@@ -16,11 +16,11 @@ AWK 告訴 agent 的事分成三種檔案，各管一件事：
 
 三個都在 `.claude/skills/<名稱>/`，由 `awkit init` 安裝、`awkit upgrade` 更新。
 
-### `principal-workflow`
+### `ticket`
 
-以 `AWKIT_ENGINE=principal awkit run` 啟動的 Principal 用它跑主迴圈：問 `awkit analyze-next` 下一步 → 派工、檢查結果或交付審查 → 再問，直到沒有工作或需要人處理。預設的 engine 不用它；下一版會連同這個做法一起移除。你不需要自己呼叫它。
+票券格式的定義處：內文要有哪些段落、`awk-ticket` 區塊的每個欄位、怎麼用 `awkit create-task` 建立。在 Claude Code 裡說「幫我補一張票」時，agent 會照它寫，再用 `awkit create-task` 建立。一批新工作用 `awkit plan` 規劃。
 
-它的 `references/ticket.md` 是票券格式的定義處。在 Claude Code 裡說「幫我補一張票」時，agent 會照那份文件寫，再用 `awkit create-task` 建立。一批新工作用 `awkit plan` 規劃。
+以前這份格式放在 `principal-workflow` skill 底下；那個 skill 是舊版主控派工用的，隨主控一起移除了，`awkit upgrade` 會把它從專案裡拿掉。
 
 ### `post-mortem`
 

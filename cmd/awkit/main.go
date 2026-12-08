@@ -20,7 +20,6 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/migrate"
 	"github.com/silver2dream/ai-workflow-kit/internal/updatecheck"
-	"github.com/silver2dream/ai-workflow-kit/internal/upgrade"
 	"golang.org/x/term"
 )
 
@@ -248,12 +247,12 @@ The first time:
   awkit run
 
 'awkit help <command>' says more about one command.
-'awkit help --all' lists every command, the ones the workflow runs included.
+'awkit help --all' lists every command.
 `)
 }
 
-// usageAll lists every command there is: the ones a person runs, the ones
-// the Principal and its agents run, and the ones about the CLI itself.
+// usageAll lists every command there is: the ones a person runs to set up,
+// run and look into the work, and the ones about the CLI itself.
 func usageAll() {
 	fmt.Fprint(os.Stderr, `awkit - AI Workflow Kit: every command
 
@@ -468,8 +467,9 @@ Run 'awkit list-presets' to see available presets.
 func usageUpgrade() {
 	fmt.Fprint(os.Stderr, `Upgrade AWK kit files in a project
 
-This command updates the kit's rules, skills and agents while preserving
-your configuration by default.
+This command updates the kit's rules and skills, takes out the files an
+earlier kit installed and this one does not, and migrates the configuration
+to this version's keys; what the configuration says is kept.
 
 The CI workflows awkit generated follow the new kit. A workflow the project
 wrote or took over is left alone, apart from an old ci.yml losing the
@@ -992,22 +992,6 @@ func cmdUpgrade(args []string) int {
 			}
 		}
 
-		// Check permissions (dry-run)
-		permResult := upgrade.UpgradePermissions(targetDir, true)
-		if !permResult.Skipped {
-			fmt.Println("")
-			fmt.Println(bold("Permissions:"))
-			fmt.Printf("  %s\n", permResult.Message)
-		}
-
-		// Check agents (dry-run)
-		agentsResult := upgrade.UpgradeAgents(targetDir, true)
-		if !agentsResult.Skipped {
-			fmt.Println("")
-			fmt.Println(bold("Agents:"))
-			fmt.Printf("  %s\n", agentsResult.Message)
-		}
-
 		// Check config migrations (dry-run)
 		if !*skipMigrate && !*forceConfig {
 			configPath := config.Path(targetDir)
@@ -1086,28 +1070,6 @@ func cmdUpgrade(args []string) int {
 	if result != nil {
 		for _, warning := range result.GenerateWarnings {
 			warn("%s\n", warning)
-		}
-	}
-
-	// Upgrade permissions in settings.local.json
-	permResult := upgrade.UpgradePermissions(targetDir, *dryRun)
-	if !permResult.Skipped {
-		fmt.Println("")
-		if permResult.Success {
-			success("Permissions upgraded: %s\n", permResult.Message)
-		} else {
-			warn("Permissions upgrade: %s\n", permResult.Message)
-		}
-	}
-
-	// Upgrade agents in .claude/agents/
-	agentsResult := upgrade.UpgradeAgents(targetDir, *dryRun)
-	if !agentsResult.Skipped {
-		fmt.Println("")
-		if agentsResult.Success {
-			success("Agents installed: %s\n", agentsResult.Message)
-		} else {
-			warn("Agents install: %s\n", agentsResult.Message)
 		}
 	}
 
@@ -1253,7 +1215,10 @@ func autoCommitUpgrade(targetDir string, extraPaths []string) error {
 	// What an upgrade writes or moves, and any extra paths (scaffold files,
 	// CI workflows). The ignore file is one of them: its awkit section follows
 	// where a run's files are. So is the attributes file, which an install
-	// writes where there is none.
+	// writes where there is none. The configuration's backup, which a
+	// migration of it leaves beside it, is not: the ignore file's awkit
+	// section names it, and the commit before this one has the file as it
+	// was.
 	addArgs := []string{"add", ".ai/", ".claude/", "CLAUDE.md", "AGENTS.md", ".gitignore", ".gitattributes"}
 	addArgs = append(addArgs, extraPaths...)
 	addCmd := exec.Command(gitPath, addArgs...)
@@ -1409,7 +1374,7 @@ _awkit() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     
-    commands="init install upgrade uninstall ui plan gamedata run stop validate status next create-task doctor reset generate list-presets hooks events feedback-stats evaluate lessons settings check-update completion version help"
+    commands="init install upgrade uninstall ui plan gamedata run stop lane validate status next create-task doctor reset generate list-presets hooks events feedback-stats evaluate lessons settings check-update completion version help"
     
     case "${prev}" in
         awkit)
@@ -1475,6 +1440,7 @@ _awkit() {
         'validate:Validate workflow configuration'
         'status:Show offline workflow status'
         'stop:Ask the run that is going to stop'
+        'lane:Tell the engine what to do with a ticket'
         'next:Show suggested next actions (offline)'
         'create-task:Create a ticket the workflow picks up'
         'doctor:Check project health and identify issues'
@@ -1563,6 +1529,7 @@ complete -c awkit -n __fish_use_subcommand -a run -d 'Start the workflow: work t
 complete -c awkit -n __fish_use_subcommand -a validate -d 'Validate workflow configuration'
 complete -c awkit -n __fish_use_subcommand -a status -d 'Show offline workflow status'
 complete -c awkit -n __fish_use_subcommand -a stop -d 'Ask the run that is going to stop'
+complete -c awkit -n __fish_use_subcommand -a lane -d 'Tell the engine what to do with a ticket'
 complete -c awkit -n __fish_use_subcommand -a next -d 'Show suggested next actions (offline)'
 complete -c awkit -n __fish_use_subcommand -a create-task -d 'Create a ticket the workflow picks up'
 complete -c awkit -n __fish_use_subcommand -a doctor -d 'Check project health and identify issues'

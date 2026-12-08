@@ -54,7 +54,7 @@ escalation:
   max_single_pr_files: 50
 feedback: {enabled: true, max_history_in_prompt: 10}
 reveiw: {score_threshold: 9}
-worker: {backend: codex, codex: {max_attempts: 2}}
+worker: {backend: codex, claude_code: {max_attempts: 2}}
 lessons: {distiller: {backend: claude, model: haiku}}
 hooks:
   on_merge:
@@ -73,7 +73,7 @@ hooks:
 		"escalation.max_single_pr_files (line 24)",
 		"feedback.max_history_in_prompt (line 25)",
 		"reveiw (line 26)",
-		"worker.codex.max_attempts (line 27)",
+		"worker.claude_code.max_attempts (line 27)",
 		"lessons.distiller.backend (line 28)",
 		"hooks.on_merge[0].retries (line 32)",
 	}

@@ -95,7 +95,7 @@ const configHeader = `# The configuration of this project for AWK. A key that is
 #
 # After a change, awkit generate writes CLAUDE.md, AGENTS.md and the CI
 # workflows again, and awkit validate checks this file.
-version: "1.3"
+version: "1.4"
 `
 
 // sharedSections are the sections every preset shares. The rules a project's

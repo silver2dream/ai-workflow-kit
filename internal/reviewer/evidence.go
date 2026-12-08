@@ -333,7 +333,7 @@ func VerifyTestEvidenceWithReport(ctx context.Context, opts VerifyOptions) (*Ver
 	// Skip per-test matching and assertion verification when test runner
 	// output is file-level only (e.g., Vitest default mode).
 	// In this mode, test names and assertions in the review body are
-	// Principal-authored (not from test output) and may not match file content.
+	// reviewer-authored (not from test output) and may not match file content.
 	fileLevelOnly := testErr == nil && !hasIndividualTestNames(testOutput)
 	report.FileLevelOnly = fileLevelOnly
 	if fileLevelOnly {
@@ -411,7 +411,7 @@ func VerifyTestEvidenceWithReport(ctx context.Context, opts VerifyOptions) (*Ver
 	}
 
 	// 7. Verify assertions exist in test files
-	// Skip when in file-level mode: the Principal writes assertion text from
+	// Skip when in file-level mode: the reviewer writes assertion text from
 	// memory (not from test output), so it often doesn't match file content.
 	// CI passing + high review score is sufficient evidence in this case.
 	if !fileLevelOnly {

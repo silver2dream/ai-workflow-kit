@@ -9,10 +9,9 @@ import (
 
 // A review decides, then acts: it comments, approves or asks for changes,
 // merges, moves the ticket on. What it does outside itself goes through a
-// Publisher, so that the decision is the same whoever acts on it: the
-// Principal's workflow, which keeps a ticket's state in its labels
-// (ghPublisher), or the engine, which keeps it in its lanes and shows it as
-// labels itself (task 1.4).
+// Publisher, so that the decision is the same whoever acts on it. The gh
+// publisher (ghPublisher) moves a ticket's labels too; the engine's keeps a
+// ticket's state in its lanes and shows it as labels itself (task 1.4).
 
 // Publisher is what a review does to GitHub and to the project.
 type Publisher interface {
@@ -28,9 +27,8 @@ type Publisher interface {
 	// MergeState is why GitHub would not merge: DIRTY, BEHIND, BLOCKED…
 	MergeState(ctx context.Context, pr int) string
 	CloseIssue(ctx context.Context, issue int) error
-	// Labels moves a ticket on in the Principal's workflow, which keeps its
-	// state in labels. The engine keeps it in its lanes: its Publisher
-	// changes no label here.
+	// Labels moves a ticket on by its labels. The engine keeps a ticket's
+	// state in its lanes: its Publisher changes no label here.
 	Labels(ctx context.Context, issue int, add, remove []string) error
 	// Landed records that a ticket's work is on the integration branch.
 	Landed(stateRoot string, issue int)
@@ -38,8 +36,8 @@ type Publisher interface {
 	Cleanup(stateRoot string, issue int) error
 }
 
-// ghPublisher is the Principal's workflow's: the gh CLI, the labels, the
-// worktrees under .worktrees.
+// ghPublisher acts through the gh CLI, on the labels and on the worktrees
+// under .worktrees.
 type ghPublisher struct{ timeout time.Duration }
 
 func (p ghPublisher) Ticket(ctx context.Context, issue int) (string, error) {
@@ -74,7 +72,7 @@ func (p ghPublisher) Cleanup(stateRoot string, issue int) error {
 	return cleanupWorktree(stateRoot, issue)
 }
 
-// publisher is the review's Publisher: the one given, else the Principal's.
+// publisher is the review's Publisher: the one given, else the gh one.
 func (opts SubmitReviewOptions) publisher() Publisher {
 	if opts.Publisher != nil {
 		return opts.Publisher
@@ -82,8 +80,8 @@ func (opts SubmitReviewOptions) publisher() Publisher {
 	return ghPublisher{timeout: opts.GHTimeout}
 }
 
-// GHPublisher is the Principal's workflow's Publisher: the one the engine's
-// builds on.
+// GHPublisher is the Publisher on the gh CLI: the one the engine's builds
+// on.
 func GHPublisher(timeout time.Duration) Publisher { return ghPublisher{timeout: timeout} }
 
 // PRDiff is a pull request's diff, as GitHub has it.
@@ -92,8 +90,7 @@ func PRDiff(ctx context.Context, pr int, timeout time.Duration) (string, error) 
 }
 
 // What a ticket does after its review: what the result says to the one who
-// moves the ticket on, in the place of the labels the Principal's workflow
-// reads.
+// moves the ticket on (the engine's loop), in the place of labels.
 const (
 	// NextMerged: the work landed.
 	NextMerged = "merged"

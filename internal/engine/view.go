@@ -16,7 +16,6 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
-	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 )
 
 // What a reader that is not the engine is shown of it: the workbench's run
@@ -95,12 +94,15 @@ type Limits struct {
 // LimitsOf are the limits a project's lanes are held to. The review is tried
 // again, and a conflict sent to be resolved, as often as
 // escalation.max_review_attempts says (as the analyzer bounds both); the
-// Worker may fail as often as a dispatch allows by default, as the
-// Principal's dispatches did.
+// implementer has the attempts escalation.retry_count gives it.
 func LimitsOf(cfg *config.Config) Limits {
 	reviews := analyzer.DefaultMaxReviewAttempts
 	if cfg != nil && cfg.Escalation.MaxReviewAttempts > 0 {
 		reviews = cfg.Escalation.MaxReviewAttempts
+	}
+	failures := config.DefaultRetries + 1
+	if cfg != nil {
+		failures = cfg.Escalation.ImplementerTries()
 	}
 	var anomalies config.Anomalies
 	if cfg != nil {
@@ -111,7 +113,7 @@ func LimitsOf(cfg *config.Config) Limits {
 	if cfg != nil {
 		triages = cfg.Engine.Triage.Limit()
 	}
-	return Limits{Failures: worker.DefaultMaxRetries, Reviews: reviews, Conflicts: reviews, Checks: reviews, Rounds: rounds, Triages: triages}
+	return Limits{Failures: failures, Reviews: reviews, Conflicts: reviews, Checks: reviews, Rounds: rounds, Triages: triages}
 }
 
 // MaxReplies is how many of the engine's answers a view lists.

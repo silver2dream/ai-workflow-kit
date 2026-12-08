@@ -18,9 +18,8 @@ import (
 // a subagent, at the paths they have in a project.
 func createMinimalMockFS() fstest.MapFS {
 	return fstest.MapFS{
-		".claude/rules/_kit/git-workflow.md":         &fstest.MapFile{Data: []byte("# git workflow\n")},
-		".claude/skills/principal-workflow/SKILL.md": &fstest.MapFile{Data: []byte("# principal workflow\n")},
-		".claude/agents/pr-reviewer.md":              &fstest.MapFile{Data: []byte("# pr reviewer\n")},
+		".claude/rules/_kit/git-workflow.md": &fstest.MapFile{Data: []byte("# git workflow\n")},
+		".claude/skills/ticket/SKILL.md":     &fstest.MapFile{Data: []byte("# ticket\n")},
 	}
 }
 
@@ -682,9 +681,8 @@ func TestInstall_WritesTheLayout(t *testing.T) {
 	want := []string{
 		".ai/config.yaml",
 		".ai/roster.yaml",
-		".claude/agents/pr-reviewer.md",
 		".claude/rules/_kit/git-workflow.md",
-		".claude/skills/principal-workflow/SKILL.md",
+		".claude/skills/ticket/SKILL.md",
 		".gitattributes",
 		".gitignore",
 	}
@@ -779,6 +777,17 @@ func TestInstall_Upgrade(t *testing.T) {
 	}
 	write(".ai/config.yaml", customConfig)
 	write(".claude/rules/_kit/git-workflow.md", "the kit's rule as an earlier version had it")
+	// What an earlier kit installed and this one does not ship: the
+	// Principal's skill and its two subagents.
+	old := []string{
+		".claude/skills/principal-workflow/SKILL.md",
+		".claude/skills/principal-workflow/references/ticket.md",
+		".claude/agents/pr-reviewer.md",
+		".claude/agents/conflict-resolver.md",
+	}
+	for _, rel := range old {
+		write(rel, "an earlier kit's")
+	}
 	for rel, content := range own {
 		write(rel, content)
 	}
@@ -794,7 +803,12 @@ func TestInstall_Upgrade(t *testing.T) {
 	if got := read(".claude/rules/_kit/git-workflow.md"); got != "# git workflow\n" {
 		t.Errorf("the kit's rule was not written over: %q", got)
 	}
-	for _, added := range []string{".claude/skills/principal-workflow/SKILL.md", ".claude/agents/pr-reviewer.md"} {
+	for _, gone := range append(old, ".claude/skills/principal-workflow") {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(gone))); !os.IsNotExist(err) {
+			t.Errorf("%s of an earlier kit is still there (err %v)", gone, err)
+		}
+	}
+	for _, added := range []string{".claude/skills/ticket/SKILL.md"} {
 		if strings.HasPrefix(read(added), "(not there") {
 			t.Errorf("%s was not added", added)
 		}

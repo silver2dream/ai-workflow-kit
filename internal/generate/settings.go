@@ -6,143 +6,71 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-
-	projectconfig "github.com/silver2dream/ai-workflow-kit/internal/config"
 )
 
 // The local settings file of Claude Code (.claude/settings.local.json) is the
 // person's own: Claude Code adds to it every time they allow a command for
-// good. The generator used to write the whole file, so every `awkit generate`
-// and `awkit upgrade` threw those away. It now adds what a run needs to the
-// list that is there and leaves the rest of the file alone.
+// good. No session awkit starts reads it: the engine's agents are started
+// with settings of their own and --setting-sources "" (internal/agent), and
+// each is held to its tool policy by the hook those settings give it
+// (internal/guard/hook.go).
 //
-// It does not hold the project's sessions to a tool policy. It used to put
-// the Principal's command-policy hook here, and the hook then held every
-// Claude Code session of the project, a person's own among them, and
-// stopped every tool call of them all when the awkit on PATH could not
-// check. The Principal of AWKIT_ENGINE=principal is now given the hook in
-// the settings it is started with, as a Worker and the engine's agents are
-// (internal/guard/hook.go); the hook awkit put here before is taken out.
+// awkit used to write into it what the Principal's session needed: its
+// command-policy hook, which then held every Claude Code session of the
+// project to the Principal's role, and the permissions of its skill, its
+// subagents and its commands. The Principal's workflow is gone (task 5.5).
+// What awkit put there that names what is gone is taken out; everything
+// else stays as the person has it.
 
-// neededPermissions lists what the Principal and its subagents are allowed
-// without being asked: the skill, the subagents, the tools of the workflow,
-// and the tools the configuration's build and test commands start with (the
-// review runs them).
-func neededPermissions(config *Config) []string {
-	needed := []string{
-		"Skill(principal-workflow)",
-		"Task(pr-reviewer)",
-		"Task(conflict-resolver)",
-	}
-	for _, agent := range config.Agents.Custom {
-		needed = append(needed, fmt.Sprintf("Task(%s)", agent.Name))
-	}
-	for _, tool := range []string{"gh", "git", "awkit", "bash", "codex"} {
-		needed = append(needed, fmt.Sprintf("Bash(%s:*)", tool))
-	}
-
-	seen := map[string]bool{"gh": true, "git": true, "awkit": true, "bash": true, "codex": true}
-	var tools []string
-	for _, repo := range config.Repos {
-		for _, command := range []string{repo.Verify.Build, repo.Verify.Test} {
-			if tool := commandTool(command); tool != "" && !seen[tool] {
-				seen[tool] = true
-				tools = append(tools, tool)
-			}
-		}
-	}
-	sort.Strings(tools)
-	for _, tool := range tools {
-		needed = append(needed, fmt.Sprintf("Bash(%s:*)", tool))
-	}
-	return needed
+// removedPermissions are the permissions awkit added for the Principal's
+// workflow that name what no longer is: its skill and its two subagents.
+var removedPermissions = map[string]bool{
+	"Skill(principal-workflow)": true,
+	"Task(pr-reviewer)":         true,
+	"Task(conflict-resolver)":   true,
 }
 
-// commandTool returns the program a command line starts: "go" for
-// "go test ./...", "dotnet" for "dotnet build". Assignments in front of it
-// (CGO_ENABLED=0 go build) are skipped. A command that starts with anything
-// but a plain name (a path, a subshell) names no tool.
-func commandTool(command string) string {
-	for _, word := range strings.Fields(command) {
-		if strings.Contains(word, "=") && !strings.HasPrefix(word, "=") {
-			continue
-		}
-		for _, r := range word {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
-				return ""
-			}
-		}
-		return word
-	}
-	return ""
-}
-
-// generateClaudeSettings makes sure the local settings file allows what a run
-// needs. A file that is there keeps everything it has and gets the
-// permissions it lacks appended to its list; a file that is not valid JSON is
-// left as it is and reported, since awkit cannot tell what the person meant
-// by it.
-// LocalSettings adds what a run of the project at stateRoot needs to Claude
-// Code's local settings, and writes nothing else: of what generate writes, it
-// is the one file git does not keep, so a working tree brought up to a
-// branch that has the rest is brought up to its configuration by it.
-func LocalSettings(stateRoot string) error {
-	config, err := loadConfig(projectconfig.Path(stateRoot))
-	if err != nil {
-		return err
-	}
-	_, err = generateClaudeSettings(filepath.Join(stateRoot, ".claude", "settings.local.json"), config)
-	return err
-}
-
-func generateClaudeSettings(path string, config *Config) (changed bool, err error) {
-	needed := neededPermissions(config)
-
+// generateClaudeSettings takes out of the local settings file what earlier
+// awkit put there for the Principal's workflow: its hook, and the
+// permissions of what is gone. A file that is not there stays so; a file that
+// is not valid JSON is left as it is and reported, since awkit cannot tell
+// what the person meant by it.
+func generateClaudeSettings(path string) (changed bool, err error) {
 	var settings map[string]any
 	data, readErr := os.ReadFile(path)
 	switch {
 	case os.IsNotExist(readErr):
-		settings, changed = map[string]any{}, true
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return false, err
-		}
+		return false, nil
 	case readErr != nil:
 		return false, readErr
 	default:
 		if err := json.Unmarshal(data, &settings); err != nil {
-			return false, fmt.Errorf("%s is not valid JSON (%v); it is left as it is, and a run may ask for permissions nobody is there to give", filepath.ToSlash(filepath.Base(filepath.Dir(path)))+"/"+filepath.Base(path), err)
+			return false, fmt.Errorf("%s is not valid JSON (%v); it is left as it is", filepath.ToSlash(filepath.Base(filepath.Dir(path)))+"/"+filepath.Base(path), err)
 		}
 	}
 	if settings == nil {
-		settings = map[string]any{}
+		return false, nil
 	}
 	if removeGuardHook(settings) {
 		changed = true
 	}
-	permissions, _ := settings["permissions"].(map[string]any)
-	if permissions == nil {
-		permissions = map[string]any{}
-		settings["permissions"] = permissions
-	}
-	allow, _ := permissions["allow"].([]any)
-	has := map[string]bool{}
-	for _, entry := range allow {
-		if s, ok := entry.(string); ok {
-			has[s] = true
-		}
-	}
-	for _, permission := range needed {
-		if !has[permission] {
-			allow = append(allow, permission)
-			changed = true
+	if permissions, _ := settings["permissions"].(map[string]any); permissions != nil {
+		if allow, ok := permissions["allow"].([]any); ok {
+			kept := []any{}
+			for _, entry := range allow {
+				if s, _ := entry.(string); removedPermissions[s] {
+					changed = true
+					continue
+				}
+				kept = append(kept, entry)
+			}
+			permissions["allow"] = kept
 		}
 	}
 	if !changed {
 		return false, nil
 	}
-	permissions["allow"] = allow
 
 	// Written as Claude Code writes it: two spaces, and the characters of a
 	// command (&, <, >) as themselves.

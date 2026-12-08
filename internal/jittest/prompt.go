@@ -1,7 +1,6 @@
 package jittest
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -57,74 +56,6 @@ var conventions = map[string]testConventions{
 	},
 }
 
-// Supported reports whether JiT tests can be generated for a repo language.
-func Supported(language string) bool {
-	_, ok := conventions[repo.ToolchainOf(language)]
-	return ok
-}
-
-// buildPrompt constructs the LLM prompt for JiT test generation. The language
-// must be a supported one.
-func buildPrompt(input GenerateInput) string {
-	var b strings.Builder
-
-	conv := conventions[repo.ToolchainOf(input.Language)]
-
-	b.WriteString("You are a test engineer. Generate independent tests for the following code changes.\n\n")
-
-	b.WriteString("## Rules\n")
-	b.WriteString("1. Only test PUBLIC functions/methods that appear in the diff.\n")
-	b.WriteString("2. Focus on: edge cases, error paths, boundary values, nil/empty inputs.\n")
-	b.WriteString("3. Each test must be SELF-CONTAINED — no external services, no network calls.\n")
-	b.WriteString(fmt.Sprintf("4. Generate at most %d test functions.\n", input.MaxTests))
-	b.WriteString(fmt.Sprintf("5. Use the %s test framework.\n", conv.Framework))
-	b.WriteString("6. Do NOT copy or reference any existing tests — these are independent verification tests.\n")
-	b.WriteString("7. Output each test file as a fenced code block with the filename on the opening line.\n")
-	b.WriteString("8. Tests must compile and run without modification.\n")
-	b.WriteString("9. Put \"jittest\" in every file name, as in the example below: the files are removed by that name after the run.\n\n")
-
-	if conv.Instructions != "" {
-		b.WriteString("## Language-specific instructions\n")
-		b.WriteString(conv.Instructions)
-		b.WriteString("\n\n")
-	}
-
-	if len(input.TestProjects) > 0 {
-		b.WriteString("## Test projects (the only directories a test file may go into)\n")
-		for _, dir := range input.TestProjects {
-			b.WriteString(fmt.Sprintf("- %s\n", dir))
-		}
-		b.WriteString("\n")
-	}
-
-	// Source files for context
-	if len(input.SourceFiles) > 0 {
-		b.WriteString("## Source files (for import paths, type definitions, function signatures)\n\n")
-		// Sort keys for deterministic output
-		keys := make([]string, 0, len(input.SourceFiles))
-		for k := range input.SourceFiles {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, path := range keys {
-			b.WriteString(fmt.Sprintf("### %s\n```\n%s\n```\n\n", path, input.SourceFiles[path]))
-		}
-	}
-
-	b.WriteString("## PR Diff\n")
-	b.WriteString("```diff\n")
-	b.WriteString(input.Diff)
-	b.WriteString("\n```\n\n")
-
-	b.WriteString("## Output format\n")
-	b.WriteString("For each test file, output a fenced code block like:\n\n")
-	b.WriteString(fmt.Sprintf("```filename: %s\n", conv.FileExample))
-	b.WriteString("(the complete test file)\n")
-	b.WriteString("```\n")
-
-	return b.String()
-}
-
 // dotnetTestProject recognizes a test project by what it references.
 var dotnetTestProject = regexp.MustCompile(`(?i)Microsoft\.NET\.Test\.Sdk|Include="(xunit|nunit|MSTest)`)
 
@@ -158,75 +89,4 @@ func findDotnetTestProjects(workDir string) []string {
 	})
 	sort.Strings(dirs)
 	return dirs
-}
-
-// parseDiffFiles extracts file paths from a unified diff, excluding test files.
-func parseDiffFiles(diff string) []string {
-	var files []string
-	seen := make(map[string]bool)
-
-	for _, line := range strings.Split(diff, "\n") {
-		if !strings.HasPrefix(line, "+++ b/") {
-			continue
-		}
-		path := strings.TrimRight(strings.TrimPrefix(line, "+++ b/"), "\r")
-		if path == "/dev/null" {
-			continue
-		}
-		// Skip test files — we want source only
-		if repo.IsTestFile(path) {
-			continue
-		}
-		if !seen[path] {
-			seen[path] = true
-			files = append(files, path)
-		}
-	}
-
-	return files
-}
-
-// parseGeneratedTests extracts test files from LLM output.
-// Expects fenced code blocks with "filename: path/to/file" on the opening line.
-func parseGeneratedTests(output string) []GeneratedTest {
-	var tests []GeneratedTest
-
-	lines := strings.Split(output, "\n")
-	var inBlock bool
-	var currentFilename string
-	var currentContent strings.Builder
-
-	for _, line := range lines {
-		if !inBlock {
-			// Look for opening fence with filename
-			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "```") && strings.Contains(trimmed, "filename:") {
-				// Extract filename after "filename:"
-				idx := strings.Index(trimmed, "filename:")
-				currentFilename = strings.TrimSpace(trimmed[idx+len("filename:"):])
-				currentContent.Reset()
-				inBlock = true
-			}
-			continue
-		}
-
-		// Check for closing fence
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "```" {
-			if currentFilename != "" && currentContent.Len() > 0 {
-				tests = append(tests, GeneratedTest{
-					Filename: currentFilename,
-					Content:  currentContent.String(),
-				})
-			}
-			inBlock = false
-			currentFilename = ""
-			continue
-		}
-
-		currentContent.WriteString(line)
-		currentContent.WriteByte('\n')
-	}
-
-	return tests
 }

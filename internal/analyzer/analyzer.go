@@ -80,10 +80,8 @@ func (a *Analyzer) Precheck() *Decision {
 		a.Config = config
 	}
 
-	// A stop was asked for: nothing more is handed out. This is how a stop
-	// reaches a Principal in the middle of its session; the run's own loop
-	// looks for the marker only between sessions. The reason is the marker's
-	// when `awkit stop-workflow` knows it, and the user's otherwise.
+	// A stop was asked for: nothing more is handed out. The reason is the
+	// marker's when it names one a run ends with, and the user's otherwise.
 	if reason, stopped := stopmark.Read(a.StateRoot); stopped {
 		if !workflow.IsValidExitReason(reason) {
 			reason = ReasonStopRequested

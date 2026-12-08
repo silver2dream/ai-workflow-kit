@@ -88,6 +88,9 @@ type ImplementStep struct {
 	Staged func(ctx context.Context, issue int, worktree string) error
 	// Spent, when set, is told what each run of the implementer used.
 	Spent func(Spend)
+	// Tries is how many attempts the implementer has at a ticket before it
+	// waits for a person (escalation.retry_count); 0 is the default's.
+	Tries int
 	// Older, when set, is told of a ticket written as an earlier awkit wrote
 	// them (no awk-ticket block, or a block of schema 1) each time one is
 	// handed to the implementer, with the event that says so: the reading
@@ -123,6 +126,9 @@ func (s *ImplementStep) setDefaults() {
 	}
 	if s.GitTimeout == 0 {
 		s.GitTimeout = 5 * time.Minute
+	}
+	if s.Tries <= 0 {
+		s.Tries = config.DefaultRetries + 1
 	}
 	if s.VerifyTimeout == 0 {
 		// timeouts.verify_minutes, as the engine's other runs of the tests.
@@ -276,8 +282,8 @@ func (w *writing) failed(note, feedback string) Transition {
 // and what the engine's checks found of the attempt before it stays for the
 // next one to be told.
 func (w *writing) unchecked(note string) Transition {
-	if w.lane.Attempts.Failures+1 >= worker.DefaultMaxRetries {
-		t := w.move(NeedsYou, CauseEscalated, fmt.Sprintf("the implementer failed %d times: %s", worker.DefaultMaxRetries, note))
+	if w.lane.Attempts.Failures+1 >= w.step.Tries {
+		t := w.move(NeedsYou, CauseEscalated, fmt.Sprintf("the implementer failed %d times: %s", w.step.Tries, note))
 		t.Why = WhyWorkerFailed
 		return t
 	}

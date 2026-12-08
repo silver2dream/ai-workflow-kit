@@ -132,19 +132,6 @@ func TestCheckLockFile_FreshLock_ReturnsError(t *testing.T) {
 	}
 }
 
-func TestCheckConsecutiveFailures_NonZero_ReturnsWarning(t *testing.T) {
-	dir := makeDir(t)
-	writeFile(t, filepath.Join(dir, ".ai", "state", "consecutive_failures"), "3\n")
-	d := New(dir)
-	results := d.CheckConsecutiveFailures()
-	if len(results) != 1 {
-		t.Fatalf("expected 1 result, got %d", len(results))
-	}
-	if results[0].Status != "warning" {
-		t.Errorf("status = %q, want %q", results[0].Status, "warning")
-	}
-}
-
 func TestCheckOrphanTmpFiles_OldFile_ReturnsWarning(t *testing.T) {
 	dir := makeDir(t)
 	stateDir := filepath.Join(dir, ".ai", "state")

@@ -26,10 +26,9 @@ on standard error, which Claude Code gives the agent; the verdict is written
 to the project's events. A call that cannot be read is refused.
 
 Roles:
-  principal     the Principal of AWKIT_ENGINE=principal, with its reviewer and
-                conflict resolver
-  implementer   who writes a ticket: the engine's implementer, and the Worker
-                of AWKIT_ENGINE=principal
+  implementer   who writes a ticket: the engine's implementer. The engine's
+                other roles with tools have policies of their own, given to
+                them in the settings they are started with
 
 With --format agy the call comes as agy gives it to a PreToolUse hook, and
 the answer is agy's: {"decision": "allow"} or {"decision": "deny", "reason":

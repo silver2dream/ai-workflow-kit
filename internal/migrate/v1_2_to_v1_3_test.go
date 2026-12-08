@@ -7,7 +7,43 @@ import (
 	"testing"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/yamldoc"
+	"gopkg.in/yaml.v3"
 )
+
+// migratedThrough runs the migrations up to the one to version on a
+// configuration, as Run does, and gives what the file holds then: a
+// migration's test sees what it did, and not what the ones after it did.
+func migratedThrough(t *testing.T, version, before string) string {
+	t.Helper()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(before), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Content) == 0 {
+		t.Fatal("an empty configuration")
+	}
+	at := detectVersion([]byte(before))
+	for _, m := range registry {
+		if m.FromVersion != at {
+			continue
+		}
+		if err := m.Apply(&doc); err != nil {
+			t.Fatalf("migration %s→%s: %v", m.FromVersion, m.ToVersion, err)
+		}
+		if at = m.ToVersion; at == version {
+			break
+		}
+	}
+	if at != version {
+		t.Fatalf("the migrations end at %s, not %s", at, version)
+	}
+	out, err := yamldoc.Encode(&doc, []byte(before), yamldoc.TopLevelKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
 
 // migrated runs the migrations on a configuration and gives what the file
 // holds after them.
@@ -30,7 +66,7 @@ func migrated(t *testing.T, before string) string {
 // The settings of who writes the tickets move to agents.implementer, with
 // their comments, and the file keeps its order: agents is where worker was.
 func TestMigrateV1_2ToV1_3_TheImplementer(t *testing.T) {
-	after := migrated(t, `version: "1.2"
+	after := migratedThrough(t, "1.3", `version: "1.2"
 
 project:
   name: "demo"
@@ -103,7 +139,7 @@ func TestMigrateV1_2ToV1_3_Cases(t *testing.T) {
 			nil, []string{"implementer"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			after := migrated(t, tc.before)
+			after := migratedThrough(t, "1.3", tc.before)
 			for _, line := range tc.has {
 				if !strings.Contains(after, line) {
 					t.Errorf("the file does not have %q:\n%s", line, after)

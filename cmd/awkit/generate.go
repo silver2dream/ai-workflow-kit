@@ -19,11 +19,14 @@ Generates:
   - CLAUDE.md
   - AGENTS.md
   - `+layout.KitRulesDir+`/git-workflow.md
-  - .claude/settings.local.json
-  - .claude/{rules,skills} (symlink or copy)
   - .github/workflows/: a CI workflow for every repo that has build or
     test commands. A workflow keeps following the config until you delete
     the comment at its top; from then on it is yours and is left alone.
+
+It also takes out what an earlier awkit wrote for the Principal's workflow,
+which is gone: its hook and permissions in .claude/settings.local.json (the
+rest of that file stays), and the subagents it generated in .claude/agents/
+(a subagent of the project's own stays).
 
 Options:
   --dry-run        Show what would be generated without writing files

@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -86,25 +85,5 @@ func TestFindProtectedChanges_WhitelistAllowsRootFile(t *testing.T) {
 func TestFindProtectedChanges_LegacyPathsAreOrdinary(t *testing.T) {
 	if got := findProtectedChanges([]string{".ai/scripts/run.sh", ".ai/commands/start-work.md"}, ""); len(got) != 0 {
 		t.Errorf("legacy paths should not be protected any more, got %v", got)
-	}
-}
-
-// The prompt tells the Worker exactly what the runner enforces.
-func TestWorkerPromptListsProtectedPaths(t *testing.T) {
-	prompt := buildWorkerPrompt(workerPromptInputs{Ticket: "# Task"})
-	for _, path := range append(append([]string{}, protectedPaths...), protectedFiles...) {
-		if !strings.Contains(prompt, path) {
-			t.Errorf("prompt does not name protected path %q", path)
-		}
-	}
-	for _, want := range []string{".claude/", ".ai/agent/", ".ai/config.yaml", ".ai/roster.yaml", "CLAUDE.md", "AGENTS.md", ".mcp.json"} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("prompt does not name %q", want)
-		}
-	}
-	for _, gone := range []string{".ai/scripts/", ".ai/commands/", ".ai/rules/", ".ai/skills/", ".ai/config/", "Req 3.4"} {
-		if strings.Contains(prompt, gone) {
-			t.Errorf("prompt still mentions %q", gone)
-		}
 	}
 }

@@ -1147,7 +1147,7 @@ export function ConfigForm({
           />
           <NumberField
             label="執行者失敗後再試幾次"
-            hint="0 就是不重試。"
+            hint="寫工單的 agent 沒能交出改動時，重寫幾次；用完那張工單就停下來等你。0 就是不重試。"
             min={0}
             unit="次"
             value={config.retries.worker}

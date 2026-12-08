@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/lanenote"
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
@@ -257,16 +258,26 @@ func TestImplement_ChangesNotHandedIn(t *testing.T) {
 		t.Errorf("on_failure ran before the limit: %v", f.hooked)
 	}
 	f.hooked = nil
-	f.lane.Attempts.Failures = worker.DefaultMaxRetries - 1
+	f.lane.Attempts.Failures = (config.DefaultRetries + 1) - 1
 	tr := f.implement()
 	if tr.To != NeedsYou || tr.Why != WhyWorkerFailed {
 		t.Fatalf("at the limit: %+v", tr)
 	}
 	// At the limit it is, after post_dispatch: told the reason of the last
 	// attempt and how many there were.
-	want := []string{"pre_dispatch 12", "post_dispatch 12 failed", fmt.Sprintf("on_failure 12 %d %s", worker.DefaultMaxRetries, tr.Note)}
+	want := []string{"pre_dispatch 12", "post_dispatch 12 failed", fmt.Sprintf("on_failure 12 %d %s", (config.DefaultRetries + 1), tr.Note)}
 	if !slices.Equal(f.hooked, want) {
 		t.Errorf("hooks at the limit:\n%q\nwant\n%q", f.hooked, want)
+	}
+
+	// A project that asks for no retries (escalation.retry_count below
+	// zero: one attempt) has the ticket wait for a person after the first
+	// failure.
+	once := newImplementFixture(t)
+	once.step.Tries = 1
+	once.agents.replies = []agent.Result{{Status: agent.StatusFailed, Error: "codex ended"}}
+	if tr := once.implement(); tr.To != NeedsYou || tr.Why != WhyWorkerFailed || !strings.Contains(tr.Note, "failed 1 times") {
+		t.Fatalf("one attempt: %+v", tr)
 	}
 }
 
@@ -287,6 +298,7 @@ func TestImplement_AnOlderTicket(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newImplementFixture(t)
 			f.gh.tickets[12].Body = c.body
+			f.writes(ImplementDone, map[string]string{"score.go": scoreFile, "score_test.go": "package rally\n"})
 			var events []string
 			f.step.Older = func(issue int, eventType string, data map[string]any) {
 				if issue != 12 {

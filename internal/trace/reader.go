@@ -49,7 +49,8 @@ func (r *EventReader) ReadSessionFiltered(sessionID string, filter EventFilter) 
 	return r.applyFilter(events, filter), nil
 }
 
-// ReadCurrentSession reads events from the current principal session.
+// ReadCurrentSession reads events from the session of the current run (its
+// file is named the Principal's: see internal/session).
 func (r *EventReader) ReadCurrentSession() ([]Event, error) {
 	sessionID, err := r.getCurrentSessionID()
 	if err != nil {
@@ -284,9 +285,8 @@ func (r *EventReader) matchesFilter(e Event, filter EventFilter) bool {
 	return true
 }
 
-// getCurrentSessionID reads the current session ID from the principal session file.
-// CurrentSessionID names the session of the Principal that is running, or
-// ran last and left its file.
+// CurrentSessionID names the session of the run that is going, or went last
+// and left its file.
 func (r *EventReader) CurrentSessionID() (string, error) { return r.getCurrentSessionID() }
 
 func (r *EventReader) getCurrentSessionID() (string, error) {

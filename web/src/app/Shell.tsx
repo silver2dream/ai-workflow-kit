@@ -238,10 +238,9 @@ function RunChip() {
     );
   }
   if (status.data?.run.state !== "running") return null;
-  // The tickets the engine is on; for a run of the Principal's workflow, the
-  // one whose Worker ran last.
+  // The tickets the engine is on.
   const steps = engine.data?.going ? workingSteps(engine.data.run) : [];
-  const target = engine.data?.going ? steps[0]?.issue : status.data.target.issue_id;
+  const target = steps[0]?.issue;
   return (
     <a href={href({ project: project.id, page: "run", rest: [] })} className="hidden items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13.5px] font-bold text-live hover:bg-live/10 sm:flex">
       <span className="relative flex size-2" aria-hidden>

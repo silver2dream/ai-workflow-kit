@@ -117,10 +117,10 @@ func TestCmdValidate_NamesTheKeysThatHaveAnotherNameNow(t *testing.T) {
 		return code, out
 	}
 
-	code, out := validate(valid + "worker:\n  backend: claude-code\n  claude_code:\n    model: opus\n    max_turns: 80\ntimeouts:\n  codex_minutes: 45\n")
+	code, out := validate(valid + "worker:\n  backend: claude-code\n  claude_code:\n    model: opus\ntimeouts:\n  codex_minutes: 45\n")
 	for _, want := range []string{
 		"Configuration is valid",
-		"3 keys of the configuration have another name now:\n  - worker.backend (line 7) is now agents.implementer.backend\n  - worker.claude_code.model (line 9) is now agents.implementer.model\n  - timeouts.codex_minutes (line 12) is now agents.implementer.minutes\n",
+		"3 keys of the configuration have another name now:\n  - worker.backend (line 7) is now agents.implementer.backend\n  - worker.claude_code.model (line 9) is now agents.implementer.model\n  - timeouts.codex_minutes (line 11) is now agents.implementer.minutes\n",
 		"They are read where the file does not have the new key; where it has both, the new one counts.\nawkit upgrade moves them.\n",
 	} {
 		if code != 0 || !strings.Contains(out, want) {

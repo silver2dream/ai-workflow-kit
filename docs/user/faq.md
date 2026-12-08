@@ -46,17 +46,13 @@ Windows、Linux、macOS。Windows 上要有 Git for Windows（Claude Code 需要
 
 用 `gh auth login`，或環境變數 `GH_TOKEN`。不要把 token 寫進設定檔或 repository。帳號要對 repository 有寫入權限：唯讀的 token 通過得了登入檢查，卻建不了 issue、合不了 pull request，`awkit doctor` 會指出來。
 
-### `claude_code.dangerously_skip_permissions` 是什麼？
-
-只有 `AWKIT_ENGINE=principal` 的 Worker 用：讓 Claude Code 寫程式時不再問、也不再擋權限設定裡沒允許的工具。預設關閉。awkit 對每個工具呼叫的檢查（不能用 `gh`、不能 push、不能連外、不能讀憑證）照樣執行，但其他沒列出的事都會被允許，所以只在隔離的機器（容器、CI runner）上打開。
-
 ---
 
 ## 使用
 
 ### 怎麼讓它停下來？
 
-`awkit stop`：做完手上這一步就停。要立刻停，在任何終端機用 `awkit stop --now`；以舊的主控流程跑的（`AWKIT_ENGINE=principal awkit run`），在啟動它的終端機按 Ctrl-C。之後 `awkit run` 會從停下的地方接著做。
+`awkit stop`：做完手上這一步就停。要立刻停，在任何終端機用 `awkit stop --now`。之後 `awkit run` 會從停下的地方接著做。
 
 ### `awkit run --dry-run` 做什麼？
 
@@ -95,10 +91,9 @@ Windows、Linux、macOS。Windows 上要有 Git for Windows（Claude Code 需要
 | 要看什麼 | 指令或位置 |
 |---|---|
 | 一張票的完整經過 | `awkit events --issue 42` |
-| 一張票留下的檔案 | `awkit status --issue 42` |
+| 一張票現在在哪一步 | `awkit status` |
 | 執行者拿到的內容與它的答案 | `.ai/state/engine/runs/42/` |
-| Worker 的 log（`AWKIT_ENGINE=principal` 時） | `.ai/state/logs/issue-42.worker.log` |
-| 派工的 log | `.ai/state/logs/principal.log` |
+| 派工的 log | 跑 `awkit run` 的那個終端機；從工作台開始的在 `.ai/state/logs/workbench-run.log` |
 | 流程在 GitHub 上說了什麼 | `gh issue view 42 --comments` |
 
 ### 怎麼更新？

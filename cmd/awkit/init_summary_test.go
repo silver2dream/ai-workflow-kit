@@ -36,7 +36,7 @@ func TestPrintInitSummary(t *testing.T) {
 	out := summaryText(initSummary{
 		Target: "this directory", Preset: "godot-go",
 		Integration: "develop", Release: "main", Repos: []string{"backend", "frontend"},
-		Skills: 3, Subagents: 2, Rules: 4, OwnRules: 3,
+		Skills: 3, Rules: 4, OwnRules: 3,
 		Workflows:    []string{"ci-backend.yml", "ci-frontend.yml"},
 		SkeletonDirs: []string{"backend/", "frontend/"}, SkeletonFiles: 15,
 		InRepo: true,
@@ -45,7 +45,7 @@ func TestPrintInitSummary(t *testing.T) {
 		"✓ AWK is set up in this directory (preset godot-go)\n",
 		".ai/config.yaml the configuration: pull requests go to develop, releases are cut from main\n",
 		".ai/roster.yaml who sits on the planning council (awkit plan)\n",
-		".claude/ what agents read: 3 skills, 2 subagents, 4 rule files\n",
+		".claude/ what agents read: 3 skills, 4 rule files\n",
 		".claude/rules/ the project's own rules, 3 to start with: tighten them as the design settles\n",
 		".github/workflows/ ci-backend.yml, ci-frontend.yml\n",
 		"backend/, frontend/ the project skeleton, 15 files\n",
@@ -71,10 +71,10 @@ func TestPrintInitSummary(t *testing.T) {
 // has no build and test commands yet, one that is not a repository, a
 // configuration that was kept, and what went wrong on the way.
 func TestPrintInitSummary_Variations(t *testing.T) {
-	oneTrunk := summaryText(initSummary{Target: "demo", Preset: "generic", Integration: "main", Release: "main", Skills: 1, Subagents: 1, Rules: 1})
+	oneTrunk := summaryText(initSummary{Target: "demo", Preset: "generic", Integration: "main", Release: "main", Skills: 1, Rules: 1})
 	for _, want := range []string{
 		"the configuration: pull requests go to main\n",
-		"what agents read: 1 skill, 1 subagent, 1 rule file\n",
+		"what agents read: 1 skill, 1 rule file\n",
 		"git init && git add -A && git commit",
 		"not a git repository yet",
 	} {
@@ -137,7 +137,7 @@ func TestCollectInitSummary(t *testing.T) {
 		Target: dir, Preset: install.PresetGodotGo,
 		Integration: "develop", Release: "main", Repos: []string{"backend", "frontend"},
 		// The kit's git rule, and the rules the project starts with.
-		Skills: 3, Subagents: 2, Rules: 1 + len(install.StarterRules(install.PresetGodotGo)),
+		Skills: 3, Rules: 1 + len(install.StarterRules(install.PresetGodotGo)),
 		OwnRules:     len(install.StarterRules(install.PresetGodotGo)),
 		Workflows:    []string{"ci-backend.yml", "ci-frontend.yml"},
 		SkeletonDirs: []string{"backend/", "frontend/", "gamedata/"}, SkeletonFiles: 18,
@@ -192,7 +192,7 @@ func TestCmdInit_SaysWhatItDidOnce(t *testing.T) {
 			t.Errorf("cmdInit = %d, want 0", code)
 		}
 	})
-	rules := fmt.Sprintf("what agents read: 3 skills, 2 subagents, %d rule files", 1+len(install.StarterRules(install.PresetGodotGo)))
+	rules := fmt.Sprintf("what agents read: 3 skills, %d rule files", 1+len(install.StarterRules(install.PresetGodotGo)))
 	for _, want := range []string{"AWK is set up in this directory (preset godot-go)", rules, "ci-backend.yml, ci-frontend.yml", "awkit doctor"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("init does not say %q:\n%s", want, out)

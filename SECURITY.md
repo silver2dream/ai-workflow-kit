@@ -126,7 +126,7 @@ When using AWK (AI Workflow Kit), users are responsible for:
 
 AWK includes the following security-oriented design features:
 
-- **Path isolation**: Worker sessions cannot access Principal session data
+- **Path isolation**: each agent works in a worktree of its own, in a container by default, and is held by a tool policy to what its role may touch
 - **Audit logging**: All workflow operations are logged with session identifiers
 - **Explicit workflow states**: Issue/PR labels act as a visible state machine
 - **GitHub-native controls**: Integrates with branch protection and review rules

@@ -165,7 +165,7 @@ func cmdRun(args []string) int {
 		})
 	}
 
-	// Initialize Principal session
+	// The run's session (named the Principal's: see internal/session).
 	sessionID, err := sessionMgr.InitPrincipal()
 	if err != nil {
 		output.Warning(fmt.Sprintf("Failed to initialize session: %v", err))
@@ -217,8 +217,8 @@ func cmdRun(args []string) int {
 			"session": principalSessionID,
 		}))
 
-	// Ensure the workflow's state-machine labels exist before the Principal
-	// starts. The worker and reviewer add/remove these as issues move through the
+	// Ensure the workflow's state-machine labels exist before the engine
+	// starts. It adds and removes them as tickets move through the
 	// pipeline; if they're missing, every `gh issue edit` logs a noisy
 	// '<label> not found'. Best-effort — a permission failure is just a warning.
 	ensureWorkflowLabels(configPath, output)

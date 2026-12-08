@@ -2,7 +2,7 @@
 // person who does not write code reads. The server says it with the
 // engine's own names (internal/engine); they are put in words here, and a
 // name this page does not know is shown as it is.
-import type { Decision, EngineCommand, EngineRun, EngineStep, EngineView, Lane, LaneState, LaneTriage, Spent, Ticket } from "./api";
+import type { EngineCommand, EngineRun, EngineStep, EngineView, Lane, LaneState, LaneTriage, Spent, Ticket } from "./api";
 import { waitingWhy } from "./approval";
 import type { StageMeta } from "./words";
 
@@ -343,15 +343,12 @@ const ENDED: Record<string, string> = {
   user_stopped: "上一輪照你的要求停了。",
   interrupted: "上一輪被中斷了。",
   needs_human_review: "上一輪停了：能做的都做完了，剩下的工單需要你。",
-  escalation_triggered: "上一輪停了：有工單需要你。",
   review_max_retries: "上一輪停了：有張工單的審查一直沒做成，次數用完了。",
   worker_failed: "上一輪停了：能做的都做完了，剩下的工單執行者試了幾次都失敗。",
-  max_failures: "上一輪停了：有張工單的執行者試了幾次都失敗。",
   invalid_ticket: "上一輪停了：有張工單的內容讀不懂。",
   blocked_by_dependencies: "上一輪停了：開著的工單都在等還沒做完的工單。",
   no_actionable_tasks: "上一輪停了：開著的工單都不能做。",
   max_loop_reached: "上一輪停了：到了一輪的次數上限，可能有張工單一直在繞圈。",
-  max_consecutive_failures: "上一輪停了：連續失敗太多次。",
   config_not_found: "上一輪停了：讀不到專案的設定。",
   config_invalid: "上一輪停了：專案的設定不能用。",
   github_api_error: "上一輪停了：問不到 GitHub。",
@@ -361,40 +358,6 @@ const ENDED: Record<string, string> = {
 
 export function endedWords(reason: string): string {
   return ENDED[reason] ?? `上一輪結束了（${reason}）。`;
-}
-
-/** Why a decision stops, as the shadow's differences say it. */
-const STOPS: Record<string, string> = {
-  needs_human_review: "等人處理",
-  worker_failed: "執行者失敗的次數用完了",
-  review_max_retries: "審查的次數用完了",
-};
-
-/** decisionWords says what one side of the shadow decided. */
-export function decisionWords(d: Decision | null): string {
-  if (!d) return "手上沒有票，接著挑下一張";
-  const ticket = `工單 #${d.issue_number}`;
-  const pr = `PR #${d.pr_number}`;
-  switch (d.next_action) {
-    case "merge_pr":
-      return `合併${ticket} 的 ${pr}`;
-    case "review_pr":
-      return `審查${ticket} 的 ${pr}`;
-    case "dispatch_worker":
-      if (d.merge_issue === "conflict") return `解${ticket} 的 ${pr} 的衝突`;
-      if (d.merge_issue === "rebase") return `把${ticket} 的 ${pr} 更新到整合分支`;
-      return `把${ticket} 交給執行者`;
-    case "check_result":
-      return `看${ticket} 的執行者做完了沒`;
-    case "all_complete":
-      return "全部做完了";
-    case "none": {
-      const why = d.exit_reason ? `停下來，${STOPS[d.exit_reason] ?? d.exit_reason}` : "停下來";
-      return d.issue_number ? `${ticket}：${why}` : why;
-    }
-    default:
-      return d.issue_number ? `${d.next_action} ${ticket}` : d.next_action;
-  }
 }
 
 /** What moved a lane, as a transition of the activity says it. */
@@ -490,13 +453,4 @@ export const ROLES: Record<string, string> = {
   triage: "分診",
   // The interpreter of the person's plain words: it drafts commands of them.
   interpreter: "白話指令",
-};
-
-/** The differences between the two the comparison knows the reason of. */
-export const KNOWN: Record<string, string> = {
-  order: "兩張工單的狀態一樣，兩邊先挑了不同的一張",
-  check_first: "engine 先看執行者有沒有留下結果，主控直接再派一次",
-  queue: "engine 用合併佇列合併審查通過的 PR；主控沒有合併佇列，會再審一次",
-  lane_stop: "需要你的工單，engine 只停那一張、其他照做；主控會停下整輪",
-  paused: "你暫停的工單 engine 不碰；主控只看標籤，會照暫停前的樣子做下去",
 };

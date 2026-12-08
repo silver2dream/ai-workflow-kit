@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Decision, EngineView, Lane, LaneState, Ticket } from "./api";
+import type { EngineView, Lane, LaneState, Ticket } from "./api";
 import {
   approvalHow,
   approvalWhy,
@@ -8,7 +8,6 @@ import {
   CAUSES,
   commandWords,
   COMMANDS,
-  decisionWords,
   endedWords,
   budgetUse,
   budgetWords,
@@ -18,7 +17,6 @@ import {
   spendWords,
   spentWords,
   usdWords,
-  KNOWN,
   laneMeta,
   laneOf,
   LANES,
@@ -42,7 +40,6 @@ import {
 import { titleOf } from "./tickets";
 import { counts } from "@/pages/run/Lanes";
 
-const decision = (d: Partial<Decision>): Decision => ({ next_action: "none", issue_number: 0, pr_number: 0, exit_reason: "", merge_issue: "", ...d });
 
 describe("engine words", () => {
   it("says every state of a lane, and keeps the signal's yellow for what needs the person", () => {
@@ -92,7 +89,6 @@ describe("engine words", () => {
     for (const cause of ["interrupted", "pinned", "unpinned", "held", "hold_released"]) {
       expect(CAUSES[cause], cause).toBeTruthy();
     }
-    expect(KNOWN.paused && KNOWN.lane_stop).toBeTruthy();
     expect(byWords("awkit lane")).toBe("終端機");
     // A command of a draft made of the person's plain words (engine.ByWords).
     expect(byWords("the workbench (your words)")).toBe("工作台，照你說的話");
@@ -201,19 +197,6 @@ describe("engine words", () => {
     expect(endedWords("something_new")).toBe("上一輪結束了（something_new）。");
     expect(runEndWords("needs_human_review")).toBe("能做的都做完了，剩下的工單需要你");
     expect(runEndWords("worker_failed")).toBe("能做的都做完了，剩下的工單執行者試了幾次都失敗");
-  });
-
-  it("says each side's decision of the shadow", () => {
-    expect(decisionWords(null)).toBe("手上沒有票，接著挑下一張");
-    expect(decisionWords(decision({ next_action: "review_pr", issue_number: 5, pr_number: 12 }))).toBe("審查工單 #5 的 PR #12");
-    expect(decisionWords(decision({ next_action: "dispatch_worker", issue_number: 5, pr_number: 12, merge_issue: "conflict" }))).toBe("解工單 #5 的 PR #12 的衝突");
-    expect(decisionWords(decision({ next_action: "dispatch_worker", issue_number: 5 }))).toBe("把工單 #5 交給執行者");
-    expect(decisionWords(decision({ next_action: "check_result", issue_number: 5 }))).toBe("看工單 #5 的執行者做完了沒");
-    expect(decisionWords(decision({ next_action: "none", issue_number: 7, exit_reason: "needs_human_review" }))).toBe("工單 #7：停下來，等人處理");
-    expect(decisionWords(decision({ next_action: "none", exit_reason: "max_loop_reached" }))).toBe("停下來，max_loop_reached");
-    expect(decisionWords(decision({ next_action: "all_complete" }))).toBe("全部做完了");
-    expect(decisionWords(decision({ next_action: "merge_pr", issue_number: 5, pr_number: 12 }))).toBe("合併工單 #5 的 PR #12");
-    expect(KNOWN.order && KNOWN.check_first && KNOWN.queue).toBeTruthy();
   });
 });
 

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -153,8 +152,8 @@ func TestMigrateV1_0ToV1_1_Basic(t *testing.T) {
 	}
 
 	// Full chain: v1.0 → v1.1 → v1.2
-	if len(applied) != 3 {
-		t.Fatalf("expected 3 migrations, got %d", len(applied))
+	if len(applied) != 4 {
+		t.Fatalf("expected 4 migrations, got %d", len(applied))
 	}
 	if applied[0].FromVersion != "1.0" || applied[0].ToVersion != "1.1" {
 		t.Errorf("unexpected first migration: %+v", applied[0])
@@ -206,8 +205,8 @@ func TestMigrateV1_0ToV1_1_AlreadyHasFields(t *testing.T) {
 	}
 
 	// Full chain: v1.0 → v1.1 → v1.2
-	if len(applied) != 3 {
-		t.Fatalf("expected 3 migrations, got %d", len(applied))
+	if len(applied) != 4 {
+		t.Fatalf("expected 4 migrations, got %d", len(applied))
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -243,8 +242,8 @@ func TestMigrateV1_1ToV1_2_Basic(t *testing.T) {
 		t.Fatalf("Run failed: %v", err)
 	}
 
-	if len(applied) != 2 {
-		t.Fatalf("expected 2 migrations, got %d", len(applied))
+	if len(applied) != 3 {
+		t.Fatalf("expected 3 migrations, got %d", len(applied))
 	}
 	if applied[0].FromVersion != "1.1" || applied[0].ToVersion != "1.2" {
 		t.Errorf("unexpected migration: %+v", applied[0])
@@ -272,8 +271,7 @@ func TestMigrateV1_1ToV1_2_Basic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the migrated file cannot be read: %v", err)
 	}
-	if cfg.Worker.Backend != "codex" || cfg.Escalation.RetryCount != 2 || cfg.Escalation.RetryDelaySeconds != 5 || !cfg.Feedback.IsEnabled() ||
-		!reflect.DeepEqual(cfg.Agents.Builtin, []string{"pr-reviewer", "conflict-resolver"}) {
+	if cfg.Worker.Backend != "codex" || cfg.Escalation.RetryCount != 2 || cfg.Escalation.MaxReviewAttempts != 3 || !cfg.Feedback.IsEnabled() {
 		t.Errorf("the sections that were left out do not have their defaults: %+v", cfg)
 	}
 }
@@ -290,8 +288,8 @@ func TestMigrateV1_1ToV1_2_AlreadyHasSections(t *testing.T) {
 		t.Fatalf("Run failed: %v", err)
 	}
 
-	if len(applied) != 2 {
-		t.Fatalf("expected 2 migrations, got %d", len(applied))
+	if len(applied) != 3 {
+		t.Fatalf("expected 3 migrations, got %d", len(applied))
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -335,8 +333,8 @@ func TestMigrateV1_0ToV1_2_Chain(t *testing.T) {
 	}
 
 	// Should apply both migrations in one pass
-	if len(applied) != 3 {
-		t.Fatalf("expected 3 migrations (v1.0→v1.1→v1.2), got %d", len(applied))
+	if len(applied) != 4 {
+		t.Fatalf("expected 4 migrations (v1.0→v1.1→v1.2→v1.3→v1.4), got %d", len(applied))
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -362,7 +360,7 @@ func TestMigrateV1_0ToV1_2_Chain(t *testing.T) {
 func TestMigrateAlreadyLatest(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "workflow.yaml")
-	if err := os.WriteFile(configPath, []byte(v1_3Config), 0644); err != nil {
+	if err := os.WriteFile(configPath, []byte(v1_4Config), 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -402,8 +400,8 @@ timeouts:
 	}
 
 	// Full chain from assumed 1.0: v1.0 → v1.1 → v1.2
-	if len(applied) != 3 {
-		t.Fatalf("expected 3 migrations (from assumed 1.0), got %d", len(applied))
+	if len(applied) != 4 {
+		t.Fatalf("expected 4 migrations (from assumed 1.0), got %d", len(applied))
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -427,8 +425,8 @@ func TestMigrateDryRun(t *testing.T) {
 	}
 
 	// Full chain in dry-run
-	if len(applied) != 3 {
-		t.Fatalf("expected 3 migrations in dry-run, got %d", len(applied))
+	if len(applied) != 4 {
+		t.Fatalf("expected 4 migrations in dry-run, got %d", len(applied))
 	}
 
 	// File should NOT be modified
@@ -508,9 +506,18 @@ func TestNeedsMigration(t *testing.T) {
 		t.Errorf("a v1.2 config: version %q, needed %v, err %v", ver, needed, err)
 	}
 
+	// v1.3 needs migration too: the Principal's keys go
+	configPath5 := filepath.Join(dir, "v1_3.yaml")
+	if err := os.WriteFile(configPath5, []byte(v1_3Config), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if ver, needed, err = NeedsMigration(configPath5); err != nil || !needed || ver != "1.3" {
+		t.Errorf("a v1.3 config: version %q, needed %v, err %v", ver, needed, err)
+	}
+
 	// The latest version does NOT need migration
-	configPath4 := filepath.Join(dir, "v1_3.yaml")
-	if err := os.WriteFile(configPath4, []byte(v1_3Config), 0644); err != nil {
+	configPath4 := filepath.Join(dir, "v1_4.yaml")
+	if err := os.WriteFile(configPath4, []byte(v1_4Config), 0644); err != nil {
 		t.Fatal(err)
 	}
 	ver, needed, err = NeedsMigration(configPath4)
@@ -518,7 +525,7 @@ func TestNeedsMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if needed {
-		t.Error("v1.3 config should not need migration")
+		t.Error("v1.4 config should not need migration")
 	}
 	if ver != LatestVersion {
 		t.Errorf("expected version %s, got %s", LatestVersion, ver)
@@ -526,6 +533,17 @@ func TestNeedsMigration(t *testing.T) {
 }
 
 const v1_3Config = `version: "1.3"
+
+project:
+  name: "test-project"
+  type: "single-repo"
+
+agents:
+  implementer:
+    backend: codex
+`
+
+const v1_4Config = `version: "1.4"
 
 project:
   name: "test-project"

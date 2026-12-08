@@ -294,12 +294,10 @@ type ApplyOptions struct {
 	RunGoing func(root string) bool
 	// Generate writes what follows from the configuration of the project at
 	// a root, as `awkit generate` does: in the worktree the change is made
-	// in. Local writes what of it git does not keep, in the working tree
-	// once it is brought up: the rest came with the branch, and is not
-	// written again (a file written again with other line ends than the
+	// in. The working tree gets it with the branch, and it is not written
+	// there again (a file written again with other line ends than the
 	// checkout gave it shows as changed, and a run does not start).
 	Generate func(root string) error
-	Local    func(root string) error
 	// Landing sets how long checks are waited for; for tests.
 	Landing func(*landing.Options)
 	// Save is told the record whenever it changed; Say, every line.
@@ -442,13 +440,6 @@ func Apply(ctx context.Context, opts ApplyOptions) *Record {
 		record.Left = synced.Why
 	default:
 		say(fmt.Sprintf("The working tree is up to %s", integration))
-		// What a run needs on this computer only, and git does not keep,
-		// follows the configuration too.
-		if opts.Request.Config != nil && opts.Local != nil {
-			if err := opts.Local(opts.Root); err != nil {
-				record.Left = "Claude Code's local settings cannot be written: " + err.Error()
-			}
-		}
 	}
 	record.State, record.Step = Done, "done"
 	save()

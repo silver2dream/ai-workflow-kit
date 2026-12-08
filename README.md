@@ -142,7 +142,7 @@ awkit create-task --title "[feat] add a health endpoint" --body-file ticket.md
 awkit run --issue 42   # work on one ticket only
 ```
 
-Tickets are taken in the order of their numbers, each once the issues it depends on are done. The block is read strictly: an unknown field, a repo the configuration does not have, or a path outside the repo's folder is refused before the issue is created. The full format is in `.claude/skills/principal-workflow/references/ticket.md`.
+Tickets are taken in the order of their numbers, each once the issues it depends on are done. The block is read strictly: an unknown field, a repo the configuration does not have, or a path outside the repo's folder is refused before the issue is created. The full format is in `.claude/skills/ticket/SKILL.md`.
 
 ## What "passes" means
 
@@ -164,9 +164,7 @@ What a review turned back is distilled, once the change is finally approved, int
 .claude/
   rules/_kit/        the kit's rule (branches, commits, pull requests), generated
   rules/             your project's rules; awkit init starts you with a set to tighten
-  skills/            the ticket format, and the loop of the Principal's workflow
-                     (AWKIT_ENGINE=principal; the next version removes it)
-  agents/            the subagents that workflow hands reviews and conflicts to
+  skills/            the ticket format, the failure analysis, the release check
 CLAUDE.md, AGENTS.md   what agents are told, generated from the configuration
 docs/                  what the council writes: documents, decisions.md, plans/
 <repo>/docs/           the engineering documents of a repo, written by the council too
@@ -199,14 +197,14 @@ A CI workflow follows the configuration until you delete the comment at its top;
 | `awkit provider` | what the council, the judge, the triage, the interpreter and the distiller may ask instead of the Claude CLI (agy, other vendors' APIs): list them, `try` one |
 | `awkit uninstall` | take AWK out of a project |
 
-`awkit help <command>` says more; `awkit help --all` lists the commands the workflow itself runs.
+`awkit help <command>` says more; `awkit help --all` lists every command.
 
 ## Configuration
 
 `.ai/config.yaml`. A new project's file is this short, and a key that is left out has its default:
 
 ```yaml
-version: "1.3"
+version: "1.4"
 
 project:
   name: "demo"

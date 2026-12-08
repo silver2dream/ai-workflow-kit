@@ -1,8 +1,8 @@
 // Package stopmark is the STOP marker of a project: the file that ends a run.
 //
 // A run looks for it between the steps of its loop. `awkit stop` writes it to
-// end the run a person started, and `awkit stop-workflow` writes it when the
-// Principal ends the run itself, with the reason. It ends the run that is
+// end the run a person started, and a run writes it when it ends itself,
+// with the reason (workflow.StopWorkflow). It ends the run that is
 // going; it does not stand in the way of the next one, which clears it when
 // it starts.
 package stopmark

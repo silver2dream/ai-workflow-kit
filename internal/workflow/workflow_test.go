@@ -84,7 +84,7 @@ func TestGenerateReportWithFailures(t *testing.T) {
 		NeedsReview:  1,
 	}
 
-	report := GenerateReport("max_failures", stats, "")
+	report := GenerateReport("worker_failed", stats, "")
 
 	if !strings.Contains(report.Content, "Attention Required") {
 		t.Error("report should contain attention required section when there are failures")
@@ -103,11 +103,8 @@ func TestFormatExitReasonDetails(t *testing.T) {
 		{"all_tasks_complete", "All tasks completed"},
 		{"user_stopped", "stopped by user"},
 		{"max_loop_reached", "maximum loop count"},
-		{"max_consecutive_failures", "consecutive failures"},
-		{"contract_violation", "contract violation"},
 		{"error_exit", "error"},
-		{"max_failures", "maximum failures"},
-		{"escalation_triggered", "escalation"},
+		{"worker_failed", "failed as often as it may"},
 		{"interrupted", "interrupted"},
 		{"config_not_found", "config not found"},
 		{"config_invalid", "awkit validate"},
@@ -193,7 +190,17 @@ func TestValidExitReasons(t *testing.T) {
 		"all_tasks_complete",
 		"user_stopped",
 		"error_exit",
-		"max_failures",
+		"worker_failed",
+	}
+
+	// The reasons only the Principal's workflow ended a run with went with
+	// it (task 5.5).
+	for _, gone := range []string{"max_failures", "escalation_triggered", "max_consecutive_failures", "contract_violation"} {
+		for _, r := range reasons {
+			if r == gone {
+				t.Errorf("ValidExitReasons() still has %q", gone)
+			}
+		}
 	}
 
 	for _, expected := range expectedReasons {

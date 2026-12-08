@@ -1,5 +1,5 @@
-import type { Decision, Dispatcher, LaneState, Stage, TraceEvent } from "./api";
-import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, spendWords, TRIAGE_ACTIONS, TRIAGE_STEPS, usdWords, whyWords } from "./engine";
+import type { Dispatcher, LaneState, Stage, TraceEvent } from "./api";
+import { byWords, CAUSES, COMMANDS, LANES, laneMeta, ROLES, runEndWords, spendWords, TRIAGE_ACTIONS, TRIAGE_STEPS, usdWords, whyWords } from "./engine";
 import { isHighRisk, isMonitor, ownWords, ruleWords, sourceWords } from "./guard";
 
 /** The words of AWK a newcomer meets, said plainly; shown where they appear, and in the glossary. */
@@ -14,7 +14,7 @@ export const TERMS: Record<string, string> = {
   合併: "審查通過的 PR 放進專案的主線，那張工單就完成了。",
   執行者: "拿到一張工單、寫程式、開 PR 的 AI。",
   engine: "awkit 裡派工的程式：決定下一步做哪張工單、什麼時候送審、合併，或停下來等你。它不是 AI，同樣的情況每次都做同樣的決定。",
-  主控: "舊的做法裡派工的 AI，只有設了 AWKIT_ENGINE=principal 才會用，下一版移除。平常派工的是 engine。",
+  主控: "舊版 awkit 裡派工的 AI，已經移除，現在派工的是 engine。以前的活動紀錄裡還看得到它做的事。",
   CI: "每個 PR 都會自動跑的建置與測試，綠燈代表通過。",
   教訓: "被審查退回、後來終於通過的變更，會濃縮成一條短的提醒。之後動到同樣檔案的執行者與審查者會看到相關的幾條。",
   隔離: "教訓是 AI 從審查的經過寫出來的，裡面可能夾帶別人寫的文字。給任何 AI 看之前會先檢查；看起來像在下指令、要連到外面、或碰流程本身的，就先隔離，等你讀過再決定。",
@@ -170,15 +170,11 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
       const what = `收到「${COMMANDS[kind] ?? kind}」${by ? `（${by}）` : ""}`;
       return word(reply, "result") === "applied" ? say(`${what}，收下了`) : say(`${what}，沒收下：${word(reply, "reason")}`, "caution");
     }
-    case "engine_shadow": {
+    case "engine_shadow":
+      // A run of the shadow, which went with the Principal's workflow:
+      // whether the two decided alike is all its old events say now.
       if (word(data, "error")) return say(`沒和主控比成：${word(data, "error")}`, "caution");
-      if (data?.same === true) return say("和主控的判斷一樣");
-      const known = word(data, "known");
-      if (known) return say(`和主控的判斷不同，原因已知：${KNOWN[known] ?? known}`);
-      const mine = (data?.engine ?? null) as Decision | null;
-      const theirs = (data?.analyzer ?? null) as Decision | null;
-      return say(`和主控的判斷不同：engine 要${decisionWords(mine)}，主控要${decisionWords(theirs)}`, "caution");
-    }
+      return data?.same === true ? say("和主控的判斷一樣") : say("和主控的判斷不同", "caution");
     case "agent_run": {
       const usage = inner(data, "usage");
       const minutes = Number(usage?.duration_ms ?? 0) / 60000;
@@ -194,12 +190,12 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
       return say(`${where}沒跑完（${status}）${word(data, "error") ? `：${word(data, "error")}` : ""}`, "caution");
     }
     case "deprecated_path": {
-      // Each old way that is still read says so; only the Principal's goes in the next version.
+      // Each old way that is still read says so, and when it goes if that is known.
       const path = word(data, "path");
       if (path === "ticket without an awk-ticket block") return say(`工單 ${issue} 沒有 awk-ticket 區塊，照舊的寫法從內文讀`, "caution");
       const removal = word(data, "removal");
       if (removal) return say(`用了舊的做法：${path}（${removal} 移除）`, "caution");
-      return say(`用了舊的主控做法：${path}（下一版移除）`, "caution");
+      return say(`用了舊的做法：${path}`, "caution");
     }
     case "ticket_schema_v1":
       return say(`工單 ${issue} 用的是舊的工單格式（schema 1）：沒寫會動到的路徑和風險，當成可能動到任何檔案、中風險。兩個版本後不再接受`, "caution");

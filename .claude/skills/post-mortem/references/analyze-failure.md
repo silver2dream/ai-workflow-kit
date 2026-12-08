@@ -16,13 +16,13 @@ awkit events --issue <N>               # 一張票的完整經過，跨 session
 
 | 位置 | 內容 |
 |---|---|
-| `.ai/state/logs/principal.log` | Principal 的輸出 |
-| `.ai/state/logs/issue-<N>.worker.log` | 那張票的 Worker 的輸出 |
-| `.ai/state/results/issue-<N>.json` | Worker 的結果：`status`、`failure_stage`、`error`、`pr_url` |
-| `.ai/state/runs/issue-<N>/` | 那張票每一次嘗試留下的檔案，含 Worker 的 `plan.md` |
+| `.ai/state/engine/` | engine 的狀態：這一輪（`run.json`）、每張票走到哪一步（`lanes/`）、人的指令與 engine 的回覆 |
+| `.ai/state/events/engine.jsonl` | 每張票的每一次轉換：從哪一步到哪一步、為什麼 |
+| `.ai/state/logs/workbench-run.log` | 從工作台開始的那一輪的輸出 |
+| `.ai/state/runs/issue-<N>/` | 那張票每一次嘗試留下的檔案，含執行者的 `plan.md` |
 | `.ai/state/review_feedback.jsonl` | 被退回的審查與原因 |
 | `.ai/state/workflow-report-*.md` | 每次停止時寫下的報告 |
-| `.ai/state/STOP` | 存在就表示流程被要求停下；由 `awkit stop-workflow` 建立的會寫明原因 |
+| `.ai/state/STOP` | 存在就表示流程被要求停下（`awkit stop`）；下一次 `awkit run` 會清掉 |
 
 **GitHub**
 

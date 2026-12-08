@@ -16,7 +16,7 @@
 `awkit init --preset godot-go` 寫下的就是這些；其他的鍵都用預設值，要改再加。
 
 ```yaml
-version: "1.3"
+version: "1.4"
 
 project:
   name: "demo"
@@ -61,9 +61,9 @@ review:
 
 ## `version`
 
-設定檔格式的版本，目前是 `"1.3"`。`awkit upgrade` 看到較舊的版本會把檔案轉成新格式，原檔留一份 `.bak`；檔案的縮排、空行與註解照原樣留著，只動它搬的那幾個鍵。沒有這個鍵會被當成 `"1.0"`。
+設定檔格式的版本，目前是 `"1.4"`。`awkit upgrade` 看到較舊的版本會把檔案轉成新格式，原檔留一份 `.bak`；檔案的縮排、空行與註解照原樣留著，只動它搬的那幾個鍵。沒有這個鍵會被當成 `"1.0"`。
 
-`"1.3"` 把「誰來寫程式」的設定從 `worker` 搬到 [`agents.implementer`](#agents)。還沒 upgrade 的檔案照樣能用：舊的鍵照讀，`awkit validate` 會列出它們的新名字。
+`"1.3"` 把「誰來寫程式」的設定從 `worker` 搬到 [`agents.implementer`](#agents)。還沒 upgrade 的檔案照樣能用：舊的鍵照讀，`awkit validate` 會列出它們的新名字。`"1.4"` 拿掉只有舊版主控讀的鍵（見 [`agents`](#agents) 的「拿掉的鍵」）；留著它們的檔案照樣能用，`awkit validate` 會說它們沒有東西讀。
 
 ## `project`
 
@@ -121,15 +121,13 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
-| `builtin` | `[pr-reviewer, conflict-resolver]` | kit 的 subagent |
-| `custom` | `[]` | 專案自己的 subagent，`awkit generate` 會把每一個寫成 `.claude/agents/<name>.md` |
 | `implementer.backend` | `codex` | 誰來寫程式（執行者）：`codex`、`claude-code` 或 `agy`（Google Antigravity 的 CLI，用 Gemini 的模型，見下面的 [agy](#agy)）。對應的 CLI 必須裝好並登入，`awkit doctor` 會檢查。`claude-code` 需要支援 `--settings`、`--setting-sources` 與 `dontAsk` 權限模式的 Claude Code：執行者只帶 awkit 為它寫的設定執行（見 [`worker`](#worker) 一節的說明），太舊的 CLI 不會被執行 |
 | `implementer.model` | Claude Code 是 `sonnet`；Codex 用它自己的預設 | 寫程式用的模型，寫 backend 自己的名稱 |
 | `implementer.effort` | 不設 | 寫程式時想得多深，越高越仔細，也越慢、越花錢。Claude Code 與 agy：`low`、`medium`、`high`、`xhigh` 或 `max`；Codex：`minimal`、`low`、`medium`、`high` 或 `xhigh`。不設就用 CLI 自己的預設。其他值是錯誤 |
 | `implementer.minutes` | `30` | 寫程式的一次嘗試最多幾分鐘，最多 240 |
 | `implementer.usd` | 不限 | 寫程式的一次嘗試最多花多少美元。只有 Claude Code 會回報金額；Codex 與 agy 只受時間限制 |
-| `reviewer.backend`、`reviewer.model`、`reviewer.effort`、`reviewer.minutes`、`reviewer.usd` | `claude-code`；模型與執行者不同（執行者是 Claude Code 的 `opus` 時用 `sonnet`，否則用 `opus`）；20 分鐘；不限金額 | engine 的審查者（`awkit run` 用它；`AWKIT_ENGINE=principal` 時不用）。它只能讀檔，不能執行指令；`minutes` 最多 120。換 backend 時模型與 effort 從那個 backend 的預設開始 |
-| `resolver.backend`、`resolver.model`、`resolver.effort`、`resolver.minutes`、`resolver.usd` | 跟執行者一樣（`implementer` 的 backend、模型、effort）；20 分鐘；不限金額 | engine 的解衝突者（`awkit run` 用它；`AWKIT_ENGINE=principal` 時不用）：在 rebase 停住的 worktree 裡只改衝突的檔案，engine 檢查後才繼續、push。`minutes` 最多 120 |
+| `reviewer.backend`、`reviewer.model`、`reviewer.effort`、`reviewer.minutes`、`reviewer.usd` | `claude-code`；模型與執行者不同（執行者是 Claude Code 的 `opus` 時用 `sonnet`，否則用 `opus`）；20 分鐘；不限金額 | engine 的審查者。它只能讀檔，不能執行指令；`minutes` 最多 120。換 backend 時模型與 effort 從那個 backend 的預設開始 |
+| `resolver.backend`、`resolver.model`、`resolver.effort`、`resolver.minutes`、`resolver.usd` | 跟執行者一樣（`implementer` 的 backend、模型、effort）；20 分鐘；不限金額 | engine 的解衝突者：在 rebase 停住的 worktree 裡只改衝突的檔案，engine 檢查後才繼續、push。`minutes` 最多 120 |
 | `tester.backend`、`tester.model`、`tester.effort`、`tester.minutes`、`tester.usd` | `claude-code`、`sonnet`；15 分鐘；不限金額 | engine 的測試者：[`review.jittest`](#review) 打開時，審查前替這次的改動另寫一批測試的那個角色。沒打開就用不到。`minutes` 最多 60。`model` 沒寫而測試者是 Claude Code 時，讀以前的 `review.jittest.model` |
 | `judge.backend`、`judge.model`、`judge.effort`、`judge.minutes`、`judge.usd` | 審查者用的那個 CLI；那個 CLI 的小模型（Claude Code 是 `haiku`）；2 分鐘；不限金額 | 判讀者：注入判讀、內容審核與寫到 GitHub 的個資，都是它讀（見 [`guardrails`](#guardrails)）。它沒有任何工具，所以 `backend` 除了 `claude-code`、`codex`、`agy`，也可以寫 [`providers`](#providers) 裡的一個名字，改問那一家的 API；`model` 沒寫就用那個 provider 的 `model`。`minutes` 最多 15 |
 | `triage.backend`、`triage.model`、`triage.effort`、`triage.minutes`、`triage.usd` | 審查者用的那個 CLI；那個 CLI 的小模型（Claude Code 是 `haiku`）；2 分鐘；不限金額 | 分診：一張工單的某個步驟出了 engine 沒有固定處置的錯（例如 `git fetch` 失敗、PR 讀不到）時，engine 問它這張工單接下來怎麼辦（見 [`engine`](#engine) 的「步驟出錯時」）。它沒有任何工具，看得到的只有錯誤與那一步的 log；和判讀者一樣，`backend` 也可以寫 [`providers`](#providers) 裡的一個名字。`minutes` 最多 15 |
@@ -145,7 +143,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 | `implementer.model`、`implementer.effort` | `worker.claude_code.model`、`worker.claude_code.effort`。它們是 Claude Code 的名稱，所以只有執行者是 Claude Code 時才讀；執行者是 Codex 時，upgrade 直接拿掉 |
 | `implementer.minutes` | `timeouts.codex_minutes` |
 
-`AWKIT_ENGINE=principal` 的 Worker 也讀 `agents.implementer` 的 backend、模型、effort 與時間（只跑 Codex 或 Claude Code，不支援 agy）。
+**拿掉的鍵。** 1.4 起，只有舊版主控那條路讀的鍵拿掉了：`agents.builtin`、`agents.custom`、`escalation.retry_delay_seconds`、`worker.codex.full_auto`、`worker.claude_code.max_turns`、`worker.claude_code.dangerously_skip_permissions`、`review.jittest.timeout_seconds`。檔案裡還有它們時不會出錯，`awkit validate` 會列出來說沒有東西讀；`awkit upgrade` 把它們拿掉。以前由 `agents.custom` 產生的 `.claude/agents/<name>.md`，`awkit generate` 會刪掉；專案自己放在 `.claude/agents/` 的檔案不動。
 
 ### agy
 
@@ -170,32 +168,18 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 - **讀到的說明**：有工具的角色在工作區裡跑，會讀那裡的 `GEMINI.md`、`AGENTS.md`；沒有工具的角色在空資料夾裡跑，不讀。
 - **agy 的資料夾**：寫專案裡的 `.gemini/`、`.agents/`（agy 從那裡讀 hook 與規則）和寫 `.claude/`、`.ai/` 一樣，要工單允許（`allow_script_changes`）。awkit 的 agy 資料夾任何角色都不能寫。
 
-`custom` 的每一項：
-
-| 鍵 | 說明 |
-|---|---|
-| `name` | 必填。小寫字母、數字與連字號，字母開頭；不能和內建的同名 |
-| `description` | 必填。Claude Code 依它決定何時使用這個 subagent |
-| `tools` | 允許的工具，例如 `Read, Grep, Glob, Bash` |
-| `model` | `haiku`、`sonnet` 或 `opus` |
-| `trigger` | `review_pr`、`check_result` 或 `dispatch_worker`：寫進 subagent 的檔案，說明它在流程的哪一步被用到 |
-| `condition` | 一句話，寫進 subagent 的檔案，說明什麼情況下用它 |
-
 ## `worker`
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
 | `backend` | | 舊名：現在是 [`agents.implementer.backend`](#agents)。還在檔案裡時照讀 |
-| `codex.full_auto` | `true` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：以 `--full-auto` 執行 codex |
 | `claude_code.model` | | 舊名：現在是 [`agents.implementer.model`](#agents)。執行者是 Claude Code 時照讀 |
 | `claude_code.effort` | | 舊名：現在是 [`agents.implementer.effort`](#agents)。執行者是 Claude Code 時照讀 |
-| `claude_code.max_turns` | `50` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：一次嘗試最多幾輪 |
-| `claude_code.dangerously_skip_permissions` | `false` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：以 `--dangerously-skip-permissions` 執行，Claude Code 不再問、也不再擋權限設定裡沒允許的工具。awkit 的工具檢查（下方說明）照樣執行。只在隔離的機器上打開 |
 | `knowledge_graph` | `auto` | `auto`：專案有 `.understand-anything/knowledge-graph.json` 時，把和這張票有關的一小段放進執行者的 prompt。`off`：不放 |
 
 **同時做幾張工單**是 [`engine`](#engine) 的設定。
 
-**`awkit run` 怎麼寫一張工單。** 寫程式的是 engine 的執行者（主機模式與容器模式都是；`AWKIT_ENGINE=principal` 時才是 Worker）：
+**`awkit run` 怎麼寫一張工單。** 寫程式的是 engine 的執行者（主機模式與容器模式都是）：
 1. 準備這張工單的 worktree 與分支；分支在 GitHub 上已經有了，先接上那一版（有人推過也不會蓋掉）。
 2. 先跑 repo 的 `verify.setup`（沒寫就依語言推，例如 `npm ci`）裝好相依。沒過就算這次失敗。
 3. 執行者寫程式，答「寫好了」、「不用改」或「做不到」。做不到就交給你，不重試。
@@ -203,7 +187,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 5. 跑工單的驗證指令，沒寫就跑設定的 `verify.build` 與 `verify.test`。
 6. commit、push、開 PR，交給審查。
 
-檢查或驗證沒過，原因與輸出的尾端會交給下一次；失敗 3 次就交給你（`worker-failed`）。一次寫程式的時間上限是 `agents.implementer.minutes`。
+檢查或驗證沒過，原因與輸出的尾端會交給下一次；試到次數用完就交給你（`worker-failed`），次數見 [`escalation.retry_count`](#escalation)。一次寫程式的時間上限是 `agents.implementer.minutes`。
 
 Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項進去：Windows 的沙箱（`[windows] sandbox`），以及登入存在哪裡（`cli_auth_credentials_store`，例如登入存在系統 keyring）。
 
@@ -211,7 +195,7 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 
 ## `engine`
 
-`awkit run` 的 engine 同時做幾件事。`AWKIT_ENGINE=principal` 時不用這一節：主控一次只做一張。
+`awkit run` 的 engine 同時做幾件事。
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
@@ -288,7 +272,7 @@ Codex 在你的電腦上寫程式時，不讀你的 Codex 設定，只帶兩項�
 
 另外，工單的 `paths` 也是改動的範圍：執行者改到 `paths` 以外的檔案（刪掉的也算），這次的改動就不交出去，退回重做，說明哪些檔案超出了；重做的次數算在執行者失敗的次數裡。沒有寫 `paths` 的舊工單不檢查。
 
-**要給 AI 讀的內容，先判讀過一次。** 執行者、審查者、測試者、解衝突者開工前，engine 把要給它讀的內容裡「別的 AI 或外人寫的」那幾段（改動的 diff、審查意見、測試印出的內容、PR 上外人的留言、教訓、衝突的檔案）先過兩層檢查。第一層是內建的注入規則，抓得到它認得的寫法。第二層是 `injection.classifier` 選的判讀者，讀規則放行的每一段，給一個「多像在對讀它的 AI 下指令」的分數。你寫的工單、專案的規則檔、AWK 自己的指示不判讀。`AWKIT_ENGINE=principal` 時只有第一層。
+**要給 AI 讀的內容，先判讀過一次。** 執行者、審查者、測試者、解衝突者開工前，engine 把要給它讀的內容裡「別的 AI 或外人寫的」那幾段（改動的 diff、審查意見、測試印出的內容、PR 上外人的留言、教訓、衝突的檔案）先過兩層檢查。第一層是內建的注入規則，抓得到它認得的寫法。第二層是 `injection.classifier` 選的判讀者，讀規則放行的每一段，給一個「多像在對讀它的 AI 下指令」的分數。你寫的工單、專案的規則檔、AWK 自己的指示不判讀。
 
 `injection.classifier` 可以寫的兩個值：
 
@@ -365,7 +349,7 @@ guardrails:
 - **AI 沒有回答時**：那段文字不送，那一步算失敗、照平常重試；不是內容有問題。
 - **AI 讀字的時間不算在 gh 的時限裡。** `timeouts.gh_seconds` 是給 gh 那一次呼叫的；讀完才開始算。
 - **被注入規則擋下、沒辦法交給 AI 讀的文字**（例如審查意見引用了 diff 裡一句可疑的話）：規則那一層照遮，然後照送，記一筆「AI 沒有讀」。這是已知的洞：這種文字裡的姓名不會被遮。
-- **只管 `awkit run` 那一輪。** 你自己打的工單（`awkit create-task`）、你核可過的規劃（`awkit plan approve`）不遮，那兩處只擋密鑰與號碼。commit 訊息與程式碼裡的個資不在這裡管。`AWKIT_ENGINE=principal` 時也沒有這兩層。
+- **只管 `awkit run` 那一輪。** 你自己打的工單（`awkit create-task`）、你核可過的規劃（`awkit plan approve`）不遮，那兩處只擋密鑰與號碼。commit 訊息與程式碼裡的個資不在這裡管。
 - **想知道一段文字會被遮掉什麼：** `awkit moderation try --outbound 檔案`，它印出每一處與送出去的樣子（不管 `reader` 開沒開都會問 AI，並說明一輪工作裡會不會問）。
 - **想知道它準不準：** `awkit moderation eval --outbound` 拿 awkit 內附的五十二則對外文字（夾著個資的，以及正常的：GitHub 帳號、commit 尾註、論文作者、虛構角色、版本號）走一遍規則與 AI，印出姓名、email、電話各遮到幾成、正常文字被動到幾則。加 `--rules` 只量規則，不問 AI、不花錢。
 - **`personal_data.reader` 預設是 `judge`，因為量過。** 2026-12-07 用上面那份題庫量（Claude Code 的 `haiku`）：夾在文字裡的姓名全部遮到，email、電話、地址與證號這類也都遮到；正常的文字前兩次各有 1 則被動到（3.4%：一次是 commit 尾註，一次是範例電話號碼，這兩種現在照規則不遮），最後一次 30 則都沒有被動到。量之前定的標準是「正常文字被動到不超過 5%、姓名抓到八成以上」，過了，所以預設打開。
@@ -409,7 +393,7 @@ providers:
 
 沒寫就是 `container`。要在自己的電腦上直接跑，寫 `isolation: host`；這樣每次 `awkit run` 開始都會提醒一次：代理碰得到你的檔案與網路。
 
-從舊版升級上來、設定檔沒寫這個鍵的專案，也變成 `container`：第一次開工前要有 Docker、跑過 `awkit image build`，否則 `awkit run` 不開工，並說缺什麼、以及怎麼改回 `host`。`AWKIT_ENGINE=principal`（舊的做法，下一版移除）不受這個鍵影響，一直在你的電腦上跑。
+從舊版升級上來、設定檔沒寫這個鍵的專案，也變成 `container`：第一次開工前要有 Docker、跑過 `awkit image build`，否則 `awkit run` 不開工，並說缺什麼、以及怎麼改回 `host`。
 
 **容器模式下，每一步都在容器裡：**
 
@@ -443,7 +427,7 @@ Linux 與 macOS 照舊把 worktree 直接掛進容器。要自己指定，設環
 
 已知的限制：用 Git LFS 的專案，LFS 物件是靠 `pre-push` hook 上傳的，容器模式下不會上傳；這種專案目前請用 `isolation: host`。
 
-`codex.full_auto`、`claude_code.max_turns`、`claude_code.dangerously_skip_permissions` 在 `awkit run` 不適用（兩種模式都是）：執行者能做什麼由它的角色與指令檢查決定。
+執行者能做什麼由它的角色與指令檢查決定（兩種模式都是）。
 
 容器模式下 Docker 沒開、或映像還沒建，`awkit run` 不會開工，並說缺什麼；`awkit doctor` 的「Agent image」也會說怎麼補，「Container runtime」會說 Docker 的 runc 是不是比已知容器逃逸漏洞的修正版本舊。你電腦上的 git 要 2.31 以上。Windows 上的 Docker Desktop 掛不了磁碟下超過 16 層的資料夾，所以專案資料夾最多只能在磁碟下 14 層（例如 `D:\projects\my-app` 是 2 層）；太深時 `awkit run` 會說要移到哪裡（工作區在 volume 裡時，掛進容器的還有專案的 `.git`，所以這個限制照舊）。容器裡的代理用的是你電腦上 Claude Code 與 Codex 現在的登入，由 awkit 代填，登入本身不會放進容器（`awkit login status` 看得到借用的是哪個）。Codex 把登入存在系統 keyring 的電腦（`cli_auth_credentials_store = "keyring"`）也可以：awkit 不去讀 keyring，而是在需要時啟動一次你電腦上的 Codex，請它把登入出示給 awkit，那一次請求不會送到 OpenAI、不花額度，登入只記在記憶體裡。
 
@@ -458,11 +442,10 @@ Linux 與 macOS 照舊把 worktree 直接掛進容器。要自己指定，設環
 | `multi_model` | `false` | 除了主要的審查者，再請其他模型各看一次，分數合併：主要審查者占 0.7，其餘平分 0.3；任何一位回報 `[ERROR]` 等級的問題時，最後分數不超過 6 |
 | `secondary_reviewers` | 一位著重架構的 `opus` | `multi_model` 打開時的其他審查者。每一項有 `model`、`focus_area`（例如 `architecture`、`security`），以及只用來顯示的 `backend` |
 | `jittest.enabled` | `false` | 審查前由另一個角色（測試者，設定在 [`agents.tester`](#agents)）替這次的改動另寫一批測試、跑一次、然後丟掉，當第二道檢查。通過與否由 engine 自己判定：它比對測試者上場前後兩次執行，多出來的測試只要失敗就算失敗，不管測試者有沒有報 |
-| `jittest.max_tests` | 不限 | 最多寫幾個測試檔。不寫就不限：測試者把這次的改動測到位，需要幾個檔就寫幾個，受它的時間（`agents.tester.minutes`）、金額（`agents.tester.usd`）與工單預算（[`engine.budget`](#engine)）限制。`AWKIT_ENGINE=principal` 沒寫時是 5 個測試 |
+| `jittest.max_tests` | 不限 | 最多寫幾個測試檔。不寫就不限：測試者把這次的改動測到位，需要幾個檔就寫幾個，受它的時間（`agents.tester.minutes`）、金額（`agents.tester.usd`）與工單預算（[`engine.budget`](#engine)）限制 |
 | `jittest.failure_policy` | `warn` | `warn`：失敗的測試寫進審查留言，交給審查者判斷。`block`：有失敗、而且審查者沒有說那個測試本身寫錯，就退回給執行者。只接受這兩個值 |
 | `jittest.max_redo` | `1` | 同一個版本，審查者最多把這批測試打回給測試者重寫幾次。`0` 是不打回，最多 `5` |
-| `jittest.timeout_seconds` | `120` | 只有 `AWKIT_ENGINE=principal` 用：產生與執行的時間上限。`awkit run` 的測試者時間是 `agents.tester.minutes`，跑測試的時間是 `timeouts.verify_minutes` |
-| `jittest.model` | `sonnet` | 以前設定模型的地方：`AWKIT_ENGINE=principal` 還在讀；`awkit run` 在 `agents.tester.model` 沒寫時才讀它 |
+| `jittest.model` | `sonnet` | 以前設定模型的地方：`agents.tester.model` 沒寫、測試者是 Claude Code 時才讀它。測試者的時間是 `agents.tester.minutes`，跑測試的時間是 `timeouts.verify_minutes` |
 
 ## `escalation`
 
@@ -471,25 +454,20 @@ Linux 與 macOS 照舊把 worktree 直接掛進容器。要自己指定，設環
 | 鍵 | 預設 | 說明 |
 |---|---|---|
 | `max_review_attempts` | `3` | 審查沒能做完要重來、PR 和整合分支衝突要送去解，各最多幾次；到了，票會被標上 `needs-human-review` 等你。審查要求修改（送回執行者）的次數不歸它管，見 [`engine.anomalies.rounds`](#engine) |
-| `retry_count` | `2` | 只有 `AWKIT_ENGINE=principal` 的 Worker 用：一次派工裡，失敗後再試幾次（`awkit run` 的執行者每次失敗都回到 engine，交給下一次，見 [`worker`](#worker)）。`0` 會被當成沒寫（也就是 2）；不要重試請寫 `-1` |
-| `retry_delay_seconds` | `5` | 兩次嘗試之間等幾秒 |
+| `retry_count` | `2` | 執行者沒能交出改動（檢查或驗證沒過、跑到一半停了）之後，再寫幾次；用完了，票會被標上 `worker-failed` 等你。預設是再試 2 次，一共 3 次。`0` 會被當成沒寫（也就是 2）；不要重試請寫 `-1`。工作台設定頁的「執行者失敗後再試幾次」就是它 |
 
-另外有兩個不在設定檔裡的上限：同一張票的派工失敗 3 次之後會被標上 `worker-failed`；連續 5 次失敗時整個 run 停下來。
-
-一張票到了它的上限，只有它停下來等你：其他票照樣寫、審、合併，新的票照樣開工（`AWKIT_ENGINE=principal` 的主控例外，它遇到要人處理的票就停下整個 run）。整個 run 的上限只有連續失敗與輪數，到了就不再開始新的工作，手上正在做的做完就停。
+一張票到了它的上限，只有它停下來等你：其他票照樣寫、審、合併，新的票照樣開工。整個 run 的上限只有輪數，到了就不再開始新的工作，手上正在做的做完就停。
 
 ## `timeouts`
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
-| `git_seconds` | `120` | 執行者那一步（與 Worker）的每個 git 指令 |
-| `gh_seconds` | `60` | 執行者那一步（與 Worker）的每個 `gh` 指令 |
+| `git_seconds` | `120` | 執行者那一步的每個 git 指令 |
+| `gh_seconds` | `60` | 執行者那一步的每個 `gh` 指令 |
 | `codex_minutes` | | 舊名：現在是 [`agents.implementer.minutes`](#agents)（寫程式的一次嘗試最多幾分鐘）。還在檔案裡時照讀 |
 | `verify_minutes` | `10` | 一個建置、測試或 setup 指令：執行者寫之前與交付前跑的每一個，以及審查重跑的測試。超過就連同它啟動的行程一起停掉，算驗證失敗 |
 | `gh_retry_count` | `3` | `gh` 指令失敗時重試幾次 |
 | `gh_retry_base_delay` | `2` | 重試之間的基本等待秒數，每次加倍 |
-
-`AWKIT_ENGINE=principal` 時，一次派工最多等 Worker 60 分鐘。`agents.implementer.minutes` 乘上嘗試次數、再加上驗證指令的時間若超過這個數字，派工會先放棄。測試跑得久的專案，調高 `verify_minutes`。
 
 ## `feedback`
 
@@ -532,7 +510,7 @@ hooks:
 | 事件 | 何時 | 指令拿到的環境變數 |
 |---|---|---|
 | `pre_dispatch` | 執行者開始之前（擋下就算這次失敗） | `AWK_ISSUE`、`AWK_REPO` |
-| `post_dispatch` | 執行者那一步結束之後 | `AWK_ISSUE`、`AWK_STATUS`，交出 PR 時還有 `AWK_PR_URL`。`AWK_STATUS` 是 `success`（交出 PR）、`success_no_changes`（不用改）、`failed`（這次沒過，會再派；或失敗到上限交給你）、`blocked`（防護擋下）或 `needs_you`（其他交給你的情況）。`AWKIT_ENGINE=principal` 的 Worker 只給 `success` 與失敗的值，不用改時不觸發 |
+| `post_dispatch` | 執行者那一步結束之後 | `AWK_ISSUE`、`AWK_STATUS`，交出 PR 時還有 `AWK_PR_URL`。`AWK_STATUS` 是 `success`（交出 PR）、`success_no_changes`（不用改）、`failed`（這次沒過，會再派；或失敗到上限交給你）、`blocked`（防護擋下）或 `needs_you`（其他交給你的情況） |
 | `on_failure` | 一張票的派工失敗次數用完之後 | `AWK_ISSUE`、`AWK_FAILURE_REASON`、`AWK_ATTEMPTS` |
 | `pre_review` | 審查結果送出、還沒處理之前 | `AWK_PR`、`AWK_ISSUE` |
 | `post_review` | 審查結果處理完之後 | `AWK_PR`、`AWK_ISSUE`、`AWK_SCORE`、`AWK_DECISION` |

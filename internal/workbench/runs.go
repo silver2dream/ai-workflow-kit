@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -96,8 +95,8 @@ type StopView struct {
 	Engine   bool          `json:"engine"`
 	Answered bool          `json:"answered"`
 	Reply    *engine.Reply `json:"reply,omitempty"`
-	// Ended says the run's process was ended from here: a stop at once of
-	// the Principal's run, or of an engine that did not answer it.
+	// Ended says the run's process was ended from here: a stop at once of a
+	// run whose engine did not answer it, or had none going.
 	Ended bool `json:"ended"`
 }
 
@@ -159,8 +158,8 @@ func (s *Server) handleStopRun(w http.ResponseWriter, r *http.Request, root stri
 	writeJSON(w, http.StatusOK, view)
 }
 
-// handleEngine is the engine's state of the project: its run, its lanes, how
-// its last run compared with its shadow, and its answers.
+// handleEngine is the engine's state of the project: its run, its lanes and
+// its answers.
 func (s *Server) handleEngine(w http.ResponseWriter, r *http.Request, root string) {
 	// Without a configuration that can be read, the limits are the
 	// defaults: the rest is the engine's own files.
@@ -171,56 +170,30 @@ func (s *Server) handleEngine(w http.ResponseWriter, r *http.Request, root strin
 	writeJSON(w, http.StatusOK, engine.Look(root, cfg, s.opts.Now()))
 }
 
-// RunLogView is a log of a run that can be read: the run's own, the
-// Principal's, or the Worker's of a ticket.
+// RunLogView is a log of a run that can be read. There is one: the run's own,
+// of a run started from the page. The Principal's log and its Workers' went
+// with the Principal's workflow (task 5.5); the engine's agents say what
+// they do in the run's log and in its events.
 type RunLogView struct {
 	Name    string    `json:"name"`
-	Issue   int       `json:"issue,omitempty"`
 	Size    int64     `json:"size"`
 	Updated time.Time `json:"updated"`
 }
 
-var workerLogName = regexp.MustCompile(`^issue-(\d+)\.worker\.log$`)
-
-// runLogFile is the file of a log by its name: run, principal, or issue-N.
+// runLogFile is the file of a log by its name: run.
 func runLogFile(root, name string) (string, bool) {
-	switch {
-	case name == "run":
+	if name == "run" {
 		return runLog(root), true
-	case name == "principal":
-		return layout.PrincipalLog(root), true
-	case strings.HasPrefix(name, "issue-"):
-		issue, err := strconv.Atoi(strings.TrimPrefix(name, "issue-"))
-		if err != nil || issue <= 0 {
-			return "", false
-		}
-		return layout.WorkerLog(root, issue), true
 	}
 	return "", false
 }
 
 func (s *Server) handleRunLogs(w http.ResponseWriter, r *http.Request, root string) {
 	logs := []RunLogView{}
-	add := func(name string, issue int, file string) {
-		if info, err := os.Stat(file); err == nil && !info.IsDir() {
-			logs = append(logs, RunLogView{Name: name, Issue: issue, Size: info.Size(), Updated: info.ModTime()})
-		}
+	if info, err := os.Stat(runLog(root)); err == nil && !info.IsDir() {
+		logs = append(logs, RunLogView{Name: "run", Size: info.Size(), Updated: info.ModTime()})
 	}
-	add("run", 0, runLog(root))
-	add("principal", 0, layout.PrincipalLog(root))
-	entries, _ := os.ReadDir(layout.Logs(root))
-	var workers []RunLogView
-	for _, entry := range entries {
-		if match := workerLogName.FindStringSubmatch(entry.Name()); match != nil {
-			issue, _ := strconv.Atoi(match[1])
-			if info, err := entry.Info(); err == nil {
-				workers = append(workers, RunLogView{Name: "issue-" + match[1], Issue: issue, Size: info.Size(), Updated: info.ModTime()})
-			}
-		}
-	}
-	// The Workers' logs newest first: the ticket being worked on leads.
-	sort.Slice(workers, func(i, j int) bool { return workers[i].Updated.After(workers[j].Updated) })
-	writeJSON(w, http.StatusOK, map[string]any{"logs": append(logs, workers...)})
+	writeJSON(w, http.StatusOK, map[string]any{"logs": logs})
 }
 
 // RunOutput is a piece of a log of a run, from where the page read last.
@@ -244,7 +217,7 @@ var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
 func (s *Server) handleRunOutput(w http.ResponseWriter, r *http.Request, root string) {
 	file, ok := runLogFile(root, r.URL.Query().Get("log"))
 	if !ok {
-		writeError(w, http.StatusBadRequest, "name a log: run, principal or issue-<number>")
+		writeError(w, http.StatusBadRequest, "name a log: run")
 		return
 	}
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
