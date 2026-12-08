@@ -152,7 +152,9 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
       const did = word(data, "did");
       const what = `工單 ${ticket} 的「${step}」這一步出錯`;
       const forYou = did === "needs_you" || did === "skip";
-      if (word(data, "said")) return say(`${what}，沒有照分診做：${word(data, "said")}${did === "needs_you" ? "，交給你" : ""}`, forYou ? "signal" : "muted");
+      // What kept the triage from being followed is said as the issue was told it, without its marks of code.
+      const kept = word(data, "said").replaceAll("`", "");
+      if (kept) return say(`${what}，沒有照分診做：${kept}${did === "needs_you" ? "，交給你" : ""}`, forYou ? "signal" : "muted");
       const why = word(data, "reason");
       return say(`${what}，分診：${TRIAGE_ACTIONS[did] ?? did}${why ? `（${why}）` : ""}`, forYou ? "signal" : "muted");
     }

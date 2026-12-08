@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Ban, CirclePause, GitMerge, Hand, Layers, MessageSquarePlus, Play, PlayCircle, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -107,7 +107,7 @@ export function LaneControls({ number, lane, notYet = false }: { number: number;
                   <div>
                     <dt className="sr-only">分診</dt>
                     <dd className="break-words leading-relaxed" data-triage-said>
-                      {triageSaid(triage)}
+                      {withCode(triageSaid(triage))}
                     </dd>
                   </div>
                 )}
@@ -373,6 +373,19 @@ export function LaneControls({ number, lane, notYet = false }: { number: number;
         </DialogContent>
       </Dialog>
     </section>
+  );
+}
+
+/** withCode shows what a text has between backticks (a key of the configuration, as the issue's comment marks it) as code. */
+function withCode(text: string): ReactNode[] {
+  return text.split("`").map((part, i) =>
+    i % 2 === 1 ? (
+      <code key={i} className="rounded bg-background/70 px-1 font-mono text-[12.5px]">
+        {part}
+      </code>
+    ) : (
+      part
+    ),
   );
 }
 

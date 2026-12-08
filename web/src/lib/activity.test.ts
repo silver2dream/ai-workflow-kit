@@ -59,8 +59,8 @@ group("the engine's events", () => {
     expect(triage({ action: "needs_you", reason: "登入過期了。", did: "needs_you", triaged: 0 }, "warn")).toMatchObject({ text: "工單 #12 的「審查」這一步出錯，分診：交給你（登入過期了。）", tone: "signal" });
     expect(triage({ action: "skip", reason: "這張做不了。", did: "skip", triaged: 0 }, "warn")).toMatchObject({ text: "工單 #12 的「審查」這一步出錯，分診：建議先不做這張，等你決定（這張做不了。）", tone: "signal" });
     // What kept it from being followed, in place of what it chose.
-    expect(triage({ untaken: "it was triaged 3 time(s) already", said: "這張工單已經分診 3 次，到上限了", did: "needs_you", triaged: 3 }, "warn")).toMatchObject({
-      text: "工單 #12 的「審查」這一步出錯，沒有照分診做：這張工單已經分診 3 次，到上限了，交給你",
+    expect(triage({ untaken: "it was triaged 3 time(s) already", said: "這張工單已經分診 3 次，到上限了（`engine.triage.max`）", did: "needs_you", triaged: 3 }, "warn")).toMatchObject({
+      text: "工單 #12 的「審查」這一步出錯，沒有照分診做：這張工單已經分診 3 次，到上限了（engine.triage.max），交給你",
       tone: "signal",
     });
     expect(triage({ action: "retry", reason: "再試一次。", untaken: "the step was stopped", said: "這一步在等著重做的時候被停下了", did: "stopped", triaged: 0 })).toMatchObject({
