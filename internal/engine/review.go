@@ -77,11 +77,9 @@ type ReviewStep struct {
 	GHTimeout time.Duration
 	// Written are the project's settings of the tests written of a change
 	// (review.jittest), and Tester the settings of the agent that writes
-	// them; a Tester without a role is the tester's defaults. Protected
-	// are the branches its tool calls may not push to.
-	Written   WrittenTests
-	Tester    agent.Profile
-	Protected []string
+	// them; a Tester without a role is the tester's defaults.
+	Written WrittenTests
+	Tester  agent.Profile
 	// Log says what the step does beside its transition; nil says nothing.
 	Log io.Writer
 

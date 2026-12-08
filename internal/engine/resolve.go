@@ -349,11 +349,9 @@ func (r *resolution) round(ctx context.Context, round int, conflicted []string, 
 		}
 	}
 	dir := filepath.Join(agent.RunDir(r.step.Root, r.lane.Issue, r.lane.Seq), "round-"+strconv.Itoa(round))
-	cfg := r.config()
 	env := agent.Envelope{
 		Profile: r.step.Profile, Dir: r.wt, Prompt: c.Prompt, Schema: schema,
 		StateRoot: r.step.Root, Issue: r.lane.Issue, RunDir: filepath.Join(dir, "resolver"),
-		Protected: []string{cfg.BaseBranch(), cfg.Git.ReleaseBranch},
 	}
 	if err := agent.SaveEnvelope(dir, env, c, r.step.now().UTC()); err != nil {
 		return r.failed("what the resolver is given could not be kept: " + err.Error()), false

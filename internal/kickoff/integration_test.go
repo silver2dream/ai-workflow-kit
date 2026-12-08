@@ -5,9 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
@@ -173,19 +171,6 @@ func TestIntegration_LoggerWithOutput(t *testing.T) {
 // Task 12.2: Property-based tests
 // =============================================================================
 
-// TestProperty5_IssueMonitorPollingInterval tests Property 5
-func TestProperty5_IssueMonitorPollingInterval(t *testing.T) {
-	// Property 5: GitHub API SHALL be called at most once every 5 seconds
-	if PollInterval != 5*time.Second {
-		t.Errorf("PollInterval = %v, want 5s", PollInterval)
-	}
-
-	monitor := NewIssueMonitor(1, nil)
-	if monitor.backoff != PollInterval {
-		t.Errorf("initial backoff = %v, want %v", monitor.backoff, PollInterval)
-	}
-}
-
 // TestProperty12_LockReleaseOnNormalExit tests Property 12
 func TestProperty12_LockReleaseOnNormalExit(t *testing.T) {
 	tmpDir, err := os.MkdirTemp("", "property12-*")
@@ -219,69 +204,6 @@ func TestProperty12_LockReleaseOnNormalExit(t *testing.T) {
 	}
 }
 
-// TestProperty13_LockReleaseOnSignal tests Property 13
-func TestProperty13_LockReleaseOnSignal(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "property13-*")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
-
-	lockFile := filepath.Join(tmpDir, "test.lock")
-	lock := NewLockManager(lockFile)
-
-	// Acquire
-	if err := lock.Acquire(); err != nil {
-		t.Fatalf("Acquire failed: %v", err)
-	}
-
-	// Simulate signal handler releasing lock
-	handler := NewSignalHandler(nil, lock)
-
-	// Manually trigger cleanup (without os.Exit)
-	handler.mu.Lock()
-	handler.shutdown = true
-	handler.mu.Unlock()
-
-	// Release lock as signal handler would
-	lock.Release()
-
-	// Property 13: Lock SHALL be released before process exits
-	if _, err := os.Stat(lockFile); !os.IsNotExist(err) {
-		t.Error("Lock file should be removed after signal-triggered release")
-	}
-}
-
-// TestProperty15_MonitorFaultIsolation tests Property 15
-func TestProperty15_MonitorFaultIsolation(t *testing.T) {
-	// Property 15: Monitor failure SHALL NOT affect main workflow
-
-	// Create monitor with invalid issue ID (will fail to poll)
-	monitor := NewIssueMonitor(-1, nil)
-
-	// Start monitor (will fail internally)
-	monitor.Start()
-
-	// Simulate main workflow continuing
-	workflowCompleted := make(chan bool, 1)
-	go func() {
-		// Main workflow runs independently
-		time.Sleep(50 * time.Millisecond)
-		workflowCompleted <- true
-	}()
-
-	// Stop monitor
-	monitor.Stop("test")
-
-	// Verify workflow completed despite monitor issues
-	select {
-	case <-workflowCompleted:
-		// Success - workflow completed
-	case <-time.After(1 * time.Second):
-		t.Error("Workflow should complete despite monitor failure")
-	}
-}
-
 // TestProperty14_StaleLockDetection tests Property 14
 func TestProperty14_StaleLockDetection(t *testing.T) {
 	tmpDir, err := os.MkdirTemp("", "property14-*")
@@ -311,38 +233,6 @@ func TestProperty14_StaleLockDetection(t *testing.T) {
 	}
 
 	lock.Release()
-}
-
-// TestConcurrency_MultipleMonitors tests concurrent monitor handling
-func TestConcurrency_MultipleMonitors(t *testing.T) {
-	var wg sync.WaitGroup
-	monitors := make([]*IssueMonitor, 5)
-
-	// Start multiple monitors concurrently
-	for i := 0; i < 5; i++ {
-		monitors[i] = NewIssueMonitor(i+1, nil)
-		wg.Add(1)
-		go func(m *IssueMonitor) {
-			defer wg.Done()
-			m.Start()
-			time.Sleep(50 * time.Millisecond)
-			m.Stop("test")
-		}(monitors[i])
-	}
-
-	// Wait for all to complete
-	done := make(chan bool)
-	go func() {
-		wg.Wait()
-		done <- true
-	}()
-
-	select {
-	case <-done:
-		// Success
-	case <-time.After(5 * time.Second):
-		t.Error("Concurrent monitors should complete without deadlock")
-	}
 }
 
 // TestConcurrency_LockContention tests lock contention handling

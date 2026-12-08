@@ -699,7 +699,7 @@ func TestShellCompletionContainsAllPresets(t *testing.T) {
 }
 
 func TestShellCompletionContainsNewCommands(t *testing.T) {
-	newCommands := []string{"feedback-stats", "context-snapshot"}
+	newCommands := []string{"feedback-stats", "lane", "ui"}
 	for _, cmd := range newCommands {
 		if !strings.Contains(bashCompletion, cmd) {
 			t.Errorf("bash completion should contain %s", cmd)
@@ -726,7 +726,7 @@ func TestUsageContainsNewCommands(t *testing.T) {
 	buf.ReadFrom(r)
 
 	output := buf.String()
-	newCommands := []string{"feedback-stats", "context-snapshot"}
+	newCommands := []string{"feedback-stats", "lane", "ui"}
 	for _, cmd := range newCommands {
 		if !strings.Contains(output, cmd) {
 			t.Errorf("usage should contain %s command", cmd)

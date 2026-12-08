@@ -43,9 +43,6 @@ type statusView struct {
 
 	// Engine is the engine's state: its last run, its lanes, its shadow.
 	Engine engine.View
-	// Shadow is how the last run of the engine compared its decisions with
-	// the Principal's workflow's, when it had a shadow (AWKIT_ENGINE=shadow).
-	Shadow *engine.ShadowRun
 
 	Warnings []string
 }
@@ -77,7 +74,6 @@ func collectStatusView(ctx context.Context, report status.Report, cfg *config.Co
 	}
 	view.StopReason, view.Stopped = stopmark.Read(".")
 	view.Engine = engine.Look(".", cfg, statusNow())
-	view.Shadow = view.Engine.Shadow
 	view.Warnings = append(view.Warnings, view.Engine.Problems...)
 
 	if cfg == nil {
@@ -149,7 +145,6 @@ func printStatus(w io.Writer, v statusView) {
 		}
 		fmt.Fprintf(w, "%-9s %s: %s%s\n", "", when, spentWords(run.Spent), budgetOf(v.Engine.Budget.RunUSD, v.Engine.Budget.RunMinutes))
 	}
-	printShadow(w, v.Shadow)
 	printLanes(w, v)
 
 	// The tickets.
@@ -182,38 +177,6 @@ func printStatus(w io.Writer, v statusView) {
 	}
 
 	fmt.Fprintf(w, "\n%-9s %s\n", "Next", nextStep(v))
-}
-
-// maxShownDifferences is how many of the shadow's differences are listed,
-// the latest, before the rest are counted.
-const maxShownDifferences = 5
-
-// printShadow says how the last run's decisions compared with the
-// Principal's workflow's.
-func printShadow(w io.Writer, run *engine.ShadowRun) {
-	if run == nil {
-		return
-	}
-	parts := []string{fmt.Sprintf("%d the same", run.Same)}
-	if run.Known > 0 {
-		parts = append(parts, fmt.Sprintf("%d as is known", run.Known))
-	}
-	if len(run.Differences) > 0 {
-		parts = append(parts, fmt.Sprintf("%d different", len(run.Differences)))
-	}
-	if run.Failed > 0 {
-		parts = append(parts, fmt.Sprintf("%d not compared", run.Failed))
-	}
-	fmt.Fprintf(w, "%-9s the last run compared %d of the engine's decisions with the Principal's workflow's: %s\n", "Shadow", run.Steps, strings.Join(parts, ", "))
-	shown := run.Differences
-	if len(shown) > maxShownDifferences {
-		fmt.Fprintf(w, "%-9s %d earlier differences are in awkit events\n", "", len(shown)-maxShownDifferences)
-		shown = shown[len(shown)-maxShownDifferences:]
-	}
-	for _, d := range shown {
-		fmt.Fprintf(w, "%-9s %s the engine: %s\n", "", d.At.Local().Format("15:04"), engine.Decided(d.Comparison.Engine))
-		fmt.Fprintf(w, "%-9s       the Principal's workflow: %s\n", "", engine.Decided(d.Comparison.Analyzer))
-	}
 }
 
 // laneStates say where a lane is, as `awkit status` says it.

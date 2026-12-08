@@ -236,7 +236,6 @@ func newEngineFixture(t *testing.T, tickets ...Ticket) *engineFixture {
 		Merge: answer("merge", &f.merge),
 		Log:   &f.log, now: func() time.Time { return time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC) },
 	}
-	shadowed(f)
 	return f
 }
 
@@ -303,8 +302,7 @@ func TestEngine_ATicketToItsMerge(t *testing.T) {
 }
 
 // A ticket through the merge queue: approved by its review, merged by the
-// queue. The shadow knows the queue for a difference: the analyzer, which
-// has none, would review the pull request again.
+// queue.
 func TestEngine_ATicketThroughTheMergeQueue(t *testing.T) {
 	f := newEngineFixture(t, task(12))
 	f.an.next = []*analyzer.Decision{dispatch(12), {NextAction: analyzer.ActionAllComplete}}
@@ -323,10 +321,6 @@ func TestEngine_ATicketThroughTheMergeQueue(t *testing.T) {
 	}
 	if got := f.gh.labels(12); got != "ai-task (closed)" {
 		t.Errorf("labels: %s", got)
-	}
-	run, _, _ := LastShadow(f.e.Root)
-	if run.Known != 1 {
-		t.Errorf("the shadow: %+v", run)
 	}
 }
 
@@ -386,7 +380,6 @@ func TestEngine_TheQueueTellsThePerson(t *testing.T) {
 // A lane in the queue whose pull request is not known waits for a person.
 func TestEngine_AQueuedLaneWithoutAPullRequest(t *testing.T) {
 	f := newEngineFixture(t, task(12, "pr-ready"))
-	f.e.Shadow = nil
 	if _, err := f.e.Journal.Record(Transition{Issue: 12, To: Reviewing, Cause: CauseImported, At: f.e.clock()}); err != nil {
 		t.Fatal(err)
 	}

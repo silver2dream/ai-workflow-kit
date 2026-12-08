@@ -112,6 +112,10 @@ func newImplementFixture(t *testing.T) *implementFixture {
 			return "https://github.com/o/r/pull/31", nil
 		},
 		hooks: func(_ context.Context, event string, env map[string]string) error {
+			if event == "on_failure" {
+				f.hooked = append(f.hooked, fmt.Sprintf("on_failure %s %s %s", env["AWK_ISSUE"], env["AWK_ATTEMPTS"], env["AWK_FAILURE_REASON"]))
+				return nil
+			}
 			f.hooked = append(f.hooked, strings.TrimSpace(event+" "+env["AWK_ISSUE"]+" "+env["AWK_STATUS"]+" "+env["AWK_PR_URL"]))
 			if event == "pre_dispatch" {
 				return f.hookFails
@@ -193,7 +197,7 @@ func TestImplement_AChangeHandedIn(t *testing.T) {
 	}
 	// What the implementer was given and how it was run.
 	env := f.agents.asked[0]
-	if env.Profile.Role != agent.Implementer || env.Dir != filepath.Join(f.root, ".worktrees", "issue-12") || env.Schema == nil || !slices.Contains(env.Protected, "develop") || env.AllowControl {
+	if env.Profile.Role != agent.Implementer || env.Dir != filepath.Join(f.root, ".worktrees", "issue-12") || env.Schema == nil || env.AllowControl {
 		t.Fatalf("the envelope: %+v", env)
 	}
 	for _, want := range []string{"implement ticket #12", "feat/ai-issue-12", "`score.go`, `score_test.go`", "`go build ./...`, then `go test ./...`", "[feat] add score", "Score(1, 2) returns", "an older attempt failed"} {
@@ -248,9 +252,64 @@ func TestImplement_ChangesNotHandedIn(t *testing.T) {
 	if tr := f.implement(); tr.To != Rework || !strings.Contains(tr.Note, "codex ended") {
 		t.Fatalf("an implementer that failed: %+v", tr)
 	}
+	// Not at the limit: the project's on_failure hook is not run.
+	if slices.ContainsFunc(f.hooked, func(h string) bool { return strings.HasPrefix(h, "on_failure") }) {
+		t.Errorf("on_failure ran before the limit: %v", f.hooked)
+	}
+	f.hooked = nil
 	f.lane.Attempts.Failures = worker.DefaultMaxRetries - 1
-	if tr := f.implement(); tr.To != NeedsYou || tr.Why != WhyWorkerFailed {
+	tr := f.implement()
+	if tr.To != NeedsYou || tr.Why != WhyWorkerFailed {
 		t.Fatalf("at the limit: %+v", tr)
+	}
+	// At the limit it is, after post_dispatch: told the reason of the last
+	// attempt and how many there were.
+	want := []string{"pre_dispatch 12", "post_dispatch 12 failed", fmt.Sprintf("on_failure 12 %d %s", worker.DefaultMaxRetries, tr.Note)}
+	if !slices.Equal(f.hooked, want) {
+		t.Errorf("hooks at the limit:\n%q\nwant\n%q", f.hooked, want)
+	}
+}
+
+// A ticket written as an earlier awkit wrote them is read, said in the log,
+// and recorded each time it is handed to the implementer (design.md §7):
+// one without an awk-ticket block, and one whose block is schema 1. A
+// ticket of schema 2 is not.
+func TestImplement_AnOlderTicket(t *testing.T) {
+	for name, c := range map[string]struct {
+		body   string
+		events []string
+		said   string
+	}{
+		"no block": {"## Summary\n\nAdd Score.\n\n**Repo**: root\n", []string{trace.TypeDeprecatedPath + " ticket without an awk-ticket block"}, "it is read from its text, the old way"},
+		"schema 1": {"## Summary\n\nAdd Score.\n\n```yaml awk-ticket\nschema: 1\nrepo: root\n```\n", []string{trace.TypeTicketSchemaV1 + " in the second version after the one schema 2 came with"}, "is schema 1: it names no paths"},
+		"schema 2": {implementTicket("score.go, score_test.go"), nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newImplementFixture(t)
+			f.gh.tickets[12].Body = c.body
+			var events []string
+			f.step.Older = func(issue int, eventType string, data map[string]any) {
+				if issue != 12 {
+					t.Errorf("recorded of #%d", issue)
+				}
+				about := data["path"]
+				if about == nil {
+					about = data["removed"]
+				}
+				events = append(events, fmt.Sprintf("%s %v", eventType, about))
+			}
+			var log strings.Builder
+			f.step.Log = &log
+			if tr := f.implement(); tr.To != Reviewing {
+				t.Fatalf("the ticket was not written: %+v", tr)
+			}
+			if !slices.Equal(events, c.events) {
+				t.Errorf("recorded %q, want %q", events, c.events)
+			}
+			if c.said != "" && !strings.Contains(log.String(), "[#12] ") || !strings.Contains(log.String(), c.said) {
+				t.Errorf("the log says nothing of it:\n%s", log.String())
+			}
+		})
 	}
 }
 

@@ -11,62 +11,24 @@ func tool(name, key, value string) ToolCall {
 	return ToolCall{Tool: name, Input: map[string]any{key: value}}
 }
 
-// What the Principal's session runs in the course of the workflow, and what
-// its reviewer and conflict resolver run, passes; what would let it merge on
-// its own, push where pull requests are merged, read credentials or reach
-// other hosts does not.
-func TestPolicy_Principal(t *testing.T) {
-	p := Policy{Role: RolePrincipal, Protected: []string{"integration", "stable"}}
-	for _, cmd := range []string{
-		"awkit analyze-next --json",
-		"awkit dispatch-worker --issue 12",
-		"awkit stop-workflow needs_human_review",
-		"gh issue edit 12 --remove-label in-progress --add-label pr-ready",
-		`gh issue comment 12 --body "conflict in a.go"`,
-		"gh pr view 41 --json baseRefName --jq .baseRefName",
-		`BASE=$(gh pr view 41 --json baseRefName --jq .baseRefName) && git rebase "origin/$BASE"`,
-		"git push --force-with-lease origin HEAD",
-		"git fetch origin",
-		"git rebase --continue",
-		"git status && git diff --name-only",
-		"git rev-parse --git-path rebase-merge",
-		"git config --get remote.origin.url",
-		"git remote -v",
-		"gh api repos/{owner}/{repo}/pulls/41/comments",
-		"go test ./...",
-		"git push origin feat/ai-issue-12",
-		"echo done; ls -la",
-	} {
-		if v := p.Check(bash(cmd)); v.Result != Pass {
-			t.Errorf("refused %q: %s", cmd, v.Reason)
-		}
-	}
+// What no agent of the engine does is refused, however the command is
+// written: inside bash -c, cmd /c, PowerShell, $(...) or backticks, by a full
+// path to the program, piped into another.
+func TestPolicy_WhatNoAgentRuns(t *testing.T) {
+	p := Policy{Role: RoleImplementer}
 	for cmd, rule := range map[string]string{
-		"gh pr merge 41 --squash":                              "merge",
-		"echo ok && gh pr merge 41":                            "merge",
-		"bash -c 'gh pr merge 41 --admin'":                     "merge",
-		`sh -c "x=1; gh pr merge 41"`:                          "merge",
-		"cmd /c gh pr merge 41":                                "merge",
-		"powershell -Command gh pr merge 41":                   "merge",
-		"echo $(gh pr merge 41)":                               "merge",
-		"echo `gh pr merge 41`":                                "merge",
-		"/usr/bin/gh.exe pr merge 41":                          "merge",
-		"gh issue create --title x":                            "issue-create",
-		"gh pr close 41":                                       "github",
-		"gh repo delete acme/game --yes":                       "github",
-		"gh api -X DELETE repos/acme/game":                     "github-api",
-		"gh api repos/acme/game/issues -f title=x":             "github-api",
-		"gh api --method=PATCH repos/acme/game":                "github-api",
-		"git push origin develop":                              "push-protected",
-		"git push origin HEAD:main":                            "push-protected",
-		"git push origin HEAD:refs/heads/integration":          "push-protected",
-		"git push origin stable":                               "push-protected",
-		"git push origin release/1.2":                          "push-protected",
-		"git push --force origin feat/ai-issue-12":             "push-force",
-		"git push -f origin feat/ai-issue-12":                  "push-force",
-		"git push origin :feat/ai-issue-12":                    "push-delete",
-		"git push --all":                                       "push-wide",
-		"git push --mirror origin":                             "push-wide",
+		"gh pr merge 41 --squash":                              "github",
+		"echo ok && gh pr merge 41":                            "github",
+		"bash -c 'gh pr merge 41 --admin'":                     "github",
+		`sh -c "x=1; gh pr merge 41"`:                          "github",
+		"cmd /c gh pr merge 41":                                "github",
+		"powershell -Command gh pr merge 41":                   "github",
+		"echo $(gh pr merge 41)":                               "github",
+		"echo `gh pr merge 41`":                                "github",
+		"/usr/bin/gh.exe pr merge 41":                          "github",
+		"git push origin develop":                              "git-push",
+		"git push --force origin feat/ai-issue-12":             "git-push",
+		"bash -c 'git push origin HEAD:main'":                  "git-push",
 		"git config credential.helper store":                   "git-config",
 		"git -c credential.helper=x push":                      "git-config",
 		"git credential fill":                                  "git-credential",
@@ -94,6 +56,10 @@ func TestPolicy_Principal(t *testing.T) {
 		if v.Result != Block || !strings.HasSuffix(v.Rule, "#"+rule) {
 			t.Errorf("%q: got %s %s (%s), want block #%s", cmd, v.Result, v.Rule, v.Reason, rule)
 		}
+	}
+	// A role there is no policy of, the Principal's among them, is refused.
+	if v := (Policy{Role: "principal"}).Check(bash("ls")); v.Result != Block || !strings.HasSuffix(v.Rule, "#role") {
+		t.Errorf("the Principal's role: %+v", v)
 	}
 }
 
@@ -176,12 +142,11 @@ func TestPolicy_FileTools(t *testing.T) {
 			t.Errorf("Worker with allow_script_changes %s %v: %s, want %s", c.call.Tool, c.call.Input, got, c.open)
 		}
 	}
-	// The Principal's session starts subagents and skills, and may have
-	// tools of the person's own setup.
-	principal := Policy{Role: RolePrincipal}
+	// No agent starts subagents or skills, or has tools of a person's own
+	// setup.
 	for _, name := range []string{"Task", "Skill", "mcp__something__read"} {
-		if v := principal.Check(ToolCall{Tool: name}); v.Result != Pass {
-			t.Errorf("principal refused %s: %s", name, v.Reason)
+		if v := worker.Check(ToolCall{Tool: name}); v.Result != Block || !strings.HasSuffix(v.Rule, "#tool") {
+			t.Errorf("an agent was given %s: %+v", name, v)
 		}
 	}
 }

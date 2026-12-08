@@ -37,10 +37,8 @@ type Envelope struct {
 	// RunDir keeps the run's files (its settings, schema, prompt and
 	// answer); a temporary folder, removed after, when "".
 	RunDir string
-	// Protected are the branches nothing is pushed to, for the command
-	// policy; AllowControl lets the agent write .claude and .ai, as a
-	// ticket's allow_script_changes does.
-	Protected    []string
+	// AllowControl lets the agent write .claude and .ai, as a ticket's
+	// allow_script_changes does.
 	AllowControl bool
 	// Container runs the agent in its dispatch's container; nil runs it on
 	// this computer.

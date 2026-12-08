@@ -10,13 +10,6 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/lessons"
 )
 
-// loadLessonsSection selects ticket-relevant lessons, records the injection
-// for later hit/miss settlement, and returns the prompt section body.
-// Best-effort: any failure returns "" and never blocks the dispatch.
-func loadLessonsSection(stateRoot string, issueID int, ticket string, cfg *workflowLessons) string {
-	return loadJudgedLessonsSection(context.Background(), stateRoot, issueID, ticket, cfg, nil)
-}
-
 // loadJudgedLessonsSection is loadLessonsSection with the project's
 // classifier (check) judging each lesson selected before it is given
 // (lessons.Picked): nil leaves the rules alone.

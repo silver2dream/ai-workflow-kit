@@ -140,7 +140,7 @@ func policyHook(env Envelope) (guard.Hook, error) {
 		}
 		exe = self
 	}
-	return guard.Hook{Awkit: exe, Role: env.Profile.guardRole(), StateRoot: env.StateRoot, Protected: env.Protected, AllowControl: env.AllowControl}, nil
+	return guard.Hook{Awkit: exe, Role: env.Profile.guardRole(), StateRoot: env.StateRoot, AllowControl: env.AllowControl}, nil
 }
 
 // claudeResult is the part of `claude --print --output-format json` that is

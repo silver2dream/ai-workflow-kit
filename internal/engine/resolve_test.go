@@ -183,7 +183,7 @@ func TestResolve_AConflictResolved(t *testing.T) {
 		t.Fatalf("asked %d times", len(f.agents.asked))
 	}
 	env := f.agents.asked[0]
-	if env.Dir != f.wt || env.Profile.Role != agent.Resolver || strings.Join(env.Protected, ",") != "develop,main" {
+	if env.Dir != f.wt || env.Profile.Role != agent.Resolver {
 		t.Errorf("envelope: %+v", env)
 	}
 	if err := agent.Validate(env.Schema, json.RawMessage(`{"result":"RESOLVED","files":["score.txt"],"reason":"both","suspicious":[]}`)); err != nil {

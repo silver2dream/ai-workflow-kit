@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/silver2dream/ai-workflow-kit/internal/lanenote"
 )
 
 // stagedRepo is a repository with a commit, and a change staged on it: files
@@ -104,68 +102,6 @@ func TestBuildWorkerPrompt_ScopeAndTheOwnersNotes(t *testing.T) {
 			t.Errorf("a prompt with none has %q", absent)
 		}
 	}
-}
-
-// What the prompt is given is gathered: the block's paths, the notes kept
-// for the ticket, and the scope failure of the last attempt only.
-func TestWritePromptFile_GathersScopeAndNotes(t *testing.T) {
-	root := t.TempDir()
-	ticket := "# Task\n\n```yaml awk-ticket\nschema: 2\nrepo: root\npaths: [rally/**]\nrisk: low\n```\n"
-	if got := ticketPaths(ticket); strings.Join(got, ",") != "rally/**" {
-		t.Errorf("paths: %v", got)
-	}
-	if got := ticketPaths("# Task without a block"); got != nil {
-		t.Errorf("no block: %v", got)
-	}
-	if err := lanenote.Add(root, 7, lanenote.Note{Kind: lanenote.Returned, Text: "Keep the old name."}); err != nil {
-		t.Fatal(err)
-	}
-	if err := WriteResultAtomic(root, 7, &IssueResult{IssueID: "7", Status: "failed", FailureStage: "scope", ErrorMessage: "outside: go.mod"}); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(root, "prompt.txt")
-	if _, err := writePromptFile(path, "", ticket, root, 7, 0, 0, nil, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := os.ReadFile(path)
-	for _, want := range []string{"- rally/**", "Keep the old name.", "outside: go.mod"} {
-		if !strings.Contains(string(data), want) {
-			t.Errorf("the prompt lacks %q", want)
-		}
-	}
-	// A failure at another stage is not taken for one of scope.
-	if err := WriteResultAtomic(root, 7, &IssueResult{IssueID: "7", Status: "failed", FailureStage: "execution", ErrorMessage: "tests failed"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := writePromptFile(path, "", ticket, root, 7, 0, 0, nil, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if data, _ := os.ReadFile(path); strings.Contains(string(data), "YOUR LAST ATTEMPT WAS REFUSED") {
-		t.Error("a failure of another stage is said as one of scope")
-	}
-}
-
-// The dispatch's failure carries what the Worker said of it.
-func TestWithWorkersWord(t *testing.T) {
-	out := &DispatchOutput{Status: "failed", Error: "Worker 失敗，將重試 (1/3)"}
-	withWorkersWord(out, &IssueResult{ErrorMessage: "the change touches files outside the ticket's paths: go.mod"})
-	if out.Error != "Worker 失敗，將重試 (1/3): the change touches files outside the ticket's paths: go.mod" {
-		t.Errorf("error: %q", out.Error)
-	}
-	for _, c := range []struct {
-		out    *DispatchOutput
-		result *IssueResult
-	}{
-		{&DispatchOutput{Status: "failed", Error: "x"}, &IssueResult{}},
-		{&DispatchOutput{Status: "success", Error: "x"}, &IssueResult{ErrorMessage: "y"}},
-		{&DispatchOutput{Status: "failed", Error: "x"}, nil},
-	} {
-		withWorkersWord(c.out, c.result)
-		if c.out.Error != "x" {
-			t.Errorf("%+v: %q", c.result, c.out.Error)
-		}
-	}
-	withWorkersWord(nil, &IssueResult{ErrorMessage: "y"})
 }
 
 // A ticket without paths, or of a submodule, is not held to them.

@@ -13,63 +13,58 @@ import (
 
 	"github.com/silver2dream/ai-workflow-kit/internal/engine"
 	"github.com/silver2dream/ai-workflow-kit/internal/kickoff"
-	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 	"github.com/silver2dream/ai-workflow-kit/internal/workflow"
 )
 
-// How `awkit run` runs the workflow (AWKIT_ENGINE).
-const (
-	// modeEngine, the default: the engine runs it.
-	modeEngine = "engine"
-	// modeShadow: the engine runs it, and each of its decisions is compared
-	// with the one the Principal's analyzer would make (task 1.7).
-	modeShadow = "shadow"
-	// modePrincipal: the Principal's workflow runs it, in a Claude Code
-	// session. It is kept for the one version after the engine became the
-	// default, and removed in the next (design.md §14).
-	modePrincipal = "principal"
-)
-
-// engineMode is how AWKIT_ENGINE asks `awkit run` to run the workflow. The
-// engine runs it unless it says otherwise; a word that is no mode is given
-// back in unknown, and the engine runs it.
-func engineMode() (mode, unknown string) {
-	switch value := strings.ToLower(strings.TrimSpace(os.Getenv("AWKIT_ENGINE"))); value {
-	case "", modeEngine:
-		return modeEngine, ""
-	case modeShadow, modePrincipal:
-		return value, ""
+// engineAsked is what AWKIT_ENGINE asks of `awkit run`. The engine runs the
+// workflow, and nothing else does: the variable chose between the engine,
+// its shadow and the Principal's workflow while there were the three
+// (design.md §14, task 5.5).
+//
+// removed says the Principal's workflow was asked for. The run does not
+// start: a person who named another way to run the workflow is not given the
+// engine in its place, which would hand out tickets they did not expect it
+// to. For any other value the engine runs, and note is what to tell the
+// person, "" when there is nothing to tell.
+func engineAsked() (removed bool, note string) {
+	asked := strings.TrimSpace(os.Getenv("AWKIT_ENGINE"))
+	switch strings.ToLower(asked) {
+	case "", "engine":
+		return false, ""
+	case "principal":
+		return true, "AWKIT_ENGINE=principal asks for the Principal's workflow, which awkit no longer has: the engine runs the workflow. Unset AWKIT_ENGINE, and run awkit run again."
+	case "shadow":
+		return false, "AWKIT_ENGINE=shadow: the comparison with the Principal's workflow went with that workflow. The engine runs this run, as it did under shadow; the variable can be unset."
 	default:
-		return modeEngine, strings.TrimSpace(os.Getenv("AWKIT_ENGINE"))
+		return false, fmt.Sprintf("AWKIT_ENGINE=%s chooses nothing: the engine runs the workflow. The variable can be unset.", asked)
 	}
 }
 
-// noteDeprecated records that a part of the Principal's workflow was used.
-// AWKIT_ENGINE=principal, the principal-workflow skill and the commands only
-// it calls (analyze-next, check-result, stop-workflow) are removed in the
-// version after the engine became the default (design.md §14); these events
-// say whether anything still uses them. They go to the run's session; used
-// outside a run, where there is no session to write to, a person is told.
-func noteDeprecated(stateRoot, what string) {
-	data := trace.WithData(map[string]any{"path": what, "removed": "in the version after the one the engine became the default in"})
-	if trace.GetGlobalWriter() != nil {
-		trace.WriteEvent(trace.ComponentPrincipal, trace.TypeDeprecatedPath, trace.LevelWarn, data)
-		return
-	}
-	if session := readCurrentPrincipalSession(stateRoot); session != "" {
-		if w, err := trace.NewEventWriter(stateRoot, session); err == nil {
-			_ = w.Write(trace.ComponentPrincipal, trace.TypeDeprecatedPath, trace.LevelWarn, data)
-			_ = w.Close()
-			return
-		}
-	}
-	fmt.Fprintf(os.Stderr, "awkit: %s is part of the Principal's workflow, which the next version removes: awkit run runs the engine without it\n", what)
+// removedCommands are the commands the Principal's workflow ran, which went
+// with it (task 5.5), and what does the work of each now.
+var removedCommands = map[string]string{
+	"analyze-next":     "The engine decides each next step itself: awkit run.",
+	"dispatch-worker":  "The engine hands each ticket to its implementer: awkit run, or awkit run --issue N for one ticket.",
+	"check-result":     "awkit status says where each ticket is, and awkit events --issue N what became of one.",
+	"run-issue":        "awkit run --issue N works on one ticket.",
+	"prepare-review":   "The engine reviews each pull request itself: awkit run.",
+	"submit-review":    "The engine reviews each pull request itself: awkit run.",
+	"jittest":          "The engine's tester writes and runs them where review.jittest is on: awkit run.",
+	"stop-workflow":    "awkit stop asks the run that is going to stop.",
+	"reconcile":        "The engine puts its tickets in order when a run starts: awkit run. awkit doctor says what earlier runs left behind.",
+	"context-snapshot": "awkit status says where the run is.",
+}
+
+// removedCommand says that a command is one the Principal's workflow ran, and
+// what to use now: a project's files of an earlier awkit may still call it.
+func removedCommand(command, now string) string {
+	return fmt.Sprintf("awkit %s was a step of the Principal's workflow, which awkit no longer has. %s\n", command, now)
 }
 
 // runEngine runs the engine as the project's run, in the run's lock that
-// cmdRun holds, and ends it as the Principal ends one: `stop-workflow`'s
-// report and marker, then how it ended.
-func runEngine(mode string, issue int, logger *kickoff.RotatingLogger, output *kickoff.OutputFormatter, endSession func(string)) int {
+// cmdRun holds, and ends it with the run's report and marker, then how it
+// ended.
+func runEngine(issue int, logger *kickoff.RotatingLogger, output *kickoff.OutputFormatter, endSession func(string)) int {
 	root, err := filepath.Abs(".")
 	if err != nil {
 		output.Error(fmt.Sprintf("The project's folder: %v", err))
@@ -80,7 +75,7 @@ func runEngine(mode string, issue int, logger *kickoff.RotatingLogger, output *k
 	if logger != nil {
 		log = logger
 	}
-	e, err := engine.New(engine.Options{Root: root, Only: issue, Log: log, Shadow: mode == modeShadow})
+	e, err := engine.New(engine.Options{Root: root, Only: issue, Log: log})
 	if err != nil {
 		output.Error(fmt.Sprintf("The engine could not start: %v", err))
 		endSession("failed")
@@ -90,9 +85,6 @@ func runEngine(mode string, issue int, logger *kickoff.RotatingLogger, output *k
 
 	fmt.Println("")
 	output.Info("The engine runs the workflow. `awkit stop` stops it when its step is done, `awkit stop --now` at once.")
-	if mode == modeShadow {
-		output.Info("AWKIT_ENGINE=shadow: each of its decisions is compared with the one the Principal's workflow would make; `awkit status` says how they compared.")
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	reason, err := engine.Serve(ctx, e, engine.ServeOptions{})

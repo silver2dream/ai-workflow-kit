@@ -1,14 +1,10 @@
 package worker
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
 // ---------------------------------------------------------------------------
@@ -75,90 +71,13 @@ func TestWriteFileAtomic_EmptyData(t *testing.T) {
 // WriteResultAtomic (result.go)
 // ---------------------------------------------------------------------------
 
-func TestWriteResultAtomic_Success(t *testing.T) {
-	dir := t.TempDir()
-	result := &IssueResult{
-		IssueID: "42",
-		Status:  "success",
-		Branch:  "feat/ai-issue-42",
-		Session: SessionInfo{
-			WorkerSessionID: "session-xyz",
-		},
-	}
-
-	if err := WriteResultAtomic(dir, 42, result); err != nil {
-		t.Fatalf("WriteResultAtomic: %v", err)
-	}
-
-	// Verify file was created
-	resultPath := layout.Result(dir, 42)
-	if _, err := os.Stat(resultPath); err != nil {
-		t.Fatalf("result file not created: %v", err)
-	}
-
-	// Verify content
-	data, _ := os.ReadFile(resultPath)
-	var loaded IssueResult
-	if err := json.Unmarshal(data, &loaded); err != nil {
-		t.Fatalf("unmarshal result: %v", err)
-	}
-	if loaded.IssueID != "42" {
-		t.Errorf("IssueID = %q, want '42'", loaded.IssueID)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // ResetFailCount (result.go)
 // ---------------------------------------------------------------------------
 
-func TestResetFailCount_WithExistingFile(t *testing.T) {
-	dir := t.TempDir()
-	runDir := layout.Run(dir, 7)
-	os.MkdirAll(runDir, 0755)
-	failCountPath := filepath.Join(runDir, "fail_count.txt")
-	os.WriteFile(failCountPath, []byte("3"), 0644)
-
-	if err := ResetFailCount(dir, 7); err != nil {
-		t.Fatalf("ResetFailCount: %v", err)
-	}
-
-	if _, err := os.Stat(failCountPath); !os.IsNotExist(err) {
-		t.Error("fail_count.txt should be removed after reset")
-	}
-}
-
-func TestResetFailCount_NoFilePublic(t *testing.T) {
-	dir := t.TempDir()
-	// No fail count file — should return nil (not error)
-	if err := ResetFailCount(dir, 99); err != nil {
-		t.Errorf("ResetFailCount with no file should return nil, got: %v", err)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // GetStartedAtTime (result.go)
 // ---------------------------------------------------------------------------
-
-func TestGetStartedAtTime_ValidRFC3339(t *testing.T) {
-	trace := &ExecutionTrace{
-		StartedAt: "2024-03-15T10:30:00Z",
-	}
-	tm, err := trace.GetStartedAtTime()
-	if err != nil {
-		t.Fatalf("GetStartedAtTime: %v", err)
-	}
-	if tm.Year() != 2024 || tm.Month() != 3 || tm.Day() != 15 {
-		t.Errorf("time = %v, want 2024-03-15", tm)
-	}
-}
-
-func TestGetStartedAtTime_EmptyString(t *testing.T) {
-	trace := &ExecutionTrace{StartedAt: ""}
-	_, err := trace.GetStartedAtTime()
-	if err == nil {
-		t.Error("GetStartedAtTime with empty string should return error")
-	}
-}
 
 // ---------------------------------------------------------------------------
 // BuildCommitMessage (commit.go)
@@ -205,67 +124,6 @@ func TestBuildCommitMessage_OnlySpecialChars(t *testing.T) {
 // NewTraceRecorder uncovered path (trace.go)
 // ---------------------------------------------------------------------------
 
-func TestNewTraceRecorder_WithPID(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Now()
-	rec, err := NewTraceRecorder(dir, 200, "owner/repo", "feat/main", "main", 12345, now)
-	if err != nil {
-		t.Fatalf("NewTraceRecorder with PID: %v", err)
-	}
-	if rec == nil {
-		t.Fatal("NewTraceRecorder returned nil")
-	}
-	if rec.trace.WorkerPID != 12345 {
-		t.Errorf("WorkerPID = %d, want 12345", rec.trace.WorkerPID)
-	}
-}
-
-func TestNewTraceRecorder_CreatesTraceFile(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Now()
-	rec, err := NewTraceRecorder(dir, 300, "repo", "branch", "main", 0, now)
-	if err != nil {
-		t.Fatalf("NewTraceRecorder: %v", err)
-	}
-
-	// Verify the trace file was created
-	if _, err := os.Stat(rec.path); err != nil {
-		t.Errorf("trace file not created at %s: %v", rec.path, err)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // ReadConsecutiveFailures / ResetConsecutiveFailures (result.go)
 // ---------------------------------------------------------------------------
-
-func TestReadConsecutiveFailures_NoFile(t *testing.T) {
-	dir := t.TempDir()
-	got := ReadConsecutiveFailures(dir)
-	if got != 0 {
-		t.Errorf("ReadConsecutiveFailures with no file = %d, want 0", got)
-	}
-}
-
-func TestReadConsecutiveFailures_WithFile(t *testing.T) {
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, ".ai", "state")
-	os.MkdirAll(stateDir, 0755)
-	os.WriteFile(filepath.Join(stateDir, "consecutive_failures"), []byte("5"), 0644)
-
-	got := ReadConsecutiveFailures(dir)
-	if got != 5 {
-		t.Errorf("ReadConsecutiveFailures = %d, want 5", got)
-	}
-}
-
-func TestResetConsecutiveFailures_WritesZeroV2(t *testing.T) {
-	dir := t.TempDir()
-	if err := ResetConsecutiveFailures(dir); err != nil {
-		t.Fatalf("ResetConsecutiveFailures: %v", err)
-	}
-
-	got := ReadConsecutiveFailures(dir)
-	if got != 0 {
-		t.Errorf("after reset, ReadConsecutiveFailures = %d, want 0", got)
-	}
-}

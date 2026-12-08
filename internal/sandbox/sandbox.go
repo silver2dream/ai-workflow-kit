@@ -531,7 +531,7 @@ func (s *Sandbox) labels() []string {
 // always ask (design.md §5.5, 5.2b). A container's agy runs its commands in
 // bash.
 func (s *Sandbox) hook(env agent.Envelope, calls *checked) egress.HookFunc {
-	policy := guard.Policy{Role: env.Profile.GuardRole(), Protected: env.Protected, AllowControl: env.AllowControl}
+	policy := guard.Policy{Role: env.Profile.GuardRole(), AllowControl: env.AllowControl}
 	agy := env.Profile.Backend == agent.Agy
 	return func(input []byte) (bool, string) {
 		var v guard.Verdict

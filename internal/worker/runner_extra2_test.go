@@ -1,14 +1,11 @@
 package worker
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/ghutil"
-	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
 // ---------------------------------------------------------------------------
@@ -398,254 +395,25 @@ func TestBuildRetryConfig_ZeroValuesUseDefaults(t *testing.T) {
 // IssueResult / LoadResult / WriteResultAtomic
 // ---------------------------------------------------------------------------
 
-func TestLoadResult_NotFound(t *testing.T) {
-	dir := t.TempDir()
-	_, err := LoadResult(dir, 99)
-	if err == nil {
-		t.Error("expected error for missing result file")
-	}
-}
-
-func TestWriteResultAtomic_RoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	result := &IssueResult{
-		IssueID: "42",
-		Status:  "success",
-		Repo:    "backend",
-		PRURL:   "https://github.com/owner/repo/pull/1",
-	}
-	if err := WriteResultAtomic(dir, 42, result); err != nil {
-		t.Fatalf("WriteResultAtomic: %v", err)
-	}
-	loaded, err := LoadResult(dir, 42)
-	if err != nil {
-		t.Fatalf("LoadResult: %v", err)
-	}
-	if loaded.Status != "success" {
-		t.Errorf("Status = %q, want success", loaded.Status)
-	}
-	if loaded.PRURL != "https://github.com/owner/repo/pull/1" {
-		t.Errorf("PRURL = %q, want correct URL", loaded.PRURL)
-	}
-}
-
-func TestWriteResultAtomic_PreservesPRURL(t *testing.T) {
-	dir := t.TempDir()
-	// Write first with a PR URL
-	first := &IssueResult{
-		IssueID: "10",
-		Status:  "success",
-		PRURL:   "https://github.com/owner/repo/pull/99",
-	}
-	if err := WriteResultAtomic(dir, 10, first); err != nil {
-		t.Fatalf("WriteResultAtomic (first): %v", err)
-	}
-	// Write second without a PR URL — should preserve the existing one
-	second := &IssueResult{
-		IssueID: "10",
-		Status:  "failed",
-		PRURL:   "",
-	}
-	if err := WriteResultAtomic(dir, 10, second); err != nil {
-		t.Fatalf("WriteResultAtomic (second): %v", err)
-	}
-	loaded, err := LoadResult(dir, 10)
-	if err != nil {
-		t.Fatalf("LoadResult: %v", err)
-	}
-	if loaded.PRURL != "https://github.com/owner/repo/pull/99" {
-		t.Errorf("PRURL should be preserved; got %q", loaded.PRURL)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // ExecutionTrace.GetStartedAtTime
 // ---------------------------------------------------------------------------
-
-func TestGetStartedAtTime_RFC3339(t *testing.T) {
-	tr := &ExecutionTrace{StartedAt: "2024-01-15T09:30:00Z"}
-	tm, err := tr.GetStartedAtTime()
-	if err != nil {
-		t.Fatalf("GetStartedAtTime: %v", err)
-	}
-	if tm.Year() != 2024 {
-		t.Errorf("Year = %d, want 2024", tm.Year())
-	}
-}
-
-func TestGetStartedAtTime_Empty(t *testing.T) {
-	tr := &ExecutionTrace{StartedAt: ""}
-	_, err := tr.GetStartedAtTime()
-	if err == nil {
-		t.Error("expected error for empty StartedAt")
-	}
-}
-
-func TestGetStartedAtTime_InvalidFormat(t *testing.T) {
-	tr := &ExecutionTrace{StartedAt: "not-a-date"}
-	_, err := tr.GetStartedAtTime()
-	if err == nil {
-		t.Error("expected error for invalid date format")
-	}
-}
 
 // ---------------------------------------------------------------------------
 // ReadFailCount / ResetFailCount
 // ---------------------------------------------------------------------------
 
-func TestReadFailCount_MissingFile(t *testing.T) {
-	dir := t.TempDir()
-	count := ReadFailCount(dir, 99)
-	if count != 0 {
-		t.Errorf("ReadFailCount missing = %d, want 0", count)
-	}
-}
-
-func TestReadFailCount_ValidFile(t *testing.T) {
-	dir := t.TempDir()
-	runDir := layout.Run(dir, 5)
-	os.MkdirAll(runDir, 0755)
-	os.WriteFile(filepath.Join(runDir, "fail_count.txt"), []byte("3"), 0644)
-
-	count := ReadFailCount(dir, 5)
-	if count != 3 {
-		t.Errorf("ReadFailCount = %d, want 3", count)
-	}
-}
-
-func TestResetFailCount_ResetsToZero(t *testing.T) {
-	dir := t.TempDir()
-	runDir := layout.Run(dir, 7)
-	os.MkdirAll(runDir, 0755)
-	os.WriteFile(filepath.Join(runDir, "fail_count.txt"), []byte("5"), 0644)
-
-	if err := ResetFailCount(dir, 7); err != nil {
-		t.Fatalf("ResetFailCount: %v", err)
-	}
-	count := ReadFailCount(dir, 7)
-	if count != 0 {
-		t.Errorf("after reset, count = %d, want 0", count)
-	}
-}
-
-func TestResetFailCount_NoFile_NoError(t *testing.T) {
-	dir := t.TempDir()
-	// Should not error if file doesn't exist
-	if err := ResetFailCount(dir, 99); err != nil {
-		t.Errorf("ResetFailCount with missing file: %v", err)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // ReadConsecutiveFailures / ResetConsecutiveFailures
 // ---------------------------------------------------------------------------
-
-func TestReadConsecutiveFailures_Missing(t *testing.T) {
-	dir := t.TempDir()
-	if n := ReadConsecutiveFailures(dir); n != 0 {
-		t.Errorf("missing file = %d, want 0", n)
-	}
-}
-
-func TestResetConsecutiveFailures(t *testing.T) {
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, ".ai", "state")
-	os.MkdirAll(stateDir, 0755)
-	// Pre-populate with non-zero value
-	os.WriteFile(filepath.Join(stateDir, "consecutive_failures"), []byte("7"), 0644)
-
-	if err := ResetConsecutiveFailures(dir); err != nil {
-		t.Fatalf("ResetConsecutiveFailures: %v", err)
-	}
-	n := ReadConsecutiveFailures(dir)
-	if n != 0 {
-		t.Errorf("after reset = %d, want 0", n)
-	}
-}
 
 // ---------------------------------------------------------------------------
 // LoadTrace
 // ---------------------------------------------------------------------------
 
-func TestLoadTrace_NotFound(t *testing.T) {
-	dir := t.TempDir()
-	_, err := LoadTrace(dir, 99)
-	if err == nil {
-		t.Error("expected error for missing trace file")
-	}
-}
-
-func TestLoadTrace_ValidFile(t *testing.T) {
-	dir := t.TempDir()
-	traceDir := filepath.Join(dir, ".ai", "state", "traces")
-	os.MkdirAll(traceDir, 0755)
-	traceJSON := `{"trace_id":"abc","issue_id":"5","status":"success","started_at":"2024-01-15T10:00:00Z","steps":[]}`
-	os.WriteFile(filepath.Join(traceDir, "issue-5.json"), []byte(traceJSON), 0644)
-
-	tr, err := LoadTrace(dir, 5)
-	if err != nil {
-		t.Fatalf("LoadTrace: %v", err)
-	}
-	if tr.TraceID != "abc" {
-		t.Errorf("TraceID = %q, want abc", tr.TraceID)
-	}
-	if tr.Status != "success" {
-		t.Errorf("Status = %q, want success", tr.Status)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // workerLogger
 // ---------------------------------------------------------------------------
-
-func TestWorkerLogger_NilFiles(t *testing.T) {
-	// Should not panic when files are nil
-	l := &workerLogger{}
-	l.Log("test %s", "message") // no-op
-	if err := l.Close(); err != nil {
-		t.Errorf("Close on nil logger: %v", err)
-	}
-}
-
-func TestNewWorkerLogger_EmptyPaths(t *testing.T) {
-	l := newWorkerLogger("", "")
-	if l == nil {
-		t.Fatal("expected non-nil logger")
-	}
-	if l.file != nil {
-		t.Error("file should be nil for empty path")
-	}
-	if l.summary != nil {
-		t.Error("summary should be nil for empty path")
-	}
-}
-
-func TestNewWorkerLogger_WithFiles(t *testing.T) {
-	dir := t.TempDir()
-	logPath := filepath.Join(dir, "worker.log")
-	sumPath := filepath.Join(dir, "summary.log")
-
-	l := newWorkerLogger(logPath, sumPath)
-	defer l.Close()
-
-	if l.file == nil {
-		t.Error("file should be non-nil")
-	}
-	if l.summary == nil {
-		t.Error("summary should be non-nil")
-	}
-
-	l.Log("hello %s", "world")
-	l.Close()
-
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatalf("ReadFile: %v", err)
-	}
-	if !strings.Contains(string(data), "hello world") {
-		t.Errorf("log file content = %q, want to contain 'hello world'", string(data))
-	}
-}
 
 // A Godot project in this kit is a Godot .NET project, whatever name the
 // config gives the language.

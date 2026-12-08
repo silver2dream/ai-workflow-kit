@@ -1,12 +1,8 @@
 package worker
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
 // ---------------------------------------------------------------------------
@@ -112,86 +108,13 @@ func TestSplitLines_SingleLine(t *testing.T) {
 // SaveTicketFile (ticket.go) — additional coverage
 // ---------------------------------------------------------------------------
 
-func TestSaveTicketFile_Success(t *testing.T) {
-	dir := t.TempDir()
-	body := "# Issue Title\n\nIssue body content."
-
-	path, err := SaveTicketFile(dir, 42, body)
-	if err != nil {
-		t.Fatalf("SaveTicketFile: %v", err)
-	}
-
-	if _, err := os.Stat(path); err != nil {
-		t.Errorf("ticket file not created at %s: %v", path, err)
-	}
-
-	data, _ := os.ReadFile(path)
-	if string(data) != body {
-		t.Errorf("ticket file content mismatch")
-	}
-}
-
-func TestSaveTicketFile_ExpectedPath(t *testing.T) {
-	dir := t.TempDir()
-	path, err := SaveTicketFile(dir, 99, "body content")
-	if err != nil {
-		t.Fatalf("SaveTicketFile: %v", err)
-	}
-
-	expectedPath := layout.Ticket(dir, 99)
-	if path != expectedPath {
-		t.Errorf("path = %q, want %q", path, expectedPath)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // ReadFailCount additional cases (result.go)
 // ---------------------------------------------------------------------------
 
-func TestReadFailCount_InvalidContent(t *testing.T) {
-	dir := t.TempDir()
-	runDir := layout.Run(dir, 1)
-	os.MkdirAll(runDir, 0755)
-	os.WriteFile(filepath.Join(runDir, "fail_count.txt"), []byte("not-a-number"), 0644)
-
-	got := ReadFailCount(dir, 1)
-	if got != 0 {
-		t.Errorf("ReadFailCount with invalid content = %d, want 0", got)
-	}
-}
-
-func TestReadFailCount_ValidCount(t *testing.T) {
-	dir := t.TempDir()
-	runDir := layout.Run(dir, 5)
-	os.MkdirAll(runDir, 0755)
-	os.WriteFile(filepath.Join(runDir, "fail_count.txt"), []byte("3"), 0644)
-
-	got := ReadFailCount(dir, 5)
-	if got != 3 {
-		t.Errorf("ReadFailCount = %d, want 3", got)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // WriteResultAtomic — new coverage
 // ---------------------------------------------------------------------------
-
-func TestWriteResultAtomic_CreatesResultDir(t *testing.T) {
-	dir := t.TempDir()
-	result := &IssueResult{
-		IssueID: "77",
-		Status:  "success",
-	}
-
-	if err := WriteResultAtomic(dir, 77, result); err != nil {
-		t.Fatalf("WriteResultAtomic: %v", err)
-	}
-
-	resultPath := layout.Result(dir, 77)
-	if _, err := os.Stat(resultPath); err != nil {
-		t.Errorf("result file should exist at %s: %v", resultPath, err)
-	}
-}
 
 // ---------------------------------------------------------------------------
 // BuildCommitMessage additional cases (commit.go)

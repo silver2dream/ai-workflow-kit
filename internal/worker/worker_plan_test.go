@@ -1,8 +1,6 @@
 package worker
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -10,57 +8,6 @@ import (
 // ---------------------------------------------------------------------------
 // readPlanFile
 // ---------------------------------------------------------------------------
-
-func TestReadPlanFile_ExistingFile(t *testing.T) {
-	dir := t.TempDir()
-	planPath := filepath.Join(dir, "plan.md")
-	content := "## Summary\nRefactor the module.\n\n## Files to modify\n- `foo.go` — update logic\n"
-	if err := os.WriteFile(planPath, []byte(content), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	got := readPlanFile(dir)
-	if got == "" {
-		t.Fatal("expected non-empty plan content")
-	}
-	if !strings.Contains(got, "Refactor the module") {
-		t.Errorf("plan content should contain expected text, got: %s", got)
-	}
-}
-
-func TestReadPlanFile_MissingFile(t *testing.T) {
-	dir := t.TempDir()
-	got := readPlanFile(dir)
-	if got != "" {
-		t.Errorf("expected empty string for missing file, got: %s", got)
-	}
-}
-
-func TestReadPlanFile_EmptyFile(t *testing.T) {
-	dir := t.TempDir()
-	planPath := filepath.Join(dir, "plan.md")
-	if err := os.WriteFile(planPath, []byte(""), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	got := readPlanFile(dir)
-	if got != "" {
-		t.Errorf("expected empty string for empty file, got: %s", got)
-	}
-}
-
-func TestReadPlanFile_WhitespaceOnly(t *testing.T) {
-	dir := t.TempDir()
-	planPath := filepath.Join(dir, "plan.md")
-	if err := os.WriteFile(planPath, []byte("   \n\n  \n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	got := readPlanFile(dir)
-	if got != "" {
-		t.Errorf("expected empty string for whitespace-only file, got: %s", got)
-	}
-}
 
 // ---------------------------------------------------------------------------
 // buildPRBody

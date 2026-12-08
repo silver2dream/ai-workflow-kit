@@ -34,21 +34,6 @@ func NewOutputParser(onStart func(int), onEnd func()) *OutputParser {
 	}
 }
 
-// NewOutputParserWithTailerCallbacks creates an OutputParser with tailer management callbacks
-func NewOutputParserWithTailerCallbacks(
-	onStart func(int),
-	onEnd func(),
-	onDispatch func(int),
-	onStatus func(),
-) *OutputParser {
-	return &OutputParser{
-		onIssueStart:     onStart,
-		onIssueEnd:       onEnd,
-		onDispatchWorker: onDispatch,
-		onWorkerStatus:   onStatus,
-	}
-}
-
 // Parse processes a line of output and triggers callbacks as needed
 func (p *OutputParser) Parse(line string) {
 	// Check for old STEP-3 format

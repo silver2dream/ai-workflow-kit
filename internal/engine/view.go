@@ -39,9 +39,6 @@ type View struct {
 	// Budget is what a lane's ticket and a run may spend (design.md
 	// §5.10); the run's spend is in Run.
 	Budget config.Budget `json:"budget"`
-	// Shadow is how the last run's decisions compared with the Principal's
-	// workflow's, when it had a shadow (AWKIT_ENGINE=shadow).
-	Shadow *ShadowRun `json:"shadow,omitempty"`
 	// Pending are the commands the engine has not answered, oldest first;
 	// Replies are its latest answers, newest first.
 	Pending []Command `json:"pending"`
@@ -219,12 +216,6 @@ func Look(root string, cfg *config.Config, now time.Time) View {
 
 	if err := lastTriages(root, v.Lanes); err != nil {
 		v.Problems = append(v.Problems, "the triages of the steps' errors cannot be read: "+err.Error())
-	}
-
-	if shadow, ok, err := LastShadow(root); err != nil {
-		v.Problems = append(v.Problems, "how the last run compared with the Principal's workflow cannot be read: "+err.Error())
-	} else if ok {
-		v.Shadow = &shadow
 	}
 
 	if pending, err := Pending(root); err != nil {

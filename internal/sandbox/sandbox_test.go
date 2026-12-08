@@ -468,7 +468,7 @@ func TestHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer := s.hook(agent.Envelope{Profile: agent.Defaults(agent.Resolver, agent.Profile{}), Issue: 9, Protected: []string{"develop"}}, &checked{})
+	answer := s.hook(agent.Envelope{Profile: agent.Defaults(agent.Resolver, agent.Profile{}), Issue: 9}, &checked{})
 	if allow, _ := answer([]byte(`{"tool_name":"Read","tool_input":{"file_path":"/work/a.go"}}`)); !allow {
 		t.Fatal("a read was refused")
 	}
@@ -540,7 +540,7 @@ func TestRunner_AgysContainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := (&Runner{Inner: inner, Sandbox: s}).Run(t.Context(), agent.Envelope{Profile: p, Dir: wt, Issue: 7, StateRoot: root, Protected: []string{"develop"}})
+	res := (&Runner{Inner: inner, Sandbox: s}).Run(t.Context(), agent.Envelope{Profile: p, Dir: wt, Issue: 7, StateRoot: root})
 	if res.Status != agent.StatusOK {
 		t.Fatalf("result %+v", res)
 	}

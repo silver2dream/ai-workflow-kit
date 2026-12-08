@@ -268,55 +268,6 @@ func TestRecordWorkerFailed(t *testing.T) {
 	}
 }
 
-func TestUpdateResultWithPrincipalSession(t *testing.T) {
-	tmpDir := t.TempDir()
-	m := NewManager(tmpDir)
-
-	// Create results dir and a result file
-	resultsDir := m.ResultsDir()
-	os.MkdirAll(resultsDir, 0755)
-
-	resultFile := filepath.Join(resultsDir, "issue-123.json")
-	initialResult := map[string]interface{}{
-		"issue_id": "123",
-		"status":   "success",
-	}
-	data, _ := json.Marshal(initialResult)
-	os.WriteFile(resultFile, data, 0644)
-
-	// Update with principal session
-	err := m.UpdateResultWithPrincipalSession("123", "principal-test-123")
-	if err != nil {
-		t.Fatalf("UpdateResultWithPrincipalSession() error = %v", err)
-	}
-
-	// Verify update
-	updatedData, _ := os.ReadFile(resultFile)
-	var result map[string]interface{}
-	json.Unmarshal(updatedData, &result)
-
-	session, ok := result["session"].(map[string]interface{})
-	if !ok {
-		t.Fatal("session field not found in result")
-	}
-
-	if session["principal_session_id"] != "principal-test-123" {
-		t.Errorf("principal_session_id = %v, want principal-test-123", session["principal_session_id"])
-	}
-}
-
-func TestUpdateResultWithPrincipalSessionNotFound(t *testing.T) {
-	tmpDir := t.TempDir()
-	m := NewManager(tmpDir)
-
-	os.MkdirAll(m.ResultsDir(), 0755)
-
-	err := m.UpdateResultWithPrincipalSession("nonexistent", "principal-123")
-	if err == nil {
-		t.Error("expected error for nonexistent result file")
-	}
-}
-
 func TestUpdateResultWithReviewAudit(t *testing.T) {
 	tmpDir := t.TempDir()
 	m := NewManager(tmpDir)

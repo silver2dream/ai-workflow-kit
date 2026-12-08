@@ -443,18 +443,6 @@ func TestLoadReviewerLessons_SelectsReviewProcessCategories(t *testing.T) {
 	}
 }
 
-func TestFormatOutput_IncludesLessonsSection(t *testing.T) {
-	rc := &ReviewContext{PRNumber: 1, IssueNumber: 2, LessonsSection: "LESSONS...\n1. [L-001] x — y\n"}
-	out := rc.FormatOutput()
-	if !strings.Contains(out, "REVIEW LESSONS") || !strings.Contains(out, "[L-001]") {
-		t.Errorf("FormatOutput missing lessons section:\n%s", out)
-	}
-	empty := &ReviewContext{PRNumber: 1, IssueNumber: 2}
-	if strings.Contains(empty.FormatOutput(), "REVIEW LESSONS") {
-		t.Error("empty lessons must not render a section")
-	}
-}
-
 // stopsWord stands in for a classifier that stops a lesson with a word in
 // it, and remembers what it was asked about.
 type stopsWord struct {

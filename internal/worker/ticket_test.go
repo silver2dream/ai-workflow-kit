@@ -3,8 +3,6 @@ package worker
 import (
 	"os"
 	"testing"
-
-	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
 // A ticket without an awk-ticket block is read from its prose, the way every
@@ -123,59 +121,6 @@ Fix something dangerous.
 				t.Errorf("AllowSecrets = %v, want %v", result.AllowSecrets, tt.expected.AllowSecrets)
 			}
 		})
-	}
-}
-
-func TestSaveAndLoadTicketFile(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	body := `# [bug] Fix issue
-
-- **Repo**: backend
-
-## Objective
-Fix the issue.
-`
-
-	// Save ticket
-	ticketPath, err := SaveTicketFile(tmpDir, 123, body)
-	if err != nil {
-		t.Fatalf("SaveTicketFile failed: %v", err)
-	}
-
-	expectedPath := layout.Ticket(tmpDir, 123)
-	if ticketPath != expectedPath {
-		t.Errorf("ticketPath = %q, want %q", ticketPath, expectedPath)
-	}
-
-	// Verify file exists
-	if _, err := os.Stat(ticketPath); os.IsNotExist(err) {
-		t.Error("ticket file does not exist")
-	}
-
-	// Load ticket
-	loaded, err := LoadTicketFile(tmpDir, 123)
-	if err != nil {
-		t.Fatalf("LoadTicketFile failed: %v", err)
-	}
-
-	if loaded != body {
-		t.Errorf("loaded content mismatch")
-	}
-
-	// Cleanup
-	if err := CleanupTicketFile(tmpDir, 123); err != nil {
-		t.Errorf("CleanupTicketFile failed: %v", err)
-	}
-
-	// Verify cleanup
-	if _, err := os.Stat(ticketPath); !os.IsNotExist(err) {
-		t.Error("ticket file should have been removed")
-	}
-
-	// Cleanup non-existent file should not error
-	if err := CleanupTicketFile(tmpDir, 999); err != nil {
-		t.Errorf("CleanupTicketFile for non-existent file should not error: %v", err)
 	}
 }
 

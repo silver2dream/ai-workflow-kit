@@ -22,6 +22,8 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/lanenote"
 	"github.com/silver2dream/ai-workflow-kit/internal/reviewer"
 	"github.com/silver2dream/ai-workflow-kit/internal/rules"
+	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
+	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 )
 
@@ -86,6 +88,11 @@ type ImplementStep struct {
 	Staged func(ctx context.Context, issue int, worktree string) error
 	// Spent, when set, is told what each run of the implementer used.
 	Spent func(Spend)
+	// Older, when set, is told of a ticket written as an earlier awkit wrote
+	// them (no awk-ticket block, or a block of schema 1) each time one is
+	// handed to the implementer, with the event that says so: the reading
+	// of such tickets is removed once none is left (design.md §7, §14).
+	Older func(issue int, eventType string, data map[string]any)
 	// Screen, when set, is the project's classifier: it is asked about what
 	// the implementer is to read once the injection rules let it through
 	// (screen.go).
@@ -206,6 +213,15 @@ func (s *ImplementStep) Implement(ctx context.Context, lane Lane) (Transition, e
 		env["AWK_PR_URL"] = w.prURL
 	}
 	_ = s.hooks(ctx, "post_dispatch", env)
+	if t.To == NeedsYou && t.Why == WhyWorkerFailed {
+		// Its attempts are used up: the project's on_failure hook is told
+		// why the last one failed, and how many there were.
+		_ = s.hooks(ctx, "on_failure", map[string]string{
+			"AWK_ISSUE":          strconv.Itoa(lane.Issue),
+			"AWK_FAILURE_REASON": t.Note,
+			"AWK_ATTEMPTS":       strconv.Itoa(lane.Attempts.Failures + 1),
+		})
+	}
 	return t, nil
 }
 
@@ -278,6 +294,27 @@ func (w *writing) git(ctx context.Context, args ...string) (string, error) {
 	return w.tree.git(ctx, args...)
 }
 
+// older says, and records, that the ticket is written as an earlier awkit
+// wrote them: read from its text (no block), or with no paths and a medium
+// risk (schema 1).
+func (w *writing) older() {
+	s := w.step
+	say := func(eventType, line string, data map[string]any) {
+		fmt.Fprintf(s.Log, "[#%d] %s\n", w.lane.Issue, line)
+		if s.Older != nil {
+			s.Older(w.lane.Issue, eventType, data)
+		}
+	}
+	if w.meta.Legacy {
+		say(trace.TypeDeprecatedPath, "the ticket has no "+ticket.Info+" block: it is read from its text, the old way",
+			map[string]any{"path": "ticket without an awk-ticket block"})
+	}
+	if w.meta.Schema == ticket.SchemaV1 {
+		say(trace.TypeTicketSchemaV1, "the ticket's "+ticket.Info+" block is schema 1: it names no paths, so it may change any file, and its risk is taken as medium",
+			map[string]any{"removed": "in the second version after the one schema 2 came with"})
+	}
+}
+
 func (w *writing) run(ctx context.Context) (Transition, error) {
 	s := w.step
 	ticket, err := s.GitHub.Ticket(ctx, w.lane.Issue)
@@ -288,6 +325,7 @@ func (w *writing) run(ctx context.Context) (Transition, error) {
 	if w.meta, err = worker.ReadTicketMetadata(ticket.Body); err != nil {
 		return w.needsYou(WhyInvalidTicket, "the ticket cannot be used: "+err.Error()), nil
 	}
+	w.older()
 	if w.target, err = worker.TargetOf(s.Root, w.lane.Issue, ticket.Body, w.meta); err != nil {
 		return w.needsYou(WhyInvalidTicket, "the ticket cannot be used: "+err.Error()), nil
 	}
@@ -372,15 +410,10 @@ func (w *writing) implement(ctx context.Context) (answer implementAnswer, t Tran
 		}
 	}
 	dir := agent.RunDir(s.Root, w.lane.Issue, w.lane.Seq)
-	cfg, _ := config.LoadFile(config.Path(s.Root))
-	var protected []string
-	if cfg != nil {
-		protected = []string{cfg.BaseBranch(), cfg.Git.ReleaseBranch}
-	}
 	env := agent.Envelope{
 		Profile: s.Profile, Dir: w.tree.wt, Prompt: c.Prompt, Schema: schema,
 		StateRoot: s.Root, Issue: w.lane.Issue, RunDir: filepath.Join(dir, "implementer"),
-		Protected: protected, AllowControl: w.meta.AllowScriptChanges,
+		AllowControl: w.meta.AllowScriptChanges,
 	}
 	if err := agent.SaveEnvelope(dir, env, c, s.now().UTC()); err != nil {
 		return answer, w.failed("what the implementer is given could not be kept: "+err.Error(), ""), false

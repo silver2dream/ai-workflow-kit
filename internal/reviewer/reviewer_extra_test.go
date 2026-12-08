@@ -3,7 +3,6 @@ package reviewer
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -101,110 +100,9 @@ func TestGetReviewSettings_InvalidYAML(t *testing.T) {
 // ReviewContext.FormatOutput
 // ---------------------------------------------------------------------------
 
-func TestReviewContext_FormatOutput_ContainsFields(t *testing.T) {
-	rc := &ReviewContext{
-		PRNumber:           42,
-		IssueNumber:        10,
-		PrincipalSessionID: "sess-abc",
-		CIStatus:           "passed",
-		WorktreePath:       "/tmp/worktrees/issue-10",
-		TestCommand:        "go test ./...",
-		Language:           "go",
-		IssueJSON:          `{"title": "Fix bug"}`,
-		CommitsJSON:        `[{"oid": "abc123"}]`,
-	}
-
-	out := rc.FormatOutput()
-
-	checks := []string{
-		"PR_NUMBER: 42",
-		"ISSUE_NUMBER: 10",
-		"PRINCIPAL_SESSION_ID: sess-abc",
-		"CI_STATUS: passed",
-		"WORKTREE_PATH: /tmp/worktrees/issue-10",
-		"TEST_COMMAND: go test ./...",
-		"LANGUAGE: go",
-		"AWK PR REVIEW CONTEXT",
-	}
-	for _, c := range checks {
-		if !strings.Contains(out, c) {
-			t.Errorf("FormatOutput() missing %q", c)
-		}
-	}
-}
-
-func TestReviewContext_FormatOutput_WithTicket(t *testing.T) {
-	rc := &ReviewContext{
-		PRNumber:    5,
-		IssueNumber: 2,
-		Ticket:      "## Ticket\nFix the bug",
-	}
-
-	out := rc.FormatOutput()
-	if !strings.Contains(out, "Fix the bug") {
-		t.Errorf("FormatOutput() should include ticket content")
-	}
-	// When Ticket is set, IssueJSON should not be used
-	if strings.Contains(out, rc.IssueJSON) && rc.IssueJSON != "" {
-		t.Errorf("FormatOutput() should prefer Ticket over IssueJSON")
-	}
-}
-
-func TestReviewContext_FormatOutput_WithTaskContent(t *testing.T) {
-	rc := &ReviewContext{
-		PRNumber:    3,
-		IssueNumber: 1,
-		TaskContent: "## Task\nDo this task",
-	}
-
-	out := rc.FormatOutput()
-	if !strings.Contains(out, "TASK FILE") {
-		t.Errorf("FormatOutput() should include TASK FILE section when TaskContent is set")
-	}
-	if !strings.Contains(out, "Do this task") {
-		t.Errorf("FormatOutput() should include task content")
-	}
-}
-
-func TestReviewContext_FormatOutput_WithoutTaskContent(t *testing.T) {
-	rc := &ReviewContext{
-		PRNumber:    3,
-		IssueNumber: 1,
-		TaskContent: "", // empty
-	}
-
-	out := rc.FormatOutput()
-	if strings.Contains(out, "TASK FILE") {
-		t.Errorf("FormatOutput() should NOT include TASK FILE section when TaskContent is empty")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // ReviewContext.ToJSON
 // ---------------------------------------------------------------------------
-
-func TestReviewContext_ToJSON(t *testing.T) {
-	rc := &ReviewContext{
-		PRNumber:    99,
-		IssueNumber: 50,
-		CIStatus:    "passed",
-		Language:    "rust",
-	}
-
-	json, err := rc.ToJSON()
-	if err != nil {
-		t.Fatalf("ToJSON() error = %v", err)
-	}
-	if !strings.Contains(json, `"pr_number": 99`) {
-		t.Errorf("ToJSON() missing pr_number, got: %s", json)
-	}
-	if !strings.Contains(json, `"ci_status": "passed"`) {
-		t.Errorf("ToJSON() missing ci_status, got: %s", json)
-	}
-	if !strings.Contains(json, `"language": "rust"`) {
-		t.Errorf("ToJSON() missing language, got: %s", json)
-	}
-}
 
 // ---------------------------------------------------------------------------
 // cleanupWorktree (no actual git worktree, just tests the "not exists" path)

@@ -137,7 +137,6 @@ func (p *parallelFixture) spending(kind string, role string, sp func(Lane) Spend
 // its merge, which spends nothing.
 func TestEngine_TheLanesBudget(t *testing.T) {
 	p := newParallelFixture(t, 1, apart(1)...)
-	p.e.Shadow = nil
 	p.e.Budget = config.Budget{LaneMinutes: 30}
 	writes := 0
 	p.spending("implement", SpendImplementer, func(Lane) Spend {
@@ -207,7 +206,6 @@ func TestEngine_TheLanesBudget(t *testing.T) {
 // and the run ends for its budget.
 func TestEngine_TheRunsBudget(t *testing.T) {
 	p := newParallelFixture(t, 2, apart(1, 2, 3)...)
-	p.e.Shadow = nil
 	p.e.Budget = config.Budget{RunUSD: 1}
 	p.spending("implement", SpendImplementer, func(l Lane) Spend {
 		return Spend{Backend: "claude-code", DurationMS: minute, CostUSD: 0.6, CostKnown: true}
@@ -239,7 +237,6 @@ func TestEngine_TheRunsBudget(t *testing.T) {
 // waits is its own.
 func TestEngine_TheLanesBudgetLeavesWhoWaits(t *testing.T) {
 	p := newParallelFixture(t, 1, apart(1)...)
-	p.e.Shadow = nil
 	p.e.Budget = config.Budget{LaneMinutes: 30}
 	p.spending("implement", SpendImplementer, func(Lane) Spend { return Spend{Backend: "codex", DurationMS: 40 * minute} })
 	p.answer("implement", goTo(NeedsYou, CauseEscalated, withWhy(WhyWorkerFailed)))
@@ -275,7 +272,6 @@ func TestSpends(t *testing.T) {
 // in the queue without a pull request is no merge: it goes to a person.
 func TestEngine_PastTheRunsBudgetNothingForAnAgent(t *testing.T) {
 	f := newEngineFixture(t, task(12))
-	f.e.Shadow = nil
 	f.e.Budget = config.Budget{RunMinutes: 1}
 	f.e.runSpent = Spent{Runs: 1, DurationMS: 2 * minute}
 	f.put(12, Transition{To: Ready, Cause: CauseOpened}, Transition{To: Implementing, Cause: CauseDispatched},
@@ -289,7 +285,6 @@ func TestEngine_PastTheRunsBudgetNothingForAnAgent(t *testing.T) {
 
 	// All done: the run says so, not that its budget was spent.
 	g := newEngineFixture(t)
-	g.e.Shadow = nil
 	g.e.Budget = config.Budget{RunUSD: 0.01}
 	g.e.runSpent = Spent{Runs: 1, CostUSD: 0.2}
 	g.an.next = []*analyzer.Decision{{NextAction: analyzer.ActionAllComplete}}

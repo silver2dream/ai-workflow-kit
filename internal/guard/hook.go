@@ -8,8 +8,8 @@ import (
 // The command-policy hook (design.md §9.3) is a Claude Code PreToolUse hook:
 // every tool call of a session goes past `awkit guard tool` first, which
 // holds it to a role's policy. awkit gives it to each session it starts in
-// the settings it starts the session with (--settings): a Worker, an agent
-// of the engine, and the Principal of AWKIT_ENGINE=principal. It is never
+// the settings it starts the session with (--settings): each agent of the
+// engine. It is never
 // written into a project's own settings: there it would hold every session
 // of the project to the role, a person's own among them, and stop every one
 // of them when the awkit it names cannot check.
@@ -27,10 +27,7 @@ type Hook struct {
 	// StateRoot is the project, where verdicts are recorded; "" lets the
 	// check find it from the call.
 	StateRoot string
-	// Protected are branches nothing is pushed to, beside the ones that
-	// always are.
-	Protected []string
-	// AllowControl lets the role change .claude and .ai (a Worker whose
+	// AllowControl lets the role change .claude and .ai (an agent whose
 	// ticket allows it).
 	AllowControl bool
 	// Remote, in a container, is the hook's script there: it sends the call
@@ -50,11 +47,6 @@ func (h Hook) Command() string {
 	parts := []string{quote(h.Awkit), "guard", "tool", "--role", h.Role}
 	if h.StateRoot != "" {
 		parts = append(parts, "--state-root", quote(h.StateRoot))
-	}
-	for _, branch := range h.Protected {
-		if branch != "" {
-			parts = append(parts, "--protect", quote(branch))
-		}
 	}
 	if h.AllowControl {
 		parts = append(parts, "--allow-control")

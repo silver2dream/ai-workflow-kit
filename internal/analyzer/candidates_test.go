@@ -108,41 +108,6 @@ func changes(m *MockGitHubClient) map[string]any {
 	return map[string]any{"closed": m.ClosedIssues, "reopened": m.ReopenedIssues, "comments": m.Comments, "added": m.AddedLabels, "removed": m.RemovedLabels}
 }
 
-// With one asked for and nothing passed over, Candidates is NextTicket: the
-// same decision, and the same changes on GitHub.
-func TestCandidates_OneIsNextTicket(t *testing.T) {
-	for _, tc := range candidateCases {
-		dirA, dirB := t.TempDir(), t.TempDir()
-		mockA, mockB := tc.setup(t, dirA), tc.setup(t, dirB)
-
-		want, err := newTestAnalyzer(dirA, defaultTestConfig(), mockA).NextTicket(context.Background())
-		if err != nil {
-			t.Fatalf("%s: NextTicket: %v", tc.name, err)
-		}
-		picks, err := newTestAnalyzer(dirB, defaultTestConfig(), mockB).Candidates(context.Background(), 1, nil, nil)
-		if err != nil {
-			t.Fatalf("%s: Candidates: %v", tc.name, err)
-		}
-
-		got := picks.Then
-		if len(picks.Tickets) > 0 {
-			got = picks.Tickets[0]
-			if len(picks.Tickets) > 1 || picks.Then != nil {
-				t.Errorf("%s: one was asked for, and Candidates found %d and then %+v", tc.name, len(picks.Tickets), picks.Then)
-			}
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: Candidates = %+v, NextTicket = %+v", tc.name, got, want)
-		}
-		if len(picks.Skipped) != 0 {
-			t.Errorf("%s: passed over %v with nothing to pass over", tc.name, picks.Skipped)
-		}
-		if a, b := changes(mockA), changes(mockB); !reflect.DeepEqual(a, b) {
-			t.Errorf("%s: Candidates changed %v on GitHub, NextTicket %v", tc.name, b, a)
-		}
-	}
-}
-
 func pickedIssues(p Picks) []int {
 	var issues []int
 	for _, d := range p.Tickets {

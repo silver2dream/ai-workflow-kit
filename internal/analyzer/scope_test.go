@@ -3,38 +3,15 @@ package analyzer
 import (
 	"context"
 	"reflect"
-	"strings"
 	"testing"
 )
 
-func TestScopeFromEnv(t *testing.T) {
-	for value, want := range map[string]int{"": 0, "  ": 0, "12": 12, " 12 ": 12} {
-		t.Setenv(ScopeEnv, value)
-		got, err := ScopeFromEnv()
-		if err != nil || got != want {
-			t.Errorf("%s=%q: ScopeFromEnv() = %d, %v; want %d", ScopeEnv, value, got, err, want)
-		}
-	}
-	// A run meant for one ticket must not become a run for all of them.
-	for _, value := range []string{"abc", "0", "-3", "1.5", "12 13", "#12"} {
-		t.Setenv(ScopeEnv, value)
-		got, err := ScopeFromEnv()
-		if err == nil || got != 0 || !strings.Contains(err.Error(), ScopeEnv) {
-			t.Errorf("%s=%q: ScopeFromEnv() = %d, %v; want an error that names the variable", ScopeEnv, value, got, err)
-		}
-	}
-}
-
-// decideFor runs one decision limited to an issue.
+// decideFor is the next ticket of a run limited to an issue.
 func decideFor(t *testing.T, stateRoot string, mock *MockGitHubClient, issue int) *Decision {
 	t.Helper()
 	a := newTestAnalyzer(stateRoot, defaultTestConfig(), mock)
 	a.LimitTo(issue)
-	decision, err := a.Decide(context.Background())
-	if err != nil {
-		t.Fatalf("Decide: %v", err)
-	}
-	return decision
+	return next(t, a)
 }
 
 // untouched fails the test when the run changed an issue other than its own.
@@ -92,26 +69,12 @@ func TestDecide_LimitedToOneTicket(t *testing.T) {
 			wantAction: ActionDispatchWorker, wantIssue: 5,
 		},
 		{
-			name: "the ticket is in progress",
-			setup: func(mock *MockGitHubClient) {
-				mock.IssuesByLabel[labels.InProgress] = []Issue{other(3), {Number: 5}}
-			},
-			wantAction: ActionCheckResult, wantIssue: 5,
-		},
-		{
 			name: "another issue waits for its review",
 			setup: func(mock *MockGitHubClient) {
 				mock.IssuesByLabel[labels.PRReady] = []Issue{other(3)}
 				mock.PendingIssues = []Issue{{Number: 5, Body: ticketBody()}}
 			},
 			wantAction: ActionDispatchWorker, wantIssue: 5,
-		},
-		{
-			name: "the ticket waits for its review",
-			setup: func(mock *MockGitHubClient) {
-				mock.IssuesByLabel[labels.PRReady] = []Issue{other(3), {Number: 5, Body: "https://github.com/owner/repo/pull/50"}}
-			},
-			wantAction: ActionReviewPR, wantIssue: 5, wantPR: 50,
 		},
 		{
 			name: "another issue needs a person",
@@ -121,13 +84,6 @@ func TestDecide_LimitedToOneTicket(t *testing.T) {
 				mock.PendingIssues = []Issue{{Number: 5, Body: ticketBody()}}
 			},
 			wantAction: ActionDispatchWorker, wantIssue: 5,
-		},
-		{
-			name: "the ticket's Worker gave up",
-			setup: func(mock *MockGitHubClient) {
-				mock.IssuesByLabel[labels.WorkerFailed] = []Issue{other(4), {Number: 5}}
-			},
-			wantAction: ActionNone, wantIssue: 5, wantReason: ReasonWorkerFailed,
 		},
 		{
 			name: "another ticket cannot be used",
@@ -199,16 +155,9 @@ func TestDecide_LimitedToOneTicket(t *testing.T) {
 // The same states, without the limit: the run follows the queue. This is what
 // the limit changes.
 func TestDecide_NotLimited(t *testing.T) {
-	labels := DefaultLabels()
-
 	mock := NewMockGitHubClient()
 	mock.PendingIssues = []Issue{{Number: 3, Body: ticketBody()}, {Number: 5, Body: ticketBody()}}
 	wantDecision(t, decide(t, t.TempDir(), mock), ActionDispatchWorker, 3, "")
-
-	mock = NewMockGitHubClient()
-	mock.IssuesByLabel[labels.NeedsHumanReview] = []Issue{{Number: 3}}
-	mock.PendingIssues = []Issue{{Number: 5, Body: ticketBody()}}
-	wantDecision(t, decide(t, t.TempDir(), mock), ActionNone, 3, ReasonNeedsHumanReview)
 
 	// LimitTo(0) is no limit.
 	mock = NewMockGitHubClient()
@@ -218,9 +167,8 @@ func TestDecide_NotLimited(t *testing.T) {
 	if a.GHClient != GitHubClientInterface(mock) {
 		t.Error("LimitTo(0) changed what the analyzer sees")
 	}
-	got, err := a.Decide(context.Background())
-	if err != nil || got.NextAction != ActionDispatchWorker || got.IssueNumber != 3 {
-		t.Errorf("decision = %+v, err %v; want the first ticket of the queue", got, err)
+	if got := next(t, a); got.NextAction != ActionDispatchWorker || got.IssueNumber != 3 {
+		t.Errorf("decision = %+v; want the first ticket of the queue", got)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/hostgit"
 	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
+	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 )
 
 // The engine runs the workflow in the Principal's place (design.md §5.1,
@@ -93,10 +94,6 @@ type Engine struct {
 	// Anomalies are the thresholds of the rules that pause a lane whose
 	// work looks wrong (anomaly.go); the zero value checks none.
 	Anomalies Anomalies
-	// Shadow, when set, is asked before each step what the Principal's
-	// analyzer would do with the tickets in hand, and the engine's decision
-	// is compared with it (shadow.go, task 1.7).
-	Shadow Shadow
 	// Triage is asked what to do with a lane whose step ended with an error
 	// the step has no move for (triage.go); nil hands such a lane to a
 	// person.
@@ -184,9 +181,6 @@ type Options struct {
 	Root string
 	Only int
 	Log  io.Writer
-	// Shadow compares each decision with the Principal's analyzer's
-	// (AWKIT_ENGINE=shadow).
-	Shadow bool
 }
 
 // New is the engine of a project, with its steps.
@@ -278,9 +272,8 @@ func New(opts Options) (*Engine, error) {
 	// The review, and the tests another agent writes for it where the
 	// project turns them on (review.jittest; design.md §5.8, 3.3f).
 	review := &ReviewStep{Root: opts.Root, Agents: runner, Profile: reviewer, Log: log,
-		Tester:    agents.Tester,
-		Written:   WrittenTests{Enabled: cfg.Review.JiTTest.IsEnabled(), Max: cfg.Review.JiTTest.MaxTests, Redos: cfg.Review.JiTTest.Redos()},
-		Protected: []string{cfg.BaseBranch(), cfg.Git.ReleaseBranch}}
+		Tester:  agents.Tester,
+		Written: WrittenTests{Enabled: cfg.Review.JiTTest.IsEnabled(), Max: cfg.Review.JiTTest.MaxTests, Redos: cfg.Review.JiTTest.Redos()}}
 	resolve := &ResolveStep{Root: opts.Root, Agents: runner, Profile: resolver}
 	merge := &MergeStep{Root: opts.Root, Log: log}
 	if box != nil {
@@ -312,6 +305,9 @@ func New(opts Options) (*Engine, error) {
 	}
 	// What each run of an agent uses is told to the engine as it ends.
 	implement.Spent, review.Spent, resolve.Spent = e.spend, e.spend, e.spend
+	implement.Older = func(issue int, eventType string, data map[string]any) {
+		_ = e.Journal.Note(eventType, trace.LevelWarn, issue, data)
+	}
 	e.made.implement, e.made.review, e.made.resolve, e.made.merge = implement, review, resolve, merge
 	// The project's classifier (guardrails.injection): the steps ask it
 	// about what their agents are to read. One that cannot be asked is said
@@ -344,9 +340,6 @@ func New(opts Options) (*Engine, error) {
 			agents.Triage.Backend, model, e.Triage.Max)
 	} else {
 		e.logf("engine.triage.max is 0: a ticket whose step ends with an error the engine has no move for waits for you, and no triage is asked")
-	}
-	if opts.Shadow {
-		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}
 	// A review is independent when another model makes it (design.md §9.4).
 	if reviewer.Backend == implementer.Backend && reviewer.Model != "" && reviewer.Model == implementer.Model {
@@ -533,10 +526,8 @@ func resolving(l Lane, kind string) bool {
 	return (l.State == Resolving || (l.State == Implementing && l.Resolve != "")) && l.Resolve == kind
 }
 
-// Next is what to do next, as the analyzer would decide it (Decide), read
-// from the lanes: the first thing a round does (parallel.go). With a shadow,
-// the decision on the lanes is compared with the analyzer's on the labels
-// (shadow.go).
+// Next is what to do next, read from the lanes: the first thing a round
+// does (parallel.go).
 func (e *Engine) Next(ctx context.Context) (*analyzer.Decision, error) {
 	if d := e.Analyzer.Precheck(); d != nil {
 		return d, nil

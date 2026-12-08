@@ -86,10 +86,9 @@ func cmdStatus(args []string) int {
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(struct {
 			status.Report
-			Tickets *status.Tickets   `json:"tickets,omitempty"`
-			Engine  engine.View       `json:"engine"`
-			Shadow  *engine.ShadowRun `json:"shadow,omitempty"`
-		}{report, view.Tickets, view.Engine, view.Shadow}); err != nil {
+			Tickets *status.Tickets `json:"tickets,omitempty"`
+			Engine  engine.View     `json:"engine"`
+		}{report, view.Tickets, view.Engine}); err != nil {
 			output.Error(fmt.Sprintf("Failed to write JSON: %v", err))
 			return 1
 		}

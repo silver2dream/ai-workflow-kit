@@ -1,8 +1,6 @@
 package analyzer
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -59,36 +57,5 @@ func TestUpdateLoopCount(t *testing.T) {
 	}
 	if count != 2 {
 		t.Errorf("second call count = %d, want 2", count)
-	}
-}
-
-func TestReadConsecutiveFailures(t *testing.T) {
-	tmpDir := t.TempDir()
-	a := New(tmpDir, nil)
-
-	// No file should return 0
-	count := a.readConsecutiveFailures()
-	if count != 0 {
-		t.Errorf("no file count = %d, want 0", count)
-	}
-
-	// Create file with value
-	stateDir := filepath.Join(tmpDir, ".ai", "state")
-	os.MkdirAll(stateDir, 0755)
-	os.WriteFile(filepath.Join(stateDir, "consecutive_failures"), []byte("3"), 0644)
-
-	count = a.readConsecutiveFailures()
-	if count != 3 {
-		t.Errorf("with file count = %d, want 3", count)
-	}
-}
-
-func TestConstants(t *testing.T) {
-	if MaxLoop <= 0 {
-		t.Error("MaxLoop should be positive")
-	}
-
-	if MaxConsecutiveFailures <= 0 {
-		t.Error("MaxConsecutiveFailures should be positive")
 	}
 }

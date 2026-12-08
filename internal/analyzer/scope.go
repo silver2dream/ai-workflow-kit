@@ -2,31 +2,7 @@ package analyzer
 
 import (
 	"context"
-	"fmt"
-	"os"
-	"strconv"
-	"strings"
 )
-
-// ScopeEnv names the environment variable that limits a run to one ticket.
-// `awkit run --issue N` sets it, and every awkit command the run starts
-// inherits it.
-const ScopeEnv = "AWKIT_RUN_ISSUE"
-
-// ScopeFromEnv returns the issue the run is limited to, or 0 when the run
-// works through every ticket. A value that is not an issue number is an error:
-// a run that was meant to be limited must not quietly become one that is not.
-func ScopeFromEnv() (int, error) {
-	value := strings.TrimSpace(os.Getenv(ScopeEnv))
-	if value == "" {
-		return 0, nil
-	}
-	issue, err := strconv.Atoi(value)
-	if err != nil || issue <= 0 {
-		return 0, fmt.Errorf("%s is %q, which is not an issue number", ScopeEnv, value)
-	}
-	return issue, nil
-}
 
 // LimitTo makes the analyzer decide for one ticket only. No other issue is
 // dispatched, reviewed, reopened or commented on, an issue that needs a person

@@ -1,7 +1,6 @@
 package analyzer
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,13 +8,11 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/stopmark"
 )
 
-// Once a stop was asked for, the decision engine hands out nothing more. This
-// is how `awkit stop` reaches a Principal in the middle of its session: the
-// run's own loop looks for the marker only between sessions, and a session
-// can go on for hours. The reason is the marker's when it is one
-// `awkit stop-workflow` takes, and the user's otherwise; no iteration is
-// counted and GitHub is not asked.
-func TestDecide_AStopWasAskedFor(t *testing.T) {
+// Once a stop was asked for, nothing more is handed out: the engine asks
+// Precheck before each round. The reason is the marker's when it is one a
+// run ends with, and the user's otherwise; no round is counted and GitHub is
+// not asked.
+func TestPrecheck_AStopWasAskedFor(t *testing.T) {
 	for _, tc := range []struct {
 		name, marker, want string
 	}{
@@ -40,12 +37,9 @@ func TestDecide_AStopWasAskedFor(t *testing.T) {
 			mock.PendingIssues = []Issue{{Number: 7, Body: "```yaml awk-ticket\nschema: 1\nrepo: root\n```"}}
 			mock.IssuesByLabel[config.GitHub.Labels.InProgress] = []Issue{{Number: 3}}
 
-			decision, err := newTestAnalyzer(dir, config, mock).Decide(context.Background())
-			if err != nil {
-				t.Fatalf("Decide: %v", err)
-			}
-			if decision.NextAction != ActionNone || decision.ExitReason != tc.want || decision.IssueNumber != 0 {
-				t.Errorf("Decide = %+v, want none with the reason %q", decision, tc.want)
+			decision := newTestAnalyzer(dir, config, mock).Precheck()
+			if decision == nil || decision.NextAction != ActionNone || decision.ExitReason != tc.want || decision.IssueNumber != 0 {
+				t.Errorf("Precheck = %+v, want none with the reason %q", decision, tc.want)
 			}
 			if len(mock.Calls) != 0 {
 				t.Errorf("GitHub was asked: %v", mock.Calls)
@@ -54,24 +48,24 @@ func TestDecide_AStopWasAskedFor(t *testing.T) {
 				t.Errorf("an iteration was counted (err %v)", err)
 			}
 			if _, present := stopmark.Read(dir); !present {
-				t.Error("the decision engine removed the marker; the run's loop still has to see it")
+				t.Error("Precheck removed the marker; the run still has to see it")
 			}
 		})
 	}
 
-	// Without the marker the engine decides as ever.
+	// Without the marker there is nothing to stop for, and the round is
+	// counted.
 	dir := t.TempDir()
-	mock := NewMockGitHubClient()
-	config := defaultTestConfig()
-	mock.IssuesByLabel[config.GitHub.Labels.InProgress] = []Issue{{Number: 3}}
-	decision, err := newTestAnalyzer(dir, config, mock).Decide(context.Background())
-	if err != nil || decision.NextAction != ActionCheckResult {
-		t.Errorf("without a marker: %+v (err %v), want the in-progress ticket checked", decision, err)
+	if decision := newTestAnalyzer(dir, defaultTestConfig(), NewMockGitHubClient()).Precheck(); decision != nil {
+		t.Errorf("without a marker: %+v, want nothing", decision)
+	}
+	if count, err := os.ReadFile(filepath.Join(dir, ".ai", "state", "loop_count")); err != nil || string(count) != "1" {
+		t.Errorf("the round counted: %q, %v", count, err)
 	}
 }
 
 func TestReasonStopRequested(t *testing.T) {
 	if ReasonStopRequested != "user_stopped" {
-		t.Errorf("ReasonStopRequested = %q; `awkit stop-workflow` takes user_stopped", ReasonStopRequested)
+		t.Errorf("ReasonStopRequested = %q; a run ends with user_stopped", ReasonStopRequested)
 	}
 }

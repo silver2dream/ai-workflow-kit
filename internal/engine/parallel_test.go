@@ -338,7 +338,6 @@ func TestEngine_AReviewHoldsTheTestersBackend(t *testing.T) {
 // limit of two lets two of them run, and no more.
 func TestEngine_AReviewIsOneStepOfABackend(t *testing.T) {
 	p := newParallelFixture(t, 3, withBody(task(1, "pr-ready"), body("part1/**")), withBody(task(2, "pr-ready"), body("part2/**")), withBody(task(3, "pr-ready"), body("part3/**")))
-	p.e.Shadow = nil
 	p.e.Backends = Backends{Implementer: "codex", Reviewer: "claude-code", Resolver: "codex", Tester: "claude-code"}
 	p.e.MaxPerBackend = map[string]int{"claude-code": 2}
 	p.an.prs = map[int]int{1: 101, 2: 102, 3: 103}
@@ -363,7 +362,6 @@ func TestEngine_AReviewIsOneStepOfABackend(t *testing.T) {
 // one, which runs one step at a time. The resolver's backend is another.
 func TestEngine_ALaneInHandWaitsForItsBackend(t *testing.T) {
 	p := newParallelFixture(t, 3, withBody(task(1), body("part1/**")), withBody(task(2, "pr-ready"), body("part2/**")), withBody(task(3, "pr-ready"), body("part3/**")))
-	p.e.Shadow = nil
 	p.e.Backends = Backends{Implementer: "claude-code", Reviewer: "claude-code", Resolver: "codex"}
 	p.e.MaxPerBackend = map[string]int{"claude-code": 1}
 	p.an.prs = map[int]int{2: 102, 3: 103}
@@ -399,10 +397,6 @@ func TestEngine_ALaneInHandWaitsForItsBackend(t *testing.T) {
 // A review and a resolution run side by side: neither merges (task 2.3).
 func TestEngine_ReviewsAndResolutionsSideBySide(t *testing.T) {
 	p := newParallelFixture(t, 3, task(1, "pr-ready"), task(2, "pr-ready"))
-	// Not compared: the shadow takes a conflict on #1 while the Principal's
-	// analyzer reviews #2, first in GitHub's order, for a difference it does
-	// not know (task 1.7a's known differences ask for the same action).
-	p.e.Shadow = nil
 	p.an.prs = map[int]int{1: 101, 2: 102}
 	p.gh.mergeable[101] = "CONFLICTING"
 	done := p.runAsync(t.Context())
@@ -721,7 +715,6 @@ func TestImplement_SideBySide(t *testing.T) {
 // runs one step at a time.
 func TestEngine_ALaneInHandIsNotPickedWhateverGitHubShows(t *testing.T) {
 	p := newParallelFixture(t, 3, withBody(task(1, "pr-ready"), body("part1/**")), withBody(task(2, "pr-ready"), body("part2/**")))
-	p.e.Shadow = nil // the labels are taken off by hand
 	p.e.Backends = Backends{Implementer: "claude-code", Reviewer: "codex", Resolver: "codex"}
 	p.e.MaxPerBackend = map[string]int{"codex": 1}
 	p.an.prs = map[int]int{1: 101, 2: 102}
@@ -884,7 +877,6 @@ func TestEngine_AStopLetsTheMergeEnd(t *testing.T) {
 // step's end starts does not move its lane.
 func TestEngine_ATicketClosedWhileItsStepRuns(t *testing.T) {
 	p := newParallelFixture(t, 2, apart(1, 2)...)
-	p.e.Shadow = nil
 	p.answers["implement"] = func(l Lane) Transition {
 		if l.Issue == 1 {
 			return goTo(Completed, CauseNoChanges)(l)
@@ -920,7 +912,6 @@ func TestEngine_ACircleThroughALaneThatRuns(t *testing.T) {
 		return withBody(task(n), "## Summary\nx\n\n```yaml awk-ticket\nschema: 2\nrepo: root\npaths: [part"+fmt.Sprint(n)+"/**]\nrisk: low\ndepends_on: ["+on+"]\n```\n")
 	}
 	p := newParallelFixture(t, 2, deps(1, ""), deps(2, "1"))
-	p.e.Shadow = nil
 	p.an.pending = nil
 	p.an.next = []*analyzer.Decision{dispatch(1), {NextAction: analyzer.ActionNone, IssueNumber: 2, ExitReason: analyzer.ReasonBlockedByDependencies}}
 	done := p.runAsync(t.Context())

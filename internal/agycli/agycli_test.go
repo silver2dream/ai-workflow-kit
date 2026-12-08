@@ -232,23 +232,23 @@ func TestMissingIn(t *testing.T) {
 }
 
 // A run's policy goes to the hook in the environment, and comes back as it
-// went; branches are a line each.
+// went.
 func TestPolicyEnv(t *testing.T) {
-	p := Policy{Role: "implementer", StateRoot: `D:\p`, Protected: []string{"develop", "release/1.0"}, AllowControl: true}
+	p := Policy{Role: "implementer", StateRoot: `D:\p`, AllowControl: true}
 	env := map[string]string{}
 	for _, kv := range p.Env() {
 		name, value, _ := strings.Cut(kv, "=")
 		env[name] = value
 	}
 	back := PolicyFromEnv(func(name string) string { return env[name] })
-	if back.Role != p.Role || back.StateRoot != p.StateRoot || !slices.Equal(back.Protected, p.Protected) || !back.AllowControl {
+	if back != p {
 		t.Errorf("back: %+v from %v", back, env)
 	}
 	p.AllowControl = false
 	if slices.ContainsFunc(p.Env(), func(kv string) bool { return strings.HasPrefix(kv, EnvAllowControl) }) {
 		t.Error("allow-control is said when it is not")
 	}
-	if none := PolicyFromEnv(func(string) string { return "" }); none.Role != "" || len(none.Protected) != 0 || none.AllowControl {
+	if none := PolicyFromEnv(func(string) string { return "" }); none != (Policy{}) {
 		t.Errorf("no environment: %+v", none)
 	}
 }

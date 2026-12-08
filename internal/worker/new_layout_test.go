@@ -2,7 +2,6 @@ package worker
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,45 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silver2dream/ai-workflow-kit/internal/config"
-	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
-
-// A project that has not been upgraded has its configuration at the earlier
-// place. The Worker does not go on from the defaults there, which would
-// ignore what the project says: it stops, and says what to do.
-func TestRunIssue_AProjectThatHasNotBeenUpgraded(t *testing.T) {
-	dir := t.TempDir()
-	earlier := filepath.Join(dir, ".ai", "config", "workflow.yaml")
-	if err := os.MkdirAll(filepath.Dir(earlier), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(earlier, []byte("repos:\n  - {name: backend, path: backend/}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ticket := filepath.Join(dir, "ticket.md")
-	if err := os.WriteFile(ticket, []byte("# [feat] a task\n\n```yaml awk-ticket\nschema: 1\nrepo: root\n```\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// A run that went on would start git and gh. With a context that is
-	// already done, no command it starts ever runs.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	result, err := RunIssue(ctx, RunIssueOptions{IssueID: 7, TicketFile: ticket, StateRoot: dir})
-
-	var old *config.OldLayoutError
-	if result != nil || !errors.As(err, &old) || !strings.Contains(err.Error(), "awkit upgrade") {
-		t.Fatalf("result %+v, err %v; want the run to stop and say to upgrade", result, err)
-	}
-	// It stopped before it wrote anything of a run.
-	for _, made := range []string{layout.Run(dir, 7), layout.Logs(dir), layout.Results(dir)} {
-		if _, err := os.Stat(made); !os.IsNotExist(err) {
-			t.Errorf("the run went on to make %s (err %v)", made, err)
-		}
-	}
-}
 
 // What a run leaves behind never goes into the Worker's commit, whatever the
 // project's ignore file says. The project's configuration and what is under

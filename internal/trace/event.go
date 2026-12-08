@@ -8,7 +8,6 @@ import (
 // Component represents the source component of an event.
 const (
 	ComponentPrincipal = "principal"
-	ComponentWorker    = "worker"
 	ComponentReviewer  = "reviewer"
 	ComponentGitHub    = "github"
 	ComponentHooks     = "hooks"
@@ -27,28 +26,15 @@ const (
 
 // Event types for each component.
 const (
-	// Principal events
-	TypeSessionStart  = "session_start"
-	TypeSessionEnd    = "session_end"
-	TypeSessionUsage  = "session_usage"
-	TypeLoopStart     = "loop_start"
-	TypeLoopDecision  = "loop_decision"
-	TypeDispatchStart = "dispatch_start"
-	TypeDispatchEnd   = "dispatch_end"
-	TypeCheckResult   = "check_result"
-
-	// Worker events
-	TypeWorkerStart = "start"
-	TypeWorkerStep  = "step"
-	TypeWorkerEnd   = "end"
+	// A run's session: it began, it ended.
+	TypeSessionStart = "session_start"
+	TypeSessionEnd   = "session_end"
 
 	// GitHub events
-	TypeCommentSend   = "comment_send"
-	TypeCommentFail   = "comment_fail"
-	TypeLabelUpdate   = "label_update"
-	TypePRCreate      = "pr_create"
-	TypePRMerge       = "pr_merge"
-	TypePRMergeFail   = "pr_merge_fail"
+	TypeLabelUpdate = "label_update"
+	TypePRCreate    = "pr_create"
+	TypePRMerge     = "pr_merge"
+	TypePRMergeFail = "pr_merge_fail"
 
 	// Reviewer events
 	TypeReviewStart    = "review_start"
@@ -63,16 +49,15 @@ const (
 	TypeAuditTriggered = "audit_triggered"
 
 	// Workflow events
-	TypeWorkflowStop   = "workflow_stop"
-	TypeReconcile      = "reconcile"       // self-heal reconciled a structural bad state
-	TypeDeprecatedPath = "deprecated_path" // a deprecated compat path was exercised (managed migration)
-	// A Worker was dispatched for a ticket whose awk-ticket block is schema
-	// 1: its paths are not known and its risk is taken as medium. The reading
-	// of schema 1 is removed in the second version after schema 2's.
+	TypeWorkflowStop = "workflow_stop"
+	// A way an earlier awkit wrote things was read: a ticket without an
+	// awk-ticket block. The reading goes once nothing uses it any more.
+	TypeDeprecatedPath = "deprecated_path"
+	// A ticket whose awk-ticket block is schema 1 was handed to its
+	// implementer: its paths are not known and its risk is taken as medium.
+	// The reading of schema 1 is removed in the second version after schema
+	// 2's (design.md §7).
 	TypeTicketSchemaV1 = "ticket_schema_v1"
-
-	// Worker retry
-	TypeWorkerRetry = "worker_retry"
 
 	// Guard events: a check flagged or blocked something.
 	TypeGuardrailVerdict = "guardrail_verdict"

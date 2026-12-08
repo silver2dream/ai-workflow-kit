@@ -57,13 +57,27 @@ func recordResult(t *testing.T, stateRoot string, issue int, content string) {
 	}
 }
 
+// decide is the next ticket to start, or what is decided instead: the one
+// ticket Candidates finds, or its Then.
 func decide(t *testing.T, stateRoot string, mock *MockGitHubClient) *Decision {
 	t.Helper()
-	decision, err := newTestAnalyzer(stateRoot, defaultTestConfig(), mock).Decide(context.Background())
+	return next(t, newTestAnalyzer(stateRoot, defaultTestConfig(), mock))
+}
+
+// next is the one ticket Candidates finds, or else its Then.
+func next(t *testing.T, a *Analyzer) *Decision {
+	t.Helper()
+	picks, err := a.Candidates(context.Background(), 1, nil, nil)
 	if err != nil {
-		t.Fatalf("Decide: %v", err)
+		t.Fatalf("Candidates: %v", err)
 	}
-	return decision
+	if len(picks.Tickets) > 0 {
+		return picks.Tickets[0]
+	}
+	if picks.Then == nil {
+		t.Fatal("Candidates found no ticket, and decided nothing")
+	}
+	return picks.Then
 }
 
 func wantDecision(t *testing.T, got *Decision, action string, issue int, reason string) {
@@ -447,10 +461,10 @@ func TestDecide_TicketNamesARepoOfTheConfig(t *testing.T) {
 		mock.PendingIssues = []Issue{{Number: 7, Body: ticketBodyFor(repo)}}
 		mock.OpenIssueCount = 1
 
-		got, err := newTestAnalyzer(t.TempDir(), config, mock).Decide(context.Background())
+		got := next(t, newTestAnalyzer(t.TempDir(), config, mock))
 
-		if err != nil || got.NextAction != ActionDispatchWorker || got.IssueNumber != 7 {
-			t.Errorf("repo %q: decision = %+v, err %v; want the ticket dispatched", repo, got, err)
+		if got.NextAction != ActionDispatchWorker || got.IssueNumber != 7 {
+			t.Errorf("repo %q: decision = %+v; want the ticket dispatched", repo, got)
 		}
 	}
 
@@ -458,10 +472,10 @@ func TestDecide_TicketNamesARepoOfTheConfig(t *testing.T) {
 	mock.PendingIssues = []Issue{{Number: 7, Body: ticketBodyFor("web")}}
 	mock.OpenIssueCount = 1
 
-	got, err := newTestAnalyzer(t.TempDir(), config, mock).Decide(context.Background())
+	got := next(t, newTestAnalyzer(t.TempDir(), config, mock))
 
-	if err != nil || got.NextAction != ActionNone || got.ExitReason != ReasonInvalidTicket {
-		t.Fatalf("decision = %+v, err %v; want the ticket refused", got, err)
+	if got.NextAction != ActionNone || got.ExitReason != ReasonInvalidTicket {
+		t.Fatalf("decision = %+v; want the ticket refused", got)
 	}
 	if len(mock.Comments[7]) != 1 || !strings.Contains(mock.Comments[7][0], "(it has: root, backend, frontend)") {
 		t.Errorf("the comment should list the repos of the config: %v", mock.Comments[7])
@@ -486,10 +500,10 @@ func TestDecide_TicketPathsInItsRepo(t *testing.T) {
 		mock.PendingIssues = []Issue{{Number: 7, Body: body}}
 		mock.OpenIssueCount = 1
 
-		got, err := newTestAnalyzer(t.TempDir(), config, mock).Decide(context.Background())
+		got := next(t, newTestAnalyzer(t.TempDir(), config, mock))
 
-		if err != nil || got.NextAction != ActionDispatchWorker || got.IssueNumber != 7 {
-			t.Errorf("%s: decision = %+v, err %v; want the ticket dispatched", name, got, err)
+		if got.NextAction != ActionDispatchWorker || got.IssueNumber != 7 {
+			t.Errorf("%s: decision = %+v; want the ticket dispatched", name, got)
 		}
 	}
 
@@ -497,10 +511,10 @@ func TestDecide_TicketPathsInItsRepo(t *testing.T) {
 	mock.PendingIssues = []Issue{{Number: 7, Body: block("backend", "frontend/**")}}
 	mock.OpenIssueCount = 1
 
-	got, err := newTestAnalyzer(t.TempDir(), config, mock).Decide(context.Background())
+	got := next(t, newTestAnalyzer(t.TempDir(), config, mock))
 
-	if err != nil || got.NextAction != ActionNone || got.ExitReason != ReasonInvalidTicket {
-		t.Fatalf("decision = %+v, err %v; want the ticket refused", got, err)
+	if got.NextAction != ActionNone || got.ExitReason != ReasonInvalidTicket {
+		t.Fatalf("decision = %+v; want the ticket refused", got)
 	}
 	if len(mock.Comments[7]) != 1 || !strings.Contains(mock.Comments[7][0], `paths has "frontend/**", which is not in the folder of repo backend`) {
 		t.Errorf("the comment should name the path: %v", mock.Comments[7])

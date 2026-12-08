@@ -25,13 +25,13 @@ func TestQueryTraces_FilterByIssueID(t *testing.T) {
 	}
 
 	// Write events for issue 42
-	writer.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(42))
-	writer.Write(ComponentWorker, TypeWorkerStep, LevelInfo, WithIssue(42))
-	writer.Write(ComponentWorker, TypeWorkerEnd, LevelInfo, WithIssue(42))
+	writer.Write("worker", "start", LevelInfo, WithIssue(42))
+	writer.Write("worker", "step", LevelInfo, WithIssue(42))
+	writer.Write("worker", "end", LevelInfo, WithIssue(42))
 
 	// Write events for issue 99
-	writer.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(99))
-	writer.Write(ComponentWorker, TypeWorkerEnd, LevelError, WithIssue(99))
+	writer.Write("worker", "start", LevelInfo, WithIssue(99))
+	writer.Write("worker", "end", LevelError, WithIssue(99))
 
 	// Write event without issue ID
 	writer.Write(ComponentPrincipal, TypeSessionEnd, LevelInfo)
@@ -85,11 +85,11 @@ func TestQueryTraces_JSONOutput(t *testing.T) {
 	}
 
 	issueID := 123
-	writer.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(issueID),
+	writer.Write("worker", "start", LevelInfo, WithIssue(issueID),
 		WithData(map[string]string{"repo": "backend", "branch": "feat/ai-issue-test"}))
-	writer.Write(ComponentWorker, TypeWorkerStep, LevelInfo, WithIssue(issueID),
+	writer.Write("worker", "step", LevelInfo, WithIssue(issueID),
 		WithData(map[string]any{"attempt": 1, "step": "codex_exec"}))
-	writer.Write(ComponentWorker, TypeWorkerEnd, LevelError, WithIssue(issueID),
+	writer.Write("worker", "end", LevelError, WithIssue(issueID),
 		WithErrorString("test failure"))
 
 	writer.Close()
@@ -170,8 +170,8 @@ func TestQueryTraces_NoMatchingTraces(t *testing.T) {
 		t.Fatalf("failed to create writer: %v", err)
 	}
 
-	writer.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(50))
-	writer.Write(ComponentWorker, TypeWorkerEnd, LevelInfo, WithIssue(50))
+	writer.Write("worker", "start", LevelInfo, WithIssue(50))
+	writer.Write("worker", "end", LevelInfo, WithIssue(50))
 
 	writer.Close()
 
@@ -205,8 +205,8 @@ func TestQueryTraces_InvalidIssueID(t *testing.T) {
 		t.Fatalf("failed to create writer: %v", err)
 	}
 
-	writer.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(10))
-	writer.Write(ComponentWorker, TypeWorkerEnd, LevelInfo, WithIssue(10))
+	writer.Write("worker", "start", LevelInfo, WithIssue(10))
+	writer.Write("worker", "end", LevelInfo, WithIssue(10))
 
 	writer.Close()
 
@@ -253,8 +253,8 @@ func TestQueryTraces_ReadByIssueAcrossSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create writer 1: %v", err)
 	}
-	writer1.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(issueID))
-	writer1.Write(ComponentWorker, TypeWorkerEnd, LevelError, WithIssue(issueID))
+	writer1.Write("worker", "start", LevelInfo, WithIssue(issueID))
+	writer1.Write("worker", "end", LevelError, WithIssue(issueID))
 	writer1.Close()
 
 	// Create second session
@@ -262,9 +262,9 @@ func TestQueryTraces_ReadByIssueAcrossSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create writer 2: %v", err)
 	}
-	writer2.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(issueID))
-	writer2.Write(ComponentWorker, TypeWorkerStep, LevelInfo, WithIssue(issueID))
-	writer2.Write(ComponentWorker, TypeWorkerEnd, LevelInfo, WithIssue(issueID))
+	writer2.Write("worker", "start", LevelInfo, WithIssue(issueID))
+	writer2.Write("worker", "step", LevelInfo, WithIssue(issueID))
+	writer2.Write("worker", "end", LevelInfo, WithIssue(issueID))
 	writer2.Close()
 
 	// Read by issue across all sessions
@@ -304,13 +304,13 @@ func TestQueryTraces_CombinedFilters(t *testing.T) {
 	}
 
 	// Issue 25: 2 info, 1 error
-	writer.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(25))
-	writer.Write(ComponentWorker, TypeWorkerStep, LevelInfo, WithIssue(25))
-	writer.Write(ComponentWorker, TypeWorkerEnd, LevelError, WithIssue(25))
+	writer.Write("worker", "start", LevelInfo, WithIssue(25))
+	writer.Write("worker", "step", LevelInfo, WithIssue(25))
+	writer.Write("worker", "end", LevelError, WithIssue(25))
 
 	// Issue 30: 1 info, 1 error
-	writer.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(30))
-	writer.Write(ComponentWorker, TypeWorkerEnd, LevelError, WithIssue(30))
+	writer.Write("worker", "start", LevelInfo, WithIssue(30))
+	writer.Write("worker", "end", LevelError, WithIssue(30))
 
 	writer.Close()
 

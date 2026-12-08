@@ -6,12 +6,11 @@ import (
 	"testing"
 )
 
-// The hook names the awkit that checks by its full path, then the role,
-// the project and the branches; a branch left empty is no branch. A check
-// that fails refuses the call where the CLI knows to.
+// The hook names the awkit that checks by its full path, then the role and
+// the project. A check that fails refuses the call where the CLI knows to.
 func TestHook(t *testing.T) {
-	h := Hook{Awkit: "C:/tools/awkit.exe", Role: RolePrincipal, StateRoot: "D:/games/rally", Protected: []string{"develop", "", "main"}}
-	want := `"C:/tools/awkit.exe" guard tool --role principal --state-root "D:/games/rally" --protect "develop" --protect "main"`
+	h := Hook{Awkit: "C:/tools/awkit.exe", Role: RoleImplementer, StateRoot: "D:/games/rally"}
+	want := `"C:/tools/awkit.exe" guard tool --role implementer --state-root "D:/games/rally"`
 	if got := h.Command(); got != want {
 		t.Errorf("command = %s\nwant      %s", got, want)
 	}

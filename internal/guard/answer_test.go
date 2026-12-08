@@ -16,7 +16,7 @@ import (
 )
 
 func TestPolicyAnswer(t *testing.T) {
-	p := Policy{Role: RoleImplementer, Protected: []string{"develop"}}
+	p := Policy{Role: RoleImplementer}
 	if v := p.Answer([]byte(`{"tool_name":"Read","tool_input":{"file_path":"/work/a.go"},"cwd":"/work"}`)); v.Result == Block {
 		t.Fatalf("a read was refused: %+v", v)
 	}

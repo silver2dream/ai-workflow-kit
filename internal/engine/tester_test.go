@@ -101,7 +101,6 @@ func newTesterFixture(t *testing.T) *testerFixture {
 	gitIn(t, f.wt, "commit", "-qm", "[feat] add score")
 
 	f.step.Written = WrittenTests{Enabled: true, Max: 2, Redos: 1}
-	f.step.Protected = []string{"develop", "main"}
 	f.step.Log = &f.log
 	f.step.Spent = func(s Spend) { f.spent = append(f.spent, s) }
 	f.writes = []testerRun{{files: map[string]string{"score_jittest_test.go": edgeTest}, answer: wrote("score_jittest_test.go")}}
@@ -186,7 +185,7 @@ func TestReview_TheTesterWritesTests(t *testing.T) {
 	// branches it may not push to, with its own run folder.
 	env := testers[0]
 	if env.Profile.Tools != agent.ShellTools || env.Profile.Backend != agent.ClaudeCode || env.Profile.Model != "sonnet" || env.Profile.Minutes != 15 ||
-		env.Dir != f.wt || env.Issue != 12 || !slices.Equal(env.Protected, []string{"develop", "main"}) || !strings.Contains(filepath.ToSlash(env.RunDir), "/12/41/tester-1/run") {
+		env.Dir != f.wt || env.Issue != 12 || !strings.Contains(filepath.ToSlash(env.RunDir), "/12/41/tester-1/run") {
 		t.Errorf("the tester's envelope: %+v", env)
 	}
 	for _, want := range []string{

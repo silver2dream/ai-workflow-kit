@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
@@ -224,133 +223,9 @@ func TestValidationError_WithoutExpected(t *testing.T) {
 // FanInManager – additional cases
 // =============================================================================
 
-// TestFanInManager_SetLogDir verifies SetLogDir stores the directory.
-func TestFanInManager_SetLogDir(t *testing.T) {
-	fanIn := NewFanInManager(10)
-	defer fanIn.Stop()
-
-	fanIn.SetLogDir("/some/log/dir")
-
-	fanIn.mu.Lock()
-	got := fanIn.logDir
-	fanIn.mu.Unlock()
-
-	if got != "/some/log/dir" {
-		t.Errorf("logDir = %q, want %q", got, "/some/log/dir")
-	}
-}
-
-// TestFanInManager_FullBufferDrop verifies that SendClaudeLine does not
-// block when the channel buffer is full (drops the message).
-func TestFanInManager_FullBufferDrop(t *testing.T) {
-	// Buffer of 1 so it fills immediately.
-	fanIn := NewFanInManager(1)
-	defer fanIn.Stop()
-
-	// Fill the buffer with one message.
-	fanIn.SendClaudeLine("first")
-
-	// This should not block; it should drop silently.
-	done := make(chan struct{})
-	go func() {
-		fanIn.SendClaudeLine("should-drop")
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		// correct – returned without blocking
-	case <-time.After(200 * time.Millisecond):
-		t.Error("SendClaudeLine blocked on a full channel")
-	}
-}
-
-// TestFanInManager_SendClaudeLine_ThreadSafety calls SendClaudeLine from
-// multiple goroutines concurrently and expects no panics/races.
-func TestFanInManager_SendClaudeLine_ThreadSafety(t *testing.T) {
-	fanIn := NewFanInManager(200)
-	defer fanIn.Stop()
-
-	var wg sync.WaitGroup
-	for i := 0; i < 20; i++ {
-		wg.Add(1)
-		go func(n int) {
-			defer wg.Done()
-			fanIn.SendClaudeLine("msg")
-		}(i)
-	}
-	wg.Wait()
-}
-
 // =============================================================================
 // OutputFormatter – ColorizeLogLine
 // =============================================================================
-
-// TestOutputFormatter_ColorizeLogLine verifies PRINCIPAL/WORKER prefixes are
-// colourised and plain lines pass through unchanged.
-func TestOutputFormatter_ColorizeLogLine(t *testing.T) {
-	tests := []struct {
-		name      string
-		line      string
-		wantColor string
-		noColor   bool
-	}{
-		{
-			name:      "PRINCIPAL prefix gets blue",
-			line:      "[PRINCIPAL] some message",
-			wantColor: colorBlue,
-		},
-		{
-			name:      "WORKER prefix gets green",
-			line:      "[WORKER] some message",
-			wantColor: colorGreen,
-		},
-		{
-			name:    "plain line is unchanged",
-			line:    "just a regular line",
-			noColor: true,
-		},
-		{
-			name:    "empty line is unchanged",
-			line:    "",
-			noColor: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := &OutputFormatter{useColors: true}
-			result := f.ColorizeLogLine(tt.line)
-
-			if tt.noColor {
-				if result != tt.line {
-					t.Errorf("plain line should pass through unchanged, got %q", result)
-				}
-				return
-			}
-
-			if !strings.Contains(result, tt.wantColor) {
-				t.Errorf("expected ANSI code %q in result %q", tt.wantColor, result)
-			}
-			if !strings.Contains(result, colorReset) {
-				t.Errorf("expected reset code in result %q", result)
-			}
-		})
-	}
-}
-
-// TestOutputFormatter_ColorizeLogLine_NoColors verifies that when colours are
-// disabled the line is returned verbatim regardless of prefix.
-func TestOutputFormatter_ColorizeLogLine_NoColors(t *testing.T) {
-	f := &OutputFormatter{useColors: false}
-
-	for _, line := range []string{"[PRINCIPAL] msg", "[WORKER] msg", "plain"} {
-		got := f.ColorizeLogLine(line)
-		if got != line {
-			t.Errorf("with colours disabled, line %q should be unchanged, got %q", line, got)
-		}
-	}
-}
 
 // TestOutputFormatter_Success_WithColors verifies ANSI codes are present when
 // colours are enabled.
@@ -397,150 +272,9 @@ func TestOutputFormatter_Warning_WithColors(t *testing.T) {
 // OutputParser – tailer callback paths
 // =============================================================================
 
-// TestOutputParser_TailerCallbacks_OnDispatch verifies onDispatchWorker is
-// called with the correct issue ID from STEP-3 and dispatch patterns.
-func TestOutputParser_TailerCallbacks_OnDispatch(t *testing.T) {
-	tests := []struct {
-		name          string
-		line          string
-		expectedIssue int
-	}{
-		{
-			name:          "STEP-3 triggers dispatch callback",
-			line:          "[PRINCIPAL] 10:00:00 | STEP-3    | issue #7",
-			expectedIssue: 7,
-		},
-		{
-			name:          "dispatch_worker.sh triggers dispatch callback",
-			line:          `[EXEC] bash .ai/scripts/dispatch_worker.sh "99"`,
-			expectedIssue: 99,
-		},
-		{
-			name:          "Chinese dispatch pattern triggers callback",
-			line:          "[PRINCIPAL] 10:00:05 | 派工 Issue #42",
-			expectedIssue: 42,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var dispatchedIssue int
-			p := NewOutputParserWithTailerCallbacks(
-				nil,
-				nil,
-				func(id int) { dispatchedIssue = id },
-				nil,
-			)
-			p.Parse(tt.line)
-
-			if dispatchedIssue != tt.expectedIssue {
-				t.Errorf("dispatch callback issue = %d, want %d", dispatchedIssue, tt.expectedIssue)
-			}
-		})
-	}
-}
-
-// TestOutputParser_TailerCallbacks_OnStatus verifies onWorkerStatus is called
-// by STEP-4 and worker-complete patterns.
-func TestOutputParser_TailerCallbacks_OnStatus(t *testing.T) {
-	tests := []struct {
-		name string
-		line string
-	}{
-		{
-			name: "STEP-4 triggers status callback",
-			line: "[PRINCIPAL] 10:44:30 | STEP-4    | done",
-		},
-		{
-			name: "WORKER_STATUS=success triggers status callback",
-			line: "WORKER_STATUS=success",
-		},
-		{
-			name: "Worker 執行完成 triggers status callback",
-			line: "[PRINCIPAL] 10:10:30 | Worker 執行完成 (exit code: 0)",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			statusCalled := false
-			p := NewOutputParserWithTailerCallbacks(
-				nil,
-				nil,
-				nil,
-				func() { statusCalled = true },
-			)
-			p.Parse(tt.line)
-
-			if !statusCalled {
-				t.Error("onWorkerStatus callback was not called")
-			}
-		})
-	}
-}
-
-// TestOutputParser_NilTailerCallbacks_NoPanic verifies that nil tailer
-// callbacks do not cause a panic when the matching patterns are encountered.
-func TestOutputParser_NilTailerCallbacks_NoPanic(t *testing.T) {
-	p := NewOutputParserWithTailerCallbacks(nil, nil, nil, nil)
-
-	lines := []string{
-		"[PRINCIPAL] 10:43:45 | STEP-3    | issue #42",
-		"[PRINCIPAL] 10:44:30 | STEP-4    | done",
-		"[PRINCIPAL] 10:00:05 | 派工 Issue #15",
-		"WORKER_STATUS=failed",
-	}
-	for _, l := range lines {
-		p.Parse(l) // must not panic
-	}
-}
-
 // =============================================================================
 // SignalHandler – SetExecutor / SetFanInManager / Cleanup with nil components
 // =============================================================================
-
-// TestSignalHandler_SetExecutor verifies SetExecutor updates the executor field.
-func TestSignalHandler_SetExecutor(t *testing.T) {
-	h := NewSignalHandler(nil, nil)
-
-	exec1, _ := NewPTYExecutor("echo", []string{"hi"})
-	h.SetExecutor(exec1)
-
-	h.mu.Lock()
-	got := h.executor
-	h.mu.Unlock()
-
-	if got != exec1 {
-		t.Error("SetExecutor did not update executor")
-	}
-}
-
-// TestSignalHandler_SetFanInManager verifies SetFanInManager stores the instance.
-func TestSignalHandler_SetFanInManager(t *testing.T) {
-	h := NewSignalHandler(nil, nil)
-	fanIn := NewFanInManager(10)
-
-	h.SetFanInManager(fanIn)
-
-	h.mu.Lock()
-	got := h.fanIn
-	h.mu.Unlock()
-
-	if got != fanIn {
-		t.Error("SetFanInManager did not store the FanInManager")
-	}
-}
-
-// TestSignalHandler_Cleanup_NilComponents verifies the cleanup helper does not
-// panic when executor, fanIn, lock, and state are all nil.
-func TestSignalHandler_Cleanup_NilComponents(t *testing.T) {
-	h := NewSignalHandler(nil, nil)
-
-	// cleanup is an internal method; exercise it via the exported no-op path.
-	// We call cleanup with an empty monitor list to verify nil guards work.
-	h.cleanup(nil, true)
-	h.cleanup(nil, false)
-}
 
 // =============================================================================
 // RotatingLogger – concurrent writes and FilePath after close
@@ -591,67 +325,9 @@ func TestRotatingLogger_FilePathAfterClose(t *testing.T) {
 // LogTailer – StopAndWait completes without deadlock
 // =============================================================================
 
-// TestLogTailer_StopAndWait_Completes verifies StopAndWait returns promptly
-// when the tailer is watching a file that does not yet exist.
-func TestLogTailer_StopAndWait_Completes(t *testing.T) {
-	tmpDir := t.TempDir()
-	ch := make(chan LogLine, 10)
-	tailer := NewLogTailer(filepath.Join(tmpDir, "never.log"), "test", 0, ch)
-	tailer.Start()
-
-	time.Sleep(50 * time.Millisecond)
-
-	done := make(chan struct{})
-	go func() {
-		tailer.StopAndWait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		// success
-	case <-time.After(2 * time.Second):
-		t.Error("StopAndWait did not complete within 2 seconds")
-	}
-}
-
 // =============================================================================
 // LogLine struct
 // =============================================================================
-
-// TestLogLine_Fields confirms that the LogLine struct stores Source, IssueID,
-// and Text as assigned.
-func TestLogLine_Fields(t *testing.T) {
-	tests := []struct {
-		name    string
-		source  string
-		issueID int
-		text    string
-	}{
-		{"claude source", "claude", 0, "some text"},
-		{"principal source", "principal", 0, "[PRINCIPAL] msg"},
-		{"worker source", "worker", 42, "[WORKER] msg"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ll := LogLine{
-				Source:  tt.source,
-				IssueID: tt.issueID,
-				Text:    tt.text,
-			}
-			if ll.Source != tt.source {
-				t.Errorf("Source = %q, want %q", ll.Source, tt.source)
-			}
-			if ll.IssueID != tt.issueID {
-				t.Errorf("IssueID = %d, want %d", ll.IssueID, tt.issueID)
-			}
-			if ll.Text != tt.text {
-				t.Errorf("Text = %q, want %q", ll.Text, tt.text)
-			}
-		})
-	}
-}
 
 // =============================================================================
 // Preflight – CheckRepoPaths with empty repo list
