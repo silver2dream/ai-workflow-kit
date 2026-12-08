@@ -320,6 +320,11 @@ describe("lane rows", () => {
     expect(counts({ issue: 1, state: "rework", attempts: { rounds: 2 }, since: "" }, limits)).toEqual(["送回執行者 2／3 次"]);
     // The rule off: no limit.
     expect(counts({ issue: 1, state: "rework", attempts: { rounds: 2 }, since: "" }, { ...limits, rounds: 0 })).toEqual(["送回執行者 2 次"]);
+    // The errors of its steps that were triaged, of how often they may be.
+    expect(counts({ issue: 1, state: "reviewing", attempts: { triages: 2 }, since: "" }, { ...limits, triages: 3 })).toEqual(["步驟出錯後分診 2／3 次"]);
+    expect(counts({ issue: 1, state: "rework", attempts: { rounds: 1, triages: 1 }, since: "" }, { ...limits, triages: 3 })).toEqual(["送回執行者 1／3 次", "步驟出錯後分診 1／3 次"]);
+    // A server that names no limit of them: the count alone.
+    expect(counts({ issue: 1, state: "reviewing", attempts: { triages: 2 }, since: "" }, limits)).toEqual(["步驟出錯後分診 2 次"]);
   });
 
   it("finds a ticket's title among the open ones, then the done ones", () => {

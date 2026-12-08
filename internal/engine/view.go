@@ -90,6 +90,9 @@ type Limits struct {
 	// Rounds is how often a lane may be sent back to its implementer
 	// before it is paused (anomaly.go); 0 is the rule off.
 	Rounds int `json:"rounds"`
+	// Triages is how often a lane's steps' errors may be triaged
+	// (triage.go); 0 is none: such an error waits for a person.
+	Triages int `json:"triages"`
 }
 
 // LimitsOf are the limits a project's lanes are held to. The review is tried
@@ -107,7 +110,11 @@ func LimitsOf(cfg *config.Config) Limits {
 		anomalies = cfg.Engine.Anomalies
 	}
 	rounds, _, _ := anomalies.Thresholds()
-	return Limits{Failures: worker.DefaultMaxRetries, Reviews: reviews, Conflicts: reviews, Checks: reviews, Rounds: rounds}
+	triages := config.DefaultTriages
+	if cfg != nil {
+		triages = cfg.Engine.Triage.Limit()
+	}
+	return Limits{Failures: worker.DefaultMaxRetries, Reviews: reviews, Conflicts: reviews, Checks: reviews, Rounds: rounds, Triages: triages}
 }
 
 // MaxReplies is how many of the engine's answers a view lists.

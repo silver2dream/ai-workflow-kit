@@ -344,6 +344,7 @@ func printLanes(w io.Writer, v statusView) {
 			{"conflicts sent to be resolved", l.Attempts.Conflicts, e.Limits.Conflicts},
 			{"checks failed in the merge queue", l.Attempts.Checks, e.Limits.Checks},
 			{"sent back to its implementer", l.Attempts.Rounds, e.Limits.Rounds},
+			{"errors of its steps triaged", l.Attempts.Triages, e.Limits.Triages},
 		} {
 			switch {
 			case count.used > 0 && count.max > 0:

@@ -640,18 +640,22 @@ func TestPrintStatus_TheAnomalies(t *testing.T) {
 	view := statusView{
 		Project: "demo", Integration: "develop",
 		Engine: engine.View{
-			Limits: engine.Limits{Failures: 3, Reviews: 3, Conflicts: 3, Checks: 3, Rounds: 3},
+			Limits: engine.Limits{Failures: 3, Reviews: 3, Conflicts: 3, Checks: 3, Rounds: 3, Triages: 3},
 			Lanes: []engine.LaneView{
 				{Lane: engine.Lane{Issue: 5, State: engine.Paused, Resume: engine.Rework, PR: 12, Why: engine.WhyRounds, Note: "it was sent back to its implementer 4 times, more than the 3 the rule allows", Attempts: engine.Attempts{Rounds: 4}, Since: at},
 					Verdict: &engine.LaneVerdict{Verdict: guard.Verdict{Result: guard.Block, Stage: guard.StageMonitor, Rule: engine.RuleRounds, Source: "issue #5", Reason: "it was sent back to its implementer 4 times"}, At: at}},
 				{Lane: engine.Lane{Issue: 6, State: engine.Rework, PR: 13, Attempts: engine.Attempts{Rounds: 1, Checks: 1}, Since: at},
 					Verdict: &engine.LaneVerdict{Verdict: guard.Verdict{Result: guard.Flag, Stage: guard.StageMonitor, Rule: engine.RuleSpike, Source: "issue #6", Reason: "a run of its reviewer used 50000 tokens"}, At: at}},
+				// A ticket a step's error left for its owner, triaged twice before.
+				{Lane: engine.Lane{Issue: 4, State: engine.NeedsYou, Resume: engine.Reviewing, PR: 11, Why: engine.WhyStepError, Note: "its review ended with an error: git fetch: no host. The triage: 要人看。", Attempts: engine.Attempts{Triages: 2}, Since: at}},
 			},
 		},
 	}
 	clock := at.Local().Format("15:04")
 	out := statusText(view)
 	for _, want := range []string{
+		"PR #11, errors of its steps triaged 2 of 3, since " + clock + "\n",
+		"          a step of it ended with an error the engine has no move for: its review ended with an error: git fetch: no host. The triage: 要人看。\n",
 		"    #5    paused (it was back to its implementer), PR #12, sent back to its implementer 4 of 3, since " + clock + "\n",
 		"          paused by the engine: it was sent back to its implementer more often than the anomaly rule allows (it was sent back to its implementer 4 times, more than the 3 the rule allows)\n",
 		"    #6    back to its implementer, PR #13, checks failed in the merge queue 1 of 3, sent back to its implementer 1 of 3, since " + clock + "\n",

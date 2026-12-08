@@ -303,7 +303,7 @@ export interface EngineView {
   lanes: Lane[];
   /** The lanes that ended before the last run: not listed. */
   earlier: number;
-  limits: { failures: number; reviews: number; conflicts: number; checks?: number; rounds?: number };
+  limits: { failures: number; reviews: number; conflicts: number; checks?: number; rounds?: number; triages?: number };
   /** What a lane's ticket and a run may spend. */
   budget?: Budget;
   shadow?: ShadowRun;
