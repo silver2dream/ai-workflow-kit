@@ -198,6 +198,12 @@ func ReadFiles(root string) (*Files, error) {
 	return files, nil
 }
 
+// RoleTemplates lists the roles a roster of the project can take on, written
+// for the repos of its configuration.
+func RoleTemplates(files *Files) []council.RoleTemplate {
+	return council.RoleTemplates(reposOf(files.Config))
+}
+
 // reposOf lists the repos of a configuration as the council knows them.
 func reposOf(data []byte) []council.Repo {
 	cfg, err := config.Parse(layout.ConfigFile, data)

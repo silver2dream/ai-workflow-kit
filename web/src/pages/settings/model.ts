@@ -610,8 +610,11 @@ export function withLimit(limits: Record<string, number>, backend: string, limit
 /** Whether two values read the same: what the page shows of the files. */
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** A role as the page edits it: with a key of its own that stays when its id is changed. */
-export type DraftRole = Role & { key: string };
+/**
+ * A role as the page edits it: with a key of its own that stays when its id is changed. A role added from a
+ * template says in dropped what of the template's documents another role owned already, and were left out.
+ */
+export type DraftRole = Role & { key: string; dropped?: string[] };
 export type DraftRoster = Omit<Roster, "roles"> & { roles: DraftRole[] };
 
 let keys = 0;
@@ -624,7 +627,7 @@ export function editable(roster: Roster): DraftRoster {
 
 /** A roster as it is sent: without the keys the page keeps. */
 export function sendable(roster: DraftRoster): Roster {
-  return { ...roster, roles: roster.roles.map(({ key: _key, ...role }) => role) };
+  return { ...roster, roles: roster.roles.map(({ key: _key, dropped: _dropped, ...role }) => role) };
 }
 
 /** A whole number a field holds, null when it holds none. */

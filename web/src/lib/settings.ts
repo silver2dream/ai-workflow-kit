@@ -231,11 +231,22 @@ export interface Busy {
   plan?: string;
 }
 
+/** A role a roster can take on, written for the project's repos: "add a role" offers these. */
+export interface RoleTemplate {
+  id: string;
+  title: string;
+  stance: string;
+  owns: string[];
+  /** The preset whose roster has it, or "library" for the roles no preset starts with. */
+  from: string;
+}
+
 export interface SettingsView {
   version: string;
   roster: Roster | null;
   roster_missing?: boolean;
   roster_problem?: string;
+  role_templates?: RoleTemplate[];
   config: Config | null;
   config_problem?: string;
   defaults: Defaults;

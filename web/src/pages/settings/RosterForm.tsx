@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Panel, PanelHead } from "@/components/bits";
-import type { Defaults, ProviderSettings } from "@/lib/settings";
+import type { Defaults, ProviderSettings, RoleTemplate } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { LINE, RoleBadge } from "@/pages/plans/roles";
 import { EffortSelect, Field, ModelSelect, NumberField, SelectField, TextField } from "./fields";
 import { AGY_MODELS, BACKENDS, effortLabel, freeID, modelLabel, newKey, onAgy, onClaudeCLI, providerNamed, type DraftRole, type DraftRoster, type RosterProblems } from "./model";
+import { GROUP_LABEL, inRoster, roleFromTemplate, roleWords, templateGroups } from "./roles";
 
 const LIMITS: { key: keyof DraftRoster["limits"]; label: string; hint: string; unit?: string }[] = [
   { key: "topics", label: "議題最多幾個", hint: "議程上的題目數。題目越多，會開越久、花越多。" },
@@ -74,6 +76,71 @@ function OwnsEditor({ role, onChange, label, explain }: { role: DraftRole; onCha
   );
 }
 
+/** AddRole offers the role library: a role written out, to change before it is saved, or a blank one. */
+function AddRole({
+  open,
+  onOpenChange,
+  roster,
+  templates,
+  onPick,
+  onBlank,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  roster: DraftRoster;
+  templates: RoleTemplate[];
+  onPick: (template: RoleTemplate) => void;
+  onBlank: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent data-add-role-picker className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>加一個角色</DialogTitle>
+          <DialogDescription>挑一個寫好的角色：名稱、立場和負責的文件都會帶進來，之後都可以改。也可以從空白開始自己寫。</DialogDescription>
+        </DialogHeader>
+        <div className="-mx-4 min-h-0 overflow-y-auto px-4">
+          {templateGroups(templates).map(({ group, templates: list }) => (
+            <section key={group} data-role-group={group} className="mb-4">
+              <h3 className="mb-2 text-[13px] font-extrabold text-muted-foreground">{GROUP_LABEL[group]}</h3>
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {list.map((template) => {
+                  const words = roleWords(template);
+                  const there = inRoster(roster, template);
+                  return (
+                    <li key={template.id} className="min-w-0">
+                      <button
+                        type="button"
+                        data-template={template.id}
+                        disabled={there}
+                        onClick={() => onPick(template)}
+                        className="grid h-full w-full min-w-0 cursor-pointer content-start gap-1 rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:border-foreground/40 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-border disabled:hover:bg-background"
+                      >
+                        <span className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="text-[14.5px] font-extrabold">{words.label}</span>
+                          <span className="font-mono text-[12px] text-muted-foreground">{template.id}</span>
+                          {there && <span className="text-[12px] font-bold text-muted-foreground">已在名單裡</span>}
+                        </span>
+                        {words.about && <span className="text-[13px] leading-snug text-ink2">{words.about}</span>}
+                        {template.owns.length > 0 && <span className="break-all font-mono text-[12px] text-muted-foreground">負責 {template.owns.join("、")}</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+        <div className="flex justify-end border-t border-border pt-3">
+          <Button type="button" variant="outline" data-blank-role onClick={onBlank}>
+            <Plus aria-hidden /> 空白角色
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** RosterForm edits who sits at the council's table, and how far a plan may go. */
 export function RosterForm({
   roster,
@@ -81,6 +148,7 @@ export function RosterForm({
   defaults,
   problems,
   providers,
+  templates = [],
 }: {
   roster: DraftRoster;
   onChange: (roster: DraftRoster) => void;
@@ -88,8 +156,17 @@ export function RosterForm({
   problems: RosterProblems;
   /** The configuration's providers as its form has them, when it can be read: the ones the council may answer through. */
   providers?: ProviderSettings[];
+  /** The roles "add a role" offers (the server's role_templates); none, and it adds a blank role at once. */
+  templates?: RoleTemplate[];
 }) {
   const refocus = useRef<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const addRole = (role: DraftRole) => {
+    refocus.current = `[data-role="${role.key}"] input`;
+    setPicking(false);
+    onChange({ ...roster, roles: [...roster.roles, role] });
+  };
+  const blankRole = () => addRole({ key: newKey(), id: freeID(roster), title: "", model: "", effort: "", stance: "", owns: [], decides: false, plans: false });
   useEffect(() => {
     if (!refocus.current) return;
     const target = document.querySelector<HTMLElement>(refocus.current);
@@ -299,7 +376,12 @@ export function RosterForm({
                     )}
                   </Field>
                   <div className="sm:col-span-2">
-                    <OwnsEditor role={role} label={name} explain={explain} onChange={(owns) => setRole(i, (r) => ({ ...r, owns }))} />
+                    <OwnsEditor role={role} label={name} explain={explain} onChange={(owns) => setRole(i, (r) => ({ ...r, owns, dropped: undefined }))} />
+                    {role.dropped && role.dropped.length > 0 && (
+                      <p data-dropped className="mt-1.5 text-[13px] text-ink2">
+                        這幾項已經有別的角色負責，沒有帶進來：<span className="font-mono">{role.dropped.join("、")}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
               </li>
@@ -311,18 +393,12 @@ export function RosterForm({
             type="button"
             variant="outline"
             data-add-role
-            onClick={() => {
-              const key = newKey();
-              refocus.current = `[data-role="${key}"] input`;
-              onChange({
-                ...roster,
-                roles: [...roster.roles, { key, id: freeID(roster), title: "", model: "", effort: "", stance: "", owns: [], decides: false, plans: false }],
-              });
-            }}
+            onClick={() => (templates.length > 0 ? setPicking(true) : blankRole())}
           >
             <Plus aria-hidden /> 加一個角色
           </Button>
         </div>
+        <AddRole open={picking} onOpenChange={setPicking} roster={roster} templates={templates} onPick={(template) => addRole(roleFromTemplate(roster, template))} onBlank={blankRole} />
       </Panel>
 
       <Panel>

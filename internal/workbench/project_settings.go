@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/council"
 	"github.com/silver2dream/ai-workflow-kit/internal/landing"
 	projectsettings "github.com/silver2dream/ai-workflow-kit/internal/settings"
 )
@@ -29,6 +30,9 @@ type SettingsView struct {
 	Roster        *projectsettings.Roster `json:"roster"`
 	RosterMissing bool                    `json:"roster_missing,omitempty"`
 	RosterProblem string                  `json:"roster_problem,omitempty"`
+	// RoleTemplates are the roles "add a role" offers, written for the
+	// project's repos (council.RoleTemplates).
+	RoleTemplates []council.RoleTemplate  `json:"role_templates"`
 	Config        *projectsettings.Config `json:"config"`
 	ConfigProblem string                  `json:"config_problem,omitempty"`
 	Defaults      SettingsDefaults        `json:"defaults"`
@@ -118,6 +122,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, root str
 		Version: settingsVersion(files), RosterMissing: files.RosterMissing,
 		Defaults: SettingsDefaults{Roster: projectsettings.DefaultsOfRoster(), Config: projectsettings.DefaultsOfConfig()},
 		Busy:     s.busy(root), Apply: s.applyOf(root),
+		RoleTemplates: projectsettings.RoleTemplates(files),
 	}
 	if view.Roster, err = projectsettings.ReadRoster(files.Roster); err != nil {
 		view.RosterProblem = err.Error()
