@@ -58,7 +58,9 @@ func SetUpGit(dir string, branches Branches, paths []string) (*GitSetup, error) 
 		return nil, err
 	}
 	git := func(args ...string) (string, error) {
-		cmd := exec.Command("git", append([]string{"-C", abs}, args...)...)
+		// The folder is where git runs, not one of its arguments.
+		cmd := exec.Command("git", args...)
+		cmd.Dir = abs
 		var out, errOut bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errOut
 		if err := cmd.Run(); err != nil {
@@ -101,7 +103,6 @@ func SetUpGit(dir string, branches Branches, paths []string) (*GitSetup, error) 
 		if _, err := git("symbolic-ref", "HEAD", "refs/heads/"+branches.Release); err != nil {
 			return nil, err
 		}
-		head = branches.Release
 	case hasCommit && head != branches.Release && head != branches.Integration:
 		return nil, fmt.Errorf("the repository is on %s: AWK's files are committed on %s or %s, so check one of them out first", head, branches.Release, branches.Integration)
 	}

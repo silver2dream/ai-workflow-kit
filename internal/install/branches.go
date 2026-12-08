@@ -44,7 +44,9 @@ func (b Branches) orDefault() Branches {
 // develop when the repository has one, and the release branch otherwise.
 func DetectBranches(dir string) Branches {
 	git := func(args ...string) (string, bool) {
-		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.Output()
 		return strings.TrimSpace(string(out)), err == nil
 	}
 	has := func(branch string) bool {

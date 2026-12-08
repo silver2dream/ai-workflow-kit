@@ -143,19 +143,12 @@ type NewResult struct {
 	Warnings []string          `json:"warnings"`
 }
 
-// fullPath reads a folder a person names: a full path, cleaned, with no ".."
-// left in it.
-func fullPath(raw string) (string, bool) {
-	path := filepath.Clean(strings.TrimSpace(raw))
-	if strings.TrimSpace(raw) == "" || !filepath.IsAbs(path) || strings.Contains(path, "..") {
-		return "", false
-	}
-	return path, true
-}
-
-// gitAt runs a git that reads, in dir.
+// gitAt runs a git that reads, in dir. The folder is where it runs, not one
+// of its arguments: a folder a person named is never read as an option.
 func gitAt(dir string, args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -171,15 +164,17 @@ func lines(out string) []string {
 
 // inspectFolder looks at a folder named for a new project.
 func (s *Server) inspectFolder(raw string) FolderView {
-	v := FolderView{Path: strings.TrimSpace(raw), Presets: []PresetView{}}
+	v := FolderView{Presets: []PresetView{}}
 	v.Tools = NewToolsView{Claude: s.has("claude"), Codex: s.has("codex"), Gh: s.has("gh")}
 	v.Defaults = NewDefaults{Preset: install.PresetGeneric, Implementer: install.DefaultWorker(s.opts.LookPath), Integration: "develop", Release: "main"}
-	path, ok := fullPath(raw)
 	refuse := func(code, problem string) FolderView {
 		v.Refused, v.Problem = code, problem
 		return v
 	}
-	if !ok {
+	// A full path, cleaned: one that still has ".." in it is refused rather
+	// than guessed at, as the folder of a project added is.
+	path := filepath.Clean(strings.TrimSpace(raw))
+	if strings.TrimSpace(raw) == "" || !filepath.IsAbs(path) || strings.Contains(path, "..") {
 		return refuse("path", "give the folder's full path, as the file manager's address bar shows it")
 	}
 	v.Path = path
