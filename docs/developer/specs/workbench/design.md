@@ -231,6 +231,7 @@
 - **啟動時先寫一筆紀錄**：伺服器啟動 `awkit connect` 後，用它的 pid 寫一筆「開始中」的紀錄（只在還沒有紀錄時建立；程序自己的紀錄整個換掉它）。程序在寫第一筆之前就不見了，頁面會說停了、可以再試，不會一直顯示「開始中」。
 - **頁面只認這次開始之後的讀取**：開始之前送出、之後才回來的讀取，可能是上一次的紀錄，丟掉不用（`useConnection`）。這是頁面測試抓到的。
 - **git 推不上去時**：判斷是登入的問題（`terminal prompts disabled`、`Authentication failed` 等），叫人跑一次 `gh auth setup-git`。`awkit connect` 自己設 `GIT_TERMINAL_PROMPT=0`：它在背景跑，沒有終端機可以問帳密。
+- **人給的資料夾不進 git 的參數**：看資料夾與 `SetUpGit`（以及 `DetectBranches`）讓 git 在那個資料夾裡跑（`cmd.Dir`），不用 `git -C <資料夾>`；路徑在被任何地方拿去用之前先檢查（完整路徑、沒有 `..`），和加入專案一樣。這是 CodeQL 在這個 PR 上抓到的。
 - **專案內的「連上 GitHub」**是 `#/p/<id>/connect`，不在側邊欄，從總覽的卡片與健康檢查的那兩項進去。總覽的卡片只在沒有 `origin` 時出現；`origin` 上少了分支，由健康檢查的「Integration Branch」帶過去。
 - **順手修的 5.5 遺留**：`awkit init --dry-run` 與 `awkit upgrade --dry-run` 不再列出 kit 已經沒有的 `.claude/agents/`。`awkit init` 的摘要在沒有 `origin` 時多一步 `awkit connect`，commit 訊息改成和工作台一樣的 `[chore] set up AWK`。
 
