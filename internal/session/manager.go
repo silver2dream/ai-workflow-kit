@@ -1,4 +1,8 @@
-// Package session manages Principal and Worker session lifecycle
+// Package session keeps the session of a run: when it started and ended, and
+// why it ended. A run's session is named the Principal's (principal-*.json,
+// the component principal) after the workflow that had it first; the
+// engine's runs keep the name, which old records and the workbench read them
+// by (design.md §14, task 5.5).
 package session
 
 import (

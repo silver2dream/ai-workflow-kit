@@ -1,73 +1,84 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
-
-	"github.com/silver2dream/ai-workflow-kit/internal/session"
-	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 )
 
-// AWKIT_ENGINE says how `awkit run` runs the workflow: the engine unless it
-// says otherwise, the engine with its shadow, or the Principal's workflow,
-// kept for one version. A word that is no mode is given back, and the engine
-// runs the workflow.
-func TestEngineMode(t *testing.T) {
-	for value, want := range map[string][2]string{
-		"":          {modeEngine, ""},
-		"engine":    {modeEngine, ""},
-		" Engine ":  {modeEngine, ""},
-		"shadow":    {modeShadow, ""},
-		"SHADOW":    {modeShadow, ""},
-		"principal": {modePrincipal, ""},
-		"Principal": {modePrincipal, ""},
-		"engines":   {modeEngine, "engines"},
+// AWKIT_ENGINE chose what ran the workflow while there was more than the
+// engine (task 5.5). The Principal's workflow asked for keeps the run from
+// starting; the engine runs under any other value, and a value that chose
+// something is answered with what became of it.
+func TestEngineAsked(t *testing.T) {
+	for value, want := range map[string]struct {
+		removed bool
+		says    string
+	}{
+		"":          {false, ""},
+		"engine":    {false, ""},
+		" Engine ":  {false, ""},
+		"principal": {true, "AWKIT_ENGINE=principal asks for the Principal's workflow, which awkit no longer has"},
+		"Principal": {true, "Unset AWKIT_ENGINE, and run awkit run again."},
+		"shadow":    {false, "AWKIT_ENGINE=shadow: the comparison with the Principal's workflow went with that workflow. The engine runs this run"},
+		"SHADOW":    {false, "the variable can be unset"},
+		"engines":   {false, "AWKIT_ENGINE=engines chooses nothing: the engine runs the workflow."},
 	} {
 		t.Setenv("AWKIT_ENGINE", value)
-		if mode, unknown := engineMode(); mode != want[0] || unknown != want[1] {
-			t.Errorf("AWKIT_ENGINE=%q: %q, %q; want %q, %q", value, mode, unknown, want[0], want[1])
+		removed, note := engineAsked()
+		if removed != want.removed || (want.says == "" && note != "") || !strings.Contains(note, want.says) {
+			t.Errorf("AWKIT_ENGINE=%q: %v, %q; want %v, saying %q", value, removed, note, want.removed, want.says)
 		}
 	}
 }
 
-// A use of the Principal's workflow is recorded in the run's session, so
-// that the events say whether anything still uses it before it is removed;
-// outside a run, a person is told instead.
-func TestNoteDeprecated(t *testing.T) {
-	root := t.TempDir()
+// awkit run asked for the Principal's workflow does not start: it says so,
+// and ends with 2 before any check of the project or anything of a run.
+func TestCmdRun_ThePrincipalAskedFor(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("AWKIT_ENGINE", "principal")
+	var code int
+	said := captureStderr(func() { code = cmdRun(nil) })
+	if code != 2 || !strings.Contains(said, "which awkit no longer has") {
+		t.Errorf("awkit run: %d, %q", code, said)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("the run left %d entries in the project", len(entries))
+	}
+}
 
-	// Outside a run: no session, a word on stderr, no event.
-	out := captureStderr(func() { noteDeprecated(root, "awkit analyze-next") })
-	if !strings.Contains(out, "awkit analyze-next is part of the Principal's workflow, which the next version removes") {
-		t.Errorf("outside a run, a person is not told: %q", out)
+// The commands the Principal's workflow ran are gone; a project's files of
+// an earlier awkit may still call them, and are told what does the work now,
+// with 2, by the command and by help.
+func TestRemovedCommands(t *testing.T) {
+	names := []string{"analyze-next", "dispatch-worker", "check-result", "run-issue", "prepare-review", "submit-review", "jittest", "stop-workflow", "reconcile", "context-snapshot"}
+	if len(removedCommands) != len(names) {
+		t.Errorf("%d removed commands, want %d", len(removedCommands), len(names))
 	}
-
-	// In a run: an event in its session.
-	id, err := session.NewManager(root).InitPrincipal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out := captureStderr(func() { noteDeprecated(root, "awkit check-result") }); out != "" {
-		t.Errorf("in a run, stderr is written: %q", out)
-	}
-	// The same through the writer a command opened for the session.
-	if err := trace.InitGlobalWriter(root, id); err != nil {
-		t.Fatal(err)
-	}
-	noteDeprecated(root, "awkit stop-workflow")
-	trace.CloseGlobalWriter()
-
-	events, err := trace.NewEventReader(root).ReadSession(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var paths []string
-	for _, e := range events {
-		if e.Type == trace.TypeDeprecatedPath {
-			paths = append(paths, e.Data.(map[string]any)["path"].(string))
+	for _, name := range names {
+		now, ok := removedCommands[name]
+		if !ok || !strings.Contains(now, "awkit ") {
+			t.Errorf("%s: %q", name, now)
+		}
+		said := removedCommand(name, now)
+		if !strings.HasPrefix(said, "awkit "+name+" was a step of the Principal's workflow, which awkit no longer has. ") || !strings.HasSuffix(said, now+"\n") {
+			t.Errorf("%s: %q", name, said)
+		}
+		var code int
+		out := captureStderr(func() { code = cmdHelp(name) })
+		if code != 2 || !strings.Contains(out, "was a step of the Principal's workflow") {
+			t.Errorf("awkit help %s: %d, %q", name, code, out)
 		}
 	}
-	if got := strings.Join(paths, ", "); got != "awkit check-result, awkit stop-workflow" {
-		t.Errorf("recorded: %q", got)
+	// The list of every command names none of them.
+	all := captureStderr(usageAll)
+	for _, name := range names {
+		if strings.Contains(all, "  "+name+" ") {
+			t.Errorf("awkit help --all lists %s", name)
+		}
+	}
+	if strings.Contains(all, "Principal") {
+		t.Errorf("awkit help --all speaks of the Principal:\n%s", all)
 	}
 }

@@ -9,13 +9,11 @@ type (
 	HookDef                 = config.Hook
 	HooksConfig             = config.Hooks
 	WorkerConfig            = config.Worker
-	CodexConfig             = config.Codex
 	ClaudeCodeConfig        = config.ClaudeCode
 	ReviewConfig            = config.Review
 	LessonsConfig           = config.Lessons
 	LessonsDistillerConfig  = config.LessonsDistiller
 	SecondaryReviewerConfig = config.SecondaryReviewer
-	JiTTestConfig           = config.JiTTest
 	FeedbackConfig          = config.Feedback
 	EscalationConfig        = config.Escalation
 	RepoConfig              = config.Repo

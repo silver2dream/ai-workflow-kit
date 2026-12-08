@@ -271,33 +271,31 @@ func TestEngineView(t *testing.T) {
 	}
 }
 
-// The page reads the logs of a run a piece at a time: what was written since
-// it read last, the end of a long log, from the start of one that started
-// over; without the escapes of a terminal.
+// The page reads the log of a run started from it a piece at a time: what
+// was written since it read last, the end of a long log, from the start of
+// one that started over; without the escapes of a terminal. The logs of the
+// Principal's workflow (its own, its Workers') are not offered or read:
+// nothing writes them now (task 5.5).
 func TestRuns_Output(t *testing.T) {
 	s, root, base, _, _ := meetingProject(t, "")
-	write(t, root, ".ai/state/logs/principal.log", "\x1b[32m[PRINCIPAL]\x1b[0m dispatch #12\r\n")
+	write(t, root, ".ai/state/logs/principal.log", "[PRINCIPAL] dispatch #12\n")
 	write(t, root, ".ai/state/logs/issue-12.worker.log", "writing the test\n")
-	write(t, root, ".ai/state/logs/issue-9.worker.log", "old\n")
-	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(root, ".ai", "state", "logs", "issue-9.worker.log"), old, old); err != nil {
-		t.Fatal(err)
-	}
 
 	logs := decode[map[string][]RunLogView](t, do(t, s, http.MethodGet, base+"/run/logs", ""))["logs"]
-	var names []string
-	for _, log := range logs {
-		names = append(names, log.Name)
+	if len(logs) != 0 {
+		t.Errorf("logs of a project whose page started no run = %+v", logs)
 	}
-	if strings.Join(names, ",") != "principal,issue-12,issue-9" {
-		t.Errorf("logs = %v", names)
+	write(t, root, ".ai/state/logs/workbench-run.log", "\x1b[32m[engine]\x1b[0m next: dispatch #12\r\n")
+	logs = decode[map[string][]RunLogView](t, do(t, s, http.MethodGet, base+"/run/logs", ""))["logs"]
+	if len(logs) != 1 || logs[0].Name != "run" {
+		t.Errorf("logs = %+v", logs)
 	}
 
-	out := decode[RunOutput](t, do(t, s, http.MethodGet, base+"/run/output?log=principal", ""))
-	if !out.Exists || out.Text != "[PRINCIPAL] dispatch #12\n" || out.Fresh {
+	out := decode[RunOutput](t, do(t, s, http.MethodGet, base+"/run/output?log=run", ""))
+	if !out.Exists || out.Text != "[engine] next: dispatch #12\n" || out.Fresh {
 		t.Errorf("output = %+v", out)
 	}
-	f, err := os.OpenFile(filepath.Join(root, ".ai", "state", "logs", "principal.log"), os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(filepath.Join(root, ".ai", "state", "logs", "workbench-run.log"), os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,13 +305,13 @@ func TestRuns_Output(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	more := decode[RunOutput](t, do(t, s, http.MethodGet, base+"/run/output?log=principal&since="+itoa(out.Next), ""))
+	more := decode[RunOutput](t, do(t, s, http.MethodGet, base+"/run/output?log=run&since="+itoa(out.Next), ""))
 	if more.Text != "worker done\n" || more.Fresh {
 		t.Errorf("more = %+v", more)
 	}
 	// A log shorter than where the page was: it started over.
-	again := decode[RunOutput](t, do(t, s, http.MethodGet, base+"/run/output?log=issue-9&since=999", ""))
-	if again.Text != "old\n" || !again.Fresh {
+	again := decode[RunOutput](t, do(t, s, http.MethodGet, base+"/run/output?log=run&since=999999", ""))
+	if !strings.HasSuffix(again.Text, "worker done\n") || !again.Fresh {
 		t.Errorf("again = %+v", again)
 	}
 	// A long log: its end.
@@ -322,10 +320,7 @@ func TestRuns_Output(t *testing.T) {
 	if !long.Fresh || len(long.Text) > maxOutput+64 || !strings.HasPrefix(long.Text, "…") || !strings.HasSuffix(long.Text, "a line of the run\n") {
 		t.Errorf("long = %d bytes, fresh %v, starts %q", len(long.Text), long.Fresh, long.Text[:20])
 	}
-	if none := decode[RunOutput](t, do(t, s, http.MethodGet, base+"/run/output?log=issue-77", "")); none.Exists {
-		t.Errorf("a log that is not there: %+v", none)
-	}
-	for _, bad := range []string{"", "issue-../../x", "issue-0", "../config"} {
+	for _, bad := range []string{"", "principal", "issue-12", "issue-../../x", "issue-0", "../config"} {
 		if w := do(t, s, http.MethodGet, base+"/run/output?log="+bad, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("log %q: %d", bad, w.Code)
 		}

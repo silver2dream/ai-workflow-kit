@@ -10,49 +10,6 @@ import (
 // NewAttemptGuard
 // ---------------------------------------------------------------------------
 
-func TestNewAttemptGuard_Defaults(t *testing.T) {
-	t.Setenv("AI_MAX_ATTEMPTS", "")
-	dir := t.TempDir()
-	g := NewAttemptGuard(dir, 42)
-	if g.IssueID != 42 {
-		t.Errorf("IssueID = %d, want 42", g.IssueID)
-	}
-	if g.StateRoot != dir {
-		t.Errorf("StateRoot = %q, want %q", g.StateRoot, dir)
-	}
-	if g.MaxAttempts != 3 {
-		t.Errorf("MaxAttempts = %d, want 3 (default)", g.MaxAttempts)
-	}
-}
-
-func TestNewAttemptGuard_FromEnv(t *testing.T) {
-	t.Setenv("AI_MAX_ATTEMPTS", "5")
-	dir := t.TempDir()
-	g := NewAttemptGuard(dir, 1)
-	if g.MaxAttempts != 5 {
-		t.Errorf("MaxAttempts = %d, want 5 from env", g.MaxAttempts)
-	}
-}
-
-func TestNewAttemptGuard_InvalidEnv(t *testing.T) {
-	t.Setenv("AI_MAX_ATTEMPTS", "not-a-number")
-	dir := t.TempDir()
-	g := NewAttemptGuard(dir, 1)
-	if g.MaxAttempts != 3 {
-		t.Errorf("MaxAttempts = %d, want 3 (default when env is invalid)", g.MaxAttempts)
-	}
-}
-
-func TestNewAttemptGuard_ZeroEnv(t *testing.T) {
-	t.Setenv("AI_MAX_ATTEMPTS", "0")
-	dir := t.TempDir()
-	g := NewAttemptGuard(dir, 1)
-	// 0 is not > 0, so default applies
-	if g.MaxAttempts != 3 {
-		t.Errorf("MaxAttempts = %d, want 3 (default when env is 0)", g.MaxAttempts)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // security.go pure functions: splitLines, findProtectedChanges, findSensitiveMatches, normalizePath
 // ---------------------------------------------------------------------------

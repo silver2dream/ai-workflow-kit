@@ -152,7 +152,7 @@ func TestRealAgy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		env := Envelope{Profile: p, StateRoot: t.TempDir(), Issue: 7, Protected: []string{"develop"}, RunDir: t.TempDir()}
+		env := Envelope{Profile: p, StateRoot: t.TempDir(), Issue: 7, RunDir: t.TempDir()}
 		if schema {
 			env.Schema = json.RawMessage(countSchema)
 		}

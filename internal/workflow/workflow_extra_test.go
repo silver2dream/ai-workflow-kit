@@ -38,7 +38,7 @@ func TestGenerateReport_NoSessionID(t *testing.T) {
 
 func TestGenerateReport_WithFailures(t *testing.T) {
 	stats := &WorkflowStats{WorkerFailed: 2, NeedsReview: 1}
-	report := GenerateReport("max_consecutive_failures", stats, "")
+	report := GenerateReport("worker_failed", stats, "")
 
 	if !strings.Contains(report.Content, "2") {
 		t.Error("report should mention failed count")
@@ -80,11 +80,8 @@ func TestFormatExitReasonDetails_AllCases(t *testing.T) {
 		{"all_tasks_complete", "All tasks completed"},
 		{"user_stopped", "stopped by user"},
 		{"max_loop_reached", "maximum loop count"},
-		{"max_consecutive_failures", "consecutive failures"},
-		{"contract_violation", "contract violation"},
 		{"error_exit", "error"},
-		{"max_failures", "maximum failures"},
-		{"escalation_triggered", "escalation"},
+		{"worker_failed", "failed as often as it may"},
 		{"interrupted", "interrupted"},
 		{"unknown_reason", "unknown_reason"},
 	}

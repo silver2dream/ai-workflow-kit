@@ -384,11 +384,6 @@ func (e *Engine) decide(ctx context.Context, r *roundState) (*analyzer.Decision,
 		return nil, nil
 	}
 	d := e.inHand(ctx, r.mergeable)
-	// The Principal's analyzer cannot tell the lanes whose step runs: it is
-	// compared while none does, which is every decision one step at a time.
-	if e.Shadow != nil && e.busy() == 0 {
-		e.compare(ctx, d, r.mergeable)
-	}
 	if d != nil {
 		return d, nil
 	}

@@ -10,8 +10,8 @@ import (
 	"syscall"
 )
 
-// killTree ends a process and every process it started: a run, its
-// Principal, the Worker and the review it runs. taskkill does what Windows
+// killTree ends a process and every process it started: a run, and the
+// agents and commands it runs. taskkill does what Windows
 // has for it.
 func killTree(pid int) error {
 	cmd := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid))

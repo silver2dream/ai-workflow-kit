@@ -77,50 +77,6 @@ func TestExtractPRNumberForIssue(t *testing.T) {
 	}
 }
 
-func TestGetReviewAttempts(t *testing.T) {
-	tmpDir := t.TempDir()
-	a := New(tmpDir, nil)
-
-	// No file - should return 0
-	count := a.getReviewAttempts(100)
-	if count != 0 {
-		t.Errorf("getReviewAttempts() = %d, want 0 (no file)", count)
-	}
-
-	// Create file with value
-	attemptDir := filepath.Join(tmpDir, ".ai", "state", "attempts")
-	os.MkdirAll(attemptDir, 0755)
-	os.WriteFile(filepath.Join(attemptDir, "review-pr-100"), []byte("2"), 0644)
-
-	count = a.getReviewAttempts(100)
-	if count != 2 {
-		t.Errorf("getReviewAttempts() = %d, want 2", count)
-	}
-}
-
-func TestIncrementReviewAttempts(t *testing.T) {
-	tmpDir := t.TempDir()
-	a := New(tmpDir, nil)
-
-	// Increment from 0
-	if err := a.incrementReviewAttempts(200); err != nil {
-		t.Fatalf("First increment failed: %v", err)
-	}
-	count := a.getReviewAttempts(200)
-	if count != 1 {
-		t.Errorf("After first increment, count = %d, want 1", count)
-	}
-
-	// Increment again
-	if err := a.incrementReviewAttempts(200); err != nil {
-		t.Fatalf("Second increment failed: %v", err)
-	}
-	count = a.getReviewAttempts(200)
-	if count != 2 {
-		t.Errorf("After second increment, count = %d, want 2", count)
-	}
-}
-
 func TestUpdateIssueLabels(t *testing.T) {
 	tmpDir := t.TempDir()
 	mockClient := NewMockGitHubClient()

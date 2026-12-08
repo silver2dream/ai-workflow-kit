@@ -109,4 +109,4 @@ git merge-tree --write-tree --name-only HEAD origin/<release>   # 以 1 結束�
 - <步驟>
 ```
 
-GO 之後的步驟由專案的發版方式決定。由工作流程發版時，開一張 `repo: root`、`release: true` 的票（格式見 `.claude/skills/principal-workflow/references/ticket.md`），它的 PR 才會以 release 分支為目標。
+GO 之後的步驟由專案的發版方式決定。由工作流程發版時，開一張 `repo: root`、`release: true` 的票（格式見 `.claude/skills/ticket/SKILL.md`），它的 PR 才會以 release 分支為目標。

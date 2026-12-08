@@ -124,11 +124,8 @@ func TestCmdUpgrade_MovesAProjectOfAnEarlierAwkit(t *testing.T) {
 		".ai/config.yaml",
 		".claude/rules/_kit/git-workflow.md",
 		".claude/rules/backend.md",
-		".claude/skills/principal-workflow/SKILL.md",
-		".claude/skills/principal-workflow/references/ticket.md",
+		".claude/skills/ticket/SKILL.md",
 		".claude/skills/release-notes/SKILL.md",
-		".claude/agents/pr-reviewer.md",
-		".claude/agents/conflict-resolver.md",
 		".claude/settings.json",
 		".github/workflows/ci-backend.yml",
 		".gitignore", "CLAUDE.md", "AGENTS.md", "backend/main.go",
@@ -137,8 +134,9 @@ func TestCmdUpgrade_MovesAProjectOfAnEarlierAwkit(t *testing.T) {
 			t.Errorf("%s is not in the project after the upgrade", want)
 		}
 	}
+	// The Principal's skill and its subagents went with its workflow.
 	for _, file := range tracked {
-		for _, earlier := range []string{".ai/config/", ".ai/rules/", ".ai/skills/", ".claude/rules/_examples/"} {
+		for _, earlier := range []string{".ai/config/", ".ai/rules/", ".ai/skills/", ".claude/rules/_examples/", ".claude/skills/principal-workflow/", ".claude/agents/"} {
 			if strings.HasPrefix(file, earlier) {
 				t.Errorf("%s is still in the project", file)
 			}
@@ -155,7 +153,7 @@ func TestCmdUpgrade_MovesAProjectOfAnEarlierAwkit(t *testing.T) {
 	if got := readFile(t, dir, ".claude/skills/release-notes/SKILL.md"); got != "the project's skill" {
 		t.Errorf("the project's skill = %q", got)
 	}
-	for _, kit := range []string{".claude/rules/_kit/git-workflow.md", ".claude/skills/principal-workflow/SKILL.md", ".claude/agents/pr-reviewer.md"} {
+	for _, kit := range []string{".claude/rules/_kit/git-workflow.md"} {
 		if got := readFile(t, dir, kit); strings.Contains(got, "as that version had it") {
 			t.Errorf("%s is still the earlier kit's: %q", kit, got)
 		}
@@ -163,7 +161,7 @@ func TestCmdUpgrade_MovesAProjectOfAnEarlierAwkit(t *testing.T) {
 
 	// What agents are told names the files where they are.
 	for file, want := range map[string]string{
-		"CLAUDE.md": ".claude/skills/principal-workflow/SKILL.md",
+		"CLAUDE.md": ".claude/skills/ticket/SKILL.md",
 		"AGENTS.md": ".claude/rules/_kit/git-workflow.md",
 	} {
 		got := readFile(t, dir, file)
@@ -320,12 +318,12 @@ func TestCmdUninstall_LeavesTheProjectsOwnFiles(t *testing.T) {
 			t.Errorf("%s = %q after the uninstall", rel, got)
 		}
 	}
-	for _, gone := range []string{".ai", ".claude/rules/_kit", ".claude/skills/principal-workflow", ".claude/agents"} {
+	for _, gone := range []string{".ai", ".claude/rules/_kit", ".claude/skills/ticket", ".claude/agents"} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(gone))); !os.IsNotExist(err) {
 			t.Errorf("%s is still there after the uninstall (err %v)", gone, err)
 		}
 	}
-	if !strings.Contains(out, ".claude/skills/principal-workflow/SKILL.md") || !strings.Contains(out, "Left in place: CLAUDE.md, AGENTS.md") {
+	if !strings.Contains(out, ".claude/skills/ticket/SKILL.md") || !strings.Contains(out, "Left in place: CLAUDE.md, AGENTS.md") {
 		t.Errorf("the uninstall does not say what it removed and what it left:\n%s", out)
 	}
 }
@@ -381,6 +379,14 @@ func TestCmdUpgrade_FromInsideTheProjectCommitsTheWorkflows(t *testing.T) {
 	}
 	if changed := git("show", "--stat", "--format=", "HEAD"); !strings.Contains(changed, ".github/workflows/ci-backend.yml") {
 		t.Errorf("the refreshed workflow is not in the upgrade's commit:\n%s", changed)
+	}
+	// The configuration was migrated: its backup stays on this computer, out
+	// of the commit (the commit before has the file as it was).
+	if _, err := os.Stat(filepath.Join(dir, ".ai", "config.yaml.bak")); err != nil {
+		t.Errorf("the migration left no backup: %v", err)
+	}
+	if tracked := strings.TrimSpace(git("ls-files", ".ai/config.yaml.bak")); tracked != "" {
+		t.Errorf("the configuration's backup was committed: %s", tracked)
 	}
 }
 

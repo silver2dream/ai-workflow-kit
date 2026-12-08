@@ -1,10 +1,10 @@
 // Package claudecli builds the arguments for the single-turn, text-only
-// `claude --print` calls AWK makes outside the Principal and Worker sessions:
-// the lessons distiller, the secondary reviewers and the JiT test generator.
+// `claude --print` calls AWK makes outside the agent runtime: the lessons
+// distiller and the secondary reviewers.
 //
 // Without extra flags such a call starts like an interactive session in the
 // project directory: it loads the project's CLAUDE.md (which tells the model
-// it is the Principal Engineer), its skills, subagents, hooks and MCP servers,
+// who it is in the workflow), its skills, subagents, hooks and MCP servers,
 // and the user's own ~/.claude configuration. None of that belongs in a call
 // whose whole job is to turn one prompt into one text answer, and a tool call
 // would spend the only turn the call has.

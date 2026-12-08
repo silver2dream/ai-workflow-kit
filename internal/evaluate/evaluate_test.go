@@ -418,7 +418,7 @@ func TestOfflineGate_O5_IsTheSharedValidation(t *testing.T) {
 			layout.ConfigFile + " is not valid: project.type: invalid value: multi (expected: monorepo or single-repo)"},
 		{"every problem is named", "repos: [{name: backend}]\n", "FAIL",
 			layout.ConfigFile + " is not valid: project.name: required field is missing; project.type: required field is missing (expected: monorepo or single-repo); git.integration_branch: required field is missing; repos[0].path: required field is missing"},
-		{"a custom agent that is not well formed", valid + "agents: {custom: [{name: Sec, description: d}]}\n", "FAIL", "agents.custom[0].name: invalid name: Sec"},
+		{"a repo that is not well formed", valid + "repos: [{name: backend, path: backend/, type: folder}]\n", "FAIL", "repos[0].type: invalid value: folder"},
 		{"a value of the wrong kind", valid + "timeouts: {gh_seconds: soon}\n", "FAIL", layout.ConfigFile + " is not valid: "},
 		{"not YAML", "project: [unclosed\n", "FAIL", layout.ConfigFile + " is not valid: "},
 	}

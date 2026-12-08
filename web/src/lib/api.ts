@@ -43,8 +43,7 @@ export interface StatusReport {
       actions_count?: number;
     };
   };
-  control: { stop_present: boolean; loop_count?: number; consecutive_failures?: number };
-  target: { issue_id?: number; source?: string };
+  control: { stop_present: boolean; loop_count?: number };
   suggestions?: string[];
   warnings?: string[];
 }
@@ -123,10 +122,9 @@ export interface PlanView {
   approval?: ApprovalState;
 }
 
-/** A log of a run: the run's own (started from the page), the Principal's, or a ticket's Worker's. */
+/** A log of a run: the run's own, of a run started from the page. */
 export interface RunLog {
   name: string;
-  issue?: number;
   size: number;
   updated: string;
 }
@@ -138,15 +136,6 @@ export interface RunOutput {
   next: number;
   /** The text does not follow what was read before: the log started over, or only its end is given. */
   fresh: boolean;
-}
-
-/** A decision of the engine, or of the Principal's workflow beside it, as internal/analyzer writes it. */
-export interface Decision {
-  next_action: string;
-  issue_number: number;
-  pr_number: number;
-  exit_reason: string;
-  merge_issue: string;
 }
 
 /** What the engine does in a step: the decision it acts on, and since when. */
@@ -272,21 +261,6 @@ export interface LaneTriage {
   triaged: number;
 }
 
-export interface ShadowDifference {
-  at: string;
-  comparison: { engine: Decision | null; analyzer: Decision | null; same: boolean; known?: string; error?: string };
-}
-
-/** How the last run's decisions compared with the Principal's workflow's (AWKIT_ENGINE=shadow). */
-export interface ShadowRun {
-  started: string;
-  steps: number;
-  same: number;
-  known: number;
-  failed: number;
-  differences: ShadowDifference[];
-}
-
 export interface EngineReply {
   id: string;
   kind: string;
@@ -306,7 +280,6 @@ export interface EngineView {
   limits: { failures: number; reviews: number; conflicts: number; checks?: number; rounds?: number; triages?: number };
   /** What a lane's ticket and a run may spend. */
   budget?: Budget;
-  shadow?: ShadowRun;
   pending: EngineCommand[];
   replies: EngineReply[];
   problems?: string[];

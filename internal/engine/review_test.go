@@ -308,8 +308,8 @@ func TestReview_ARoundOfReview(t *testing.T) {
 		t.Errorf("the evidence is not checked against the engine's run: %+v", o.TestRun)
 	}
 	// The tests written of a change are the engine's to see to: the review
-	// is told so, and given none where the project has none written.
-	if !o.EngineGenerates || o.GeneratedTests != nil {
+	// is given none where the project has none written.
+	if o.GeneratedTests != nil {
 		t.Errorf("the written tests of a project that has none: %+v", o.GeneratedTests)
 	}
 	if !strings.Contains(o.ReviewBody, "#### 1. Score returns a-b") {

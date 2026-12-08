@@ -10,7 +10,7 @@ import (
 )
 
 // LatestVersion is the most recent config version.
-const LatestVersion = "1.3"
+const LatestVersion = "1.4"
 
 // Migration represents a single config migration step.
 type Migration struct {
@@ -32,6 +32,7 @@ var registry = []Migration{
 	migrationV1_0ToV1_1,
 	migrationV1_1ToV1_2,
 	migrationV1_2ToV1_3,
+	migrationV1_3ToV1_4,
 }
 
 // NeedsMigration checks if a config file needs migration and returns

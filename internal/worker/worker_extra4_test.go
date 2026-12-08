@@ -33,48 +33,9 @@ func TestNewGitHubClient_CustomTimeout(t *testing.T) {
 // NewWorkerPreflight (preflight_worker.go)
 // ---------------------------------------------------------------------------
 
-func TestNewWorkerPreflight_Defaults(t *testing.T) {
-	p := NewWorkerPreflight("/state/root", "", "")
-	if p.RepoType != "root" {
-		t.Errorf("RepoType = %q, want 'root' (default)", p.RepoType)
-	}
-	if p.RepoPath != "." {
-		t.Errorf("RepoPath = %q, want '.' (default)", p.RepoPath)
-	}
-	if p.StateRoot != "/state/root" {
-		t.Errorf("StateRoot = %q, want /state/root", p.StateRoot)
-	}
-}
-
-func TestNewWorkerPreflight_CustomValues(t *testing.T) {
-	p := NewWorkerPreflight("/root", "directory", "backend")
-	if p.RepoType != "directory" {
-		t.Errorf("RepoType = %q, want 'directory'", p.RepoType)
-	}
-	if p.RepoPath != "backend" {
-		t.Errorf("RepoPath = %q, want 'backend'", p.RepoPath)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // hasConflicts (rebase.go) — non-git dirs always return false
 // ---------------------------------------------------------------------------
-
-func TestHasConflicts_NonExistentDir(t *testing.T) {
-	ctx := context.Background()
-	if hasConflicts(ctx, "/nonexistent/dir") {
-		t.Error("hasConflicts should return false for non-existent directory")
-	}
-}
-
-func TestHasConflicts_NonGitDir(t *testing.T) {
-	dir := t.TempDir()
-	ctx := context.Background()
-	// A temp dir without .git file/dir
-	if hasConflicts(ctx, dir) {
-		t.Error("hasConflicts should return false for non-git directory")
-	}
-}
 
 // ---------------------------------------------------------------------------
 // ensureWorktreeDirs (worktree.go)
@@ -146,39 +107,9 @@ func TestErrNoSubmoduleChanges_NotNil(t *testing.T) {
 	}
 }
 
-func TestErrRebaseConflict_NotNil(t *testing.T) {
-	if ErrRebaseConflict == nil {
-		t.Error("ErrRebaseConflict should be non-nil")
-	}
-	if ErrRebaseConflict.Error() == "" {
-		t.Error("ErrRebaseConflict.Error() should not be empty")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // NewDispatchLogger (dispatch.go)
 // ---------------------------------------------------------------------------
-
-func TestNewDispatchLogger_ReturnsNonNil(t *testing.T) {
-	dir := t.TempDir()
-	logger := NewDispatchLogger(dir, 42)
-	if logger == nil {
-		t.Fatal("NewDispatchLogger should return non-nil")
-	}
-	defer logger.Close()
-}
-
-func TestNewDispatchLogger_EmptyStateRoot(t *testing.T) {
-	// Empty stateRoot should still return a logger
-	logger := NewDispatchLogger("", 1)
-	if logger == nil {
-		t.Fatal("NewDispatchLogger('', 1) should return non-nil")
-	}
-	defer logger.Close()
-
-	// Log should not panic
-	logger.Log("test message")
-}
 
 // ---------------------------------------------------------------------------
 // cleanWorktree (worktree.go) - tests with non-git temp dir (error expected)

@@ -175,43 +175,6 @@ func TestAppendAction_NotFoundSession(t *testing.T) {
 // UpdateResultWithPrincipalSession (result.go)
 // ---------------------------------------------------------------------------
 
-func TestUpdateResultWithPrincipalSession_NotFound(t *testing.T) {
-	dir := t.TempDir()
-	m := NewManager(dir)
-	os.MkdirAll(m.ResultsDir(), 0755)
-
-	err := m.UpdateResultWithPrincipalSession("999", "session-abc")
-	if err == nil {
-		t.Error("UpdateResultWithPrincipalSession for missing issue should return error")
-	}
-}
-
-func TestUpdateResultWithPrincipalSession_Success(t *testing.T) {
-	dir := t.TempDir()
-	m := NewManager(dir)
-	os.MkdirAll(m.ResultsDir(), 0755)
-
-	resultFile := filepath.Join(m.ResultsDir(), "issue-42.json")
-	os.WriteFile(resultFile, []byte(`{"issue_id": 42}`), 0644)
-
-	err := m.UpdateResultWithPrincipalSession("42", "principal-session-abc")
-	if err != nil {
-		t.Fatalf("UpdateResultWithPrincipalSession: %v", err)
-	}
-
-	data, _ := os.ReadFile(resultFile)
-	var result map[string]interface{}
-	json.Unmarshal(data, &result)
-
-	sessionInfo, ok := result["session"].(map[string]interface{})
-	if !ok {
-		t.Fatal("result should have session field")
-	}
-	if sessionInfo["principal_session_id"] != "principal-session-abc" {
-		t.Errorf("principal_session_id = %v, want 'principal-session-abc'", sessionInfo["principal_session_id"])
-	}
-}
-
 // ---------------------------------------------------------------------------
 // UpdateResultWithReviewAudit (result.go)
 // ---------------------------------------------------------------------------

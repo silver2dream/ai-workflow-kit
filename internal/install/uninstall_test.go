@@ -26,6 +26,10 @@ func installedProject(t *testing.T) string {
 		"AGENTS.md":                   "# AGENTS.md\n",
 		".claude/agents/sec-check.md": "---\nname: sec-check\n---\n\n" + generate.GeneratedAgentMark + "\n\nYou are the sec-check agent.\n",
 		".claude/settings.local.json": "{}",
+		// what an earlier kit installed, and this one does not ship
+		".claude/skills/principal-workflow/SKILL.md":             "# principal workflow\n",
+		".claude/skills/principal-workflow/references/ticket.md": "# ticket\n",
+		".claude/agents/pr-reviewer.md":                          "# pr reviewer\n",
 		// what runs left behind
 		".ai/state/results/issue-3.json": "{}",
 		".ai/state/loop_count":           "4",
@@ -53,7 +57,7 @@ func installedProject(t *testing.T) string {
 // first.
 func nestedKit() fstest.MapFS {
 	kit := createMinimalMockFS()
-	kit[".claude/skills/principal-workflow/phases/review/checklist.md"] = &fstest.MapFile{Data: []byte("# checklist\n")}
+	kit[".claude/skills/ticket/references/review/checklist.md"] = &fstest.MapFile{Data: []byte("# checklist\n")}
 	return kit
 }
 
@@ -110,7 +114,7 @@ func TestUninstall(t *testing.T) {
 	}
 	// A directory that held only what was removed is gone; one that holds
 	// something of the project's is not.
-	for _, gone := range []string{".ai", ".worktrees", ".claude/rules/_kit", ".claude/skills/principal-workflow"} {
+	for _, gone := range []string{".ai", ".worktrees", ".claude/rules/_kit", ".claude/skills/ticket", ".claude/skills/principal-workflow"} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(gone))); !os.IsNotExist(err) {
 			t.Errorf("%s is still there (err %v)", gone, err)
 		}
@@ -124,7 +128,9 @@ func TestUninstall(t *testing.T) {
 		".claude/agents/sec-check.md",
 		".claude/rules/_kit/git-workflow.md",
 		".claude/skills/principal-workflow/SKILL.md",
-		".claude/skills/principal-workflow/phases/review/checklist.md",
+		".claude/skills/principal-workflow/references/ticket.md",
+		".claude/skills/ticket/SKILL.md",
+		".claude/skills/ticket/references/review/checklist.md",
 		".worktrees",
 	}
 	sort.Strings(removed)

@@ -18,23 +18,23 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/hostgit"
 	"github.com/silver2dream/ai-workflow-kit/internal/sandbox"
 	"github.com/silver2dream/ai-workflow-kit/internal/ticket"
+	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 )
 
-// The engine runs the workflow in the Principal's place (design.md §5.1,
-// task 1.6). It decides what to do next as the Principal's analyzer
-// decides, in the same order, from its lanes where the analyzer reads
+// The engine runs the workflow (design.md §5.1, task 1.6; it took the LLM
+// Principal's place, which went in task 5.5). It decides what to do next as
+// the analyzer orders it, from its lanes where the analyzer reads
 // labels: a lane at work, in review, to be reviewed again, to be resolved,
 // waiting for a person, and only then the next ticket. What is decided
-// before any lane is looked at (a stop, too many rounds, too many failures)
+// before any lane is looked at (a stop, too many rounds)
 // and which tickets can start (their dependencies, a ticket that cannot be
 // used, a run that is complete) it asks the analyzer itself; which of those
 // a lane's paths keep off, and which wait for each other in a circle, it
-// decides (schedule.go). Its decisions are the analyzer's (analyzer.Decision),
-// so that the two can be compared (task 1.7). Lanes run side by side, as
+// decides (schedule.go). Its decisions are the analyzer's (analyzer.Decision).
+// Lanes run side by side, as
 // many as engine.max_parallel lets (parallel.go).
 
-// Analyzer is what the engine asks the Principal's analyzer
-// (*analyzer.Analyzer).
+// Analyzer is what the engine asks the analyzer (*analyzer.Analyzer).
 type Analyzer interface {
 	Precheck() *analyzer.Decision
 	Candidates(ctx context.Context, max int, skip analyzer.Skip, order analyzer.Order) (analyzer.Picks, error)
@@ -93,10 +93,6 @@ type Engine struct {
 	// Anomalies are the thresholds of the rules that pause a lane whose
 	// work looks wrong (anomaly.go); the zero value checks none.
 	Anomalies Anomalies
-	// Shadow, when set, is asked before each step what the Principal's
-	// analyzer would do with the tickets in hand, and the engine's decision
-	// is compared with it (shadow.go, task 1.7).
-	Shadow Shadow
 	// Triage is asked what to do with a lane whose step ended with an error
 	// the step has no move for (triage.go); nil hands such a lane to a
 	// person.
@@ -184,9 +180,6 @@ type Options struct {
 	Root string
 	Only int
 	Log  io.Writer
-	// Shadow compares each decision with the Principal's analyzer's
-	// (AWKIT_ENGINE=shadow).
-	Shadow bool
 }
 
 // New is the engine of a project, with its steps.
@@ -272,15 +265,14 @@ func New(opts Options) (*Engine, error) {
 	}
 	// The engine's implementer writes the tickets (design.md §5.8, 3.3c and
 	// 3.3d), as agents.implementer sets it and within the times of git and
-	// gh (timeouts); the Worker is the Principal's.
-	implement := &ImplementStep{Root: opts.Root, GitHub: gh, Agents: runner, Profile: implementer, Log: log, Verify: hostVerify,
+	// gh (timeouts).
+	implement := &ImplementStep{Root: opts.Root, GitHub: gh, Agents: runner, Profile: implementer, Log: log, Verify: hostVerify, Tries: limits.Failures,
 		GitTimeout: time.Duration(cfg.Timeouts.GitSeconds) * time.Second, GHTimeout: time.Duration(cfg.Timeouts.GHSeconds) * time.Second}
 	// The review, and the tests another agent writes for it where the
 	// project turns them on (review.jittest; design.md §5.8, 3.3f).
 	review := &ReviewStep{Root: opts.Root, Agents: runner, Profile: reviewer, Log: log,
-		Tester:    agents.Tester,
-		Written:   WrittenTests{Enabled: cfg.Review.JiTTest.IsEnabled(), Max: cfg.Review.JiTTest.MaxTests, Redos: cfg.Review.JiTTest.Redos()},
-		Protected: []string{cfg.BaseBranch(), cfg.Git.ReleaseBranch}}
+		Tester:  agents.Tester,
+		Written: WrittenTests{Enabled: cfg.Review.JiTTest.IsEnabled(), Max: cfg.Review.JiTTest.MaxTests, Redos: cfg.Review.JiTTest.Redos()}}
 	resolve := &ResolveStep{Root: opts.Root, Agents: runner, Profile: resolver}
 	merge := &MergeStep{Root: opts.Root, Log: log}
 	if box != nil {
@@ -312,6 +304,9 @@ func New(opts Options) (*Engine, error) {
 	}
 	// What each run of an agent uses is told to the engine as it ends.
 	implement.Spent, review.Spent, resolve.Spent = e.spend, e.spend, e.spend
+	implement.Older = func(issue int, eventType string, data map[string]any) {
+		_ = e.Journal.Note(eventType, trace.LevelWarn, issue, data)
+	}
 	e.made.implement, e.made.review, e.made.resolve, e.made.merge = implement, review, resolve, merge
 	// The project's classifier (guardrails.injection): the steps ask it
 	// about what their agents are to read. One that cannot be asked is said
@@ -344,9 +339,6 @@ func New(opts Options) (*Engine, error) {
 			agents.Triage.Backend, model, e.Triage.Max)
 	} else {
 		e.logf("engine.triage.max is 0: a ticket whose step ends with an error the engine has no move for waits for you, and no triage is asked")
-	}
-	if opts.Shadow {
-		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}
 	// A review is independent when another model makes it (design.md §9.4).
 	if reviewer.Backend == implementer.Backend && reviewer.Model != "" && reviewer.Model == implementer.Model {
@@ -398,13 +390,13 @@ func describe(d *analyzer.Decision) string {
 // error to put back:
 //
 //   - an open ticket without a lane is taken up where its labels left it (a
-//     project the Principal's workflow ran, a ticket made since);
+//     project an earlier awkit ran, a ticket made since);
 //   - a ticket that ended and is open again, with the task label, is done
 //     again;
 //   - a lane that waits for a person whose label the person took off goes
 //     on, where the labels left it;
 //   - needs-human-review put on a lane hands it to the person (P1: the run
-//     stops, as the Principal's does; P2 pauses that lane only);
+//     stopped; P2 pauses that lane only);
 //   - a ticket closed by a person ends its lane: merged when its work is
 //     known to have landed, cancelled otherwise; one that is no longer a
 //     ticket (its task label taken off) is cancelled.
@@ -533,10 +525,8 @@ func resolving(l Lane, kind string) bool {
 	return (l.State == Resolving || (l.State == Implementing && l.Resolve != "")) && l.Resolve == kind
 }
 
-// Next is what to do next, as the analyzer would decide it (Decide), read
-// from the lanes: the first thing a round does (parallel.go). With a shadow,
-// the decision on the lanes is compared with the analyzer's on the labels
-// (shadow.go).
+// Next is what to do next, read from the lanes: the first thing a round
+// does (parallel.go).
 func (e *Engine) Next(ctx context.Context) (*analyzer.Decision, error) {
 	if d := e.Analyzer.Precheck(); d != nil {
 		return d, nil

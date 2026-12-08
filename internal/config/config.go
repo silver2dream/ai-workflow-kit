@@ -407,10 +407,8 @@ type Rules struct {
 	Custom []string `yaml:"custom"`
 }
 
-// Agents names the subagents of the project.
+// Agents are the settings of the agents of the workflow.
 type Agents struct {
-	Builtin []string      `yaml:"builtin"`
-	Custom  []CustomAgent `yaml:"custom"`
 	// Implementer, Reviewer and Resolver are the settings of the agents
 	// that write a ticket, review its pull request and resolve its conflict
 	// (internal/agent): what is left empty keeps the role's default. The
@@ -572,16 +570,6 @@ type AgentRole struct {
 	USD     float64 `yaml:"usd"`
 }
 
-// CustomAgent is a subagent the project defines itself.
-type CustomAgent struct {
-	Name        string `yaml:"name"`
-	Description string `yaml:"description"`
-	Tools       string `yaml:"tools"`
-	Model       string `yaml:"model"`
-	Trigger     string `yaml:"trigger"`
-	Condition   string `yaml:"condition"`
-}
-
 // Review configures the automated review of a pull request.
 type Review struct {
 	ScoreThreshold     int                 `yaml:"score_threshold"`
@@ -642,10 +630,9 @@ type JiTTest struct {
 	// MaxTests is the most test files the tester may write of one change;
 	// 0, and no value, is no limit: it writes what the change needs, and its
 	// time, its spend and the ticket's budget bound it.
-	MaxTests       int    `yaml:"max_tests"`
-	TimeoutSeconds int    `yaml:"timeout_seconds"`
-	FailurePolicy  string `yaml:"failure_policy"`
-	Model          string `yaml:"model"`
+	MaxTests      int    `yaml:"max_tests"`
+	FailurePolicy string `yaml:"failure_policy"`
+	Model         string `yaml:"model"`
 	// MaxRedo is how often, for one version of a pull request, the reviewer
 	// may send the written tests back to the tester; nil is once.
 	MaxRedo *int `yaml:"max_redo"`
@@ -678,9 +665,20 @@ func (c *JiTTest) IsEnabled() bool {
 // person.
 type Escalation struct {
 	MaxReviewAttempts int `yaml:"max_review_attempts"`
-	RetryCount        int `yaml:"retry_count"`
-	RetryDelaySeconds int `yaml:"retry_delay_seconds"`
+	// RetryCount is how often the implementer of a ticket writes it again
+	// after an attempt that failed, before the ticket waits for a person:
+	// DefaultRetries when the file leaves it out, none when it is below
+	// zero.
+	RetryCount int `yaml:"retry_count"`
 }
+
+// DefaultRetries is how often the implementer of a ticket writes it again
+// after a failed attempt when the configuration does not say.
+const DefaultRetries = 2
+
+// ImplementerTries is how many attempts the implementer of a ticket has: the
+// first, and the retries.
+func (e Escalation) ImplementerTries() int { return max(e.RetryCount, 0) + 1 }
 
 // Timeouts bound the external commands the Worker runs.
 type Timeouts struct {
@@ -752,7 +750,6 @@ func (c *Hooks) GetHooks(event string) []Hook {
 type Worker struct {
 	// Backend is codex (default) or claude-code.
 	Backend    string     `yaml:"backend"`
-	Codex      Codex      `yaml:"codex"`
 	ClaudeCode ClaudeCode `yaml:"claude_code"`
 	// KnowledgeGraph controls whether a ticket's slice of
 	// .understand-anything/knowledge-graph.json goes into the Worker's
@@ -760,24 +757,12 @@ type Worker struct {
 	KnowledgeGraph string `yaml:"knowledge_graph"`
 }
 
-// Codex holds the settings of the codex backend.
-type Codex struct {
-	FullAuto *bool `yaml:"full_auto"`
-}
-
-// IsFullAuto reports whether codex runs in full-auto mode (default).
-func (c *Codex) IsFullAuto() bool {
-	return c.FullAuto == nil || *c.FullAuto
-}
-
 // ClaudeCode holds the settings of the claude-code backend.
 type ClaudeCode struct {
 	Model string `yaml:"model"`
 	// Effort is how hard the Worker thinks: one of the levels the claude CLI
 	// takes, or empty for its own default.
-	Effort                     string `yaml:"effort"`
-	MaxTurns                   int    `yaml:"max_turns"`
-	DangerouslySkipPermissions bool   `yaml:"dangerously_skip_permissions"`
+	Effort string `yaml:"effort"`
 }
 
 // Lessons configures the learning loop: record, distill, inject, verify.
@@ -925,9 +910,6 @@ func (c *Config) applyDefaults() {
 	if len(c.Rules.Kit) == 0 {
 		c.Rules.Kit = []string{"git-workflow"}
 	}
-	if len(c.Agents.Builtin) == 0 {
-		c.Agents.Builtin = []string{"pr-reviewer", "conflict-resolver"}
-	}
 
 	positive(&c.Review.ScoreThreshold, 7)
 	if c.Review.MergeStrategy == "" {
@@ -936,7 +918,6 @@ func (c *Config) applyDefaults() {
 	// No number of test files is no limit; one below 0 makes no sense, and
 	// is none either.
 	c.Review.JiTTest.MaxTests = max(c.Review.JiTTest.MaxTests, 0)
-	positive(&c.Review.JiTTest.TimeoutSeconds, 120)
 	if c.Review.JiTTest.FailurePolicy == "" {
 		c.Review.JiTTest.FailurePolicy = "warn"
 	}
@@ -949,11 +930,10 @@ func (c *Config) applyDefaults() {
 	// as zero. A negative number asks for none.
 	switch {
 	case c.Escalation.RetryCount == 0:
-		c.Escalation.RetryCount = 2
+		c.Escalation.RetryCount = DefaultRetries
 	case c.Escalation.RetryCount < 0:
 		c.Escalation.RetryCount = 0
 	}
-	positive(&c.Escalation.RetryDelaySeconds, 5)
 
 	positive(&c.Timeouts.GitSeconds, 120)
 	positive(&c.Timeouts.GHSeconds, 60)
@@ -979,7 +959,6 @@ func (c *Config) applyDefaults() {
 	if c.Worker.ClaudeCode.Model == "" {
 		c.Worker.ClaudeCode.Model = "sonnet"
 	}
-	positive(&c.Worker.ClaudeCode.MaxTurns, 50)
 
 	positive(&c.Lessons.MaxActive, 30)
 	positive(&c.Lessons.InjectTopK, 3)

@@ -30,14 +30,14 @@ func TestEventWriter_Write(t *testing.T) {
 		t.Fatalf("failed to write event: %v", err)
 	}
 
-	err = writer.Write(ComponentWorker, TypeWorkerStart, LevelInfo,
+	err = writer.Write("worker", "start", LevelInfo,
 		WithIssue(25),
 		WithData(map[string]string{"repo": "backend"}))
 	if err != nil {
 		t.Fatalf("failed to write event with options: %v", err)
 	}
 
-	err = writer.WriteDecision(ComponentPrincipal, TypeLoopDecision, Decision{
+	err = writer.WriteDecision(ComponentPrincipal, "loop_decision", Decision{
 		Rule:       "continue if: status == failed_will_retry AND attempts < max",
 		Conditions: map[string]any{"status": "failed_will_retry", "attempts": 1, "max": 3},
 		Result:     "CONTINUE",
@@ -109,14 +109,14 @@ func TestEventReader_Filter(t *testing.T) {
 
 	// Write mix of events
 	writer.Write(ComponentPrincipal, TypeSessionStart, LevelInfo)
-	writer.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(25))
-	writer.Write(ComponentWorker, TypeWorkerStep, LevelInfo, WithIssue(25))
-	writer.Write(ComponentGitHub, TypeCommentFail, LevelError, WithIssue(25))
-	writer.WriteDecision(ComponentPrincipal, TypeLoopDecision, Decision{
+	writer.Write("worker", "start", LevelInfo, WithIssue(25))
+	writer.Write("worker", "step", LevelInfo, WithIssue(25))
+	writer.Write(ComponentGitHub, "comment_fail", LevelError, WithIssue(25))
+	writer.WriteDecision(ComponentPrincipal, "loop_decision", Decision{
 		Rule:   "test",
 		Result: "CONTINUE",
 	})
-	writer.Write(ComponentWorker, TypeWorkerEnd, LevelError, WithIssue(25))
+	writer.Write("worker", "end", LevelError, WithIssue(25))
 	writer.Write(ComponentPrincipal, TypeSessionEnd, LevelInfo)
 
 	writer.Close()
@@ -143,7 +143,7 @@ func TestEventReader_Filter(t *testing.T) {
 	}
 
 	// Filter by component=worker
-	workerEvents, err := reader.ReadSessionFiltered(sessionID, EventFilter{Component: ComponentWorker})
+	workerEvents, err := reader.ReadSessionFiltered(sessionID, EventFilter{Component: "worker"})
 	if err != nil {
 		t.Fatalf("failed to read filtered events: %v", err)
 	}
@@ -189,8 +189,8 @@ func TestGlobalWriter(t *testing.T) {
 
 	// Write using global functions
 	WriteEvent(ComponentPrincipal, TypeSessionStart, LevelInfo)
-	WriteEvent(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(10))
-	WriteDecisionEvent(ComponentPrincipal, TypeCheckResult, Decision{
+	WriteEvent("worker", "start", LevelInfo, WithIssue(10))
+	WriteDecisionEvent(ComponentPrincipal, "check_result", Decision{
 		Rule:   "retry if failed",
 		Result: "RETRY",
 	}, WithIssue(10))
@@ -226,7 +226,7 @@ func TestEventWriter_Resume(t *testing.T) {
 	}
 
 	writer1.Write(ComponentPrincipal, TypeSessionStart, LevelInfo)
-	writer1.Write(ComponentWorker, TypeWorkerStart, LevelInfo)
+	writer1.Write("worker", "start", LevelInfo)
 	writer1.Close()
 
 	// Second writer (resume)
@@ -240,7 +240,7 @@ func TestEventWriter_Resume(t *testing.T) {
 		t.Errorf("expected seq 2 after resume, got %d", writer2.Seq())
 	}
 
-	writer2.Write(ComponentWorker, TypeWorkerEnd, LevelInfo)
+	writer2.Write("worker", "end", LevelInfo)
 	writer2.Close()
 
 	// Verify all events
@@ -260,7 +260,7 @@ func TestEventWriter_Resume(t *testing.T) {
 }
 
 func TestEventOption_WithError(t *testing.T) {
-	event := NewEvent(1, ComponentGitHub, TypeCommentFail, LevelError,
+	event := NewEvent(1, ComponentGitHub, "comment_fail", LevelError,
 		WithError(os.ErrNotExist),
 		WithIssue(42))
 
@@ -284,7 +284,7 @@ func TestNewDecisionEvent(t *testing.T) {
 		Result: "CONTINUE",
 	}
 
-	event := NewDecisionEvent(10, ComponentPrincipal, TypeLoopDecision, decision, WithIssue(30))
+	event := NewDecisionEvent(10, ComponentPrincipal, "loop_decision", decision, WithIssue(30))
 
 	if event.Level != LevelDecision {
 		t.Errorf("expected level %s, got %s", LevelDecision, event.Level)
@@ -387,7 +387,7 @@ func TestNewEventTypes(t *testing.T) {
 	// Verify new event type constants exist and are non-empty
 	types := []string{
 		TypeHookFired, TypeHookFailed,
-		TypeAuditTriggered, TypeWorkflowStop, TypeWorkerRetry,
+		TypeAuditTriggered, TypeWorkflowStop, "worker_retry",
 	}
 	for _, typ := range types {
 		if typ == "" {
@@ -414,13 +414,13 @@ func TestReadAllSessions(t *testing.T) {
 	// Create 2 sessions with different events
 	w1, _ := NewEventWriter(tmpDir, "session-001")
 	w1.Write(ComponentPrincipal, TypeSessionStart, LevelInfo)
-	w1.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(10))
+	w1.Write("worker", "start", LevelInfo, WithIssue(10))
 	w1.Close()
 
 	w2, _ := NewEventWriter(tmpDir, "session-002")
 	w2.Write(ComponentPrincipal, TypeSessionStart, LevelInfo)
 	w2.Write(ComponentHooks, TypeHookFired, LevelInfo, WithData(map[string]any{"event": "on_merge"}))
-	w2.Write(ComponentWorker, TypeWorkerRetry, LevelWarn, WithIssue(10))
+	w2.Write("worker", "worker_retry", LevelWarn, WithIssue(10))
 	w2.Close()
 
 	reader := NewEventReader(tmpDir)
@@ -445,11 +445,11 @@ func TestReadAllSessionsFiltered(t *testing.T) {
 	w1, _ := NewEventWriter(tmpDir, "session-a")
 	w1.Write(ComponentHooks, TypeHookFired, LevelInfo)
 	w1.Write(ComponentHooks, TypeHookFailed, LevelWarn, WithErrorString("timeout"))
-	w1.Write(ComponentWorker, TypeWorkerStart, LevelInfo, WithIssue(5))
+	w1.Write("worker", "start", LevelInfo, WithIssue(5))
 	w1.Close()
 
 	w2, _ := NewEventWriter(tmpDir, "session-b")
-	w2.Write(ComponentWorker, TypeWorkerRetry, LevelWarn, WithIssue(5))
+	w2.Write("worker", "worker_retry", LevelWarn, WithIssue(5))
 	w2.Write(ComponentAudit, TypeAuditTriggered, LevelInfo)
 	w2.Close()
 
@@ -465,7 +465,7 @@ func TestReadAllSessionsFiltered(t *testing.T) {
 	}
 
 	// Filter by type
-	retryEvents, err := reader.ReadAllSessionsFiltered(EventFilter{Types: []string{TypeWorkerRetry}})
+	retryEvents, err := reader.ReadAllSessionsFiltered(EventFilter{Types: []string{"worker_retry"}})
 	if err != nil {
 		t.Fatalf("failed: %v", err)
 	}

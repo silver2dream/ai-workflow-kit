@@ -144,7 +144,6 @@ func (p *project) options(request Request, gh *github) ApplyOptions {
 		Root: p.root, Request: request, GitHub: gh,
 		RunGoing: func(string) bool { return false },
 		Generate: generated,
-		Local:    func(root string) error { return os.WriteFile(filepath.Join(root, ".ai", "state", "local"), []byte(root), 0o644) },
 		Landing: func(o *landing.Options) {
 			o.Poll, o.Grace, o.Absent, o.Wait = time.Millisecond, time.Millisecond, time.Millisecond, time.Second
 			o.Sleep = func(time.Duration) {}
@@ -181,11 +180,7 @@ func TestApply_LandsTheChangeAndBringsTheWorkingTreeUp(t *testing.T) {
 	if read(t, p.root, ".ai/roster.yaml") != p.onOrigin(".ai/roster.yaml") || read(t, p.root, "GENERATED.md") != "arena\n" {
 		t.Error("the working tree was not brought up to develop")
 	}
-	// What git does not keep is written here; what it keeps came with the
-	// branch, and is not written again.
-	if read(t, p.root, ".ai/state/local") != p.root {
-		t.Error("the local settings were not written here")
-	}
+	// What generate writes came with the branch, and is not written again.
 	if status := run(t, p.root, "status", "--porcelain"); status != "" {
 		t.Errorf("the working tree is not clean:\n%s", status)
 	}

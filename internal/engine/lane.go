@@ -1,5 +1,5 @@
-// Package engine is the deterministic engine that takes over from the LLM
-// Principal (docs/developer/specs/agent-engine). This file is its unit of
+// Package engine is the deterministic engine that runs the workflow; it took
+// over from the LLM Principal (docs/developer/specs/agent-engine). This file is its unit of
 // work: a lane, one ticket on its way from the queue to the integration
 // branch, and the states it moves through.
 //
@@ -75,8 +75,8 @@ const (
 	ResolveRebase   = "rebase"
 )
 
-// Why a lane needs a person. Each is a reason the Principal's workflow
-// stops on today (internal/analyzer), or one the engine adds.
+// Why a lane needs a person. Each is a reason the analyzer stops a ticket on
+// (internal/analyzer), or one the engine adds.
 const (
 	WhyWorkerFailed     = "worker_failed"        // the implementer failed as often as it may
 	WhyNeedsHumanReview = "needs_human_review"   // the workflow handed it to a person
@@ -109,8 +109,7 @@ const (
 // it then knows the state the step was at (Lane.Resume).
 func stepErrored(why string) bool { return why == WhyStepError || why == WhyTriageSkip }
 
-// Attempts are the counts a lane's limits are checked against, as the
-// Principal's workflow counts them today.
+// Attempts are the counts a lane's limits are checked against (Limits).
 type Attempts struct {
 	// Failures counts the implementer's failures since it last succeeded.
 	Failures int `json:"failures,omitempty"`
@@ -291,8 +290,8 @@ var edges = []edge{
 	// or the pull request resolved, again.
 	{Implementing, Rework, CauseInterrupted},
 	{Implementing, Resolving, CauseInterrupted},
-	// An implementer that resolved the pull request's conflict, as the
-	// Principal's workflow has it done: the pull request is reviewed again.
+	// An implementer that resolved the pull request's conflict (a lane of an
+	// earlier awkit): the pull request is reviewed again.
 	// One the merge queue met goes back to the queue, which checks it.
 	{Implementing, Reviewing, CauseResolved},
 	{Implementing, Queued, CauseResolved},
@@ -358,7 +357,7 @@ func Allowed(from, to State, cause Cause) bool {
 		return from == Reviewing || from == Queued
 	}
 	if cause == CauseImported {
-		// A ticket the Principal's workflow, or a person, left somewhere:
+		// A ticket an earlier awkit, or a person, left somewhere:
 		// the lane starts there. A closed ticket is not taken in.
 		return from == "" && to.Known() && !to.Terminal() && to != Paused
 	}

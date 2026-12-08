@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -244,8 +243,8 @@ func TestNew_InContainers(t *testing.T) {
 	if step.Tester.Role != agent.Tester || step.Tester.Model != "opus" || step.Tester.Minutes != 25 || step.Tester.Tools != agent.ShellTools {
 		t.Errorf("the tester's settings: %+v", step.Tester)
 	}
-	if _, ok := step.Agents.(*sandbox.Runner); !ok || !slices.Equal(step.Protected, []string{"develop", "main"}) {
-		t.Errorf("the tester's runner and the branches it may not push to: %T, %v", step.Agents, step.Protected)
+	if _, ok := step.Agents.(*sandbox.Runner); !ok {
+		t.Errorf("the tester's runner: %T", step.Agents)
 	}
 
 	// Without it, they run on this computer.

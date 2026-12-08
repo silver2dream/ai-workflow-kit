@@ -29,9 +29,10 @@ const (
 	// project's own.
 	RulesDir    = ".claude/rules"
 	KitRulesDir = ".claude/rules/_kit"
-	// SkillsDir holds the skills the Principal works from.
+	// SkillsDir holds the kit's skills and the project's own.
 	SkillsDir = ".claude/skills"
-	// AgentsDir holds the subagents the Principal hands work to.
+	// AgentsDir holds Claude Code's subagents: the project's own, and the
+	// ones an earlier awkit wrote, which generate and upgrade take out.
 	AgentsDir = ".claude/agents"
 
 	// AgentImageDir holds a project's extension of its agent image
@@ -47,7 +48,7 @@ const (
 	// RunsDir holds one directory per issue: the Worker's prompt, its plan
 	// and its summary.
 	RunsDir = StateDir + "/runs"
-	// LogsDir holds the logs of the Principal and of the Workers.
+	// LogsDir holds the logs of runs: the one started from the workbench.
 	LogsDir = StateDir + "/logs"
 	// TempDir holds files that live for one step, such as the ticket a
 	// dispatch hands the Worker.
@@ -83,7 +84,7 @@ var (
 	// project (design.md §5.5, 5.2).
 	ProtectedDirs = []string{".claude/", AgentImageDir + "/", ".agents/", ".gemini/"}
 	// ProtectedFiles are single files with the same standing: the project's
-	// configuration and roster, the guides of the Principal and the Worker
+	// configuration and roster, the guides of the agents and of a person
 	// (GEMINI.md is agy's), and the file that names the project's MCP
 	// servers.
 	ProtectedFiles = []string{ConfigFile, RosterFile, "CLAUDE.md", "AGENTS.md", "GEMINI.md", ".mcp.json"}
@@ -169,14 +170,6 @@ func RunName(issue int) string { return fmt.Sprintf("issue-%d", issue) }
 
 // Logs returns the directory of the logs.
 func Logs(root string) string { return In(root, LogsDir) }
-
-// PrincipalLog returns the log of the Principal.
-func PrincipalLog(root string) string { return filepath.Join(Logs(root), "principal.log") }
-
-// WorkerLog returns the log of the Worker that ran for an issue.
-func WorkerLog(root string, issue int) string {
-	return filepath.Join(Logs(root), fmt.Sprintf("issue-%d.worker.log", issue))
-}
 
 // Temp returns the directory of the short-lived files.
 func Temp(root string) string { return In(root, TempDir) }

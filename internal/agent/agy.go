@@ -88,7 +88,7 @@ func (agyAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 		return invocation{}, err
 	}
 	args := agycli.Args(dir, agent, p.Model, p.Effort, schema)
-	policy := agycli.Policy{Role: hook.Role, StateRoot: hook.StateRoot, Protected: hook.Protected, AllowControl: hook.AllowControl}
+	policy := agycli.Policy{Role: hook.Role, StateRoot: hook.StateRoot, AllowControl: hook.AllowControl}
 	// The hook puts each call it checks on the run's record.
 	told := append(policy.Env(), agycli.EnvChecked+"="+files.path(agycli.CheckedFile))
 	settings, err := json.MarshalIndent(map[string]any{

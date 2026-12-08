@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, PageHead, Panel, PanelHead, Problem } from "@/components/bits";
 import { useProject } from "@/app/project";
-import { api, ApiError, type EngineStep, type RunLog, type StopView } from "@/lib/api";
+import { api, ApiError, type EngineStep, type StopView } from "@/lib/api";
 import { endedWords, startable, stepWords, workingSteps } from "@/lib/engine";
 import { laneRefusedWords, laneSentWords, MAX_PARALLEL } from "@/lib/lanes";
 import { useResource } from "@/lib/resource";
@@ -17,11 +17,10 @@ import { RecentActivity } from "@/pages/Overview";
 import { headline } from "@/pages/plans/status";
 import { titleOf } from "@/lib/tickets";
 import { Lanes } from "@/pages/run/Lanes";
-import { Shadow } from "@/pages/run/Shadow";
 import { Words } from "@/pages/run/Words";
 import { RunUsage } from "@/app/usage";
 
-/** How a run of the Principal's workflow ended, in words, by the reason its session ended with. */
+/** How a run ended, in words, by the reason its session ended with: for a run the engine has no word of (one that stopped before the engine started, or an old one of the Principal's workflow). */
 const ENDED: Record<string, string> = {
   completed: "上一輪做完了：沒有可以做的工單了。",
   stopped: "上一輪停了：有人要它停，或有工單需要你。",
@@ -91,57 +90,23 @@ function Console({ log, going }: { log: string; going: boolean }) {
   );
 }
 
-function logTitle(log: RunLog): string {
-  if (log.name === "run") return "這一輪";
-  if (log.name === "principal") return "主控";
-  return `工單 #${log.issue}`;
-}
-
-/** Output is what the run says: its own words (the engine's), the Principal's when it ran one, and each ticket's Worker's. */
-function Output({ going, target, prefer }: { going: boolean; target?: number; prefer?: string }) {
+/** Output is what the run says: the engine's words, of a run started from the page. */
+function Output({ going, prefer }: { going: boolean; prefer?: string }) {
   const { project } = useProject();
   const [tick, setTick] = useState(0);
   // Asked again while the run goes, and when the page wants a log it may not
   // have known of: the one a run that did not start just wrote.
   const logs = useResource(() => api.runLogs(project.id), [project.id, tick, prefer, going]);
-  const [picked, setPicked] = useState<string | null>(null);
   useEffect(() => {
     if (!going) return;
     const timer = window.setInterval(() => setTick((t) => t + 1), 5000);
     return () => window.clearInterval(timer);
   }, [going]);
-  const list = (logs.data?.logs ?? []).filter((l) => l.name !== "run" || l.size > 0).slice(0, 7);
-  const worker = target ? list.find((l) => l.issue === target) : undefined;
-  const fallback = (prefer && list.find((l) => l.name === prefer)?.name) ?? worker?.name ?? list.find((l) => l.name === "run")?.name ?? list[0]?.name;
-  const shown = picked && list.some((l) => l.name === picked) ? picked : fallback;
+  const shown = (logs.data?.logs ?? []).some((l) => l.name === "run" && l.size > 0);
   return (
     <Panel data-tour="runoutput" className="overflow-hidden">
-      <PanelHead title="即時輸出" sub="「這一輪」是 engine 派工的紀錄，「工單 #N」是那張工單的執行者說的話；工作中每兩秒更新一次。" />
-      {list.length === 0 ? (
-        <Empty icon={TerminalSquare} title="還沒有輸出">開始工作之後，engine 和執行者說的話會出現在這裡。</Empty>
-      ) : (
-        <>
-          <div role="tablist" aria-label="哪一份輸出" className="flex gap-1 overflow-x-auto border-b border-border px-4">
-            {list.map((log) => (
-              <button
-                key={log.name}
-                type="button"
-                role="tab"
-                aria-selected={log.name === shown}
-                onClick={() => setPicked(log.name)}
-                className={cn(
-                  "-mb-px shrink-0 cursor-pointer border-b-[3px] px-3 py-2 text-[13.5px] font-bold transition-colors",
-                  log.name === shown ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {logTitle(log)}
-                {log.issue && log.issue === target && going && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-live align-middle" aria-label="正在做" />}
-              </button>
-            ))}
-          </div>
-          {shown && <Console key={shown} log={shown} going={going} />}
-        </>
-      )}
+      <PanelHead title="即時輸出" sub="engine 派工的紀錄：從這頁開始的工作，它說的話會出現在這裡；工作中每兩秒更新一次。" />
+      {shown ? <Console log="run" going={going} /> : <Empty icon={TerminalSquare} title="還沒有輸出">從這頁開始工作之後，engine 說的話會出現在這裡。</Empty>}
     </Panel>
   );
 }
@@ -304,10 +269,7 @@ export function RunPage({ preset }: { preset?: number }) {
   const run = report?.run;
   const going = run?.state === "running";
   const winding = going && !!report?.control.stop_present;
-  const target = report?.target.issue_id;
-  const targetTicket = (tickets.data?.tickets?.open ?? []).find((t) => t.number === target);
-  // The engine says what it does; a run of the Principal's workflow is
-  // guessed at from the Worker that ran last.
+  // The engine says what it does.
   const view = engine.data;
   // Lanes run side by side: each step the engine is on, the oldest first.
   const steps = going && view?.going ? workingSteps(view.run) : [];
@@ -401,11 +363,7 @@ export function RunPage({ preset }: { preset?: number }) {
                         ? "收到停止了：手上正在做的事（執行者正在寫、審查正在審，或合併佇列正在合併）做完就停，不再接新的工作。等不及可以立刻停。"
                         : steps.length === 1
                           ? `${said(steps[0])}。`
-                          : view?.going
-                            ? "engine 在看下一步要做什麼。"
-                            : target
-                              ? `執行者正在處理工單 #${target}${targetTicket ? `「${targetTicket.title}」` : ""}。`
-                              : "主控在看下一步要做什麼。"}
+                          : "engine 在看下一步要做什麼。"}
                     </p>
                   )}
                   {view?.going && !winding && view.run?.parallel ? <Parallel now={view.run.parallel} /> : null}
@@ -471,7 +429,7 @@ export function RunPage({ preset }: { preset?: number }) {
           </Panel>
           <Words />
           <Lanes />
-          <Output going={going} target={target} prefer={neverStarted ? "run" : undefined} />
+          <Output going={going} prefer={neverStarted ? "run" : undefined} />
         </div>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5">
           <Panel>
@@ -481,13 +439,12 @@ export function RunPage({ preset }: { preset?: number }) {
                 <dt className="text-[12.5px] text-muted-foreground">第幾輪</dt>
               </div>
               <div>
-                <dd className={cn("text-[22px] font-black tnum", (report?.control.consecutive_failures ?? 0) > 0 && "text-caution-ink")}>{report?.control.consecutive_failures ?? "—"}</dd>
-                <dt className="text-[12.5px] text-muted-foreground">連續失敗（到 5 次自己停）</dt>
+                <dd className="text-[22px] font-black tnum">{going && view?.going ? new Set(steps.map((s) => s.issue)).size : "—"}</dd>
+                <dt className="text-[12.5px] text-muted-foreground">正在做的工單</dt>
               </div>
             </dl>
           </Panel>
           <RunUsage view={view} going={going} />
-          <Shadow />
           <RecentActivity limit={8} />
           <Button variant="ghost" className="justify-self-start" onClick={() => { status.reload(); engine.reload(); health.reload(); }}>
             <RefreshCw aria-hidden /> 重新讀一次
@@ -510,7 +467,7 @@ export function RunPage({ preset }: { preset?: number }) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>立刻停下？</DialogTitle>
-            <DialogDescription>{view?.going ? "engine 會馬上結束執行者、審查和正在進行的合併，再結束它自己，" : "主控、執行者和審查會馬上被結束，"}不等手上這一步做完。</DialogDescription>
+            <DialogDescription>engine 會馬上結束執行者、審查和正在進行的合併，再結束它自己，不等手上這一步做完。</DialogDescription>
           </DialogHeader>
           <div className="flex gap-2.5 rounded-lg border-l-4 border-caution bg-caution/10 px-4 py-3 text-[14px]">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-caution-ink" aria-hidden />

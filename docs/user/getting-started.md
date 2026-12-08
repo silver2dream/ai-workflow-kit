@@ -96,7 +96,7 @@ git add docs backend/docs frontend/docs && git commit -m "[docs] plan the daily 
 awkit plan approve <plan>
 ```
 
-只想補一張票，不必開會：照 `.claude/skills/principal-workflow/references/ticket.md` 的格式寫內文，再
+只想補一張票，不必開會：照 `.claude/skills/ticket/SKILL.md` 的格式寫內文，再
 
 ```bash
 awkit create-task --title "[feat] add a health endpoint" --body-file ticket.md
@@ -110,7 +110,7 @@ awkit run --issue 42   # 只做一張
 awkit run --dry-run    # 只跑啟動前的檢查
 ```
 
-`awkit run` 在這個終端機裡由 awkit 的 engine（程式，不是模型）派工。每張票的流程：執行者在自己的 worktree 裡寫變更，engine 檢查後開 pull request → 審查（重跑測試、逐條核對驗收條件；CI 要通過）→ 通過就排進合併佇列，不通過就帶著意見退回給執行者 → 合併佇列一次合併一個：接上整合分支最新的版本、需要時再測一次、等 CI，然後合併並關閉 issue。票券依編號由小到大處理，依賴沒完成的會先跳過。設了環境變數 `AWKIT_ENGINE=principal` 時改用舊的做法：啟動 Claude Code 當 Principal 來派工。這個做法下一版移除。
+`awkit run` 在這個終端機裡由 awkit 的 engine（程式，不是模型）派工。每張票的流程：執行者在自己的 worktree 裡寫變更，engine 檢查後開 pull request → 審查（重跑測試、逐條核對驗收條件；CI 要通過）→ 通過就排進合併佇列，不通過就帶著意見退回給執行者 → 合併佇列一次合併一個：接上整合分支最新的版本、需要時再測一次、等 CI，然後合併並關閉 issue。票券依編號由小到大處理，依賴沒完成的會先跳過。
 
 另一個終端機可以看進度或請它停下：
 
@@ -146,7 +146,7 @@ awkit lane pause 42     # 暫停一張：正在做的那一步馬上停；awkit 
 
 ```bash
 awkit events --issue 42      # 這張票的完整經過
-awkit status --issue 42      # 它留下的結果檔與 log 在哪裡
+awkit status                 # 它現在在哪一步、為什麼停下
 gh issue view 42 --comments  # 流程在 issue 上的留言
 ```
 

@@ -13,14 +13,6 @@ func GenerateWorkDirInstruction(repoType, repoPath, workDir string) string {
 	return buildWorkDirInstruction(repoType, repoPath, workDir, repoPath)
 }
 
-// BuildWorkerPrompt renders the real Worker prompt for a ticket.
-func BuildWorkerPrompt(repoType, repoPath, workDir, taskContent string) string {
-	return buildWorkerPrompt(workerPromptInputs{
-		WorkDirInstruction: GenerateWorkDirInstruction(repoType, repoPath, workDir),
-		Ticket:             taskContent,
-	})
-}
-
 // TestWorkerPromptRepoContext tests worker prompt contains repo context.
 // Property 9: Worker Prompt Contains Repo Context
 func TestWorkerPromptRepoContext(t *testing.T) {
@@ -104,82 +96,6 @@ func TestWorkerPromptRepoContext(t *testing.T) {
 		}
 		if !strings.Contains(instruction, "All changes must be within") {
 			t.Error("Expected instruction to contain boundary requirement")
-		}
-	})
-}
-
-// TestWorkerPromptComplete tests complete worker prompt generation.
-func TestWorkerPromptComplete(t *testing.T) {
-	t.Run("prompt_includes_repo_rules", func(t *testing.T) {
-		// Test prompt includes repo rules section
-		prompt := BuildWorkerPrompt("root", "./", "/worktree", "Test task")
-
-		if !strings.Contains(prompt, "Repo rules:") {
-			t.Error("Expected prompt to contain 'Repo rules:'")
-		}
-		if !strings.Contains(prompt, "AGENTS.md") {
-			t.Error("Expected prompt to reference AGENTS.md")
-		}
-	})
-
-	t.Run("prompt_includes_task_content", func(t *testing.T) {
-		// Test prompt includes task content
-		task := "# Test Task\n\nDo something"
-		prompt := BuildWorkerPrompt("root", "./", "/worktree", task)
-
-		if !strings.Contains(prompt, "Ticket:") {
-			t.Error("Expected prompt to contain 'Ticket:'")
-		}
-		if !strings.Contains(prompt, task) {
-			t.Error("Expected prompt to contain task content")
-		}
-	})
-
-	t.Run("prompt_includes_git_warning", func(t *testing.T) {
-		// Test prompt warns not to run git commands
-		prompt := BuildWorkerPrompt("root", "./", "/worktree", "Test task")
-
-		if !strings.Contains(prompt, "Do NOT run any git commands") {
-			t.Error("Expected prompt to warn about git commands")
-		}
-		if !strings.Contains(prompt, "Do NOT commit or push") {
-			t.Error("Expected prompt to warn about commit/push")
-		}
-	})
-
-	t.Run("prompt_includes_verification_instructions", func(t *testing.T) {
-		// Test prompt includes verification instructions
-		prompt := BuildWorkerPrompt("root", "./", "/worktree", "Test task")
-
-		if !strings.Contains(prompt, "verification commands") {
-			t.Error("Expected prompt to mention verification commands")
-		}
-	})
-
-	t.Run("prompt_has_work_dir_instruction_based_on_type", func(t *testing.T) {
-		// Test prompt includes work dir instruction based on repo type
-		testCases := []struct {
-			repoType             string
-			shouldHaveInstruction bool
-		}{
-			{"root", false},
-			{"directory", true},
-			{"submodule", true},
-		}
-
-		for _, tc := range testCases {
-			t.Run(tc.repoType, func(t *testing.T) {
-				prompt := BuildWorkerPrompt(tc.repoType, "backend", "/worktree/backend", "Test task")
-
-				hasInstruction := strings.Contains(prompt, "IMPORTANT: You are working in")
-				if hasInstruction != tc.shouldHaveInstruction {
-					if tc.shouldHaveInstruction {
-						t.Errorf("Expected work dir instruction for repo type '%s'", tc.repoType)
-					} else {
-						t.Errorf("Did not expect work dir instruction for repo type '%s'", tc.repoType)
-					}
-				}
-			})
 		}
 	})
 }

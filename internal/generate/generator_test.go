@@ -320,7 +320,6 @@ rules:
 		filepath.Join(tmpDir, "CLAUDE.md"),
 		filepath.Join(tmpDir, "AGENTS.md"),
 		filepath.Join(layout.KitRules(tmpDir), "git-workflow.md"),
-		filepath.Join(tmpDir, ".claude", "settings.local.json"),
 	}
 
 	for _, f := range expectedFiles {
@@ -1001,214 +1000,9 @@ func TestValidateSubmoduleRemote_MissingActualRemote(t *testing.T) {
 // Custom Agents Validation Tests
 // =============================================================================
 
-func TestConfigValidate_CustomAgents_Valid(t *testing.T) {
-	config := Config{
-		Project: ProjectConfig{Name: "test", Type: "monorepo"},
-		Git:     GitConfig{IntegrationBranch: "develop"},
-		Agents: AgentsConfig{
-			Builtin: []string{"pr-reviewer", "conflict-resolver"},
-			Custom: []CustomAgentDef{
-				{Name: "code-analyzer", Description: "Analyzes code quality"},
-				{Name: "doc-generator", Description: "Generates docs", Model: "sonnet", Trigger: "check_result"},
-			},
-		},
-	}
-
-	errors := config.Validate()
-	for _, e := range errors {
-		if strings.Contains(e.Field, "agents.custom") {
-			t.Errorf("unexpected agent validation error: %s", e.Error())
-		}
-	}
-}
-
-func TestConfigValidate_CustomAgents_Duplicate(t *testing.T) {
-	config := Config{
-		Project: ProjectConfig{Name: "test", Type: "monorepo"},
-		Git:     GitConfig{IntegrationBranch: "develop"},
-		Agents: AgentsConfig{
-			Builtin: []string{"pr-reviewer"},
-			Custom: []CustomAgentDef{
-				{Name: "my-agent", Description: "First"},
-				{Name: "my-agent", Description: "Duplicate"},
-			},
-		},
-	}
-
-	errors := config.Validate()
-	hasDuplicate := false
-	for _, e := range errors {
-		if strings.Contains(e.Message, "duplicate") {
-			hasDuplicate = true
-		}
-	}
-	if !hasDuplicate {
-		t.Error("expected duplicate agent name error")
-	}
-}
-
-func TestConfigValidate_CustomAgents_BuiltinCollision(t *testing.T) {
-	config := Config{
-		Project: ProjectConfig{Name: "test", Type: "monorepo"},
-		Git:     GitConfig{IntegrationBranch: "develop"},
-		Agents: AgentsConfig{
-			Builtin: []string{"pr-reviewer", "conflict-resolver"},
-			Custom: []CustomAgentDef{
-				{Name: "pr-reviewer", Description: "Collides with built-in"},
-			},
-		},
-	}
-
-	errors := config.Validate()
-	hasCollision := false
-	for _, e := range errors {
-		if strings.Contains(e.Message, "collides with built-in") {
-			hasCollision = true
-		}
-	}
-	if !hasCollision {
-		t.Error("expected built-in collision error")
-	}
-}
-
-func TestConfigValidate_CustomAgents_InvalidModel(t *testing.T) {
-	config := Config{
-		Project: ProjectConfig{Name: "test", Type: "monorepo"},
-		Git:     GitConfig{IntegrationBranch: "develop"},
-		Agents: AgentsConfig{
-			Custom: []CustomAgentDef{
-				{Name: "my-agent", Description: "Test", Model: "gpt4"},
-			},
-		},
-	}
-
-	errors := config.Validate()
-	hasModelErr := false
-	for _, e := range errors {
-		if strings.Contains(e.Message, "invalid model") {
-			hasModelErr = true
-		}
-	}
-	if !hasModelErr {
-		t.Error("expected invalid model error")
-	}
-}
-
-func TestConfigValidate_CustomAgents_InvalidTrigger(t *testing.T) {
-	config := Config{
-		Project: ProjectConfig{Name: "test", Type: "monorepo"},
-		Git:     GitConfig{IntegrationBranch: "develop"},
-		Agents: AgentsConfig{
-			Custom: []CustomAgentDef{
-				{Name: "my-agent", Description: "Test", Trigger: "on_commit"},
-			},
-		},
-	}
-
-	errors := config.Validate()
-	hasTriggerErr := false
-	for _, e := range errors {
-		if strings.Contains(e.Message, "invalid trigger") {
-			hasTriggerErr = true
-		}
-	}
-	if !hasTriggerErr {
-		t.Error("expected invalid trigger error")
-	}
-}
-
-func TestConfigValidate_CustomAgents_InvalidName(t *testing.T) {
-	config := Config{
-		Project: ProjectConfig{Name: "test", Type: "monorepo"},
-		Git:     GitConfig{IntegrationBranch: "develop"},
-		Agents: AgentsConfig{
-			Custom: []CustomAgentDef{
-				{Name: "My Agent", Description: "Invalid name"},
-			},
-		},
-	}
-
-	errors := config.Validate()
-	hasNameErr := false
-	for _, e := range errors {
-		if strings.Contains(e.Message, "invalid name") {
-			hasNameErr = true
-		}
-	}
-	if !hasNameErr {
-		t.Error("expected invalid name error")
-	}
-}
-
-func TestConfigValidate_CustomAgents_MissingDescription(t *testing.T) {
-	config := Config{
-		Project: ProjectConfig{Name: "test", Type: "monorepo"},
-		Git:     GitConfig{IntegrationBranch: "develop"},
-		Agents: AgentsConfig{
-			Custom: []CustomAgentDef{
-				{Name: "my-agent", Description: ""},
-			},
-		},
-	}
-
-	errors := config.Validate()
-	hasDescErr := false
-	for _, e := range errors {
-		if strings.Contains(e.Field, "description") {
-			hasDescErr = true
-		}
-	}
-	if !hasDescErr {
-		t.Error("expected missing description error")
-	}
-}
-
 // =============================================================================
 // InstallAgentsDir Tests
 // =============================================================================
-
-func TestInstallAgentsDir_WithCustomAgents(t *testing.T) {
-	tmpDir := t.TempDir()
-	agentsDir := filepath.Join(tmpDir, "agents")
-
-	agents := AgentsConfig{
-		Builtin: []string{"pr-reviewer", "conflict-resolver"},
-		Custom: []CustomAgentDef{
-			{Name: "code-analyzer", Description: "Analyzes code quality", Model: "sonnet"},
-		},
-	}
-
-	if _, err := installAgentsDir(agentsDir, agents, progress{quiet: true}); err != nil {
-		t.Fatalf("installAgentsDir() error = %v", err)
-	}
-
-	// Check built-in agents exist
-	for _, name := range []string{"pr-reviewer.md", "conflict-resolver.md"} {
-		path := filepath.Join(agentsDir, name)
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			t.Errorf("built-in agent not created: %s", name)
-		}
-	}
-
-	// Check custom agent exists
-	customPath := filepath.Join(agentsDir, "code-analyzer.md")
-	if _, err := os.Stat(customPath); os.IsNotExist(err) {
-		t.Error("custom agent not created: code-analyzer.md")
-	}
-
-	// Check custom agent content
-	data, err := os.ReadFile(customPath)
-	if err != nil {
-		t.Fatalf("failed to read custom agent: %v", err)
-	}
-	content := string(data)
-	if !strings.Contains(content, "name: code-analyzer") {
-		t.Error("custom agent should contain name in frontmatter")
-	}
-	if !strings.Contains(content, "model: sonnet") {
-		t.Error("custom agent should contain model in frontmatter")
-	}
-}
 
 // =============================================================================
 // ValidateCustomRules Tests
@@ -1288,39 +1082,6 @@ func TestValidateCustomRules_Valid(t *testing.T) {
 // LoadConfig Agents Default Tests
 // =============================================================================
 
-func TestLoadConfig_AgentsDefault(t *testing.T) {
-	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "workflow.yaml")
-
-	// Config without agents section
-	configContent := `
-project:
-  name: test-project
-  type: single-repo
-git:
-  integration_branch: develop
-repos:
-  - name: root
-    path: ./
-    type: root
-`
-	if err := os.WriteFile(configPath, []byte(configContent), 0644); err != nil {
-		t.Fatalf("write error: %v", err)
-	}
-
-	config, err := loadConfig(configPath)
-	if err != nil {
-		t.Fatalf("loadConfig() error = %v", err)
-	}
-
-	if len(config.Agents.Builtin) != 2 {
-		t.Errorf("expected 2 default builtin agents, got %d", len(config.Agents.Builtin))
-	}
-	if config.Agents.Builtin[0] != "pr-reviewer" {
-		t.Errorf("expected first builtin agent to be pr-reviewer, got %s", config.Agents.Builtin[0])
-	}
-}
-
 // =============================================================================
 // Path Validation by Repo Type (Table-Driven Tests)
 // =============================================================================
@@ -1354,56 +1115,42 @@ func TestValidateRepoPath_AllRepoTypes(t *testing.T) {
 	}
 }
 
-// A subagent the generator wrote for a custom agent goes when the
-// configuration no longer names that agent. A subagent the project put there
-// itself stays, whatever the configuration says: the agents directory is
-// Claude Code's before it is AWK's.
-func TestInstallAgentsDir_CleanStaleAgents(t *testing.T) {
+// The subagents earlier awkit wrote for agents.custom go: the Principal's
+// session started them, and nothing awkit runs now does. A subagent the
+// project put there itself stays, and so does a file that is no subagent:
+// the agents directory is Claude Code's before it is AWK's. A project with no
+// agents directory is not given one.
+func TestRemoveGeneratedAgents(t *testing.T) {
 	agentsDir := filepath.Join(t.TempDir(), "agents")
-	builtin := []string{"pr-reviewer", "conflict-resolver"}
-	exists := func(name string) bool {
-		_, err := os.Stat(filepath.Join(agentsDir, name))
-		return err == nil
+	if err := removeGeneratedAgents(agentsDir, progress{quiet: true}); err != nil {
+		t.Fatalf("no agents directory: %v", err)
+	}
+	if _, err := os.Stat(agentsDir); !os.IsNotExist(err) {
+		t.Fatalf("an agents directory was made (err %v)", err)
 	}
 
-	two := AgentsConfig{Builtin: builtin, Custom: []CustomAgentDef{
-		{Name: "sec-check", Description: "Security"},
-		{Name: "perf", Description: "Performance"},
-	}}
-	if _, err := installAgentsDir(agentsDir, two, progress{quiet: true}); err != nil {
-		t.Fatalf("installAgentsDir: %v", err)
+	files := map[string]string{
+		"sec-check.md": "---\nname: sec-check\ndescription: Security\ntools: Read\nmodel: haiku\n---\n\n" + GeneratedAgentMark + "\n\nYou are the **sec-check** agent.\n",
+		"designer.md":  "---\nname: designer\ndescription: The project's own\n---\n\nNot from the configuration.\n",
+		"notes.txt":    "not a subagent, though it quotes " + GeneratedAgentMark + "\n",
 	}
-	generated, err := os.ReadFile(filepath.Join(agentsDir, "sec-check.md"))
-	if err != nil || !strings.Contains(string(generated), GeneratedAgentMark) {
-		t.Fatalf("a generated subagent does not carry the generator's mark (err %v):\n%s", err, generated)
-	}
-	// The mark comes after the front matter: Claude Code reads that first.
-	if !strings.HasPrefix(string(generated), "---\nname: sec-check\n") {
-		t.Errorf("the subagent does not start with its front matter:\n%s", generated)
-	}
-
-	own := "---\nname: designer\ndescription: The project's own\n---\n\nNot from the configuration.\n"
-	if err := os.WriteFile(filepath.Join(agentsDir, "designer.md"), []byte(own), 0o644); err != nil {
+	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(agentsDir, "notes.txt"), []byte("not a subagent"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	one := AgentsConfig{Builtin: builtin, Custom: []CustomAgentDef{{Name: "perf", Description: "Performance"}}}
-	if _, err := installAgentsDir(agentsDir, one, progress{quiet: true}); err != nil {
-		t.Fatalf("installAgentsDir: %v", err)
-	}
-
-	if exists("sec-check.md") {
-		t.Error("the subagent of an agent the configuration no longer names is still there")
-	}
-	for _, kept := range []string{"perf.md", "pr-reviewer.md", "conflict-resolver.md", "designer.md", "notes.txt"} {
-		if !exists(kept) {
-			t.Errorf("%s was removed", kept)
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(agentsDir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if content, _ := os.ReadFile(filepath.Join(agentsDir, "designer.md")); string(content) != own {
-		t.Errorf("the project's own subagent was changed:\n%s", content)
+	if err := removeGeneratedAgents(agentsDir, progress{quiet: true}); err != nil {
+		t.Fatalf("removeGeneratedAgents: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(agentsDir, "sec-check.md")); !os.IsNotExist(err) {
+		t.Errorf("the subagent awkit wrote is still there (err %v)", err)
+	}
+	for _, kept := range []string{"designer.md", "notes.txt"} {
+		if content, err := os.ReadFile(filepath.Join(agentsDir, kept)); err != nil || string(content) != files[kept] {
+			t.Errorf("%s was changed or removed (err %v):\n%s", kept, err, content)
+		}
 	}
 }

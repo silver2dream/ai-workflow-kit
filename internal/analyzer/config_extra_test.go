@@ -88,29 +88,6 @@ func TestGetHooks_EmptyHooks(t *testing.T) {
 // CodexConfig.IsFullAuto (config.go)
 // ---------------------------------------------------------------------------
 
-func TestIsFullAuto_NilDefault(t *testing.T) {
-	c := &CodexConfig{FullAuto: nil}
-	if !c.IsFullAuto() {
-		t.Error("IsFullAuto with nil = false, want true (default)")
-	}
-}
-
-func TestIsFullAuto_ExplicitTrue(t *testing.T) {
-	b := true
-	c := &CodexConfig{FullAuto: &b}
-	if !c.IsFullAuto() {
-		t.Error("IsFullAuto with true = false, want true")
-	}
-}
-
-func TestIsFullAuto_ExplicitFalse(t *testing.T) {
-	b := false
-	c := &CodexConfig{FullAuto: &b}
-	if c.IsFullAuto() {
-		t.Error("IsFullAuto with false = true, want false")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // FeedbackConfig.IsEnabled (config.go)
 // ---------------------------------------------------------------------------

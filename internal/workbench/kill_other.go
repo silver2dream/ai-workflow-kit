@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// killTree ends a process and every process it started: a run, its
-// Principal, the Worker and the review it runs. A run the workbench started
+// killTree ends a process and every process it started: a run, and the
+// agents and commands it runs. A run the workbench started
 // leads a process group of its own, which is ended whole: asked first, then
 // made to. A run started elsewhere is in the group of what started it, which
 // is left: the run alone is ended.

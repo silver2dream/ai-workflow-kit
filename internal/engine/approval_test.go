@@ -104,7 +104,6 @@ func TestEngine_AChangeThatWaitsForItsOwner(t *testing.T) {
 		}
 		return f.review[0](l), nil
 	}
-	f.e.Shadow = nil
 
 	if end := f.run(); end != analyzer.ReasonNeedsHumanReview {
 		t.Fatalf("ended %q\n%s", end, f.log.String())
@@ -181,7 +180,6 @@ func TestApprovalComment(t *testing.T) {
 // is merged. A lane that does not wait is not moved.
 func TestEngine_TheOwnerApproves(t *testing.T) {
 	f := newEngineFixture(t, task(12, "needs-human-review"), task(13))
-	f.e.Shadow = nil
 	awaiting(t, f, 12, 30)
 	reply := func(c Command) Reply {
 		t.Helper()
@@ -219,7 +217,6 @@ func TestEngine_TheOwnerApproves(t *testing.T) {
 // the reason is kept for the next dispatch as the owner's note.
 func TestEngine_TheOwnerReturns(t *testing.T) {
 	f := newEngineFixture(t, task(12, "needs-human-review"))
-	f.e.Shadow = nil
 	awaiting(t, f, 12, 30)
 	sent, err := Send(f.e.Root, Command{Kind: CommandReject, Issue: 12, By: "the workbench", Args: map[string]string{"note": "Pin the version instead of upgrading it."}})
 	if err != nil {
@@ -258,7 +255,6 @@ func TestEngine_TheOwnerReturns(t *testing.T) {
 // while no run went is not lost to a run that finds nothing else to do.
 func TestServe_TakesTheInboxFirst(t *testing.T) {
 	f := newEngineFixture(t, task(12, "needs-human-review"))
-	f.e.Shadow = nil
 	awaiting(t, f, 12, 30)
 	if _, err := Send(f.e.Root, Command{Kind: CommandApprove, Issue: 12, By: "awkit lane"}); err != nil {
 		t.Fatal(err)
@@ -278,7 +274,6 @@ func TestServe_TakesTheInboxFirst(t *testing.T) {
 // not when a step ends.
 func TestEngine_AnApprovalWakesTheRun(t *testing.T) {
 	p := newParallelFixture(t, 1, apart(1)...)
-	p.e.Shadow = nil
 	p.holdMerges = true
 	p.e.Poll = 10 * time.Millisecond
 	p.gh.mu.Lock()

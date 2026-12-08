@@ -148,8 +148,29 @@ func (g ghCLI) Comment(ctx context.Context, issue int, body string) error {
 	return err
 }
 
-// Mergeable asks as the Principal's workflow asks: GitHub works mergeability
-// out lazily, and an UNKNOWN is asked again.
+// Mergeable asks as the analyzer asks: GitHub works mergeability out lazily,
+// and an UNKNOWN is asked again.
 func (g ghCLI) Mergeable(ctx context.Context, pr int) (string, error) {
 	return analyzer.NewGitHubClient(g.timeout).PRMergeable(ctx, pr)
+}
+
+// Mergeability is GitHub's word on a pull request, asked once a step.
+type Mergeability func(ctx context.Context, pr int) (string, error)
+
+// mergeability asks GitHub once per pull request in a round: the decisions
+// of one round are made on one answer.
+func (e *Engine) mergeability() Mergeability {
+	type answer struct {
+		state string
+		err   error
+	}
+	asked := map[int]answer{}
+	return func(ctx context.Context, pr int) (string, error) {
+		if a, ok := asked[pr]; ok {
+			return a.state, a.err
+		}
+		state, err := e.GitHub.Mergeable(ctx, pr)
+		asked[pr] = answer{state, err}
+		return state, err
+	}
 }

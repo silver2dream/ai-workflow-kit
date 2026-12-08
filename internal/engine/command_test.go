@@ -227,7 +227,6 @@ func TestQueue_ThePersonsOrder(t *testing.T) {
 // on GitHub, and what it refuses.
 func TestEngine_TheCommandsOfALane(t *testing.T) {
 	f := newEngineFixture(t, task(10), task(11, "pr-ready"), task(12, "needs-human-review"), task(13, "needs-human-review"), task(14), task(15))
-	f.e.Shadow = nil
 	f.put(10, Transition{To: Ready, Cause: CauseOpened})
 	f.put(11, Transition{To: Reviewing, Cause: CauseImported, PR: 31})
 	f.put(12, Transition{To: Reviewing, Cause: CauseImported, PR: 32}, Transition{To: ReviewRetry, Cause: CauseReviewFailed}, Transition{To: Reviewing, Cause: CauseReviewRetried},
@@ -566,7 +565,6 @@ func TestEngine_ACommandWhileItsStepRuns(t *testing.T) {
 // written again, and merged. Nothing counts the stopped step as a failure.
 func TestEngine_PausedWhileTheWorkerWrites(t *testing.T) {
 	p := newParallelFixture(t, 1, apart(1)...)
-	p.e.Shadow = nil
 	p.e.Poll = 10 * time.Millisecond
 	done := p.runAsync(t.Context())
 	p.expect("implement #1")
@@ -603,7 +601,6 @@ func TestEngine_PausedWhileTheWorkerWrites(t *testing.T) {
 // others.
 func TestEngine_PausedInReviewCancelledInResolution(t *testing.T) {
 	p := newParallelFixture(t, 2, apart(1, 2)...)
-	p.e.Shadow = nil
 	p.e.Poll = 10 * time.Millisecond
 	p.answer("implement", goTo(Reviewing, CauseImplemented, func(t *Transition) { t.PR = 100 + t.Issue }))
 	done := p.runAsync(t.Context())
@@ -652,7 +649,6 @@ func TestEngine_PausedInReviewCancelledInResolution(t *testing.T) {
 // run ends for the person when nothing else is left; let go, it is merged.
 func TestEngine_HeldWhileItMerges(t *testing.T) {
 	p := newParallelFixture(t, 1, apart(1)...)
-	p.e.Shadow = nil
 	p.e.Poll = 10 * time.Millisecond
 	p.holdMerges = true
 	done := p.runAsync(t.Context())
@@ -686,7 +682,6 @@ func TestEngine_HeldWhileItMerges(t *testing.T) {
 // takes up, is taken once the ticket has a lane.
 func TestEngine_ThePersonsOrderPicks(t *testing.T) {
 	p := newParallelFixture(t, 1, apart(1, 2, 3, 4)...)
-	p.e.Shadow = nil
 	for _, c := range []Command{
 		{Kind: CommandPriority, Issue: 3, Args: map[string]string{"priority": "1"}},
 		{Kind: CommandPin, Args: map[string]string{"issues": "4 2"}},
@@ -725,7 +720,6 @@ func TestEngine_ThePersonsOrderPicks(t *testing.T) {
 // starts the tickets the new number leaves room for.
 func TestEngine_ParallelRaisedWhileItRuns(t *testing.T) {
 	p := newParallelFixture(t, 1, apart(1, 2, 3)...)
-	p.e.Shadow = nil
 	p.e.Poll = 10 * time.Millisecond
 	done := p.runAsync(t.Context())
 	p.expect("implement #1")
@@ -738,25 +732,6 @@ func TestEngine_ParallelRaisedWhileItRuns(t *testing.T) {
 	p.let("review #1", "review #2", "review #3")
 	if r := p.wait(done); r.end != EndComplete || r.err != nil {
 		t.Fatalf("ended %q, %v\n%s", r.end, r.err, p.log.String())
-	}
-}
-
-// The shadow knows a paused lane, and a held one in the queue.
-func TestShadow_APausedLane(t *testing.T) {
-	f := newEngineFixture(t, task(12, "pr-ready"), task(13, "pr-ready"))
-	f.put(12, Transition{To: Reviewing, Cause: CauseImported, PR: 30}, Transition{To: Paused, Cause: CausePaused})
-	f.put(13, Transition{To: Reviewing, Cause: CauseImported, PR: 31}, Transition{To: Queued, Cause: CauseApproved}, Transition{To: Queued, Cause: CauseHeld})
-	review := func(issue, pr int) *analyzer.Decision {
-		return &analyzer.Decision{NextAction: analyzer.ActionReviewPR, IssueNumber: issue, PRNumber: pr}
-	}
-	if same, known := f.e.judge(nil, review(12, 30), nil); same || known != KnownPaused {
-		t.Errorf("paused: %v %q", same, known)
-	}
-	if same, known := f.e.judge(nil, review(13, 31), nil); same || known != KnownQueue {
-		t.Errorf("held: %v %q", same, known)
-	}
-	if same, known := f.e.judge(review(12, 30), review(12, 30), nil); !same || known != "" {
-		t.Errorf("the same: %v %q", same, known)
 	}
 }
 
@@ -801,7 +776,6 @@ func TestEngine_ThePersonsOrderInHand(t *testing.T) {
 // nothing; one that moves a lane has it do a round at once.
 func TestEngine_NoRoundForACommandThatChangesNothing(t *testing.T) {
 	p := newParallelFixture(t, 1, apart(1)...)
-	p.e.Shadow = nil
 	p.e.Poll = 10 * time.Millisecond
 	done := p.runAsync(t.Context())
 	p.expect("implement #1")

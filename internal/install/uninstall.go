@@ -16,10 +16,11 @@ import (
 // removed, relative to the project and with forward slashes. With dryRun it
 // removes nothing and returns what it would remove.
 //
-// It removes what AWK put there, and nothing else: the kit's rules, skills
-// and subagents, the subagents generated from the configuration, what the
-// runs left behind, the Workers' worktrees, and the configuration and the
-// roster unless keepConfig. What the project keeps under .claude itself
+// It removes what AWK put there, and nothing else: the kit's rules and
+// skills, the files an earlier kit put there and this one does not ship, the
+// subagents an earlier awkit generated from the configuration, what the runs
+// left behind, the worktrees, and the configuration and the roster unless
+// keepConfig. What the project keeps under .claude itself
 // stays; so do CLAUDE.md and AGENTS.md, which a project may have made its
 // own, and the settings of this machine.
 func Uninstall(kit fs.FS, targetDir string, keepConfig, dryRun bool) ([]string, error) {
@@ -59,8 +60,19 @@ func Uninstall(kit fs.FS, targetDir string, keepConfig, dryRun bool) ([]string, 
 			return removed, err
 		}
 	}
+	// The files an earlier kit installed and this one does not: a project
+	// that was not upgraded before has them still. A directory on the list
+	// goes with the others below, when nothing is left in it.
+	for _, file := range deprecatedPaths() {
+		if info, err := os.Lstat(layout.In(targetDir, file)); err != nil || info.IsDir() {
+			continue
+		}
+		if err := remove(file, false); err != nil {
+			return removed, err
+		}
+	}
 
-	// The subagents the generator wrote for the custom agents of the
+	// The subagents an earlier generator wrote for the custom agents of the
 	// configuration. A subagent without its mark is the project's own.
 	agents, _ := os.ReadDir(layout.Agents(targetDir))
 	for _, agent := range agents {

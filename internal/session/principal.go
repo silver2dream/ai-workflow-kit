@@ -27,8 +27,9 @@ type CurrentSessionInfo struct {
 	PIDStartTime int64  `json:"pid_start_time"`
 }
 
-// InitPrincipal initializes a new Principal session
-// Returns the session ID or an error if another Principal is running
+// InitPrincipal starts the session of a run (named the Principal's: see
+// manager.go). It returns the session ID, or an error if another run's
+// session is going.
 // This method is safe for concurrent use.
 func (m *Manager) InitPrincipal() (string, error) {
 	// Lock to prevent concurrent session initialization race conditions
@@ -43,16 +44,16 @@ func (m *Manager) InitPrincipal() (string, error) {
 	currentPID := os.Getpid()
 	currentStart := time.Now().Unix()
 
-	// Check if another Principal is running
+	// Check whether another run is going
 	if _, err := os.Stat(m.SessionFile()); err == nil {
 		info, err := m.loadCurrentSessionInfo()
 		if err == nil && info.PID != 0 {
 			if IsProcessRunning(info.PID, info.PIDStartTime) {
-				return "", fmt.Errorf("another Principal is already running (PID: %d, Session: %s)",
+				return "", fmt.Errorf("another run is already going (PID: %d, Session: %s)",
 					info.PID, info.SessionID)
 			}
 
-			// Old Principal is dead, mark as interrupted if not already ended
+			// The run before is gone: its session is interrupted, if it did not end
 			if info.SessionID != "" {
 				sessionFile := filepath.Join(m.SessionsDir(), info.SessionID+".json")
 				if _, err := os.Stat(sessionFile); err == nil {
@@ -95,7 +96,7 @@ func (m *Manager) InitPrincipal() (string, error) {
 	return sessionID, nil
 }
 
-// GetCurrentSessionID returns the current Principal session ID
+// GetCurrentSessionID returns the session ID of the current run
 // This method is safe for concurrent use.
 func (m *Manager) GetCurrentSessionID() string {
 	logMu.Lock()

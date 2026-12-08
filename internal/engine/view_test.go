@@ -14,7 +14,6 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
-	"github.com/silver2dream/ai-workflow-kit/internal/worker"
 )
 
 // writeView lays out what an engine leaves in a project: its run file, and
@@ -71,7 +70,7 @@ func issues(lanes []LaneView) []int {
 // wrong with that.
 func TestLook_NoEngine(t *testing.T) {
 	v := Look(t.TempDir(), nil, time.Now())
-	if v.Run != nil || v.Going || len(v.Lanes) != 0 || v.Earlier != 0 || v.Shadow != nil || len(v.Pending) != 0 || len(v.Replies) != 0 || len(v.Problems) != 0 {
+	if v.Run != nil || v.Going || len(v.Lanes) != 0 || v.Earlier != 0 || len(v.Pending) != 0 || len(v.Replies) != 0 || len(v.Problems) != 0 {
 		t.Errorf("view = %+v", v)
 	}
 	if v.Lanes == nil || v.Pending == nil || v.Replies == nil {
@@ -283,9 +282,24 @@ func TestLook_Limits(t *testing.T) {
 	if got := LimitsOf(cfg); got.Reviews != analyzer.DefaultMaxReviewAttempts {
 		t.Errorf("limits = %+v", got)
 	}
-	// The implementer's limit shown is the one its step holds it to.
-	if got := LimitsOf(cfg).Failures; got != worker.DefaultMaxRetries {
-		t.Errorf("the implementer may fail %d times; the view says %d", worker.DefaultMaxRetries, got)
+	// The implementer has the attempts escalation.retry_count gives it: the
+	// first, and the retries; three with none set, as a file read with its
+	// defaults and no file at all both say; one when the file asks for no
+	// retries.
+	if got := LimitsOf(nil).Failures; got != config.DefaultRetries+1 {
+		t.Errorf("no configuration: the implementer has %d attempts", got)
+	}
+	cfg.Escalation.RetryCount = config.DefaultRetries
+	if got := LimitsOf(cfg).Failures; got != 3 {
+		t.Errorf("the default retries: %d attempts", got)
+	}
+	cfg.Escalation.RetryCount = 5
+	if got := LimitsOf(cfg).Failures; got != 6 {
+		t.Errorf("five retries: %d attempts", got)
+	}
+	cfg.Escalation.RetryCount = 0
+	if got := LimitsOf(cfg).Failures; got != 1 {
+		t.Errorf("no retries: %d attempts", got)
 	}
 }
 
@@ -381,37 +395,6 @@ func TestLook_CommandsAndReplies(t *testing.T) {
 	}
 	if len(v.Pending) != 2 || v.Pending[0].By != "waiting 0" || v.Pending[1].By != "waiting 1" {
 		t.Errorf("pending = %+v", v.Pending)
-	}
-}
-
-// The shadow of the last run is part of the view.
-func TestLook_TheShadow(t *testing.T) {
-	root := t.TempDir()
-	j, err := OpenJournal(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	j.Note(TypeRun, trace.LevelInfo, 0, map[string]any{"event": "started"})
-	j.Note(TypeShadow, trace.LevelInfo, 0, Comparison{Same: true})
-	j.Note(TypeShadow, trace.LevelWarn, 0, Comparison{Engine: &analyzer.Decision{NextAction: analyzer.ActionReviewPR, IssueNumber: 5, PRNumber: 12}, Analyzer: &analyzer.Decision{NextAction: analyzer.ActionNone}})
-	j.Close()
-	v := Look(root, nil, time.Now())
-	if v.Shadow == nil || v.Shadow.Steps != 2 || v.Shadow.Same != 1 || len(v.Shadow.Differences) != 1 {
-		t.Errorf("shadow = %+v", v.Shadow)
-	}
-
-	// A run whose decisions were all the same has an empty list of
-	// differences, not none: the page reads it as a list.
-	j, err = OpenJournal(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	j.Note(TypeRun, trace.LevelInfo, 0, map[string]any{"event": "started"})
-	j.Note(TypeShadow, trace.LevelInfo, 0, Comparison{Same: true})
-	j.Close()
-	data, _ := json.Marshal(Look(root, nil, time.Now()).Shadow)
-	if !strings.Contains(string(data), `"differences":[]`) {
-		t.Errorf("shadow = %s", data)
 	}
 }
 

@@ -73,7 +73,7 @@ type MergedOptions struct {
 	Score int
 	Head  string
 	// Publisher does what follows on GitHub and in the project; nil is the
-	// Principal's (as SubmitReviewOptions has it).
+	// gh one (as SubmitReviewOptions has it).
 	Publisher  Publisher
 	HookRunner HookFirer
 	GHTimeout  time.Duration

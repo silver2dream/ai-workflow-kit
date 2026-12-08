@@ -26,49 +26,6 @@ type ResultSession struct {
 	WorkerStartTime    int64  `json:"worker_start_time,omitempty"`
 }
 
-// UpdateResultWithPrincipalSession updates the result file with Principal session ID
-func (m *Manager) UpdateResultWithPrincipalSession(issueID, principalSessionID string) error {
-	resultFile := filepath.Join(m.ResultsDir(), fmt.Sprintf("issue-%s.json", issueID))
-
-	if _, err := os.Stat(resultFile); os.IsNotExist(err) {
-		return fmt.Errorf("result file not found: %s", resultFile)
-	}
-
-	// Read existing result
-	data, err := os.ReadFile(resultFile)
-	if err != nil {
-		return err
-	}
-
-	var result map[string]interface{}
-	if err := json.Unmarshal(data, &result); err != nil {
-		return err
-	}
-
-	// Update session info
-	session, ok := result["session"].(map[string]interface{})
-	if !ok {
-		session = make(map[string]interface{})
-	}
-	session["principal_session_id"] = principalSessionID
-	result["session"] = session
-
-	// Write back atomically
-	newData, err := json.MarshalIndent(result, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	tmpFile := resultFile + ".tmp"
-	if err := os.WriteFile(tmpFile, newData, 0644); err != nil {
-		return err
-	}
-
-	// Remove target file first for Windows compatibility
-	_ = os.Remove(resultFile)
-	return os.Rename(tmpFile, resultFile)
-}
-
 // UpdateResultWithReviewAudit updates the result file with review audit information
 func (m *Manager) UpdateResultWithReviewAudit(issueID string, audit *ReviewAudit) error {
 	resultFile := filepath.Join(m.ResultsDir(), fmt.Sprintf("issue-%s.json", issueID))

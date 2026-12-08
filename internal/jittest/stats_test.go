@@ -3,7 +3,6 @@ package jittest
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -120,25 +119,11 @@ func TestRecordRun_Multiple(t *testing.T) {
 	}
 }
 
-func TestMarkFalsePositive(t *testing.T) {
-	dir := t.TempDir()
-	RecordRun(dir, "go", &Result{Generated: 1, Failed: 1})
-
-	if err := MarkFalsePositive(dir); err != nil {
-		t.Fatal(err)
-	}
-
-	stats, _ := LoadStats(dir)
-	if stats.FalsePositiveMarked != 1 {
-		t.Errorf("expected 1 FP marked, got %d", stats.FalsePositiveMarked)
-	}
-}
-
 func TestFalsePositiveRate(t *testing.T) {
 	tests := []struct {
-		name   string
-		stats  Stats
-		want   float64
+		name  string
+		stats Stats
+		want  float64
 	}{
 		{"no failures", Stats{TotalFailed: 0, FalsePositiveMarked: 0}, 0},
 		{"no FP", Stats{TotalFailed: 10, FalsePositiveMarked: 0}, 0},
@@ -172,45 +157,5 @@ func TestShouldSuggestBlock(t *testing.T) {
 				t.Errorf("ShouldSuggestBlock() = %v, want %v", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestFormatStats_NoRuns(t *testing.T) {
-	stats := &Stats{}
-	out := FormatStats(stats)
-	if !strings.Contains(out, "No JiTTest runs") {
-		t.Error("should indicate no runs")
-	}
-}
-
-func TestFormatStats_WithData(t *testing.T) {
-	stats := &Stats{
-		TotalRuns:      25,
-		TotalGenerated: 100,
-		TotalPassed:    90,
-		TotalFailed:    10,
-		ByLanguage: map[string]*LangStats{
-			"go": {Runs: 25, Generated: 100, Passed: 90, Failed: 10},
-		},
-	}
-	out := FormatStats(stats)
-	if !strings.Contains(out, "Total runs:        25") {
-		t.Error("should show total runs")
-	}
-	if !strings.Contains(out, "go:") {
-		t.Error("should show language breakdown")
-	}
-}
-
-func TestFormatStats_SuggestsBlock(t *testing.T) {
-	stats := &Stats{
-		TotalRuns:           25,
-		TotalFailed:         10,
-		FalsePositiveMarked: 0,
-		ByLanguage:          make(map[string]*LangStats),
-	}
-	out := FormatStats(stats)
-	if !strings.Contains(out, "Consider upgrading") {
-		t.Error("should suggest upgrading to block when FP rate is low")
 	}
 }

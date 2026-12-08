@@ -167,18 +167,6 @@ func TestCheckSessionFiles_FewSessions(t *testing.T) {
 // Doctor.CheckClaudeSettings (doctor.go)
 // ---------------------------------------------------------------------------
 
-func TestCheckClaudeSettings_NoSettingsFile(t *testing.T) {
-	dir := t.TempDir()
-	d := New(dir)
-	results := d.CheckClaudeSettings()
-	if len(results) != 1 {
-		t.Errorf("CheckClaudeSettings with no file = %d results, want 1", len(results))
-	}
-	if results[0].Status != "warning" {
-		t.Errorf("Status = %q, want 'warning'", results[0].Status)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Doctor.CheckConfigVersion (doctor.go)
 // ---------------------------------------------------------------------------
@@ -196,28 +184,6 @@ func TestCheckConfigVersion_NoConfigFile(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Doctor.CheckConsecutiveFailures (doctor.go) — additional cases
 // ---------------------------------------------------------------------------
-
-func TestCheckConsecutiveFailures_NoFile(t *testing.T) {
-	dir := t.TempDir()
-	d := New(dir)
-	result := d.CheckConsecutiveFailures()
-	if result != nil {
-		t.Errorf("CheckConsecutiveFailures with no file = %v, want nil", result)
-	}
-}
-
-func TestCheckConsecutiveFailures_ZeroCount(t *testing.T) {
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, ".ai", "state")
-	os.MkdirAll(stateDir, 0755)
-	os.WriteFile(filepath.Join(stateDir, "consecutive_failures"), []byte("0"), 0644)
-
-	d := New(dir)
-	result := d.CheckConsecutiveFailures()
-	if result != nil {
-		t.Errorf("CheckConsecutiveFailures with zero = %v, want nil", result)
-	}
-}
 
 // ---------------------------------------------------------------------------
 // Doctor.CheckOrphanTmpFiles (doctor.go) — no orphan case

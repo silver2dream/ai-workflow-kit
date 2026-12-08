@@ -58,7 +58,6 @@ func TestLane_Rounds(t *testing.T) {
 // the anomaly rules set.
 func anomalyFixture(t *testing.T, a Anomalies) *parallelFixture {
 	p := newParallelFixture(t, 1, apart(1)...)
-	p.e.Shadow = nil
 	p.e.Anomalies = a
 	p.answer("review", goTo(Rework, CauseChangesWanted))
 	return p

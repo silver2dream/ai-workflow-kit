@@ -12,14 +12,14 @@ const statsFile = ".ai/state/jittest-stats.json"
 
 // Stats holds cumulative JiTTest statistics.
 type Stats struct {
-	TotalRuns           int                    `json:"total_runs"`
-	TotalGenerated      int                    `json:"total_generated"`
-	TotalPassed         int                    `json:"total_passed"`
-	TotalFailed         int                    `json:"total_failed"`
-	TotalSkipped        int                    `json:"total_skipped"`
-	FalsePositiveMarked int                    `json:"false_positive_marked"`
-	ByLanguage          map[string]*LangStats  `json:"by_language"`
-	LastUpdated         string                 `json:"last_updated"`
+	TotalRuns           int                   `json:"total_runs"`
+	TotalGenerated      int                   `json:"total_generated"`
+	TotalPassed         int                   `json:"total_passed"`
+	TotalFailed         int                   `json:"total_failed"`
+	TotalSkipped        int                   `json:"total_skipped"`
+	FalsePositiveMarked int                   `json:"false_positive_marked"`
+	ByLanguage          map[string]*LangStats `json:"by_language"`
+	LastUpdated         string                `json:"last_updated"`
 }
 
 // LangStats holds per-language statistics.
@@ -121,45 +121,4 @@ func RecordRun(stateRoot, language string, result *Result) error {
 	}
 
 	return SaveStats(stateRoot, stats)
-}
-
-// MarkFalsePositive increments the false positive counter.
-func MarkFalsePositive(stateRoot string) error {
-	stats, err := LoadStats(stateRoot)
-	if err != nil {
-		return err
-	}
-	stats.FalsePositiveMarked++
-	return SaveStats(stateRoot, stats)
-}
-
-// FormatStats returns a human-readable summary of JiTTest statistics.
-func FormatStats(stats *Stats) string {
-	if stats.TotalRuns == 0 {
-		return "No JiTTest runs recorded.\n"
-	}
-
-	s := fmt.Sprintf("JiTTest Statistics:\n")
-	s += fmt.Sprintf("  Total runs:        %d\n", stats.TotalRuns)
-	s += fmt.Sprintf("  Tests generated:   %d\n", stats.TotalGenerated)
-	s += fmt.Sprintf("  Tests passed:      %d\n", stats.TotalPassed)
-	s += fmt.Sprintf("  Tests failed:      %d\n", stats.TotalFailed)
-	s += fmt.Sprintf("  Tests skipped:     %d\n", stats.TotalSkipped)
-	s += fmt.Sprintf("  False positives:   %d\n", stats.FalsePositiveMarked)
-	s += fmt.Sprintf("  FP rate:           %.1f%%\n", stats.FalsePositiveRate())
-
-	if len(stats.ByLanguage) > 0 {
-		s += "\n  By language:\n"
-		for lang, ls := range stats.ByLanguage {
-			s += fmt.Sprintf("    %s: %d runs, %d generated, %d passed, %d failed\n",
-				lang, ls.Runs, ls.Generated, ls.Passed, ls.Failed)
-		}
-	}
-
-	if stats.ShouldSuggestBlock() {
-		s += fmt.Sprintf("\n  Suggestion: FP rate %.1f%% (<%d runs). Consider upgrading failure_policy to \"block\".\n",
-			stats.FalsePositiveRate(), stats.TotalRuns)
-	}
-
-	return s
 }

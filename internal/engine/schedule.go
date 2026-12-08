@@ -19,8 +19,7 @@ import (
 
 // takesSlot says whether a lane in a state takes one of the slots: an agent
 // is at work on it, or is about to be. A lane to be done again (Rework)
-// waits for a slot with the tickets not started, by number, as the
-// Principal's workflow has it; one that waits for a person, an approval or
+// waits for a slot with the tickets not started, by number; one that waits for a person, an approval or
 // the merge queue takes none.
 func takesSlot(s State) bool {
 	switch s {

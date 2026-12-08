@@ -6,39 +6,32 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/kickoff"
-	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/stopmark"
 )
 
 type Options struct {
-	IssueID int
-	Now     time.Time
+	Now time.Time
 }
 
 type Report struct {
-	TimestampUTC string       `json:"timestamp_utc"`
-	Root         string       `json:"root"`
-	Config       ConfigInfo   `json:"config"`
-	Run          RunInfo      `json:"run"`
-	Control      ControlInfo  `json:"control"`
-	Target       TargetInfo   `json:"target"`
-	Artifacts    IssueDetails `json:"artifacts"`
-	Suggestions  []string     `json:"suggestions,omitempty"`
-	Warnings     []string     `json:"warnings,omitempty"`
+	TimestampUTC string      `json:"timestamp_utc"`
+	Root         string      `json:"root"`
+	Config       ConfigInfo  `json:"config"`
+	Run          RunInfo     `json:"run"`
+	Control      ControlInfo `json:"control"`
+	Suggestions  []string    `json:"suggestions,omitempty"`
+	Warnings     []string    `json:"warnings,omitempty"`
 }
 
 type ConfigInfo struct {
-	RulesKit      []string `json:"rules_kit,omitempty"`
-	RulesCustom   []string `json:"rules_custom,omitempty"`
-	AgentsBuiltin []string `json:"agents_builtin,omitempty"`
-	AgentsCustom  []string `json:"agents_custom,omitempty"`
+	RulesKit    []string `json:"rules_kit,omitempty"`
+	RulesCustom []string `json:"rules_custom,omitempty"`
 }
 
 type RunInfo struct {
@@ -70,62 +63,9 @@ type SessionAction struct {
 }
 
 type ControlInfo struct {
-	StopPresent         bool   `json:"stop_present"`
-	StopFile            string `json:"stop_file"`
-	LoopCount           *int   `json:"loop_count,omitempty"`
-	ConsecutiveFailures *int   `json:"consecutive_failures,omitempty"`
-}
-
-type TargetInfo struct {
-	IssueID int    `json:"issue_id,omitempty"`
-	Source  string `json:"source,omitempty"` // "flag" | "trace" | "result" | "none"
-}
-
-type IssueDetails struct {
-	IssueID int         `json:"issue_id,omitempty"`
-	Result  *ResultInfo `json:"result,omitempty"`
-	Trace   *TraceInfo  `json:"trace,omitempty"`
-	RunDir  Artifact    `json:"run_dir"`
-	Summary Artifact    `json:"summary"`
-	Logs    IssueLogs   `json:"logs"`
-}
-
-type IssueLogs struct {
-	Principal Artifact   `json:"principal"`
-	Worker    Artifact   `json:"worker"`
-	Codex     []Artifact `json:"codex,omitempty"`
-}
-
-type Artifact struct {
-	Path   string `json:"path"`
-	Exists bool   `json:"exists"`
-}
-
-type ResultInfo struct {
-	Path         string `json:"path"`
-	Exists       bool   `json:"exists"`
-	Status       string `json:"status,omitempty"`
-	Repo         string `json:"repo,omitempty"`
-	Branch       string `json:"branch,omitempty"`
-	BaseBranch   string `json:"base_branch,omitempty"`
-	HeadSHA      string `json:"head_sha,omitempty"`
-	TimestampUTC string `json:"timestamp_utc,omitempty"`
-	PRURL        string `json:"pr_url,omitempty"`
-	DurationSec  int    `json:"duration_seconds,omitempty"`
-	RetryCount   int    `json:"retry_count,omitempty"`
-	SummaryFile  string `json:"summary_file,omitempty"`
-}
-
-type TraceInfo struct {
-	Path           string `json:"path"`
-	Exists         bool   `json:"exists"`
-	Status         string `json:"status,omitempty"`
-	StartedAt      string `json:"started_at,omitempty"`
-	EndedAt        string `json:"ended_at,omitempty"`
-	DurationSec    int    `json:"duration_seconds,omitempty"`
-	Error          string `json:"error,omitempty"`
-	LastStepName   string `json:"last_step_name,omitempty"`
-	LastStepStatus string `json:"last_step_status,omitempty"`
+	StopPresent bool   `json:"stop_present"`
+	StopFile    string `json:"stop_file"`
+	LoopCount   *int   `json:"loop_count,omitempty"`
 }
 
 type rawSessionFile struct {
@@ -141,35 +81,6 @@ type rawSessionLog struct {
 	EndedAt    string          `json:"ended_at,omitempty"`
 	ExitReason string          `json:"exit_reason,omitempty"`
 	Actions    []SessionAction `json:"actions"`
-}
-
-type rawResultFile struct {
-	IssueID      string `json:"issue_id"`
-	Status       string `json:"status"`
-	Repo         string `json:"repo"`
-	Branch       string `json:"branch"`
-	BaseBranch   string `json:"base_branch"`
-	HeadSHA      string `json:"head_sha"`
-	TimestampUTC string `json:"timestamp_utc"`
-	PRURL        string `json:"pr_url"`
-	SummaryFile  string `json:"summary_file"`
-	Metrics      struct {
-		DurationSeconds int `json:"duration_seconds"`
-		RetryCount      int `json:"retry_count"`
-	} `json:"metrics"`
-}
-
-type rawTraceFile struct {
-	IssueID         string `json:"issue_id"`
-	Status          string `json:"status"`
-	StartedAt       string `json:"started_at"`
-	EndedAt         string `json:"ended_at"`
-	DurationSeconds int    `json:"duration_seconds"`
-	Error           string `json:"error"`
-	Steps           []struct {
-		Name   string `json:"name"`
-		Status string `json:"status"`
-	} `json:"steps"`
 }
 
 func Collect(root string, opts Options) (Report, error) {
@@ -190,13 +101,6 @@ func Collect(root string, opts Options) (Report, error) {
 		},
 		Control: ControlInfo{
 			StopFile: stopmark.Path(root),
-		},
-		Artifacts: IssueDetails{
-			RunDir:  Artifact{},
-			Summary: Artifact{},
-			Logs: IssueLogs{
-				Principal: Artifact{Path: layout.PrincipalLog(root)},
-			},
 		},
 	}
 
@@ -234,9 +138,6 @@ func Collect(root string, opts Options) (Report, error) {
 	if loopCount, err := readIntFile(filepath.Join(root, ".ai", "state", "loop_count")); err == nil {
 		report.Control.LoopCount = &loopCount
 	}
-	if consecutiveFailures, err := readIntFile(filepath.Join(root, ".ai", "state", "consecutive_failures")); err == nil {
-		report.Control.ConsecutiveFailures = &consecutiveFailures
-	}
 
 	// -------------------------
 	// Config info (rules/agents)
@@ -244,7 +145,7 @@ func Collect(root string, opts Options) (Report, error) {
 	report.Config = collectConfigInfo(root)
 
 	// -------------------------
-	// Principal session
+	// The run's session (named the Principal's: see internal/session)
 	// -------------------------
 	if sessionFile, err := readSessionFile(report.Run.Session.File); err == nil {
 		report.Run.Session.SessionID = sessionFile.SessionID
@@ -263,81 +164,6 @@ func Collect(root string, opts Options) (Report, error) {
 	}
 
 	// -------------------------
-	// Select target issue
-	// -------------------------
-	var targetIssueID int
-	var targetSource string
-	if opts.IssueID > 0 {
-		targetIssueID = opts.IssueID
-		targetSource = "flag"
-	} else if runningIssue, ok := findRunningTraceIssue(filepath.Join(root, ".ai", "state", "traces")); ok {
-		targetIssueID = runningIssue
-		targetSource = "trace"
-	} else if lastIssue, ok := findLatestResultIssue(layout.Results(root)); ok {
-		targetIssueID = lastIssue
-		targetSource = "result"
-	} else {
-		targetIssueID = 0
-		targetSource = "none"
-	}
-
-	report.Target = TargetInfo{IssueID: targetIssueID, Source: targetSource}
-	report.Artifacts.IssueID = targetIssueID
-
-	// -------------------------
-	// Populate issue artifacts
-	// -------------------------
-	if targetIssueID > 0 {
-		report.Artifacts.RunDir = artifact(layout.Run(root, targetIssueID))
-		report.Artifacts.Summary = artifact(filepath.Join(layout.Run(root, targetIssueID), "summary.txt"))
-
-		report.Artifacts.Logs.Worker = artifact(layout.WorkerLog(root, targetIssueID))
-		report.Artifacts.Logs.Principal = artifact(layout.PrincipalLog(root))
-		report.Artifacts.Logs.Codex = listCodexLogs(layout.Logs(root), targetIssueID)
-
-		resultPath := layout.Result(root, targetIssueID)
-		resultInfo := &ResultInfo{Path: resultPath, Exists: fileExists(resultPath)}
-		if resultInfo.Exists {
-			rawResult, err := readResultFile(resultPath)
-			if err == nil {
-				resultInfo.Status = rawResult.Status
-				resultInfo.Repo = rawResult.Repo
-				resultInfo.Branch = rawResult.Branch
-				resultInfo.BaseBranch = rawResult.BaseBranch
-				resultInfo.HeadSHA = rawResult.HeadSHA
-				resultInfo.TimestampUTC = rawResult.TimestampUTC
-				resultInfo.PRURL = rawResult.PRURL
-				resultInfo.SummaryFile = rawResult.SummaryFile
-				resultInfo.DurationSec = rawResult.Metrics.DurationSeconds
-				resultInfo.RetryCount = rawResult.Metrics.RetryCount
-			}
-		}
-		report.Artifacts.Result = resultInfo
-
-		tracePath := filepath.Join(root, ".ai", "state", "traces", fmt.Sprintf("issue-%d.json", targetIssueID))
-		traceInfo := &TraceInfo{Path: tracePath, Exists: fileExists(tracePath)}
-		if traceInfo.Exists {
-			rawTrace, err := readTraceFile(tracePath)
-			if err == nil {
-				traceInfo.Status = rawTrace.Status
-				traceInfo.StartedAt = rawTrace.StartedAt
-				traceInfo.EndedAt = rawTrace.EndedAt
-				traceInfo.DurationSec = rawTrace.DurationSeconds
-				traceInfo.Error = rawTrace.Error
-				if len(rawTrace.Steps) > 0 {
-					last := rawTrace.Steps[len(rawTrace.Steps)-1]
-					traceInfo.LastStepName = last.Name
-					traceInfo.LastStepStatus = last.Status
-				}
-			}
-		}
-		report.Artifacts.Trace = traceInfo
-	} else {
-		// still fill principal log existence
-		report.Artifacts.Logs.Principal = artifact(layout.PrincipalLog(root))
-	}
-
-	// -------------------------
 	// Suggestions / warnings
 	// -------------------------
 	suggestions := make([]string, 0, 6)
@@ -351,30 +177,7 @@ func Collect(root string, opts Options) (Report, error) {
 	}
 
 	if report.Run.State == "running" {
-		suggestions = append(suggestions, "Workflow is running; wait for completion or inspect the current issue artifacts.")
-	}
-
-	if targetIssueID > 0 && report.Artifacts.Result != nil && report.Artifacts.Result.Exists {
-		switch report.Artifacts.Result.Status {
-		case "failed":
-			suggestions = append(suggestions, fmt.Sprintf("Issue #%d failed; check `%s` and `%s`.", targetIssueID, report.Artifacts.Summary.Path, report.Artifacts.Trace.Path))
-		case "success":
-			if report.Artifacts.Result.PRURL != "" {
-				suggestions = append(suggestions, fmt.Sprintf("Issue #%d succeeded; next step is PR review: %s", targetIssueID, report.Artifacts.Result.PRURL))
-			}
-		}
-	}
-
-	if targetIssueID > 0 {
-		if !report.Artifacts.Summary.Exists {
-			warnings = append(warnings, fmt.Sprintf("missing summary file: %s", report.Artifacts.Summary.Path))
-		}
-		if report.Artifacts.Trace != nil && !report.Artifacts.Trace.Exists {
-			warnings = append(warnings, fmt.Sprintf("missing trace file: %s", report.Artifacts.Trace.Path))
-		}
-		if report.Artifacts.Result != nil && !report.Artifacts.Result.Exists {
-			warnings = append(warnings, fmt.Sprintf("missing result file: %s", report.Artifacts.Result.Path))
-		}
+		suggestions = append(suggestions, "A run is going: `awkit status` shows its lanes, and `awkit stop` asks it to stop.")
 	}
 
 	report.Suggestions = suggestions
@@ -421,37 +224,9 @@ func readSessionLog(path string) (*rawSessionLog, error) {
 	return &log, nil
 }
 
-func readResultFile(path string) (*rawResultFile, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var result rawResultFile
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
-func readTraceFile(path string) (*rawTraceFile, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var trace rawTraceFile
-	if err := json.Unmarshal(data, &trace); err != nil {
-		return nil, err
-	}
-	return &trace, nil
-}
-
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
-}
-
-func artifact(path string) Artifact {
-	return Artifact{Path: path, Exists: fileExists(path)}
 }
 
 func readIntFile(path string) (int, error) {
@@ -470,151 +245,12 @@ func readIntFile(path string) (int, error) {
 	return i, nil
 }
 
-func findRunningTraceIssue(traceDir string) (int, bool) {
-	entries, err := os.ReadDir(traceDir)
-	if err != nil {
-		return 0, false
-	}
-	type candidate struct {
-		IssueID int
-		Start   string
-	}
-	var running []candidate
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		if !strings.HasPrefix(name, "issue-") || !strings.HasSuffix(name, ".json") {
-			continue
-		}
-		issueID := parseIssueIDFromFilename(name)
-		if issueID == 0 {
-			continue
-		}
-		path := filepath.Join(traceDir, name)
-		raw, err := readTraceFile(path)
-		if err != nil {
-			continue
-		}
-		if raw.Status == "running" {
-			running = append(running, candidate{IssueID: issueID, Start: raw.StartedAt})
-		}
-	}
-	if len(running) == 0 {
-		return 0, false
-	}
-	sort.Slice(running, func(i, j int) bool { return running[i].Start > running[j].Start })
-	return running[0].IssueID, true
-}
-
-func findLatestResultIssue(resultsDir string) (int, bool) {
-	entries, err := os.ReadDir(resultsDir)
-	if err != nil {
-		return 0, false
-	}
-	type candidate struct {
-		IssueID int
-		TS      string
-		ModTime time.Time
-	}
-	var candidates []candidate
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		if !strings.HasPrefix(name, "issue-") || !strings.HasSuffix(name, ".json") {
-			continue
-		}
-		issueID := parseIssueIDFromFilename(name)
-		if issueID == 0 {
-			continue
-		}
-		path := filepath.Join(resultsDir, name)
-		raw, err := readResultFile(path)
-		if err != nil {
-			continue
-		}
-		info, _ := e.Info()
-		modTime := time.Time{}
-		if info != nil {
-			modTime = info.ModTime()
-		}
-		candidates = append(candidates, candidate{IssueID: issueID, TS: raw.TimestampUTC, ModTime: modTime})
-	}
-	if len(candidates) == 0 {
-		return 0, false
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].TS != "" && candidates[j].TS != "" && candidates[i].TS != candidates[j].TS {
-			return candidates[i].TS > candidates[j].TS
-		}
-		return candidates[i].ModTime.After(candidates[j].ModTime)
-	})
-	return candidates[0].IssueID, true
-}
-
-func parseIssueIDFromFilename(name string) int {
-	trimmed := strings.TrimSuffix(strings.TrimPrefix(name, "issue-"), ".json")
-	i, err := strconv.Atoi(trimmed)
-	if err != nil {
-		return 0
-	}
-	return i
-}
-
 func collectConfigInfo(root string) ConfigInfo {
-	// What is shown is what is in effect: the rules and agents a file that
-	// names none still gets are listed.
+	// What is shown is what is in effect: the rules a file that names none
+	// still gets are listed.
 	cfg, err := config.Load(root)
 	if err != nil {
 		return ConfigInfo{}
 	}
-
-	info := ConfigInfo{
-		RulesKit:      cfg.Rules.Kit,
-		RulesCustom:   cfg.Rules.Custom,
-		AgentsBuiltin: cfg.Agents.Builtin,
-	}
-	for _, agent := range cfg.Agents.Custom {
-		if agent.Name != "" {
-			info.AgentsCustom = append(info.AgentsCustom, agent.Name)
-		}
-	}
-	return info
-}
-
-func listCodexLogs(exeLogsDir string, issueID int) []Artifact {
-	entries, err := os.ReadDir(exeLogsDir)
-	if err != nil {
-		return nil
-	}
-
-	prefix := fmt.Sprintf("issue-%d.", issueID)
-	var logs []string
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		if !strings.HasPrefix(name, prefix) {
-			continue
-		}
-		if !strings.Contains(name, ".codex") {
-			continue
-		}
-		if !strings.HasSuffix(name, ".log") {
-			continue
-		}
-		logs = append(logs, name)
-	}
-	sort.Strings(logs)
-
-	out := make([]Artifact, 0, len(logs))
-	for _, name := range logs {
-		path := filepath.Join(exeLogsDir, name)
-		out = append(out, Artifact{Path: path, Exists: true})
-	}
-	return out
+	return ConfigInfo{RulesKit: cfg.Rules.Kit, RulesCustom: cfg.Rules.Custom}
 }

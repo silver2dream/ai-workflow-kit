@@ -44,11 +44,10 @@ func TestLoad_Defaults(t *testing.T) {
 		Git:        Git{ReleaseBranch: "main"},
 		GitHub:     GitHub{Labels: DefaultLabels()},
 		Rules:      Rules{Kit: []string{"git-workflow"}},
-		Agents:     Agents{Builtin: []string{"pr-reviewer", "conflict-resolver"}},
-		Review:     Review{ScoreThreshold: 7, MergeStrategy: "squash", JiTTest: JiTTest{TimeoutSeconds: 120, FailurePolicy: "warn", Model: "sonnet"}},
-		Escalation: Escalation{MaxReviewAttempts: 3, RetryCount: 2, RetryDelaySeconds: 5},
+		Review:     Review{ScoreThreshold: 7, MergeStrategy: "squash", JiTTest: JiTTest{FailurePolicy: "warn", Model: "sonnet"}},
+		Escalation: Escalation{MaxReviewAttempts: 3, RetryCount: 2},
 		Timeouts:   Timeouts{GitSeconds: 120, GHSeconds: 60, CodexMinutes: 30, VerifyMinutes: 10, GHRetryCount: 3, GHRetryBaseDelay: 2},
-		Worker:     Worker{Backend: "codex", ClaudeCode: ClaudeCode{Model: "sonnet", MaxTurns: 50}},
+		Worker:     Worker{Backend: "codex", ClaudeCode: ClaudeCode{Model: "sonnet"}},
 		Lessons:    Lessons{MaxActive: 30, InjectTopK: 3, InjectMaxChars: 800, Distiller: LessonsDistiller{Model: "sonnet", TimeoutSeconds: 60}},
 		Engine:     Engine{MaxParallel: 1},
 		Guardrails: Guardrails{HighRisk: HighRisk{DeleteThreshold: 20}, Injection: Injection{Classifier: "judge"},
@@ -71,7 +70,7 @@ func TestLoad_Defaults(t *testing.T) {
 	}
 
 	// What is on unless the file turns it off, and what is off unless it turns it on.
-	if !cfg.Review.SeverityCheckEnabled() || !cfg.Review.HumanFeedbackEnabled() || !cfg.Feedback.IsEnabled() || !cfg.Lessons.IsEnabled() || !cfg.Worker.Codex.IsFullAuto() {
+	if !cfg.Review.SeverityCheckEnabled() || !cfg.Review.HumanFeedbackEnabled() || !cfg.Feedback.IsEnabled() || !cfg.Lessons.IsEnabled() {
 		t.Error("a check that is on by default is off in an empty file")
 	}
 	if cfg.Review.JiTTest.IsEnabled() {
@@ -101,9 +100,6 @@ github:
   labels: {task: todo, in_progress: doing, pr_ready: ready, worker_failed: broke, needs_human_review: human, review_failed: rejected, merge_conflict: conflict, needs_rebase: rebase, completed: done}
 rules: {kit: [git-workflow, extra], custom: [mine]}
 agents:
-  builtin: [pr-reviewer]
-  custom:
-    - {name: sec, description: Security, tools: Read, model: haiku, trigger: review_pr, condition: always}
   implementer: {backend: codex, model: gpt-5-codex, effort: medium, minutes: 50, usd: 3}
   reviewer: {backend: codex, model: gpt-5, effort: high, minutes: 30, usd: 2.5}
   resolver: {backend: claude-code, model: sonnet, effort: low, minutes: 15, usd: 1}
@@ -116,10 +112,10 @@ review:
   merge_strategy: rebase
   multi_model: true
   secondary_reviewers: [{backend: codex, model: o3, focus_area: security}]
-  jittest: {enabled: true, max_tests: 2, timeout_seconds: 30, failure_policy: block, model: haiku, max_redo: 2}
+  jittest: {enabled: true, max_tests: 2, failure_policy: block, model: haiku, max_redo: 2}
   severity_consistency: false
   human_feedback: false
-escalation: {max_review_attempts: 5, retry_count: 4, retry_delay_seconds: 9}
+escalation: {max_review_attempts: 5, retry_count: 4}
 timeouts: {git_seconds: 11, gh_seconds: 12, codex_minutes: 13, verify_minutes: 16, gh_retry_count: 14, gh_retry_base_delay: 15}
 feedback: {enabled: false}
 hooks:
@@ -131,8 +127,7 @@ hooks:
   on_failure: [{command: echo failed}]
 worker:
   backend: claude-code
-  codex: {full_auto: false}
-  claude_code: {model: opus, effort: xhigh, max_turns: 80, dangerously_skip_permissions: true}
+  claude_code: {model: opus, effort: xhigh}
   knowledge_graph: "off"
 lessons:
   enabled: false
@@ -179,8 +174,7 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		GitHub: GitHub{Repo: "someone/demo", Labels: Labels{Task: "todo", InProgress: "doing", PRReady: "ready", WorkerFailed: "broke",
 			NeedsHumanReview: "human", ReviewFailed: "rejected", MergeConflict: "conflict", NeedsRebase: "rebase", Completed: "done"}},
 		Rules: Rules{Kit: []string{"git-workflow", "extra"}, Custom: []string{"mine"}},
-		Agents: Agents{Builtin: []string{"pr-reviewer"}, Custom: []CustomAgent{{Name: "sec", Description: "Security", Tools: "Read", Model: "haiku", Trigger: "review_pr", Condition: "always"}},
-			Implementer: AgentRole{Backend: "codex", Model: "gpt-5-codex", Effort: "medium", Minutes: 50, USD: 3},
+		Agents: Agents{Implementer: AgentRole{Backend: "codex", Model: "gpt-5-codex", Effort: "medium", Minutes: 50, USD: 3},
 			Reviewer:    AgentRole{Backend: "codex", Model: "gpt-5", Effort: "high", Minutes: 30, USD: 2.5},
 			Resolver:    AgentRole{Backend: "claude-code", Model: "sonnet", Effort: "low", Minutes: 15, USD: 1},
 			Tester:      AgentRole{Backend: "codex", Model: "gpt-5", Effort: "low", Minutes: 12, USD: 0.5},
@@ -189,9 +183,9 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 			Interpreter: AgentRole{Backend: "cheap", Model: "gpt-5-micro", Effort: "high", Minutes: 5, USD: 0.2}},
 		Review: Review{ScoreThreshold: 9, MergeStrategy: "rebase", MultiModel: true,
 			SecondaryReviewers:  []SecondaryReviewer{{Backend: "codex", Model: "o3", FocusArea: "security"}},
-			JiTTest:             JiTTest{Enabled: &yes, MaxTests: 2, TimeoutSeconds: 30, FailurePolicy: "block", Model: "haiku", MaxRedo: &two},
+			JiTTest:             JiTTest{Enabled: &yes, MaxTests: 2, FailurePolicy: "block", Model: "haiku", MaxRedo: &two},
 			SeverityConsistency: &no, HumanFeedback: &no},
-		Escalation: Escalation{MaxReviewAttempts: 5, RetryCount: 4, RetryDelaySeconds: 9},
+		Escalation: Escalation{MaxReviewAttempts: 5, RetryCount: 4},
 		Timeouts:   Timeouts{GitSeconds: 11, GHSeconds: 12, CodexMinutes: 13, VerifyMinutes: 16, GHRetryCount: 14, GHRetryBaseDelay: 15},
 		Feedback:   Feedback{Enabled: &no},
 		Hooks: Hooks{
@@ -199,8 +193,8 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 			PostDispatch: []Hook{{Command: "echo post"}}, PreReview: []Hook{{Command: "echo pre-review"}}, PostReview: []Hook{{Command: "echo post-review"}},
 			OnMerge: []Hook{{Command: "echo merged"}}, OnFailure: []Hook{{Command: "echo failed"}},
 		},
-		Worker: Worker{Backend: "claude-code", Codex: Codex{FullAuto: &no},
-			ClaudeCode: ClaudeCode{Model: "opus", Effort: "xhigh", MaxTurns: 80, DangerouslySkipPermissions: true}, KnowledgeGraph: "off"},
+		Worker: Worker{Backend: "claude-code",
+			ClaudeCode: ClaudeCode{Model: "opus", Effort: "xhigh"}, KnowledgeGraph: "off"},
 		Lessons: Lessons{Enabled: &no, MaxActive: 7, InjectTopK: 2, InjectMaxChars: 300, Distiller: LessonsDistiller{Model: "haiku", TimeoutSeconds: 20, Provider: "cheap"}},
 		Providers: map[string]Provider{"cheap": {API: "openai", BaseURL: "https://api.example.com/v1", KeyEnv: "CHEAP_KEY", Model: "gpt-5-mini",
 			USDPerMillion: &ProviderPrices{Input: 0.25, Output: 2, Cached: 0.025}}},
@@ -240,7 +234,7 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		t.Errorf("thresholds %d, %v, %d", rounds, spike, repeated)
 	}
 
-	if cfg.Review.SeverityCheckEnabled() || cfg.Review.HumanFeedbackEnabled() || cfg.Feedback.IsEnabled() || cfg.Lessons.IsEnabled() || cfg.Worker.Codex.IsFullAuto() {
+	if cfg.Review.SeverityCheckEnabled() || cfg.Review.HumanFeedbackEnabled() || cfg.Feedback.IsEnabled() || cfg.Lessons.IsEnabled() {
 		t.Error("something the file turns off is on")
 	}
 	if !cfg.Review.JiTTest.IsEnabled() {
@@ -264,10 +258,9 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 // where a negative number is how a file asks for none.
 func TestLoad_NumbersOutOfRange(t *testing.T) {
 	cfg, err := Load(writeConfig(t, `
-review: {score_threshold: -1, jittest: {max_tests: 0, timeout_seconds: -5}}
-escalation: {max_review_attempts: -2, retry_count: -1, retry_delay_seconds: -3}
+review: {score_threshold: -1, jittest: {max_tests: 0}}
+escalation: {max_review_attempts: -2, retry_count: -1}
 timeouts: {git_seconds: -1, gh_seconds: 0, codex_minutes: -9, verify_minutes: -2, gh_retry_count: -1, gh_retry_base_delay: 0}
-worker: {claude_code: {max_turns: -4}}
 lessons: {max_active: -1, inject_top_k: -1, inject_max_chars: -1, distiller: {timeout_seconds: -1}}
 engine: {max_parallel: -3}
 guardrails: {high_risk: {delete_threshold: -1}}
@@ -461,10 +454,6 @@ func valid() *Config {
 		Project: Project{Name: "demo", Type: "monorepo"},
 		Git:     Git{IntegrationBranch: "develop"},
 		Repos:   []Repo{{Name: "backend", Path: "backend/", Type: "directory"}, {Name: "root", Path: "./"}},
-		Agents: Agents{Builtin: []string{"pr-reviewer"}, Custom: []CustomAgent{
-			{Name: "sec-check", Description: "Security", Model: "opus", Trigger: "review_pr"},
-			{Name: "perf", Description: "Performance"},
-		}},
 	}
 }
 
@@ -484,15 +473,6 @@ func TestValidate(t *testing.T) {
 		{"a repo without a name", func(c *Config) { c.Repos[1].Name = "" }, "repos[1].name: required field is missing"},
 		{"a repo without a path", func(c *Config) { c.Repos[0].Path = "" }, "repos[0].path: required field is missing"},
 		{"a repo type that is none", func(c *Config) { c.Repos[0].Type = "folder" }, "repos[0].type: invalid value: folder (expected: root, directory, or submodule)"},
-		{"an agent without a name", func(c *Config) { c.Agents.Custom[0].Name = "" }, "agents.custom[0].name: required field is missing"},
-		{"an agent name that is no name", func(c *Config) { c.Agents.Custom[1].Name = "Perf Check" },
-			"agents.custom[1].name: invalid name: Perf Check (expected: lowercase letters, digits, hyphens (must start with letter))"},
-		{"an agent named like a built-in one", func(c *Config) { c.Agents.Custom[0].Name = "pr-reviewer" }, "agents.custom[0].name: name 'pr-reviewer' collides with built-in agent"},
-		{"two agents of one name", func(c *Config) { c.Agents.Custom[1].Name = "sec-check" }, "agents.custom[1].name: duplicate agent name: sec-check"},
-		{"an agent without a description", func(c *Config) { c.Agents.Custom[1].Description = "" }, "agents.custom[1].description: required field is missing"},
-		{"an agent with a model that is none", func(c *Config) { c.Agents.Custom[0].Model = "gpt" }, "agents.custom[0].model: invalid model: gpt (expected: haiku, sonnet, or opus)"},
-		{"an agent with a trigger that is none", func(c *Config) { c.Agents.Custom[0].Trigger = "generate_tasks" },
-			"agents.custom[0].trigger: invalid trigger: generate_tasks (expected: review_pr, check_result, or dispatch_worker)"},
 		{"a label under another name", func(c *Config) { c.GitHub.Labels.Task = "todo" },
 			`github.labels.task: the label cannot be renamed ("todo"): the workflow writes it under its own name. Remove the key (expected: ai-task)`},
 		{"a Worker effort that is no level", func(c *Config) { c.Worker.ClaudeCode.Effort = "hgih" },
@@ -729,36 +709,16 @@ func TestValidate(t *testing.T) {
 	}
 
 	// Every problem is reported, in the order of the file: project, git,
-	// agents, repos.
-	errs := (&Config{Repos: []Repo{{}}, Agents: Agents{Custom: []CustomAgent{{}}}}).Validate()
+	// repos.
+	errs := (&Config{Repos: []Repo{{}}}).Validate()
 	var fields []string
 	for _, err := range errs {
 		fields = append(fields, err.Field)
 	}
-	if want := []string{"project.name", "project.type", "git.integration_branch", "agents.custom[0].name", "agents.custom[0].description", "repos[0].name", "repos[0].path"}; !reflect.DeepEqual(fields, want) {
+	if want := []string{"project.name", "project.type", "git.integration_branch", "repos[0].name", "repos[0].path"}; !reflect.DeepEqual(fields, want) {
 		t.Errorf("problems of an empty configuration = %v, want %v", fields, want)
 	}
-	// What a custom agent may be called: lowercase letters, digits and
-	// hyphens, a letter first. The name becomes a file name and a subagent
-	// type.
-	for name, ok := range map[string]bool{"a": true, "x9": true, "sec-check-2": true,
-		"perf check": false, "perf_check": false, "9lives": false, "-perf": false, "Perf": false, "perF": false, "perf!": false, "p\u00e9rf": false} {
-		cfg := valid()
-		cfg.Agents.Custom[1].Name = name
-		if errs := cfg.Validate(); (len(errs) == 0) != ok {
-			t.Errorf("an agent called %q: problems = %v, want it accepted: %v", name, errs, ok)
-		}
-	}
-	// A repo may leave its type out, and every known model and trigger is accepted.
-	for _, model := range []string{"haiku", "sonnet", "opus"} {
-		for _, trigger := range []string{"review_pr", "check_result", "dispatch_worker"} {
-			cfg := valid()
-			cfg.Agents.Custom[0].Model, cfg.Agents.Custom[0].Trigger = model, trigger
-			if errs := cfg.Validate(); len(errs) != 0 {
-				t.Errorf("model %s with trigger %s: %v", model, trigger, errs)
-			}
-		}
-	}
+	// A repo may leave its type out.
 	for _, kind := range []string{"", "root", "directory", "submodule"} {
 		cfg := valid()
 		cfg.Repos[0].Type = kind

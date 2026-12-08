@@ -337,6 +337,8 @@ func ensureGitIgnore(targetDir string) error {
 		".worktrees/",
 		"# Claude Code local settings (do not commit)",
 		".claude/settings.local.json",
+		"# The configuration as it was before an upgrade migrated it (do not commit)",
+		layout.ConfigFile + ".bak",
 		"# Common cache files (prevent audit P1 findings)",
 		"__pycache__/",
 		"*.pyc",
@@ -506,9 +508,11 @@ func writeFileIfNotExists(path string, content []byte, force bool) (created bool
 	return true, false, nil
 }
 
-// CleanupDeprecatedFiles removes the files earlier versions of the kit
-// installed and this one does not (deprecated.txt).
-func CleanupDeprecatedFiles(targetDir string) {
+// deprecatedPaths are the paths earlier versions of the kit installed and
+// this one does not (deprecated.txt), in the order of the list: a directory
+// after the files in it.
+func deprecatedPaths() []string {
+	var paths []string
 	scanner := bufio.NewScanner(strings.NewReader(deprecatedFiles))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -516,6 +520,16 @@ func CleanupDeprecatedFiles(targetDir string) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		paths = append(paths, line)
+	}
+	return paths
+}
+
+// CleanupDeprecatedFiles removes the files earlier versions of the kit
+// installed and this one does not (deprecated.txt). A directory on the list
+// goes only when nothing is left in it.
+func CleanupDeprecatedFiles(targetDir string) {
+	for _, line := range deprecatedPaths() {
 		path := filepath.Join(targetDir, filepath.FromSlash(line))
 		if _, err := os.Stat(path); err == nil {
 			_ = os.Remove(path)

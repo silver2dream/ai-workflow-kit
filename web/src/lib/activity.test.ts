@@ -77,17 +77,18 @@ group("the engine's events", () => {
     expect(describe(event({ type: "lane_spend", data: { issue: 12, role: "triage", duration_ms: 4000, cost_usd: 0.002, cost_known: true } })).text).toBe("工單 #12 的分診用了：不到 1 分鐘，不到 $0.01");
   });
 
-  it("says how a decision compared with the Principal's", () => {
+  // The shadow went with the Principal's workflow; the events an old run of
+  // it left still read: whether the two decided alike.
+  it("reads an old run's comparison with the Principal's", () => {
     expect(describe(event({ type: "engine_shadow", data: { engine: null, analyzer: null, same: true } }))).toMatchObject({ text: "和主控的判斷一樣", tone: "muted" });
-    expect(describe(event({ type: "engine_shadow", data: { same: false, known: "order" } })).text).toBe("和主控的判斷不同，原因已知：兩張工單的狀態一樣，兩邊先挑了不同的一張");
     // A difference is a warning, at whatever level it was written.
     const differs = describe(event({
       type: "engine_shadow",
       level: "info",
-      data: { same: false, engine: { next_action: "review_pr", issue_number: 5, pr_number: 12, exit_reason: "", merge_issue: "" }, analyzer: null },
+      data: { same: false, known: "order", engine: { next_action: "review_pr", issue_number: 5, pr_number: 12, exit_reason: "", merge_issue: "" }, analyzer: null },
     }));
-    expect(differs).toEqual({ who: "engine", text: "和主控的判斷不同：engine 要審查工單 #5 的 PR #12，主控要手上沒有票，接著挑下一張", tone: "caution" });
-    expect(describe(event({ type: "engine_shadow", data: { error: "gh failed" } })).tone).toBe("caution");
+    expect(differs).toEqual({ who: "engine", text: "和主控的判斷不同", tone: "caution" });
+    expect(describe(event({ type: "engine_shadow", data: { error: "gh failed" } }))).toMatchObject({ text: "沒和主控比成：gh failed", tone: "caution" });
   });
 
   it("says an agent's run by its role: with what, how long, how much; or why it did not finish", () => {
@@ -108,7 +109,7 @@ group("the engine's events", () => {
       expect(whoOf(event({ component: "principal", type })), type).toBe("這一輪");
     }
     expect(whoOf(event({ component: "principal", type: "loop_start" }))).toBe("主控");
-    expect(describe(event({ component: "principal", type: "deprecated_path", level: "warn", data: { path: "analyze-next" } })).text).toBe("用了舊的主控做法：analyze-next（下一版移除）");
+    expect(describe(event({ component: "principal", type: "deprecated_path", level: "warn", data: { path: "analyze-next" } })).text).toBe("用了舊的做法：analyze-next");
   });
 
   it("tells apart events of different files that count alike", () => {

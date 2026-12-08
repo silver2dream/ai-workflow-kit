@@ -25,8 +25,8 @@ Usage:
 
 Options:
   --now   End the run at once: what is running is ended with it, and
-          taken up again by the next run. A run of the Principal's
-          workflow (AWKIT_ENGINE=principal) is ended at once by
+          taken up again by the next run. A run whose engine is not going
+          yet (it is still making its checks) is ended at once by
           interrupting it (Ctrl-C) where it was started.
 `)
 }
@@ -79,7 +79,7 @@ func stopRun(w io.Writer, root string, ask stopAsk) int {
 	}
 	if ask.now {
 		if !ask.engine {
-			errorf("this run is the Principal's: interrupt it (Ctrl-C) where it was started to end it at once, or `awkit stop` to end it when its step is done\n")
+			errorf("this run has no engine going to take the stop (it is still making its checks, or it is a run of an earlier awkit): interrupt it (Ctrl-C) where it was started to end it at once\n")
 			return 1
 		}
 		return sendStop(w, root, engine.CommandStopNow, ask.wait)

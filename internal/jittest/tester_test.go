@@ -473,13 +473,3 @@ func TestFailureOf(t *testing.T) {
 		t.Errorf("a failure of long lines is %d characters", len(long))
 	}
 }
-
-// The Principal's one call of a model is asked for the number the file
-// sets, or five.
-func TestTestsToGenerate(t *testing.T) {
-	for max, want := range map[int]int{0: 5, -1: 5, 1: 1, 12: 12} {
-		if got := TestsToGenerate(max); got != want {
-			t.Errorf("TestsToGenerate(%d) = %d, want %d", max, got, want)
-		}
-	}
-}

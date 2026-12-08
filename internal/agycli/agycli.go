@@ -90,7 +90,6 @@ var Levels = []string{AgentNone, AgentRead, AgentEdit, AgentShell}
 const (
 	EnvRole         = "AWKIT_GUARD_ROLE"
 	EnvStateRoot    = "AWKIT_GUARD_STATE_ROOT"
-	EnvProtect      = "AWKIT_GUARD_PROTECT"
 	EnvAllowControl = "AWKIT_GUARD_ALLOW_CONTROL"
 )
 
@@ -98,13 +97,12 @@ const (
 type Policy struct {
 	Role         string
 	StateRoot    string
-	Protected    []string
 	AllowControl bool
 }
 
 // Env is the policy as environment variables.
 func (p Policy) Env() []string {
-	env := []string{EnvRole + "=" + p.Role, EnvStateRoot + "=" + p.StateRoot, EnvProtect + "=" + strings.Join(p.Protected, "\n")}
+	env := []string{EnvRole + "=" + p.Role, EnvStateRoot + "=" + p.StateRoot}
 	if p.AllowControl {
 		env = append(env, EnvAllowControl+"=1")
 	}
@@ -113,13 +111,7 @@ func (p Policy) Env() []string {
 
 // PolicyFromEnv reads a run's policy from the environment.
 func PolicyFromEnv(getenv func(string) string) Policy {
-	p := Policy{Role: getenv(EnvRole), StateRoot: getenv(EnvStateRoot), AllowControl: getenv(EnvAllowControl) == "1"}
-	for _, branch := range strings.Split(getenv(EnvProtect), "\n") {
-		if branch = strings.TrimSpace(branch); branch != "" {
-			p.Protected = append(p.Protected, branch)
-		}
-	}
-	return p
+	return Policy{Role: getenv(EnvRole), StateRoot: getenv(EnvStateRoot), AllowControl: getenv(EnvAllowControl) == "1"}
 }
 
 // HookTimeoutSeconds bounds one check of a tool call.

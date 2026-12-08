@@ -2,8 +2,6 @@
 package analyzer
 
 import (
-	"fmt"
-
 	"github.com/silver2dream/ai-workflow-kit/internal/stopmark"
 )
 
@@ -27,13 +25,12 @@ const (
 
 // Exit reason constants
 const (
-	ReasonWorkerFailed           = "worker_failed"
-	ReasonNeedsHumanReview       = "needs_human_review"
-	ReasonReviewMaxRetries       = "review_max_retries"
-	ReasonMaxLoopReached         = "max_loop_reached"
-	ReasonMaxConsecutiveFailures = "max_consecutive_failures"
-	ReasonNoActionableTasks      = "no_actionable_tasks"
-	ReasonConfigNotFound         = "config_not_found"
+	ReasonWorkerFailed      = "worker_failed"
+	ReasonNeedsHumanReview  = "needs_human_review"
+	ReasonReviewMaxRetries  = "review_max_retries"
+	ReasonMaxLoopReached    = "max_loop_reached"
+	ReasonNoActionableTasks = "no_actionable_tasks"
+	ReasonConfigNotFound    = "config_not_found"
 	// ReasonConfigInvalid: the configuration is there and cannot be used. What
 	// is wrong with it is on standard error, and `awkit validate` says it
 	// again.
@@ -56,13 +53,3 @@ const (
 	MergeIssueConflict = "conflict"
 	MergeIssueRebase   = "rebase"
 )
-
-// FormatBashOutput formats the decision for bash eval
-func (d *Decision) FormatBashOutput() string {
-	return fmt.Sprintf(`NEXT_ACTION=%s
-ISSUE_NUMBER=%d
-PR_NUMBER=%d
-EXIT_REASON=%s
-MERGE_ISSUE=%s
-`, d.NextAction, d.IssueNumber, d.PRNumber, d.ExitReason, d.MergeIssue)
-}

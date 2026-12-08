@@ -6,7 +6,7 @@ import { headline, planStatus } from "@/pages/plans/status";
 import { useProject } from "@/app/project";
 import { useTicketSheet } from "@/app/ticket-sheet";
 import { href, navigate } from "@/lib/router";
-import { approvalWhy, awaitingApproval } from "@/lib/engine";
+import { approvalWhy, awaitingApproval, workingSteps } from "@/lib/engine";
 import { describe, eventKey, STAGES, when } from "@/lib/words";
 import type { Stage, Ticket, TicketsView } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -330,7 +330,7 @@ function RunState() {
   const { status } = useProject();
   const run = status.data?.run;
   const running = run?.state === "running";
-  const failures = status.data?.control.consecutive_failures ?? 0;
+  const loop = status.data?.control.loop_count;
   return (
     <div className="p-5">
       <div className="flex items-center gap-2 text-[13.5px] text-muted-foreground">
@@ -338,10 +338,7 @@ function RunState() {
         這一輪
       </div>
       <div className={cn("mt-1 text-[24px] font-black", running ? "text-live" : "")}>{status.loading && !status.data ? "…" : running ? "工作中" : run?.state === "stale_lock" ? "上次沒有正常結束" : "停著"}</div>
-      <p className="mt-1 text-[13px] text-muted-foreground tnum">
-        {status.data?.control.loop_count != null && `第 ${status.data.control.loop_count} 輪，`}
-        連續失敗 {failures} 次{failures > 0 ? "（到 5 次會自己停下來）" : ""}
-      </p>
+      {loop != null && <p className="mt-1 text-[13px] text-muted-foreground tnum">第 {loop} 輪</p>}
     </div>
   );
 }
@@ -428,8 +425,9 @@ export function Overview() {
   const open = tickets.data?.tickets?.open ?? [];
   const waiting = awaitingApproval(engine.data);
   const needs = open.filter((t) => t.stage === "needs_you" || waiting.has(t.number));
-  const target = status.data?.target.issue_id;
   const running = status.data?.run.state === "running";
+  // The tickets the engine works on now.
+  const working = [...new Set((engine.data?.going ? workingSteps(engine.data.run) : []).map((s) => s.issue).filter((n): n is number => !!n))];
   return (
     <>
       <AttentionStrip needs={needs} />
@@ -437,7 +435,7 @@ export function Overview() {
         <div className="min-w-0">
           <h1 className="text-[34px] font-black leading-none tracking-tight">{project.name}</h1>
           <p className="mt-2 text-[15.5px] text-ink2">
-            {running ? (target ? `工作中：執行者在處理工單 #${target}。` : "工作中。") : "目前沒有在工作。"}
+            {running ? (working.length ? `工作中：在處理工單 ${working.map((n) => `#${n}`).join("、")}。` : "工作中。") : "目前沒有在工作。"}
             {tickets.data?.tickets && `已合併 ${tickets.data.tickets.done} 張，還有 ${open.length} 張沒完成。`}
           </p>
         </div>

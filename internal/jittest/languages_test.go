@@ -1,33 +1,12 @@
 package jittest
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 )
-
-func enabledConfig() analyzer.JiTTestConfig {
-	on := true
-	return analyzer.JiTTestConfig{Enabled: &on, MaxTests: 3}
-}
-
-func TestSupported(t *testing.T) {
-	for _, language := range []string{"go", "Golang", "typescript", "node", "python", "csharp", "C#", "godot", "dotnet"} {
-		if !Supported(language) {
-			t.Errorf("JiT tests should be available for %q", language)
-		}
-	}
-	for _, language := range []string{"generic", "rust", "gdscript", "unknown", ""} {
-		if Supported(language) {
-			t.Errorf("JiT tests should not be offered for %q: the kit knows no test conventions for it", language)
-		}
-	}
-}
 
 // Every toolchain's example file name holds "jittest": the cleanup finds the
 // generated files by that name.
@@ -38,56 +17,6 @@ func TestConventions_ExampleFileNamesAreFoundByTheCleanup(t *testing.T) {
 		}
 		if conv.Framework == "" || conv.Instructions == "" {
 			t.Errorf("%s: the model is told nothing about the framework", toolchain)
-		}
-	}
-}
-
-func TestBuildPrompt_CSharp(t *testing.T) {
-	prompt := buildPrompt(GenerateInput{
-		Diff:         "+public int Increment() => ++Value;",
-		Language:     "csharp",
-		MaxTests:     3,
-		TestProjects: []string{"tests/Game.Core.Tests", "tests/Game.Net.Tests"},
-	})
-
-	for _, want := range []string{
-		"xUnit",
-		"[Fact]",
-		// Where the file may go, and that it may go nowhere else.
-		"- tests/Game.Core.Tests\n",
-		"- tests/Game.Net.Tests\n",
-		"nowhere else",
-		// How the file is named.
-		".jittest.cs",
-		`Put "jittest" in every file name`,
-	} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("the C# prompt should contain %q:\n%s", want, prompt)
-		}
-	}
-	for _, wrong := range []string{"_jittest_test.go", `Go's "testing" package`, "package declaration"} {
-		if strings.Contains(prompt, wrong) {
-			t.Errorf("the C# prompt talks about Go (%q):\n%s", wrong, prompt)
-		}
-	}
-}
-
-func TestBuildPrompt_ExampleFileFollowsTheLanguage(t *testing.T) {
-	tests := map[string]string{
-		"go":         "_jittest_test.go",
-		"typescript": ".jittest.test.ts",
-		"python":     "_jittest.py",
-		"godot":      ".jittest.cs",
-	}
-	for language, want := range tests {
-		prompt := buildPrompt(GenerateInput{Diff: "diff", Language: language, MaxTests: 1})
-		if !strings.Contains(prompt, want) {
-			t.Errorf("language %q: the prompt should show a file named like %q", language, want)
-		}
-		for other, suffix := range tests {
-			if other != language && strings.Contains(prompt, suffix) {
-				t.Errorf("language %q: the prompt shows the %s file name %q", language, other, suffix)
-			}
 		}
 	}
 }
@@ -164,111 +93,6 @@ func TestInAnyDir(t *testing.T) {
 	}
 }
 
-// A language the kit has no test conventions for is skipped, with a note: the
-// model is not asked for tests in some other language's shape.
-func TestRun_UnsupportedLanguageIsSkipped(t *testing.T) {
-	origDiff, origClaude := getDiffFunc, claudeRunner
-	defer func() { getDiffFunc, claudeRunner = origDiff, origClaude }()
-	getDiffFunc = func(ctx context.Context, workDir, base, head string) (string, error) {
-		t.Error("the diff was read for a language that is skipped")
-		return "", nil
-	}
-	claudeRunner = func(ctx context.Context, prompt, model, workDir string) (string, error) {
-		t.Error("the model was asked for tests in an unsupported language")
-		return "", nil
-	}
-
-	result, err := Run(context.Background(), Input{WorkDir: t.TempDir(), Language: "rust", TestCommand: "cargo test"}, enabledConfig())
-
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if result.Generated != 0 || !strings.Contains(result.Error, `"rust"`) {
-		t.Errorf("result = %+v, want a note that names the language", result)
-	}
-}
-
-func TestRun_DotnetWithoutATestProjectIsSkipped(t *testing.T) {
-	origClaude := claudeRunner
-	defer func() { claudeRunner = origClaude }()
-	claudeRunner = func(ctx context.Context, prompt, model, workDir string) (string, error) {
-		t.Error("the model was asked for tests that have nowhere to go")
-		return "", nil
-	}
-	dir := t.TempDir()
-	writeFile(t, dir, "src/Game.Core/Game.Core.csproj", libraryCsproj)
-
-	result, err := Run(context.Background(), Input{WorkDir: dir, Language: "csharp", TestCommand: "dotnet test"}, enabledConfig())
-
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if result.Generated != 0 || !strings.Contains(result.Error, "test project") {
-		t.Errorf("result = %+v, want a note about the missing test project", result)
-	}
-}
-
-// The whole run for a C# repo: the model is told where tests may go, a file
-// inside a test project is written, run and removed, and a file it put into
-// the product project is never written.
-func TestRun_Dotnet(t *testing.T) {
-	origDiff, origClaude, origExec := getDiffFunc, claudeRunner, executeTests
-	defer func() { getDiffFunc, claudeRunner, executeTests = origDiff, origClaude, origExec }()
-
-	dir := t.TempDir()
-	writeFile(t, dir, "tests/Game.Core.Tests/Game.Core.Tests.csproj", testCsproj)
-	writeFile(t, dir, "src/Game.Core/Game.Core.csproj", libraryCsproj)
-	writeFile(t, dir, "src/Game.Core/Counter.cs", "namespace Game.Core;\npublic sealed class Counter { }\n")
-
-	getDiffFunc = func(ctx context.Context, workDir, base, head string) (string, error) {
-		return "+++ b/src/Game.Core/Counter.cs\n+public int Increment() => ++Value;\n", nil
-	}
-	var prompt string
-	claudeRunner = func(ctx context.Context, p, model, workDir string) (string, error) {
-		prompt = p
-		return "```csharp filename: tests/Game.Core.Tests/CounterJitTests.jittest.cs\nnamespace Game.Core.Tests;\npublic class CounterJitTests { }\n```\n" +
-			"```csharp filename: src/Game.Core/CounterJitTests.jittest.cs\nnamespace Game.Core;\npublic class Misplaced { }\n```\n", nil
-	}
-	inTestProject := filepath.Join(dir, "tests", "Game.Core.Tests", "CounterJitTests.jittest.cs")
-	inProduct := filepath.Join(dir, "src", "Game.Core", "CounterJitTests.jittest.cs")
-	executeTests = func(ctx context.Context, workDir, testCommand string, testFiles []string) testExecOutcome {
-		if _, err := os.Stat(inTestProject); err != nil {
-			t.Errorf("the test should be in the test project while the tests run: %v", err)
-		}
-		if _, err := os.Stat(inProduct); !os.IsNotExist(err) {
-			t.Error("a test file was written into the product project")
-		}
-		return testExecOutcome{exitCode: 0}
-	}
-
-	result, err := Run(context.Background(), Input{WorkDir: dir, Language: "csharp", TestCommand: "dotnet test"}, enabledConfig())
-
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if !strings.Contains(prompt, "- tests/Game.Core.Tests\n") {
-		t.Errorf("the model was not told where tests go:\n%s", prompt)
-	}
-	if strings.Contains(prompt, "- src/Game.Core\n") {
-		t.Error("the product project was offered as a place for tests")
-	}
-	if result.Generated != 2 || result.Passed != 1 || result.Skipped != 1 || result.Failed != 0 {
-		t.Errorf("generated %d, passed %d, skipped %d, failed %d; want 2, 1, 1, 0", result.Generated, result.Passed, result.Skipped, result.Failed)
-	}
-	var skippedWhy string
-	for _, outcome := range result.Tests {
-		if strings.HasPrefix(outcome.Test.Filename, "src/") {
-			skippedWhy = outcome.Error
-		}
-	}
-	if !strings.Contains(skippedWhy, "test project") {
-		t.Errorf("the misplaced file should be reported with the reason, got %q", skippedWhy)
-	}
-	if _, err := os.Stat(inTestProject); !os.IsNotExist(err) {
-		t.Error("the generated test was not removed after the run")
-	}
-}
-
 func TestIsCompileError_CSharp(t *testing.T) {
 	for output, want := range map[string]bool{
 		`C:\work\tests\CounterJitTests.jittest.cs(7,13): error CS0103: The name 'counter' does not exist in the current context`: true,
@@ -280,22 +104,5 @@ func TestIsCompileError_CSharp(t *testing.T) {
 		if got := isCompileError(output); got != want {
 			t.Errorf("isCompileError(%q) = %v, want %v", output, got, want)
 		}
-	}
-}
-
-// The generator itself refuses a language it has no conventions for, whoever
-// calls it.
-func TestGenerateTests_UnsupportedLanguage(t *testing.T) {
-	origClaude := claudeRunner
-	defer func() { claudeRunner = origClaude }()
-	claudeRunner = func(ctx context.Context, prompt, model, workDir string) (string, error) {
-		t.Error("the model was asked for tests in an unsupported language")
-		return "", nil
-	}
-
-	tests, err := GenerateTests(context.Background(), GenerateInput{Diff: "+fn main() {}", Language: "rust", MaxTests: 3})
-
-	if err == nil || !strings.Contains(err.Error(), `"rust"`) {
-		t.Errorf("GenerateTests = %v, %v; want an error that names the language", tests, err)
 	}
 }

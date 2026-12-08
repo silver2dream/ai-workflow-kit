@@ -518,7 +518,9 @@
   - 需求：R7、R15
   - 設計在 `design.md` §11 的「設計（5.4 白話指令）」（2026-12-08，讀過指令通道與工作台之後寫，動工前）：執行頁多一個輸入框，工作台的伺服器把那句話、可用的指令與工單清單交給沒有工具的 `interpreter`，它回一份指令草稿（或說翻不出來的原因）。伺服器核對每一條，有一條不合就整份不採用。人在確認畫面看每一條、可以改說明、取消與核可要自己勾，送出時走每種指令現有的位址。設定：`agents.interpreter`
   - 做完了（2026-12-08），`design.md` §11 的「實作（5.4）」。和設計不同：草稿裡「同時做幾件事」最多 10（跟執行頁的選單一樣）；關掉確認畫面草稿會留著（為了能先去看要核可的改動再回來）；沒收下的那幾條可以再送。驗證：用本機 Claude Code 登入實跑 interpreter 15 句（不碰 GitHub）；工作台在真的 `awkit ui` 上點過執行頁（110 項）與設定頁（43 項），兩種以上寬度；突變測試見 design.md。沒有用 Codex 或 agy 實跑 interpreter；有工作在跑時從確認畫面送出，沒有在真的 engine 上點過
-- [ ] 5.5 移除主控路徑
+- [x] 5.5 移除主控路徑
   - 相依：1.7（切換後的下一個版本）
   - 刪除 `principal-workflow` skill、`analyze-next`、`check-result`、`stop-workflow` 與相關文件；遷移設定的舊鍵
   - 需求：R1
+  - 設計在 `design.md` §14 的「設計（5.5 移除主控路徑）」（2026-12-08，盤點過之後寫，動工前）：`awkit run` 只剩 engine；主控的 session、`principal-workflow` skill、兩個 subagent、「流程自己跑的」十個指令、影子模式都刪，只被它們用到的程式與設定鍵一起清；`AWKIT_ENGINE=principal` 與被拿掉的指令會說已經移除；工單的格式搬到 `ticket` skill；`awkit upgrade` 清掉專案裡的舊檔與舊鍵。engine 成為預設之後還沒發過版，要不要先發一版留退路由擁有者決定
+  - 做完了（2026-12-08），`design.md` §14 的「實作（5.5）」，PR #339。照設計做；清的時候另外找到、只有主控那條路寫或讀的也一起拿掉：審查時在這台電腦上產生 JiT 測試、Worker 的 prompt、`awkit status` 的目標工單與它的檔案（`--issue`）、連續失敗的計數、四個只有主控用的停止原因。設定檔 1.4 拿掉 7 個鍵。一起修的既有缺陷：`escalation.retry_count` 對 engine 沒有作用（現在 engine 讀它）、upgrade 會把設定的備份 commit 進去、`lane` 不在 shell 補全裡；`awkit uninstall` 也拿掉舊 kit 的檔。驗證：Go 全套（Windows）、網頁測試、真的執行檔在專案外跑 upgrade、零工單的 `awkit run`、被拿掉的指令與 `AWKIT_ENGINE`；工作台在真的 `awkit ui` 上 90 項、兩種寬度。沒有用替身從頭跑一張工單到合併（每一步有整合測試）；真的 GitHub 上跑一輪要先問

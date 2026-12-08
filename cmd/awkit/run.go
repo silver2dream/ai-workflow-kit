@@ -1,17 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -33,14 +27,6 @@ A ticket is an open issue with the task label. The run takes them in the order
 of their numbers, each one once the issues it depends on are done: an implementer
 writes the change, the review checks it, and what passes is merged. It stops
 when no ticket is left, or when something needs a person.
-
-AWKIT_ENGINE says what runs the workflow:
-  (unset), engine  awkit's engine
-  shadow           the engine, and each of its decisions is compared with the
-                   one the Principal's workflow would make; awkit status says
-                   how they compared
-  principal        the Principal's workflow, in a Claude Code session; the
-                   next version removes it
 
 Usage:
   awkit run [options]
@@ -91,6 +77,13 @@ func cmdRun(args []string) int {
 		errorf("--issue takes an issue number, got %d\n", *issue)
 		return 2
 	}
+	// AWKIT_ENGINE chose what ran the workflow while there was more than
+	// the engine. A run that was asked for the Principal's does not start.
+	removed, note := engineAsked()
+	if removed {
+		errorf("%s\n", note)
+		return 2
+	}
 
 	// Paths
 	configPath := config.Path(".")
@@ -102,6 +95,9 @@ func cmdRun(args []string) int {
 	fmt.Println("")
 	fmt.Println("AWK Run")
 	fmt.Println("")
+	if note != "" {
+		output.Warning(note)
+	}
 
 	// Pre-flight checks
 	preflight := kickoff.NewPreflightChecker(configPath, lockFile)
@@ -144,7 +140,7 @@ func cmdRun(args []string) int {
 		return 0
 	}
 
-	if err := startRun(".", *issue); err != nil {
+	if err := startRun("."); err != nil {
 		output.Error(fmt.Sprintf("The run could not start: %v", err))
 		return 1
 	}
@@ -169,7 +165,7 @@ func cmdRun(args []string) int {
 		})
 	}
 
-	// Initialize Principal session
+	// The run's session (named the Principal's: see internal/session).
 	sessionID, err := sessionMgr.InitPrincipal()
 	if err != nil {
 		output.Warning(fmt.Sprintf("Failed to initialize session: %v", err))
@@ -221,391 +217,14 @@ func cmdRun(args []string) int {
 			"session": principalSessionID,
 		}))
 
-	// Ensure the workflow's state-machine labels exist before the Principal
-	// starts. The worker and reviewer add/remove these as issues move through the
+	// Ensure the workflow's state-machine labels exist before the engine
+	// starts. It adds and removes them as tickets move through the
 	// pipeline; if they're missing, every `gh issue edit` logs a noisy
 	// '<label> not found'. Best-effort — a permission failure is just a warning.
 	ensureWorkflowLabels(configPath, output)
 
-	// The engine runs the workflow, in the run's lock and session, unless
-	// AWKIT_ENGINE=principal asks for the Principal's workflow.
-	mode, unknown := engineMode()
-	if unknown != "" {
-		output.Warning(fmt.Sprintf("AWKIT_ENGINE=%s is not a way to run the workflow (engine, shadow or principal): the engine runs it.", unknown))
-	}
-	if mode != modePrincipal {
-		return runEngine(mode, *issue, logger, output, endPrincipalSession)
-	}
-	output.Warning("AWKIT_ENGINE=principal: the Principal's workflow runs this time, in a Claude Code session. The next version removes it; without AWKIT_ENGINE the engine runs the workflow.")
-	noteDeprecated(".", "AWKIT_ENGINE=principal")
-
-	// Build Claude CLI command
-	// Use stream-json format for real-time streaming output
-	// Use principal-workflow Skill for deterministic workflow execution
-	//
-	// The Principal runs fully autonomously: `awkit run` has no human to
-	// answer permission prompts. It therefore MUST run with a non-interactive
-	// permission mode, or the first tool call requiring approval hangs forever.
-	// Default to `auto` (Claude Code v2.1.83+): a background classifier
-	// auto-approves routine actions and blocks genuinely dangerous ones, so we
-	// get autonomy with a safety net. Override via AWKIT_PRINCIPAL_PERMISSION_MODE
-	// (e.g. `bypassPermissions` — equivalent to the Worker's
-	// --dangerously-skip-permissions — for locked-down or older environments
-	// where `auto` is unavailable).
-	permissionMode := getEnvString("AWKIT_PRINCIPAL_PERMISSION_MODE", "auto")
-	// Its tool calls are checked against the principal's policy, by the
-	// settings it is started with (principal_guard.go).
-	guardArgs, err := principalGuardArgs(".", config)
-	if err != nil {
-		output.Error(err.Error())
-		endPrincipalSession("failed")
-		return 1
-	}
-	claudeCmd := "claude"
-	claudeArgs := append([]string{
-		"--print",
-		"--output-format", "stream-json",
-		"--verbose",
-		"--permission-mode", permissionMode,
-	}, guardArgs...)
-	claudeArgs = append(claudeArgs, "-p", principalPromptFor(*issue))
-
-	fmt.Println("")
-	if *issue > 0 {
-		output.Info(fmt.Sprintf("Starting workflow for project: %s (ticket #%d only)", config.Project.Name, *issue))
-	} else {
-		output.Info(fmt.Sprintf("Starting workflow for project: %s", config.Project.Name))
-	}
-	fmt.Println("")
-
-	// Multi-session loop: restart Principal when pending work remains.
-	maxSessions := getEnvInt("AWKIT_MAX_SESSIONS", 50)
-
-	// G8 fix: exponential backoff for session restarts
-	const (
-		minRestartDelay = 3 * time.Second
-		maxRestartDelay = 60 * time.Second
-	)
-	restartDelay := minRestartDelay
-
-	signalHandler := kickoff.NewSignalHandler(nil, lock)
-	signalHandler.SetCleanupCallback(func() {
-		endPrincipalSession("interrupted")
-	})
-	signalHandler.Setup()
-
-	var lastNext analyzeNextVars
-
-	for sessionIndex := 1; sessionIndex <= maxSessions; sessionIndex++ {
-		// Write loop_start event
-		trace.WriteEvent(trace.ComponentPrincipal, trace.TypeLoopStart, trace.LevelInfo,
-			trace.WithData(map[string]any{
-				"loop":         sessionIndex,
-				"max_sessions": maxSessions,
-			}))
-
-		if code, ended := endedByMarker(output); ended {
-			endPrincipalSession("stopped")
-			return code
-		}
-
-		if sessionIndex == 1 {
-			output.Info(fmt.Sprintf("Starting Principal session (1/%d)...", maxSessions))
-		} else {
-			output.Info(fmt.Sprintf("Restarting Principal session (%d/%d)...", sessionIndex, maxSessions))
-		}
-
-		exitCode, err := runClaudeSession(runClaudeSessionArgs{
-			ClaudeCmd:     claudeCmd,
-			ClaudeArgs:    claudeArgs,
-			LogDir:        logDir,
-			Logger:        logger,
-			SignalHandler: signalHandler,
-			Output:        output,
-		})
-		if err != nil {
-			fmt.Println("")
-			output.Error(fmt.Sprintf("Workflow failed (Claude session error): %v", err))
-			endPrincipalSession("failed")
-			return 1
-		}
-		if exitCode != 0 {
-			fmt.Println("")
-			output.Error("Workflow failed (Claude session exited with error)")
-			endPrincipalSession("failed")
-			return 1
-		}
-
-		if code, ended := endedByMarker(output); ended {
-			endPrincipalSession("stopped")
-			return code
-		}
-
-		next, err := runAnalyzeNext(context.Background(), analyzeNextArgs{
-			Timeout:            30 * time.Second,
-			PrincipalSessionID: principalSessionID,
-			Issue:              *issue,
-		})
-		if err != nil {
-			// Write loop_decision event for error case
-			trace.WriteDecisionEvent(trace.ComponentPrincipal, trace.TypeLoopDecision, trace.Decision{
-				Rule:       "analyze_next failed",
-				Conditions: map[string]any{"error": err.Error()},
-				Result:     "PAUSE",
-			})
-			fmt.Println("")
-			output.Warning(fmt.Sprintf("Workflow paused (failed to determine next action: %v)", err))
-			output.Info("Run `awkit status` for offline details.")
-			endPrincipalSession("paused")
-			return 1
-		}
-		lastNext = next
-
-		// Write loop_decision event
-		trace.WriteDecisionEvent(trace.ComponentPrincipal, trace.TypeLoopDecision, trace.Decision{
-			Rule: "next_action determines loop continuation",
-			Conditions: map[string]any{
-				"next_action":  next.NextAction,
-				"issue_number": next.IssueNumber,
-				"pr_number":    next.PRNumber,
-				"exit_reason":  next.ExitReason,
-				"loop":         sessionIndex,
-			},
-			Result: func() string {
-				switch next.NextAction {
-				case "all_complete":
-					return "STOP_COMPLETE"
-				case "none":
-					return "STOP_NONE"
-				default:
-					return "CONTINUE"
-				}
-			}(),
-		})
-
-		switch next.NextAction {
-		case "all_complete":
-			fmt.Println("")
-			output.Success("Workflow completed")
-			endPrincipalSession("completed")
-			return 0
-		case "none":
-			reason := strings.TrimSpace(next.ExitReason)
-			if reason == "" {
-				reason = "none"
-			}
-			code := reportEnding(output, reason, formatAnalyzeNextContext(next))
-			endPrincipalSession("stopped")
-			return code
-		default:
-			output.Info(fmt.Sprintf("Pending: %s%s (restarting in %s)", next.NextAction, formatAnalyzeNextContext(next), restartDelay))
-			time.Sleep(restartDelay)
-			// G8 fix: exponential backoff - double delay for next restart, capped at max
-			restartDelay = min(restartDelay*2, maxRestartDelay)
-		}
-	}
-
-	fmt.Println("")
-	output.Warning(fmt.Sprintf("Workflow paused (max sessions reached: %d)%s", maxSessions, formatAnalyzeNextContext(lastNext)))
-	output.Info("Run `awkit status` for offline details.")
-	endPrincipalSession("paused")
-	return 1
-}
-
-func formatDuration(d time.Duration) string {
-	if d < time.Minute {
-		return fmt.Sprintf("%ds", int(d.Seconds()))
-	}
-	minutes := int(d.Minutes())
-	seconds := int(d.Seconds()) % 60
-	return fmt.Sprintf("%d:%02d", minutes, seconds)
-}
-
-// extractTextFromStreamJSON extracts text content from Claude CLI stream-json output
-// Stream JSON format has different event types:
-// - {"type":"system","subtype":"init",...} - initialization
-// - {"type":"assistant","message":{...}} - assistant response with content
-// - {"type":"result","subtype":"success",...} - final result
-// ansiEscape matches ANSI/VT escape sequences (SGR colors, cursor moves, ...).
-// When claude runs inside a PTY it detects a TTY and injects these into the
-// stream-json output; they must be removed before a line can be parsed as JSON
-// or the whole event is dropped/garbled.
-var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
-
-// sanitizeStreamLine strips ANSI escapes and stray carriage returns/NULs that
-// a PTY may interleave with the JSON stream.
-func sanitizeStreamLine(line string) string {
-	line = ansiEscape.ReplaceAllString(line, "")
-	line = strings.ReplaceAll(line, "\r", "")
-	line = strings.ReplaceAll(line, "\x00", "")
-	return strings.TrimSpace(line)
-}
-
-// summarizeCommand collapses a shell command to a single length-bounded line for
-// [EXEC] display. Without it a multi-line command — e.g. a reviewer heredoc that
-// inlines an entire review body — dumps hundreds of lines to the console.
-func summarizeCommand(cmd string) string {
-	cmd = strings.TrimSpace(cmd)
-	if i := strings.IndexAny(cmd, "\r\n"); i >= 0 {
-		cmd = strings.TrimSpace(cmd[:i]) + " …"
-	}
-	const maxRunes = 200
-	if r := []rune(cmd); len(r) > maxRunes {
-		cmd = strings.TrimSpace(string(r[:maxRunes])) + " …"
-	}
-	return cmd
-}
-
-func extractTextFromStreamJSON(line string) string {
-	line = sanitizeStreamLine(line)
-	if line == "" {
-		return ""
-	}
-
-	// Quick check if it's JSON
-	if line[0] != '{' {
-		return line // Not JSON, return as-is
-	}
-
-	// Parse JSON
-	var event map[string]any
-	if err := json.Unmarshal([]byte(line), &event); err != nil {
-		return "" // Invalid JSON, skip
-	}
-
-	eventType, _ := event["type"].(string)
-
-	switch eventType {
-	case "assistant":
-		// Only extract Bash tool_use commands, skip text content (Claude's narration)
-		// The tailers handle [PRINCIPAL] and [WORKER] log output
-		message, ok := event["message"].(map[string]any)
-		if !ok {
-			return ""
-		}
-		content, ok := message["content"].([]any)
-		if !ok {
-			return ""
-		}
-
-		var texts []string
-		for _, item := range content {
-			if contentItem, ok := item.(map[string]any); ok {
-				contentType, _ := contentItem["type"].(string)
-				// Only extract Bash commands, skip "text" (Claude's narration)
-				if contentType == "tool_use" {
-					toolName, _ := contentItem["name"].(string)
-					if toolName == "Bash" || toolName == "bash" || toolName == "execute_bash" {
-						if input, ok := contentItem["input"].(map[string]any); ok {
-							if cmd, ok := input["command"].(string); ok {
-								texts = append(texts, fmt.Sprintf("[EXEC] %s", summarizeCommand(cmd)))
-							}
-						}
-					}
-				}
-			}
-		}
-		return strings.Join(texts, "\n")
-
-	case "user":
-		// Skip tool_result extraction - the tailers handle log output
-		// The eval-able variables (NEXT_ACTION=...) are for Claude's context, not user display
-		return ""
-
-	case "content_block_delta":
-		// Skip streaming text deltas - we don't want Claude's narration
-		return ""
-
-	case "result":
-		// The content itself was already streamed via "assistant" events,
-		// but the result event carries the session's token/cost usage.
-		return recordSessionUsage(event)
-
-	default:
-		// Skip other event types (system, etc.)
-		return ""
-	}
-}
-
-// recordSessionUsage extracts token/cost usage from a Claude stream-json
-// "result" event, emits a session_usage trace event, and returns a one-line
-// summary for display. Returns "" when the event carries no usage data.
-func recordSessionUsage(event map[string]any) string {
-	cost, _ := event["total_cost_usd"].(float64)
-	var tokensIn, tokensOut int64
-	if usage, ok := event["usage"].(map[string]any); ok {
-		if f, ok := usage["input_tokens"].(float64); ok {
-			tokensIn = int64(f)
-		}
-		if f, ok := usage["output_tokens"].(float64); ok {
-			tokensOut = int64(f)
-		}
-	}
-	if cost == 0 && tokensIn == 0 && tokensOut == 0 {
-		return ""
-	}
-
-	trace.WriteEvent(trace.ComponentPrincipal, trace.TypeSessionUsage, trace.LevelInfo,
-		trace.WithData(map[string]any{
-			"cost_usd":   cost,
-			"tokens_in":  tokensIn,
-			"tokens_out": tokensOut,
-		}))
-
-	return fmt.Sprintf("[COST] session usage: $%.4f (in: %d, out: %d tokens)", cost, tokensIn, tokensOut)
-}
-
-type analyzeNextVars struct {
-	NextAction  string
-	IssueNumber string
-	PRNumber    string
-	ExitReason  string
-	MergeIssue  string // conflict | rebase - indicates Worker needs to fix merge issues
-}
-
-type analyzeNextArgs struct {
-	Timeout            time.Duration
-	PrincipalSessionID string
-	Issue              int // the one ticket the run is limited to, or 0
-}
-
-func runAnalyzeNext(ctx context.Context, args analyzeNextArgs) (analyzeNextVars, error) {
-	ctx, cancel := context.WithTimeout(ctx, args.Timeout)
-	defer cancel()
-
-	a, err := analyzerFor(".", args.Issue)
-	if err != nil {
-		return analyzeNextVars{}, fmt.Errorf("analyze-next failed: %w", err)
-	}
-	decision, err := a.Decide(ctx)
-	if err != nil {
-		return analyzeNextVars{}, fmt.Errorf("analyze-next failed: %w", err)
-	}
-
-	return analyzeNextVars{
-		NextAction:  decision.NextAction,
-		IssueNumber: strconv.Itoa(decision.IssueNumber),
-		PRNumber:    strconv.Itoa(decision.PRNumber),
-		ExitReason:  decision.ExitReason,
-		MergeIssue:  decision.MergeIssue,
-	}, nil
-}
-
-func formatAnalyzeNextContext(v analyzeNextVars) string {
-	parts := make([]string, 0, 5)
-	if strings.TrimSpace(v.IssueNumber) != "" {
-		parts = append(parts, "issue="+v.IssueNumber)
-	}
-	if strings.TrimSpace(v.PRNumber) != "" {
-		parts = append(parts, "pr="+v.PRNumber)
-	}
-	if strings.TrimSpace(v.MergeIssue) != "" {
-		parts = append(parts, "merge="+v.MergeIssue)
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return " (" + strings.Join(parts, " ") + ")"
+	// The engine runs the workflow, in the run's lock and session.
+	return runEngine(*issue, logger, output, endPrincipalSession)
 }
 
 func fileExists(path string) bool {
@@ -643,226 +262,15 @@ func workflowLabelSpecs(l analyzer.LabelsConfig) []worker.LabelSpec {
 	}
 }
 
-func getEnvInt(name string, defaultValue int) int {
-	raw := strings.TrimSpace(os.Getenv(name))
-	if raw == "" {
-		return defaultValue
-	}
-	value, err := strconv.Atoi(raw)
-	if err != nil || value <= 0 {
-		return defaultValue
-	}
-	return value
-}
-
-func getEnvString(name, defaultValue string) string {
-	if raw := strings.TrimSpace(os.Getenv(name)); raw != "" {
-		return raw
-	}
-	return defaultValue
-}
-
-type runClaudeSessionArgs struct {
-	ClaudeCmd     string
-	ClaudeArgs    []string
-	LogDir        string
-	Logger        *kickoff.RotatingLogger
-	SignalHandler *kickoff.SignalHandler
-	Output        *kickoff.OutputFormatter
-}
-
-func runClaudeSession(args runClaudeSessionArgs) (int, error) {
-	executor, err := kickoff.NewPTYExecutor(args.ClaudeCmd, args.ClaudeArgs)
-	if err != nil {
-		return 1, fmt.Errorf("failed to create executor: %w", err)
-	}
-	// Run the Principal headless (plain pipes, no PTY). A `claude --print
-	// --output-format stream-json` child that detects a TTY switches to
-	// interactive mode and blocks forever on tool-permission prompts nobody can
-	// answer — the root cause of the silent multi-minute kickoff hang on Windows
-	// (ConPTY) and native Unix PTYs. Pipes also emit clean JSON with no ANSI.
-	executor.SetStandardMode(true)
-	defer executor.Close()
-
-	args.SignalHandler.SetExecutor(executor)
-
-	fanIn := kickoff.NewFanInManager(1000)
-	defer fanIn.Stop()
-
-	args.SignalHandler.SetFanInManager(fanIn)
-	fanIn.StartPrincipalTailer(args.LogDir)
-
-	if err := executor.Start(); err != nil {
-		return 1, fmt.Errorf("failed to start Claude CLI: %w", err)
-	}
-
-	if executor.IsFallback() {
-		args.Output.Warning("PTY initialization failed, using standard execution")
-	}
-
-	var currentMonitor *kickoff.IssueMonitor
-	var currentSpinner *kickoff.Spinner
-
-	parser := kickoff.NewOutputParserWithTailerCallbacks(
-		func(issueID int) {
-			if currentMonitor != nil {
-				currentMonitor.Stop("new_issue")
-			}
-			if currentSpinner != nil {
-				currentSpinner.Stop("")
-			}
-
-			currentSpinner = kickoff.NewSpinner(issueID, os.Stdout)
-			currentMonitor = kickoff.NewIssueMonitor(issueID, currentSpinner)
-
-			currentMonitor.SetCommentCallback(func(commentType, prURL string) {
-				if currentSpinner != nil {
-					currentSpinner.Pause()
-					currentSpinner.ClearLine()
-				}
-
-				if prURL != "" {
-					args.Output.WorkerMessage(issueID, fmt.Sprintf("%s (PR: %s)", commentType, prURL))
-				} else {
-					args.Output.WorkerMessage(issueID, commentType)
-				}
-
-				if currentSpinner != nil {
-					currentSpinner.Resume()
-				}
-			})
-
-			args.SignalHandler.AddMonitor(currentMonitor)
-			currentSpinner.Start()
-			currentMonitor.Start()
-		},
-		func() {
-			if currentMonitor != nil {
-				currentMonitor.Stop("worker_complete")
-				args.SignalHandler.RemoveMonitor(currentMonitor)
-			}
-			if currentSpinner != nil {
-				duration := currentSpinner.Duration()
-				currentSpinner.Stop(fmt.Sprintf("✓ [#%d] Worker completed (%s)",
-					currentMonitor.IssueID(),
-					formatDuration(duration)))
-			}
-			currentMonitor = nil
-			currentSpinner = nil
-		},
-		func(issueID int) {
-			fanIn.StartWorkerTailer(args.LogDir, issueID)
-		},
-		func() {
-			fanIn.StopWorkerTailer()
-		},
-	)
-
-	outputReader := executor.Output()
-	const maxScanTokenSize = 1024 * 1024 // 1MB
-
-	go func() {
-		defer fanIn.Stop()
-
-		scanner := bufio.NewScanner(outputReader)
-		buf := make([]byte, maxScanTokenSize)
-		scanner.Buffer(buf, maxScanTokenSize)
-
-		for scanner.Scan() {
-			line := scanner.Text()
-			text := extractTextFromStreamJSON(line)
-			if text == "" {
-				continue
-			}
-			fanIn.SendClaudeLine(text)
-		}
-	}()
-
-	var writers []io.Writer
-	if args.Logger != nil {
-		writers = append(writers, args.Logger)
-	}
-
-	for logLine := range fanIn.Channel() {
-		if currentSpinner != nil {
-			currentSpinner.Pause()
-			currentSpinner.ClearLine()
-		}
-
-		colorizedLine := args.Output.ColorizeLogLine(logLine.Text)
-		fmt.Println(colorizedLine)
-
-		for _, w := range writers {
-			fmt.Fprintln(w, logLine.Text)
-		}
-
-		if currentSpinner != nil {
-			currentSpinner.Resume()
-		}
-
-		parser.Parse(logLine.Text)
-	}
-
-	exitCode := 0
-	if err := executor.Wait(); err != nil {
-		if !args.SignalHandler.IsShutdown() {
-			args.Output.Error(fmt.Sprintf("Claude CLI exited with error: %v", err))
-		}
-		exitCode = 1
-	}
-
-	if currentMonitor != nil {
-		currentMonitor.Stop("process_exit")
-	}
-	if currentSpinner != nil {
-		currentSpinner.Stop("")
-	}
-
-	return exitCode, nil
-}
-
-// principalPrompt starts every Principal session. A run is unattended, and
-// the prompt is the only place the session can learn that: a step that needs
-// a human decision has to stop the workflow, because a question would go
-// unanswered and the session would simply be restarted.
-const principalPrompt = "Run the AWK principal workflow. This run is unattended: nobody can answer questions, so when a step needs a human decision, stop the workflow with `awkit stop-workflow` as the skill describes instead of asking."
-
-// principalPromptFor is the prompt of a run, which may be limited to one
-// ticket. The limit itself is not the Principal's to keep: `awkit analyze-next`
-// applies it. The prompt only says what to expect.
-func principalPromptFor(issue int) string {
-	if issue <= 0 {
-		return principalPrompt
-	}
-	return principalPrompt + fmt.Sprintf(" This run is limited to issue #%d: `awkit analyze-next` reports work for that ticket only, and the run is over when that ticket is done or needs a person.", issue)
-}
-
-// setRunScope passes the limit of a run on to every awkit command the run
-// starts, the Principal's included: they read it from the environment. A run
-// without --issue has no limit, whatever the shell that started it had set.
-func setRunScope(issue int) {
-	if issue > 0 {
-		_ = os.Setenv(analyzer.ScopeEnv, strconv.Itoa(issue))
-		return
-	}
-	_ = os.Unsetenv(analyzer.ScopeEnv)
-}
-
 // startRun brings the project at root to where a run starts from, once its
-// checks have passed: what the commands of the run are told through the
-// environment (the ticket the run is limited to, how long the Principal's
-// shell lets a command run), no STOP marker of the last run, and the counters
-// of the loop's limits at zero.
+// checks have passed: no STOP marker of the last run, and the count of the
+// run's rounds at zero.
 //
 // It is one function so that it has a test. Each part was found missing the
-// hard way: without the shell timeouts a Worker is killed twelve minutes in,
-// with the marker of the last run the first analyze-next ends this one, and
-// with the counters of the last run the loop stops at a limit it reached
+// hard way: with the marker of the last run the first round ends this one,
+// and with the count of the last run the run stops at a limit it reached
 // long ago.
-func startRun(root string, issue int) error {
-	setRunScope(issue)
-	setPrincipalShellTimeouts()
-
+func startRun(root string) error {
 	// The marker of the last run ended that run. This one starts without it.
 	if err := stopmark.Clear(root); err != nil {
 		return fmt.Errorf("the STOP marker of the last run cannot be cleared: %w", err)
@@ -870,46 +278,14 @@ func startRun(root string, issue int) error {
 	if err := os.MkdirAll(layout.Logs(root), 0755); err != nil {
 		return fmt.Errorf("the log directory cannot be created: %w", err)
 	}
-	for _, counter := range []string{"loop_count", "consecutive_failures"} {
-		file := layout.State(root, counter)
-		if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
-			return fmt.Errorf("the state directory cannot be created: %w", err)
-		}
-		if err := os.WriteFile(file, []byte("0"), 0644); err != nil {
-			return fmt.Errorf("%s cannot be set to zero: %w", counter, err)
-		}
+	file := layout.State(root, "loop_count")
+	if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+		return fmt.Errorf("the state directory cannot be created: %w", err)
+	}
+	if err := os.WriteFile(file, []byte("0"), 0644); err != nil {
+		return fmt.Errorf("loop_count cannot be set to zero: %w", err)
 	}
 	return nil
-}
-
-// principalShellTimeout is how long the Principal's shell tool lets one
-// command run: as long as a dispatch waits for its Worker, and a little more
-// for what the dispatch does afterwards.
-const principalShellTimeout = worker.DefaultWorkerTimeout + 5*time.Minute
-
-// shellTimeoutSettings are the two settings of Claude Code's shell tool: how
-// long a command runs when the model names no timeout, and the longest
-// timeout the model may name.
-var shellTimeoutSettings = []string{"BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"}
-
-// setPrincipalShellTimeouts lets the commands of the session a run starts
-// take as long as a Worker may. Claude Code moves a command that outlives
-// its timeout (two minutes when nothing is set) to the background and stops
-// it ten minutes later. `awkit dispatch-worker` waits for the Worker, so a
-// Worker that needed longer than that was killed in the middle of its work
-// and came back as crashed, attempt after attempt.
-//
-// A setting that is already at least this high is the user's and stays.
-// Subagents and a Worker with the claude-code backend are started from this
-// session and get the same settings.
-func setPrincipalShellTimeouts() {
-	want := principalShellTimeout.Milliseconds()
-	for _, name := range shellTimeoutSettings {
-		if current, err := strconv.ParseInt(strings.TrimSpace(os.Getenv(name)), 10, 64); err == nil && current >= want {
-			continue
-		}
-		_ = os.Setenv(name, strconv.FormatInt(want, 10))
-	}
 }
 
 // checkRunTicket checks that an issue is a ticket a run can be limited to, and
@@ -939,19 +315,6 @@ func runTicketProblem(info *worker.IssueInfo, taskLabel string) string {
 		return fmt.Sprintf("issue #%d is not a ticket: it does not carry the `%s` label", info.Number, taskLabel)
 	}
 	return ""
-}
-
-// endedByMarker says how the run ended when the STOP marker is there: what
-// happened and what to do next, in words, and the code the command ends
-// with. The code is 0 when the work is done or a person asked for the stop,
-// and 1 when the run stopped short and something has to be looked at; it was
-// 0 for every stop, "a ticket needs you" included.
-func endedByMarker(output *kickoff.OutputFormatter) (code int, ended bool) {
-	reason, present := stopmark.Read(".")
-	if !present {
-		return 0, false
-	}
-	return reportEnding(output, reason, ""), true
 }
 
 // reportEnding prints how a run ended for a reason and returns the command's

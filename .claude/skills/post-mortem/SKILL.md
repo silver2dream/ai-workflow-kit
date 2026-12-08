@@ -26,5 +26,5 @@ allowed-tools: Read, Grep, Glob, Bash
 
 - 分析期間不改任何檔案、標籤或分支，所以 `awkit run` 還在跑的時候也可以做。
 - 先有證據才下結論；沒有證據支持的寫成假設。
-- 復原步驟做不做由 owner 決定。要修程式或設定的事寫成票券（格式見 `.claude/skills/principal-workflow/references/ticket.md`），不在這裡動手。
+- 復原步驟做不做由 owner 決定。要修程式或設定的事寫成票券（格式見 `.claude/skills/ticket/SKILL.md`），不在這裡動手。
 - 根因不確定也要交報告，把還不知道什麼寫清楚。

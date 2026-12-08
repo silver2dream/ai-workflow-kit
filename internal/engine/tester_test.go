@@ -101,7 +101,6 @@ func newTesterFixture(t *testing.T) *testerFixture {
 	gitIn(t, f.wt, "commit", "-qm", "[feat] add score")
 
 	f.step.Written = WrittenTests{Enabled: true, Max: 2, Redos: 1}
-	f.step.Protected = []string{"develop", "main"}
 	f.step.Log = &f.log
 	f.step.Spent = func(s Spend) { f.spent = append(f.spent, s) }
 	f.writes = []testerRun{{files: map[string]string{"score_jittest_test.go": edgeTest}, answer: wrote("score_jittest_test.go")}}
@@ -186,7 +185,7 @@ func TestReview_TheTesterWritesTests(t *testing.T) {
 	// branches it may not push to, with its own run folder.
 	env := testers[0]
 	if env.Profile.Tools != agent.ShellTools || env.Profile.Backend != agent.ClaudeCode || env.Profile.Model != "sonnet" || env.Profile.Minutes != 15 ||
-		env.Dir != f.wt || env.Issue != 12 || !slices.Equal(env.Protected, []string{"develop", "main"}) || !strings.Contains(filepath.ToSlash(env.RunDir), "/12/41/tester-1/run") {
+		env.Dir != f.wt || env.Issue != 12 || !strings.Contains(filepath.ToSlash(env.RunDir), "/12/41/tester-1/run") {
 		t.Errorf("the tester's envelope: %+v", env)
 	}
 	for _, want := range []string{
@@ -246,7 +245,7 @@ func TestReview_TheTesterWritesTests(t *testing.T) {
 		t.Fatalf("the tests ran %d times, %d reviews were submitted", f.tested, len(f.submitted))
 	}
 	got := f.submitted[0].GeneratedTests
-	if !f.submitted[0].EngineGenerates || got == nil || got.Generated != 1 || got.Passed != 1 || got.Failed != 0 || got.Skipped != 0 || got.Redone != 0 || got.Summary != "the edges of the score" {
+	if got == nil || got.Generated != 1 || got.Passed != 1 || got.Failed != 0 || got.Skipped != 0 || got.Redone != 0 || got.Summary != "the edges of the score" {
 		t.Fatalf("the written tests the review was given: %+v", got)
 	}
 	if o := got.Tests[0]; o.State != jittest.StatePassed || o.Test.Filename != "score_jittest_test.go" || o.Test.Content != edgeTest || !slices.Equal(o.Test.Names, []string{"Testscore"}) {
@@ -539,7 +538,7 @@ func TestReview_NoTesterUnlessTurnedOn(t *testing.T) {
 	if tr := f.review(); tr.To != Merged {
 		t.Fatalf("transition: %+v", tr)
 	}
-	if len(f.ofRole(agent.Tester)) != 0 || f.tested != 1 || f.submitted[0].GeneratedTests != nil || !f.submitted[0].EngineGenerates {
+	if len(f.ofRole(agent.Tester)) != 0 || f.tested != 1 || f.submitted[0].GeneratedTests != nil {
 		t.Fatalf("the tester ran %d times; the tests %d; the review was given %+v", len(f.ofRole(agent.Tester)), f.tested, f.submitted[0].GeneratedTests)
 	}
 	if strings.Contains(f.ofRole(agent.Reviewer)[0].Prompt, "another agent") {

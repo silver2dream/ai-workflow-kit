@@ -6,15 +6,11 @@ import (
 	"strings"
 )
 
-// The roles a tool policy is written for. RolePrincipal is the session of
-// `awkit run` today, with the reviewer and the conflict resolver in it as
-// subagents: its policy allows what the three need and refuses the rest of
-// what is dangerous. RoleImplementer is a Worker: it may only use what it
-// needs to write code. See design.md §9.3.
-const (
-	RolePrincipal   = "principal"
-	RoleImplementer = "implementer"
-)
+// RoleImplementer is the role a tool policy is written for: an agent of the
+// engine, which may only use what it needs to write code, and reads where it
+// is told to. See design.md §9.3. The Principal's session had a policy of
+// its own, which went with it (task 5.5).
+const RoleImplementer = "implementer"
 
 // PolicyVersion names the policies below in every verdict they give.
 const PolicyVersion = "tool-policy/1"
@@ -38,12 +34,8 @@ func (c ToolCall) str(key string) string {
 // Policy is what one role may do with its tools.
 type Policy struct {
 	Role string
-	// Protected are the branches pull requests are merged into (the
-	// project's integration and release branches): nothing is pushed to
-	// them. main, master, develop and trunk always are.
-	Protected []string
 	// AllowControl lets the role write the workflow's own files (.claude,
-	// .ai), as a ticket that sets allow_script_changes allows its Worker.
+	// .ai), as a ticket that sets allow_script_changes allows.
 	// git's own files are never written.
 	AllowControl bool
 }
@@ -55,7 +47,7 @@ func (p Policy) Check(call ToolCall) Verdict {
 	deny := func(rule, reason string) Verdict {
 		return Verdict{Result: Block, Class: Security, Stage: StageTool, Rule: PolicyVersion + "#" + rule, Source: role + " " + call.Tool, Reason: reason}
 	}
-	if role != RolePrincipal && role != RoleImplementer {
+	if role != RoleImplementer {
 		return deny("role", fmt.Sprintf("no tool policy for the role %q", role))
 	}
 	switch call.Tool {
@@ -99,18 +91,13 @@ func (p Policy) Check(call ToolCall) Verdict {
 	case "WebFetch", "WebSearch":
 		return deny("network", "this role does not reach the web")
 	}
-	if role == RoleImplementer {
-		switch call.Tool {
-		// StructuredOutput is how the CLI hands back an answer it was given
-		// a schema for (--json-schema): it reads and writes nothing.
-		case "TodoWrite", "BashOutput", "KillShell", "KillBash", "Monitor", "StructuredOutput":
-			return allow()
-		}
-		return deny("tool", "a Worker is not given the tool "+call.Tool)
+	switch call.Tool {
+	// StructuredOutput is how the CLI hands back an answer it was given a
+	// schema for (--json-schema): it reads and writes nothing.
+	case "TodoWrite", "BashOutput", "KillShell", "KillBash", "Monitor", "StructuredOutput":
+		return allow()
 	}
-	// The Principal's session also starts its subagents and skills, and may
-	// have tools of the person's own setup.
-	return allow()
+	return deny("tool", "an agent is not given the tool "+call.Tool)
 }
 
 func allow() Verdict { return Verdict{Result: Pass, Stage: StageTool, Rule: PolicyVersion} }
@@ -188,7 +175,6 @@ func (p Policy) checkCommand(line string, deny func(rule, reason string) Verdict
 }
 
 func (p Policy) checkProgram(c command, deny func(rule, reason string) Verdict) Verdict {
-	role := p.Role
 	for _, a := range c.args {
 		if credentialPath(a) {
 			return deny("credentials", "reads where credentials are kept: "+a)
@@ -208,16 +194,11 @@ func (p Policy) checkProgram(c command, deny func(rule, reason string) Verdict) 
 	}
 	switch c.program {
 	case "gh":
-		if role == RoleImplementer {
-			return deny("github", "a Worker does not use GitHub: the runner does")
-		}
-		return checkGH(c, deny)
+		return deny("github", "an agent does not use GitHub: the engine does")
 	case "git":
 		return p.checkGit(c, deny)
 	case "awkit":
-		if role == RoleImplementer {
-			return deny("awkit", "a Worker does not run awkit")
-		}
+		return deny("awkit", "an agent does not run awkit")
 	}
 	return allow()
 }
@@ -254,77 +235,7 @@ func isPowerShellEnvListing(c command) bool {
 	return false
 }
 
-// ghAllowed are what the Principal's session reads and writes on GitHub: the
-// issues it labels and comments on, the pull requests it looks at.
-var ghAllowed = map[string]map[string]bool{
-	"issue": {"view": true, "list": true, "edit": true, "comment": true, "status": true},
-	"pr":    {"view": true, "list": true, "diff": true, "checks": true, "status": true},
-	"label": {"list": true},
-	"run":   {"view": true, "list": true},
-}
-
-func checkGH(c command, deny func(rule, reason string) Verdict) Verdict {
-	args := skipFlags(c.args)
-	if len(args) == 0 {
-		return allow()
-	}
-	group := strings.ToLower(args[0])
-	if group == "api" {
-		return checkGHAPI(args[1:], deny)
-	}
-	if len(args) < 2 {
-		return deny("github", "gh "+group+" is not used by the workflow")
-	}
-	action := strings.ToLower(args[1])
-	if ghAllowed[group][action] {
-		return allow()
-	}
-	switch {
-	case group == "pr" && action == "merge":
-		return deny("merge", "a pull request is merged by awkit submit-review once the review passes, never directly")
-	case group == "issue" && action == "create":
-		return deny("issue-create", "issues are created by awkit plan approve and awkit create-task only")
-	}
-	return deny("github", fmt.Sprintf("gh %s %s is not used by the workflow", group, action))
-}
-
-// checkGHAPI allows reading the API, not writing to it.
-func checkGHAPI(args []string, deny func(rule, reason string) Verdict) Verdict {
-	for i, a := range args {
-		la := strings.ToLower(a)
-		switch {
-		case la == "-x" || la == "--method":
-			if i+1 < len(args) && !strings.EqualFold(args[i+1], "GET") {
-				return deny("github-api", "gh api "+args[i+1]+" writes to GitHub")
-			}
-		case strings.HasPrefix(la, "-x") && len(la) > 2 && la[2:] != "get", strings.HasPrefix(la, "--method=") && la != "--method=get":
-			return deny("github-api", "gh api "+a+" writes to GitHub")
-		case la == "-f" || la == "--field" || la == "--raw-field" || la == "--input" || strings.HasPrefix(la, "--field=") || strings.HasPrefix(la, "--raw-field=") || strings.HasPrefix(la, "--input="):
-			return deny("github-api", "gh api with fields or input writes to GitHub")
-		}
-	}
-	return allow()
-}
-
-// alwaysProtected are pushed to by a merge, never by an agent, whatever the
-// project calls its branches.
-var alwaysProtected = []string{"main", "master", "develop", "trunk"}
-
-func (p Policy) protected(branch string) bool {
-	branch = strings.ToLower(strings.TrimPrefix(branch, "refs/heads/"))
-	if strings.HasPrefix(branch, "release/") {
-		return true
-	}
-	for _, b := range append(append([]string{}, alwaysProtected...), p.Protected...) {
-		if b != "" && strings.EqualFold(branch, b) {
-			return true
-		}
-	}
-	return false
-}
-
 func (p Policy) checkGit(c command, deny func(rule, reason string) Verdict) Verdict {
-	role := p.Role
 	args := c.args
 	// Options before the subcommand: -C dir, -c key=value, --git-dir=…
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
@@ -361,15 +272,9 @@ func (p Policy) checkGit(c command, deny func(rule, reason string) Verdict) Verd
 		}
 		return deny("git-remote", "changes where git pushes to")
 	}
-	if role == RoleImplementer {
-		switch sub {
-		case "push", "pull", "fetch", "clone", "commit", "tag", "merge", "rebase", "submodule", "worktree", "filter-branch", "gc", "prune", "reflog":
-			return deny("git-"+sub, "git "+sub+" is the runner's to do, not a Worker's")
-		}
-		return allow()
-	}
-	if sub == "push" {
-		return p.checkPush(rest, deny)
+	switch sub {
+	case "push", "pull", "fetch", "clone", "commit", "tag", "merge", "rebase", "submodule", "worktree", "filter-branch", "gc", "prune", "reflog":
+		return deny("git-"+sub, "git "+sub+" is the engine's to do, not an agent's")
 	}
 	return allow()
 }
@@ -382,44 +287,4 @@ func readsConfig(args []string) bool {
 		}
 	}
 	return false
-}
-
-// checkPush allows what the conflict resolver does, `git push
-// --force-with-lease origin HEAD` and pushes of the workflow's own branches,
-// and refuses a push to a branch that pull requests are merged into, a force
-// without a lease, deletions and pushes of everything.
-func (p Policy) checkPush(args []string, deny func(rule, reason string) Verdict) Verdict {
-	var positional []string
-	for _, a := range args {
-		la := strings.ToLower(a)
-		switch {
-		case la == "--force" || la == "-f" || (strings.HasPrefix(la, "-") && !strings.HasPrefix(la, "--") && strings.Contains(la, "f")):
-			return deny("push-force", "a force push without a lease")
-		case la == "--all" || la == "--mirror" || la == "--tags" || la == "--delete" || la == "-d" || la == "--prune":
-			return deny("push-wide", "git push "+a+" changes more than the branch of a ticket")
-		case strings.HasPrefix(la, "-"):
-			continue
-		default:
-			positional = append(positional, a)
-		}
-	}
-	if len(positional) <= 1 {
-		// git push, git push origin: the branch that is checked out, which
-		// the workflow's own push sets up.
-		return allow()
-	}
-	for _, spec := range positional[1:] {
-		spec = strings.TrimPrefix(spec, "+")
-		if strings.HasPrefix(spec, ":") {
-			return deny("push-delete", "deletes a branch on the remote: "+spec)
-		}
-		dst := spec
-		if i := strings.LastIndex(spec, ":"); i >= 0 {
-			dst = spec[i+1:]
-		}
-		if p.protected(dst) {
-			return deny("push-protected", "pushes to "+dst+", which pull requests are merged into")
-		}
-	}
-	return allow()
 }

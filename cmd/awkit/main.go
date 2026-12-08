@@ -20,7 +20,6 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/migrate"
 	"github.com/silver2dream/ai-workflow-kit/internal/updatecheck"
-	"github.com/silver2dream/ai-workflow-kit/internal/upgrade"
 	"golang.org/x/term"
 )
 
@@ -149,26 +148,8 @@ func run() int {
 		return cmdLane(os.Args[2:])
 	case "next":
 		return cmdNext(os.Args[2:])
-	case "check-result":
-		return cmdCheckResult(os.Args[2:])
-	case "dispatch-worker":
-		return cmdDispatchWorker(os.Args[2:])
-	case "run-issue":
-		return cmdRunIssue(os.Args[2:])
-	case "analyze-next":
-		return cmdAnalyzeNext(os.Args[2:])
-	case "reconcile":
-		return cmdReconcile(os.Args[2:])
-	case "stop-workflow":
-		return cmdStopWorkflow(os.Args[2:])
-	case "prepare-review":
-		return cmdPrepareReview(os.Args[2:])
-	case "submit-review":
-		return cmdSubmitReview(os.Args[2:])
 	case "create-task":
 		return cmdCreateTask(os.Args[2:])
-	case "jittest":
-		return cmdJiTTest(os.Args[2:])
 	case "doctor":
 		return cmdDoctor(os.Args[2:])
 	case "reset":
@@ -203,8 +184,6 @@ func run() int {
 		return cmdProvider(os.Args[2:])
 	case "login":
 		return cmdLogin(os.Args[2:])
-	case "context-snapshot":
-		return cmdContextSnapshot(os.Args[2:])
 	case "help":
 		if len(os.Args) >= 3 {
 			if os.Args[2] == "--all" || os.Args[2] == "-a" || os.Args[2] == "all" {
@@ -216,6 +195,10 @@ func run() int {
 		usage()
 		return 0
 	default:
+		if now, ok := removedCommands[os.Args[1]]; ok {
+			errorf("%s", removedCommand(os.Args[1], now))
+			return 2
+		}
 		errorf("Unknown command: %s\n\n", os.Args[1])
 		usage()
 		return 2
@@ -264,12 +247,12 @@ The first time:
   awkit run
 
 'awkit help <command>' says more about one command.
-'awkit help --all' lists every command, the ones the workflow runs included.
+'awkit help --all' lists every command.
 `)
 }
 
-// usageAll lists every command there is: the ones a person runs, the ones
-// the Principal and its agents run, and the ones about the CLI itself.
+// usageAll lists every command there is: the ones a person runs to set up,
+// run and look into the work, and the ones about the CLI itself.
 func usageAll() {
 	fmt.Fprint(os.Stderr, `awkit - AI Workflow Kit: every command
 
@@ -316,18 +299,6 @@ Look into what happened:
   lessons         What the reviews taught the implementer (list/stats/add/distill/promote)
   evaluate        Run the evaluation gates (--offline, --strict)
   hooks           The commands the workflow runs at its lifecycle points
-
-What the workflow itself runs (the Principal and its agents call these):
-  analyze-next     Decide the next step of the loop
-  dispatch-worker  Hand a ticket to a Worker and wait for it
-  check-result     Read what a Worker left for a ticket
-  run-issue        Be the Worker of one ticket
-  prepare-review   Collect what a review needs
-  submit-review    Hand in a review; merge when it passes
-  jittest          Run the tests generated for a pull request
-  stop-workflow    End the run with a reason and write its report
-  reconcile        Put back what a failed step left out of place
-  context-snapshot Print a summary of the run's state
 
 The CLI itself:
   check-update  See whether a newer awkit is out
@@ -392,26 +363,8 @@ func cmdHelp(command string) int {
 		usageLane()
 	case "next":
 		usageNext()
-	case "check-result":
-		usageCheckResult()
-	case "dispatch-worker":
-		usageDispatchWorker()
-	case "run-issue":
-		usageRunIssue()
-	case "analyze-next":
-		usageAnalyzeNext()
-	case "reconcile":
-		usageReconcile()
-	case "stop-workflow":
-		usageStopWorkflow()
-	case "prepare-review":
-		usagePrepareReview()
-	case "submit-review":
-		usageSubmitReview()
 	case "create-task":
 		usageCreateTask()
-	case "jittest":
-		usageJiTTest()
 	case "doctor":
 		usageDoctor()
 	case "reset":
@@ -453,11 +406,13 @@ func cmdHelp(command string) int {
 		usageGamedata()
 	case "ui":
 		usageUI()
-	case "context-snapshot":
-		usageContextSnapshot()
 	case "version":
 		fmt.Println("Show the awkit version.")
 	default:
+		if now, ok := removedCommands[command]; ok {
+			errorf("%s", removedCommand(command, now))
+			return 2
+		}
 		errorf("Unknown command: %s\n", command)
 		return 2
 	}
@@ -512,8 +467,9 @@ Run 'awkit list-presets' to see available presets.
 func usageUpgrade() {
 	fmt.Fprint(os.Stderr, `Upgrade AWK kit files in a project
 
-This command updates the kit's rules, skills and agents while preserving
-your configuration by default.
+This command updates the kit's rules and skills, takes out the files an
+earlier kit installed and this one does not, and migrates the configuration
+to this version's keys; what the configuration says is kept.
 
 The CI workflows awkit generated follow the new kit. A workflow the project
 wrote or took over is left alone, apart from an old ci.yml losing the
@@ -1036,22 +992,6 @@ func cmdUpgrade(args []string) int {
 			}
 		}
 
-		// Check permissions (dry-run)
-		permResult := upgrade.UpgradePermissions(targetDir, true)
-		if !permResult.Skipped {
-			fmt.Println("")
-			fmt.Println(bold("Permissions:"))
-			fmt.Printf("  %s\n", permResult.Message)
-		}
-
-		// Check agents (dry-run)
-		agentsResult := upgrade.UpgradeAgents(targetDir, true)
-		if !agentsResult.Skipped {
-			fmt.Println("")
-			fmt.Println(bold("Agents:"))
-			fmt.Printf("  %s\n", agentsResult.Message)
-		}
-
 		// Check config migrations (dry-run)
 		if !*skipMigrate && !*forceConfig {
 			configPath := config.Path(targetDir)
@@ -1130,28 +1070,6 @@ func cmdUpgrade(args []string) int {
 	if result != nil {
 		for _, warning := range result.GenerateWarnings {
 			warn("%s\n", warning)
-		}
-	}
-
-	// Upgrade permissions in settings.local.json
-	permResult := upgrade.UpgradePermissions(targetDir, *dryRun)
-	if !permResult.Skipped {
-		fmt.Println("")
-		if permResult.Success {
-			success("Permissions upgraded: %s\n", permResult.Message)
-		} else {
-			warn("Permissions upgrade: %s\n", permResult.Message)
-		}
-	}
-
-	// Upgrade agents in .claude/agents/
-	agentsResult := upgrade.UpgradeAgents(targetDir, *dryRun)
-	if !agentsResult.Skipped {
-		fmt.Println("")
-		if agentsResult.Success {
-			success("Agents installed: %s\n", agentsResult.Message)
-		} else {
-			warn("Agents install: %s\n", agentsResult.Message)
 		}
 	}
 
@@ -1297,7 +1215,10 @@ func autoCommitUpgrade(targetDir string, extraPaths []string) error {
 	// What an upgrade writes or moves, and any extra paths (scaffold files,
 	// CI workflows). The ignore file is one of them: its awkit section follows
 	// where a run's files are. So is the attributes file, which an install
-	// writes where there is none.
+	// writes where there is none. The configuration's backup, which a
+	// migration of it leaves beside it, is not: the ignore file's awkit
+	// section names it, and the commit before this one has the file as it
+	// was.
 	addArgs := []string{"add", ".ai/", ".claude/", "CLAUDE.md", "AGENTS.md", ".gitignore", ".gitattributes"}
 	addArgs = append(addArgs, extraPaths...)
 	addCmd := exec.Command(gitPath, addArgs...)
@@ -1453,7 +1374,7 @@ _awkit() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     
-    commands="init install upgrade uninstall ui plan gamedata run stop validate status next check-result dispatch-worker run-issue analyze-next reconcile stop-workflow prepare-review submit-review create-task jittest doctor reset generate list-presets hooks events feedback-stats evaluate lessons context-snapshot settings check-update completion version help"
+    commands="init install upgrade uninstall ui plan gamedata run stop lane validate status next create-task doctor reset generate list-presets hooks events feedback-stats evaluate lessons settings check-update completion version help"
     
     case "${prev}" in
         awkit)
@@ -1519,17 +1440,9 @@ _awkit() {
         'validate:Validate workflow configuration'
         'status:Show offline workflow status'
         'stop:Ask the run that is going to stop'
+        'lane:Tell the engine what to do with a ticket'
         'next:Show suggested next actions (offline)'
-        'check-result:Check worker execution result for an issue'
-        'dispatch-worker:Dispatch an issue to a worker'
-        'run-issue:Run a worker for a single issue'
-        'analyze-next:Analyze and determine next workflow action'
-        'reconcile:Self-heal structural drift'
-        'stop-workflow:Stop the workflow and generate a report'
-        'prepare-review:Prepare PR review context'
-        'submit-review:Submit PR review and handle result'
         'create-task:Create a ticket the workflow picks up'
-        'jittest:Run JiT (Just-in-Time) tests for a PR'
         'doctor:Check project health and identify issues'
         'reset:Reset project state for fresh start'
         'generate:Generate helper docs and scaffolding'
@@ -1539,7 +1452,6 @@ _awkit() {
         'feedback-stats:Show review feedback statistics'
         'evaluate:Run evaluation gates'
         'lessons:Manage the learning loop'
-        'context-snapshot:Generate compact context snapshot'
         'check-update:Check for CLI updates'
         'completion:Generate shell completion'
         'version:Show version'
@@ -1617,17 +1529,9 @@ complete -c awkit -n __fish_use_subcommand -a run -d 'Start the workflow: work t
 complete -c awkit -n __fish_use_subcommand -a validate -d 'Validate workflow configuration'
 complete -c awkit -n __fish_use_subcommand -a status -d 'Show offline workflow status'
 complete -c awkit -n __fish_use_subcommand -a stop -d 'Ask the run that is going to stop'
+complete -c awkit -n __fish_use_subcommand -a lane -d 'Tell the engine what to do with a ticket'
 complete -c awkit -n __fish_use_subcommand -a next -d 'Show suggested next actions (offline)'
-complete -c awkit -n __fish_use_subcommand -a check-result -d 'Check worker execution result for an issue'
-complete -c awkit -n __fish_use_subcommand -a dispatch-worker -d 'Dispatch an issue to a worker'
-complete -c awkit -n __fish_use_subcommand -a run-issue -d 'Run a worker for a single issue'
-complete -c awkit -n __fish_use_subcommand -a analyze-next -d 'Analyze and determine next workflow action'
-complete -c awkit -n __fish_use_subcommand -a reconcile -d 'Self-heal structural drift'
-complete -c awkit -n __fish_use_subcommand -a stop-workflow -d 'Stop the workflow and generate a report'
-complete -c awkit -n __fish_use_subcommand -a prepare-review -d 'Prepare PR review context'
-complete -c awkit -n __fish_use_subcommand -a submit-review -d 'Submit PR review and handle result'
 complete -c awkit -n __fish_use_subcommand -a create-task -d 'Create a ticket the workflow picks up'
-complete -c awkit -n __fish_use_subcommand -a jittest -d 'Run JiT (Just-in-Time) tests for a PR'
 complete -c awkit -n __fish_use_subcommand -a doctor -d 'Check project health and identify issues'
 complete -c awkit -n __fish_use_subcommand -a reset -d 'Reset project state for fresh start'
 complete -c awkit -n __fish_use_subcommand -a generate -d 'Generate helper docs and scaffolding'
@@ -1637,7 +1541,6 @@ complete -c awkit -n __fish_use_subcommand -a events -d 'Query unified event str
 complete -c awkit -n __fish_use_subcommand -a feedback-stats -d 'Show review feedback statistics'
 complete -c awkit -n __fish_use_subcommand -a evaluate -d 'Run evaluation gates'
 complete -c awkit -n __fish_use_subcommand -a lessons -d 'Manage the learning loop'
-complete -c awkit -n __fish_use_subcommand -a context-snapshot -d 'Generate compact context snapshot'
 complete -c awkit -n __fish_use_subcommand -a check-update -d 'Check for CLI updates'
 complete -c awkit -n __fish_use_subcommand -a completion -d 'Generate shell completion'
 complete -c awkit -n __fish_use_subcommand -a version -d 'Show version'

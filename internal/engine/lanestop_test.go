@@ -118,42 +118,6 @@ func TestEngine_EveryTicketWaits(t *testing.T) {
 	}
 }
 
-// The shadow's lane that stops alone is the analyzer stopping the run on a
-// ticket labeled for a person, whose lane waits for one: not another stop,
-// nor one on a lane that does not wait.
-func TestShadow_ALaneThatStopsAlone(t *testing.T) {
-	f := newEngineFixture(t, task(7))
-	f.e.Shadow = nil
-	if _, err := f.e.Journal.Record(Transition{Issue: 7, To: NeedsYou, Cause: CauseImported, Why: WhyPerson, At: time.Date(2026, 11, 24, 8, 0, 0, 0, time.UTC)}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.e.Journal.Record(Transition{Issue: 8, To: Ready, Cause: CauseImported, At: time.Date(2026, 11, 24, 8, 0, 0, 0, time.UTC)}); err != nil {
-		t.Fatal(err)
-	}
-	awaiting(t, f, 9, 90)
-	stop := func(issue int, reason string) *analyzer.Decision {
-		return &analyzer.Decision{NextAction: analyzer.ActionNone, IssueNumber: issue, ExitReason: reason}
-	}
-	for _, c := range []struct {
-		name   string
-		mine   *analyzer.Decision
-		theirs *analyzer.Decision
-		known  string
-	}{
-		{"needs a person", nil, stop(7, analyzer.ReasonNeedsHumanReview), KnownLaneStop},
-		{"a Worker failed", dispatch(8), stop(7, analyzer.ReasonWorkerFailed), KnownLaneStop},
-		{"another stop", nil, stop(7, analyzer.ReasonReviewMaxRetries), ""},
-		{"a lane that does not wait", nil, stop(8, analyzer.ReasonNeedsHumanReview), ""},
-		{"a lane that waits for its owner", nil, stop(9, analyzer.ReasonNeedsHumanReview), KnownLaneStop},
-		{"the same", stop(7, analyzer.ReasonNeedsHumanReview), stop(7, analyzer.ReasonNeedsHumanReview), ""},
-	} {
-		same, known := f.e.judge(c.mine, c.theirs, nil)
-		if known != c.known || (c.name == "the same") != same {
-			t.Errorf("%s: same %v, known %q", c.name, same, known)
-		}
-	}
-}
-
 // A decision that moves no lane is one the run stops on: the lane already
 // waits for a person, and the decision is not made again and again.
 func TestEngine_ADecisionThatMovesNoLane(t *testing.T) {
@@ -222,12 +186,10 @@ func TestForAPerson(t *testing.T) {
 		{"a Worker failed, the end said a person", []Transition{{Issue: 1, To: NeedsYou, Cause: CauseImported, Why: WhyWorkerFailed}}, analyzer.ReasonNeedsHumanReview, analyzer.ReasonWorkerFailed},
 		{"paused", []Transition{{Issue: 1, To: Ready, Cause: CauseImported}, {Issue: 1, From: Ready, To: Paused, Cause: CausePaused}}, analyzer.ReasonNoActionableTasks, analyzer.ReasonNeedsHumanReview},
 		{"a stop is a stop", []Transition{{Issue: 2, To: NeedsYou, Cause: CauseImported, Why: WhyPerson}}, analyzer.ReasonStopRequested, analyzer.ReasonStopRequested},
-		{"too many failures", []Transition{{Issue: 2, To: NeedsYou, Cause: CauseImported, Why: WhyPerson}}, analyzer.ReasonMaxConsecutiveFailures, analyzer.ReasonMaxConsecutiveFailures},
 		{"an unusable ticket that waits", []Transition{{Issue: 2, To: NeedsYou, Cause: CauseImported, Why: WhyInvalidTicket}}, analyzer.ReasonInvalidTicket, analyzer.ReasonNeedsHumanReview},
 		{"GitHub", []Transition{{Issue: 2, To: NeedsYou, Cause: CauseImported, Why: WhyPerson}}, analyzer.ReasonGitHubAPIError, analyzer.ReasonGitHubAPIError},
 	} {
 		f := newEngineFixture(t)
-		f.e.Shadow = nil
 		for _, tr := range c.lanes {
 			tr.At = at
 			if _, err := f.e.Journal.Record(tr); err != nil {

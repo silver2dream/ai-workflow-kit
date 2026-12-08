@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
 	"github.com/silver2dream/ai-workflow-kit/internal/jittest"
 )
 
@@ -28,14 +27,7 @@ func writtenCase(t *testing.T, policy string, pub *recordingPublisher, written *
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	opts.EngineGenerates, opts.GeneratedTests = true, written
-	// The tests are the engine's: generating them here is the mistake.
-	orig := runJiT
-	t.Cleanup(func() { runJiT = orig })
-	runJiT = func(context.Context, jittest.Input, analyzer.JiTTestConfig) (*jittest.Result, error) {
-		t.Error("tests were generated on this computer in a review the engine's tester writes for")
-		return nil, nil
-	}
+	opts.GeneratedTests = written
 	return opts
 }
 
@@ -119,24 +111,6 @@ func TestSubmitReview_WrittenTestsThatDoNotSendBack(t *testing.T) {
 		if strings.Contains(pub.bodies[0], c.lacks) {
 			t.Errorf("%s: the review's comment says %q:\n%s", name, c.lacks, pub.bodies[0])
 		}
-	}
-}
-
-// Without the engine's word that the tests are its own (the Principal's
-// workflow), they are generated here, as before, and a failure under the
-// block policy has the review tried again.
-func TestSubmitReview_ThePrincipalsGeneratedTests(t *testing.T) {
-	pub := &recordingPublisher{}
-	opts := writtenCase(t, "block", pub, nil)
-	opts.EngineGenerates = false
-	ran := 0
-	runJiT = func(context.Context, jittest.Input, analyzer.JiTTestConfig) (*jittest.Result, error) {
-		ran++
-		return &jittest.Result{Generated: 1, Failed: 1, Tests: []jittest.TestOutcome{{Test: jittest.GeneratedTest{Filename: "x_jittest_test.go"}, Error: "boom"}}}, nil
-	}
-	res, err := SubmitReview(context.Background(), opts)
-	if err != nil || ran != 1 || res.Result != "review_blocked" || res.Next != NextReviewRetry {
-		t.Fatalf("result: %+v, %v, generated %d times\ncalls:\n%s", res, err, ran, joined(pub))
 	}
 }
 

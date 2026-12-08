@@ -88,18 +88,6 @@ func TestExtractTicketValue(t *testing.T) {
 	}
 }
 
-func TestFormatDuration(t *testing.T) {
-	if got := formatDuration(45); got != "45s" {
-		t.Errorf("formatDuration(45) = %q", got)
-	}
-	if got := formatDuration(90); got != "1m 30s" {
-		t.Errorf("formatDuration(90) = %q", got)
-	}
-	if got := formatDuration(3660); got != "1h 1m" {
-		t.Errorf("formatDuration(3660) = %q", got)
-	}
-}
-
 func TestGetConfigVerifyCommands(t *testing.T) {
 	cfg := &workflowConfig{
 		Repos: []workflowRepo{

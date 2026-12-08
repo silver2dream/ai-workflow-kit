@@ -94,7 +94,7 @@ func TestRun_Agy(t *testing.T) {
 		t.Errorf("stdin %q (%v), dir %s", c[0].Stdin, err, c[0].Dir)
 	}
 	// The run's policy, for the hook; none of the person's secrets.
-	if c[0].Guard["AWKIT_GUARD_ROLE"] != "implementer" || c[0].Guard["AWKIT_GUARD_STATE_ROOT"] != env.StateRoot || c[0].Guard["AWKIT_GUARD_PROTECT"] != "develop\nmain" || c[0].Guard["AWKIT_GUARD_ALLOW_CONTROL"] != "1" {
+	if c[0].Guard["AWKIT_GUARD_ROLE"] != "implementer" || c[0].Guard["AWKIT_GUARD_STATE_ROOT"] != env.StateRoot || c[0].Guard["AWKIT_GUARD_PROTECT"] != "" ||c[0].Guard["AWKIT_GUARD_ALLOW_CONTROL"] != "1" {
 		t.Errorf("the policy: %v", c[0].Guard)
 	}
 	// The hook is told where the run's record of checked calls is: in the

@@ -47,8 +47,8 @@ type SubmitReviewOptions struct {
 	// severity counts and criteria verifications come straight from it
 	// (no prose parsing), and ReviewBody carries its rendered markdown.
 	Structured *StructuredReview
-	// Publisher does what the review does outside itself; nil is the
-	// Principal's workflow's (the gh CLI and the labels).
+	// Publisher does what the review does outside itself; nil is the gh one
+	// (the gh CLI and the labels).
 	Publisher Publisher
 	// TestRun, when non-nil, is the run of the tests the evidence is checked
 	// against: one the caller made in the worktree (the engine runs the
@@ -58,14 +58,11 @@ type SubmitReviewOptions struct {
 	// Diff is the pull request's diff, when the caller has read it; "" reads
 	// it where it is needed.
 	Diff string
-	// EngineGenerates says the tests written from the diff (review.jittest)
-	// are the caller's: the engine has its tester write them and runs them
-	// itself, in a container where the agents are in containers (design.md
-	// §5.8, 3.3f), and GeneratedTests is what came of it, nil when there
-	// are none. Without it the tests are generated and run here, on this
-	// computer, as the Principal's workflow does.
-	EngineGenerates bool
-	GeneratedTests  *jittest.Result
+	// GeneratedTests is what came of the tests written from the diff
+	// (review.jittest), nil when there are none: the engine has its tester
+	// write them and runs them itself, in a container where the agents are
+	// in containers (design.md §5.8, 3.3f).
+	GeneratedTests *jittest.Result
 
 	// headSHA is the commit checked out in the worktree when the review
 	// started: the version this review judges. SubmitReview fills it in
@@ -82,8 +79,8 @@ type SubmitReviewOptions struct {
 type SubmitReviewResult struct {
 	Result string // merged, changes_requested, review_blocked, merge_failed
 	Reason string
-	// Next is what the ticket does now (the Next constants): what the
-	// Principal's workflow reads from the labels the review set.
+	// Next is what the ticket does now (the Next constants), which the
+	// engine's loop moves the lane by.
 	Next string
 	// NeedsYou says why a person is needed, when Next is NextNeedsYou (the
 	// NeedsYou constants).
@@ -238,12 +235,8 @@ func SubmitReview(ctx context.Context, opts SubmitReviewOptions) (result *Submit
 		}
 	}
 
-	// JiTTest: run independent tests generated from PR diff (if enabled),
-	// or take the ones the engine's tester wrote.
+	// The tests the engine's tester wrote of the change, if any.
 	jitResult := opts.GeneratedTests
-	if !opts.EngineGenerates {
-		jitResult = runJiTTestIfEnabled(ctx, opts)
-	}
 	if jitResult != nil {
 		fmt.Printf("[REVIEW] JiT Tests — Generated: %d, Passed: %d, Failed: %d, Skipped: %d\n",
 			jitResult.Generated, jitResult.Passed, jitResult.Failed, jitResult.Skipped)
@@ -374,10 +367,7 @@ func SubmitReview(ctx context.Context, opts SubmitReviewOptions) (result *Submit
 	// Check if JiT test failure should block merge
 	if jitResult != nil && jitResult.IsBlocking(jitFailurePolicy(opts.StateRoot)) {
 		fmt.Printf("[REVIEW] ❌ JiT tests failed with block policy — requesting changes\n")
-		if opts.EngineGenerates {
-			return sendBackForWrittenTests(ctx, opts, jitResult)
-		}
-		return handleJiTTestBlock(ctx, opts, sessionID, jitResult)
+		return sendBackForWrittenTests(ctx, opts, jitResult)
 	}
 
 	// A maintainer's review outranks the automated verdict: a pull request
@@ -832,47 +822,6 @@ func cleanupWorktree(stateRoot string, issueNumber int) error {
 	return nil
 }
 
-// runJiT generates and runs the JiT tests. Replaced in tests.
-var runJiT = jittest.Run
-
-// runJiTTestIfEnabled runs JiT tests if enabled in config.
-// Returns nil if disabled or config cannot be loaded (graceful skip).
-func runJiTTestIfEnabled(ctx context.Context, opts SubmitReviewOptions) *jittest.Result {
-	cfg, err := analyzer.LoadConfig(config.Path(opts.StateRoot))
-	if err != nil {
-		return nil
-	}
-	jitCfg := cfg.Review.JiTTest
-	if !jitCfg.IsEnabled() {
-		return nil
-	}
-	fmt.Printf("[REVIEW] Running JiT tests...\n")
-
-	// What the pull request changes is what it adds to the branch it goes to.
-	baseBranch := jittest.DiffBase(ctx, opts.WorktreePath, cfg.BaseBranch())
-
-	input := jittest.Input{
-		PRNumber:    opts.PRNumber,
-		IssueNumber: opts.IssueNumber,
-		WorkDir:     opts.WorktreePath,
-		BaseBranch:  baseBranch,
-		HeadBranch:  "HEAD",
-		Language:    opts.Language,
-		TestCommand: opts.TestCommand,
-	}
-
-	jitCtx, cancel := context.WithTimeout(ctx, time.Duration(jitCfg.TimeoutSeconds)*time.Second)
-	defer cancel()
-
-	result, err := runJiT(jitCtx, input, jitCfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "[REVIEW] JiT test skipped: %v\n", err)
-		return nil
-	}
-
-	return result
-}
-
 // jitFailurePolicy loads the JiTTest failure policy from config.
 func jitFailurePolicy(stateRoot string) string {
 	cfg, err := analyzer.LoadConfig(config.Path(stateRoot))
@@ -920,35 +869,4 @@ func sendBackForWrittenTests(ctx context.Context, opts SubmitReviewOptions, resu
 		Findings:   result.FormatFeedback(),
 	})
 	return &SubmitReviewResult{Result: "changes_requested", Reason: reason, Next: NextRework}, nil
-}
-
-// handleJiTTestBlock handles JiT test failure in block mode.
-func handleJiTTestBlock(ctx context.Context, opts SubmitReviewOptions, sessionID string, result *jittest.Result) (*SubmitReviewResult, error) {
-	// Record feedback for re-dispatch
-	closeLearningLoop(ctx, opts, learningOutcome{
-		Outcome:    lessons.OutcomeChangesRequested,
-		Categories: []string{"jittest"},
-		Findings:   result.FormatFeedback(),
-	})
-
-	// Post comment on issue
-	comment := fmt.Sprintf("## AWK Review blocked (JiT Test)\n\nJiT tests failed with block policy.\n\nPR: #%d\n\n%s\n\nMarked review-failed. Worker will be re-dispatched.",
-		opts.PRNumber, result.FormatComment())
-	if err := opts.publisher().CommentIssue(ctx, opts.IssueNumber, comment); err != nil {
-		fmt.Fprintf(os.Stderr, "[REVIEW] warning: failed to post issue comment: %v\n", err)
-	}
-
-	// Label issue as review-failed
-	cfg, _ := analyzer.LoadConfig(config.Path(opts.StateRoot))
-	reviewFailedLabel := "review-failed"
-	if cfg != nil && cfg.GitHub.Labels.ReviewFailed != "" {
-		reviewFailedLabel = cfg.GitHub.Labels.ReviewFailed
-	}
-	_ = opts.publisher().Labels(ctx, opts.IssueNumber, []string{reviewFailedLabel}, nil)
-
-	return &SubmitReviewResult{
-		Result: "review_blocked",
-		Reason: fmt.Sprintf("JiT test failed: %d/%d tests failed", result.Failed, result.Generated),
-		Next:   NextReviewRetry,
-	}, nil
 }

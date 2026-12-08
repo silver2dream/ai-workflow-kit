@@ -1,9 +1,7 @@
 package worker
 
 import (
-	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -33,88 +31,6 @@ type TicketMetadata struct {
 	// What only a legacy ticket can say.
 	ScriptWhitelist string   // protected files the ticket may change
 	SecretPatterns  []string // more patterns that count as secrets
-}
-
-// dispatchNotesMark separates, in a ticket file, the ticket as it stands on
-// GitHub from what the dispatch adds for the Worker: what the last review
-// found, how to deal with a merge conflict. Where the Worker runs, what it may
-// touch and which commands verify its work is for the ticket alone to say;
-// text that came out of a review must not be able to.
-const dispatchNotesMark = "<!-- awk:dispatch-notes -->"
-
-// A ticket that has the mark in its own text gets this in its place, so that
-// the first mark of a ticket file is always the dispatch's.
-const quotedNotesMark = "<!-- awk:dispatch-notes (written in the ticket) -->"
-
-// ticketFileContent puts a ticket file together: the issue body, then what the
-// dispatch has to add (see dispatchNotes).
-func ticketFileContent(issueBody, reviewReason, mergeIssue, baseBranch string) string {
-	content := strings.ReplaceAll(issueBody, dispatchNotesMark, quotedNotesMark)
-	notes := dispatchNotes(reviewReason, mergeIssue, baseBranch)
-	if notes == "" {
-		return content
-	}
-	return content + "\n\n" + dispatchNotesMark + notes
-}
-
-// dispatchNotes words what the dispatch tells the Worker on top of the ticket:
-// why the last review was blocked, and what to do about a pull request that no
-// longer merges.
-func dispatchNotes(reviewReason, mergeIssue, baseBranch string) string {
-	notes := ""
-	if reviewReason != "" {
-		notes += fmt.Sprintf(`
-
----
-
-## ⚠️ 上次 Review 被阻擋 - 請修復以下問題
-
-%s
-
-**請根據以上錯誤修復代碼，確保所有測試通過後再提交。**
-`, reviewReason)
-	}
-	switch mergeIssue {
-	case "conflict":
-		notes += fmt.Sprintf(`
-
----
-
-## ⚠️ MERGE CONFLICT - 請先解決
-
-PR 有 merge conflict，請執行以下步驟：
-
-1. 在 worktree 中執行 `+"`git fetch origin && git rebase origin/%s`"+`
-2. 解決衝突後 `+"`git add . && git rebase --continue`"+`
-3. 推送更新 `+"`git push --force-with-lease`"+`
-4. 確認 CI 通過
-
-**這是最優先的任務，必須先完成才能繼續其他工作。**`, baseBranch)
-	case "rebase":
-		notes += fmt.Sprintf(`
-
----
-
-## ⚠️ BRANCH BEHIND - 請先 Rebase
-
-PR 分支落後 base branch，請執行以下步驟：
-
-1. 在 worktree 中執行 `+"`git fetch origin && git rebase origin/%s`"+`
-2. 推送更新 `+"`git push --force-with-lease`"+`
-3. 確認 CI 通過
-
-**這是最優先的任務，必須先完成才能繼續其他工作。**`, baseBranch)
-	}
-	return notes
-}
-
-// ticketOf returns the ticket itself from the content of a ticket file:
-// what comes before the dispatch's notes.
-func ticketOf(content string) string {
-	if i := strings.Index(content, dispatchNotesMark); i >= 0 {
-		return content[:i]
-	}
-	return content
 }
 
 // ReadTicketMetadata returns what the workflow needs to know about a ticket,
@@ -218,21 +134,6 @@ func readLegacyTicket(body string) *TicketMetadata {
 	}
 
 	return meta
-}
-
-// SaveTicketFile saves the issue body to a ticket file
-func SaveTicketFile(stateRoot string, issueNumber int, body string) (string, error) {
-	tempDir := layout.Temp(stateRoot)
-	if err := os.MkdirAll(tempDir, 0755); err != nil {
-		return "", fmt.Errorf("failed to create temp directory: %w", err)
-	}
-
-	ticketPath := filepath.Join(tempDir, fmt.Sprintf("ticket-%d.md", issueNumber))
-	if err := os.WriteFile(ticketPath, []byte(body), 0644); err != nil {
-		return "", fmt.Errorf("failed to write ticket file: %w", err)
-	}
-
-	return ticketPath, nil
 }
 
 // LoadTicketFile loads a ticket file content

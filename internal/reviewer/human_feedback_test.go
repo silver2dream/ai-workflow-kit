@@ -622,16 +622,3 @@ func TestMaintainerFeedbackForReviewer(t *testing.T) {
 		t.Errorf("no feedback should render as nothing, got %q", got)
 	}
 }
-
-func TestReviewContext_FormatOutput_MaintainerFeedback(t *testing.T) {
-	rc := &ReviewContext{PRNumber: 70, IssueNumber: 7, MaintainerFeedback: "Written on the current commit (2222222):\n- maintainer, review: Do not log the token."}
-	out := rc.FormatOutput()
-	for _, want := range []string{"## MAINTAINER REVIEW FEEDBACK", "Do not log the token.", "`critical` improvement"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("review context is missing %q", want)
-		}
-	}
-	if without := (&ReviewContext{PRNumber: 70, IssueNumber: 7}).FormatOutput(); strings.Contains(without, "MAINTAINER REVIEW FEEDBACK") {
-		t.Error("the section must not appear when there is no feedback")
-	}
-}

@@ -51,7 +51,6 @@ var (
 		_, err := generate.Generate(generate.Options{StateRoot: root, CI: generate.CISync, Quiet: true})
 		return err
 	}
-	settingsLocal    = generate.LocalSettings
 	settingsRunGoing = func(root string) bool {
 		report, err := status.Collect(root, status.Options{})
 		return err == nil && report.Run.State == "running"
@@ -107,7 +106,7 @@ func cmdSettings(args []string) int {
 	record := settings.Apply(ctx, settings.ApplyOptions{
 		Root: root, Request: *request,
 		Run: settingsGit, GitHub: settingsGitHub, Landing: settingsLanding,
-		RunGoing: settingsRunGoing, Generate: settingsGenerate, Local: settingsLocal,
+		RunGoing: settingsRunGoing, Generate: settingsGenerate,
 		Save: func(record *settings.Record) { _ = settings.WriteRecord(root, record) },
 		Say:  func(line string) { fmt.Println(line) },
 	})

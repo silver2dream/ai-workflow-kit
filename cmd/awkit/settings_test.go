@@ -63,18 +63,14 @@ func settingsProject(t *testing.T) (root, origin string) {
 
 func stubSettings(t *testing.T, gh landing.GitHub, generated *[]string) {
 	t.Helper()
-	origGitHub, origLanding, origGenerate, origLocal, origRunning := settingsGitHub, settingsLanding, settingsGenerate, settingsLocal, settingsRunGoing
+	origGitHub, origLanding, origGenerate, origRunning := settingsGitHub, settingsLanding, settingsGenerate, settingsRunGoing
 	t.Cleanup(func() {
-		settingsGitHub, settingsLanding, settingsGenerate, settingsLocal, settingsRunGoing = origGitHub, origLanding, origGenerate, origLocal, origRunning
+		settingsGitHub, settingsLanding, settingsGenerate, settingsRunGoing = origGitHub, origLanding, origGenerate, origRunning
 	})
 	settingsGitHub = gh
 	settingsRunGoing = func(string) bool { return false }
 	settingsGenerate = func(root string) error {
 		*generated = append(*generated, "generate "+root)
-		return nil
-	}
-	settingsLocal = func(root string) error {
-		*generated = append(*generated, "local "+root)
 		return nil
 	}
 	settingsLanding = func(o *landing.Options) {
@@ -126,9 +122,9 @@ func TestSettingsApply_LandsTheRequest(t *testing.T) {
 	if string(here) != string(there) {
 		t.Error("the working tree was not brought up to develop")
 	}
-	// Generated in the worktree the change was made in; here only what git
-	// does not keep.
-	if len(generated) != 2 || !strings.HasPrefix(generated[0], "generate ") || generated[0] == "generate "+root || generated[1] != "local "+root {
+	// Generated in the worktree the change was made in, and not here: the
+	// working tree got it with the branch.
+	if len(generated) != 1 || !strings.HasPrefix(generated[0], "generate ") || generated[0] == "generate "+root {
 		t.Errorf("generated: %v", generated)
 	}
 	record, err := settings.ReadRecord(root)

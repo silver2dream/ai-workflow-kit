@@ -89,16 +89,8 @@ func formatExitReasonDetails(reason string) string {
 		return "⏸ **Workflow was stopped by user.**\n\nRun `awkit run` to go on from where it stopped.\n"
 	case "max_loop_reached":
 		return "⚠ **Workflow stopped: maximum loop count reached (1000).**\n\nThis may indicate an infinite loop or stuck state. Please investigate.\n"
-	case "max_consecutive_failures":
-		return "⚠ **Workflow stopped: too many consecutive failures.**\n\nPlease review failed issues and fix underlying problems.\n"
-	case "contract_violation":
-		return "✗ **Workflow stopped: variable contract violation.**\n\nA required variable was missing. Check `awkit analyze-next` output.\n"
 	case "error_exit":
 		return "✗ **Workflow stopped due to an error.**\n\nPlease check logs for details.\n"
-	case "max_failures":
-		return "⚠ **Workflow stopped: maximum failures reached.**\n\nPlease review failed issues and fix underlying problems.\n"
-	case "escalation_triggered":
-		return "⚠ **Workflow stopped: escalation triggered.**\n\nHuman intervention required.\n"
 	case "interrupted":
 		return "⏸ **Workflow was interrupted.**\n\nRun `awkit run` to resume.\n"
 	case "worker_failed":

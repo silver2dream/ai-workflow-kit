@@ -17,12 +17,8 @@ func CheckN1KickoffDryRun(rootPath string) GateResult {
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
 		return Fail(layout.ConfigFile + " not found")
 	}
-
-	skillPath := filepath.Join(layout.Skills(rootPath), "principal-workflow", "SKILL.md")
-	if _, err := os.Stat(skillPath); os.IsNotExist(err) {
-		return Fail("principal-workflow skill not found")
-	}
-
+	// A run needs no skill of the kit: the engine runs the workflow. The
+	// Principal's skill was asked for here until it went (task 5.5).
 	return Pass("kickoff prerequisites exist")
 }
 

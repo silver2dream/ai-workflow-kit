@@ -38,22 +38,17 @@ func TestKitFSShipsNothingOnTheDeprecatedList(t *testing.T) {
 }
 
 // What the kit ships is what an install writes into a project, at the same
-// paths: the kit's rules, skills and subagents, where Claude Code looks for
-// them.
+// paths: the kit's rules and skills, where Claude Code looks for them. The
+// Principal's skill and its two subagents went with its workflow (task 5.5);
+// the format of a ticket is a skill of its own.
 func TestKitFSHoldsTheKit(t *testing.T) {
 	required := []string{
 		".claude/rules/_kit/git-workflow.md",
-		".claude/skills/principal-workflow/SKILL.md",
-		".claude/skills/principal-workflow/references/conflict-resolution.md",
-		".claude/skills/principal-workflow/references/ticket.md",
-		".claude/skills/principal-workflow/references/contracts.md",
-		".claude/skills/principal-workflow/references/after-compaction.md",
+		".claude/skills/ticket/SKILL.md",
 		".claude/skills/post-mortem/SKILL.md",
 		".claude/skills/post-mortem/references/analyze-failure.md",
 		".claude/skills/release-checklist/SKILL.md",
 		".claude/skills/release-checklist/references/verify-release.md",
-		".claude/agents/pr-reviewer.md",
-		".claude/agents/conflict-resolver.md",
 	}
 	for _, path := range required {
 		if _, err := fs.Stat(KitFS, path); err != nil {
@@ -67,10 +62,9 @@ func TestKitFSHoldsTheKit(t *testing.T) {
 func TestKitFSHoldsNothingElse(t *testing.T) {
 	kit := []string{
 		".claude/rules/_kit/",
-		".claude/skills/principal-workflow/",
+		".claude/skills/ticket/",
 		".claude/skills/post-mortem/",
 		".claude/skills/release-checklist/",
-		".claude/agents/",
 	}
 	files := 0
 	err := fs.WalkDir(KitFS, ".", func(path string, d fs.DirEntry, err error) error {
@@ -188,7 +182,7 @@ func TestKitTextsNameFilesThatAreThere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if named < 8 {
+	if named < 4 {
 		t.Errorf("only %d file names were found in the kit's texts: the pattern no longer sees them", named)
 	}
 }

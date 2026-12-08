@@ -22,13 +22,6 @@ var (
 	protectedFiles = layout.ProtectedFiles
 )
 
-// protectedPathList renders the protected set for the Worker prompt, so the
-// prompt names exactly what the runner enforces.
-func protectedPathList() string {
-	all := append(append([]string{}, protectedPaths...), protectedFiles...)
-	return strings.Join(all, ", ")
-}
-
 // isProtectedPath reports whether a repository-relative path is one of the
 // workflow's control files. Case does not count: on a file system that
 // ignores it, .Claude/settings.json is .claude/settings.json.

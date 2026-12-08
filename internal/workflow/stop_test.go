@@ -22,7 +22,7 @@ func TestStopWorkflow_WritesStopMarker(t *testing.T) {
 
 	// Stats collection hits gh and is non-fatal; a tiny timeout keeps it fast.
 	if _, err := StopWorkflow(context.Background(), StopWorkflowOptions{
-		Reason:    "escalation_triggered",
+		Reason:    "needs_human_review",
 		StateRoot: dir,
 		GHTimeout: 1 * time.Millisecond,
 	}); err != nil {
@@ -63,7 +63,7 @@ func TestEndingFor(t *testing.T) {
 		if ending.Done != done[reason] {
 			t.Errorf("EndingFor(%q).Done = %v, want %v", reason, ending.Done, done[reason])
 		}
-		if !done[reason] && reason != "none" && strings.Contains(ending.Summary, "("+reason+")") && reason != "github_api_error" && reason != "loop_count_error" && reason != "error_exit" && reason != "contract_violation" {
+		if !done[reason] && reason != "none" && strings.Contains(ending.Summary, "("+reason+")") && reason != "github_api_error" && reason != "loop_count_error" && reason != "error_exit" {
 			t.Errorf("EndingFor(%q) has no words of its own: %q", reason, ending.Summary)
 		}
 	}

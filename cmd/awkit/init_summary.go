@@ -28,12 +28,12 @@ type initSummary struct {
 	Repos       []string // the repos the configuration names
 	NoCommands  []string // the repos that have no build or test command yet
 
-	Skills, Subagents, Rules int      // what is under .claude now
-	OwnRules                 int      // the rules the configuration lists as the project's own
-	Workflows                []string // the CI workflows written, by file name
-	SkeletonDirs             []string // the top directories the skeleton wrote into
-	SkeletonFiles            int
-	SkeletonKept             int // skeleton files that were there and were left alone
+	Skills, Rules int      // what is under .claude now
+	OwnRules      int      // the rules the configuration lists as the project's own
+	Workflows     []string // the CI workflows written, by file name
+	SkeletonDirs  []string // the top directories the skeleton wrote into
+	SkeletonFiles int
+	SkeletonKept  int // skeleton files that were there and were left alone
 
 	Warnings []string // what went wrong and did not stop the init
 	InRepo   bool     // the project is a git repository
@@ -67,7 +67,6 @@ func collectInitSummary(targetDir, preset string, result *install.InstallResult)
 	}
 
 	s.Skills = countEntries(layout.Skills(targetDir), true)
-	s.Subagents = countEntries(layout.Agents(targetDir), false)
 	s.Rules = countFiles(layout.Rules(targetDir), ".md")
 
 	for _, file := range result.CIWritten {
@@ -159,7 +158,7 @@ func printInitSummary(w io.Writer, s initSummary) {
 	}
 	row(layout.ConfigFile, about)
 	row(layout.RosterFile, "who sits on the planning council (awkit plan)")
-	row(".claude/", fmt.Sprintf("what agents read: %s, %s, %s", counted(s.Skills, "skill"), counted(s.Subagents, "subagent"), counted(s.Rules, "rule file")))
+	row(".claude/", fmt.Sprintf("what agents read: %s, %s", counted(s.Skills, "skill"), counted(s.Rules, "rule file")))
 	if !s.ConfigKept && s.OwnRules > 0 {
 		row(layout.RulesDir+"/", fmt.Sprintf("the project's own rules, %d to start with: tighten them as the design settles", s.OwnRules))
 	}

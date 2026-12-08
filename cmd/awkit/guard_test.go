@@ -46,10 +46,11 @@ func TestGuardTool(t *testing.T) {
 		t.Errorf("events = %s, %v", events, err)
 	}
 
-	// The project's branches are protected as given.
-	code, out = runGuard(t, `{"tool_name":"Bash","tool_input":{"command":"git push origin stable"}}`, "--role", "principal", "--protect", "stable", "--state-root", root)
-	if code != 2 || !strings.Contains(out, "push-protected") {
-		t.Errorf("push to a protected branch: %d %q", code, out)
+	// The Principal's role, which a hook of an earlier awkit may name, has
+	// no policy: every call is refused.
+	code, out = runGuard(t, `{"tool_name":"Bash","tool_input":{"command":"ls"}}`, "--role", "principal", "--state-root", root)
+	if code != 2 || !strings.Contains(out, "no tool policy for the role") {
+		t.Errorf("the Principal's role: %d %q", code, out)
 	}
 }
 

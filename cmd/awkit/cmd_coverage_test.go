@@ -2,13 +2,11 @@ package main
 
 import (
 	"bytes"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	awkit "github.com/silver2dream/ai-workflow-kit"
 	"github.com/silver2dream/ai-workflow-kit/internal/trace"
 )
 
@@ -36,13 +34,10 @@ func TestCmdHelp_KnownCommands(t *testing.T) {
 	commands := []string{
 		"init", "install", "upgrade", "uninstall", "run", "kickoff",
 		"validate", "status", "next",
-		"check-result", "dispatch-worker", "run-issue",
-		"analyze-next", "stop-workflow",
-		"prepare-review", "submit-review",
 		"create-task",
 		"doctor", "reset", "generate", "list-presets",
 		"check-update", "completion", "hooks",
-		"events", "feedback-stats", "context-snapshot",
+		"events", "feedback-stats",
 		"version",
 	}
 
@@ -149,44 +144,9 @@ func TestCmdHooks_UnknownSubcommand(t *testing.T) {
 // cmdCheckResult flag validation (check_result.go)
 // ===========================================================================
 
-func TestCmdCheckResult_Help(t *testing.T) {
-	exitCode := cmdCheckResult([]string{"--help"})
-	if exitCode != 0 {
-		t.Errorf("cmdCheckResult(--help) = %d, want 0", exitCode)
-	}
-}
-
-func TestCmdCheckResult_HelpShort(t *testing.T) {
-	exitCode := cmdCheckResult([]string{"-h"})
-	if exitCode != 0 {
-		t.Errorf("cmdCheckResult(-h) = %d, want 0", exitCode)
-	}
-}
-
-func TestCmdCheckResult_MissingIssue(t *testing.T) {
-	exitCode := cmdCheckResult([]string{})
-	if exitCode != 2 {
-		t.Errorf("cmdCheckResult() = %d, want 2 (missing --issue)", exitCode)
-	}
-}
-
 // ===========================================================================
 // cmdDispatchWorker flag validation (dispatch_worker.go)
 // ===========================================================================
-
-func TestCmdDispatchWorker_Help(t *testing.T) {
-	exitCode := cmdDispatchWorker([]string{"--help"})
-	if exitCode != 0 {
-		t.Errorf("cmdDispatchWorker(--help) = %d, want 0", exitCode)
-	}
-}
-
-func TestCmdDispatchWorker_MissingIssue(t *testing.T) {
-	exitCode := cmdDispatchWorker([]string{})
-	if exitCode != 2 {
-		t.Errorf("cmdDispatchWorker() = %d, want 2 (missing --issue)", exitCode)
-	}
-}
 
 // ===========================================================================
 // cmdCreateTask flag validation (create_task.go)
@@ -259,146 +219,21 @@ func TestCmdCreateTask_DryRun(t *testing.T) {
 // cmdAnalyzeNext flag validation (analyze_next.go)
 // ===========================================================================
 
-func TestCmdAnalyzeNext_Help(t *testing.T) {
-	exitCode := cmdAnalyzeNext([]string{"--help"})
-	if exitCode != 0 {
-		t.Errorf("cmdAnalyzeNext(--help) = %d, want 0", exitCode)
-	}
-}
-
 // ===========================================================================
 // cmdStopWorkflow flag validation (stop_workflow.go)
 // ===========================================================================
-
-func TestCmdStopWorkflow_Help(t *testing.T) {
-	exitCode := cmdStopWorkflow([]string{"--help"})
-	if exitCode != 0 {
-		t.Errorf("cmdStopWorkflow(--help) = %d, want 0", exitCode)
-	}
-}
-
-func TestCmdStopWorkflow_MissingReason(t *testing.T) {
-	exitCode := cmdStopWorkflow([]string{})
-	if exitCode != 2 {
-		t.Errorf("cmdStopWorkflow() = %d, want 2 (missing reason)", exitCode)
-	}
-}
-
-func TestCmdStopWorkflow_InvalidReason(t *testing.T) {
-	exitCode := cmdStopWorkflow([]string{"invalid_reason_xyz"})
-	if exitCode != 2 {
-		t.Errorf("cmdStopWorkflow(invalid) = %d, want 2", exitCode)
-	}
-}
 
 // ===========================================================================
 // cmdRunIssue flag validation (run_issue.go)
 // ===========================================================================
 
-func TestCmdRunIssue_Help(t *testing.T) {
-	exitCode := cmdRunIssue([]string{"--help"})
-	if exitCode != 0 {
-		t.Errorf("cmdRunIssue(--help) = %d, want 0", exitCode)
-	}
-}
-
-func TestCmdRunIssue_MissingArgs(t *testing.T) {
-	exitCode := cmdRunIssue([]string{})
-	if exitCode != 2 {
-		t.Errorf("cmdRunIssue() = %d, want 2 (missing --issue and --ticket)", exitCode)
-	}
-}
-
-func TestCmdRunIssue_MissingTicket(t *testing.T) {
-	exitCode := cmdRunIssue([]string{"--issue", "25"})
-	if exitCode != 2 {
-		t.Errorf("cmdRunIssue(--issue only) = %d, want 2 (missing --ticket)", exitCode)
-	}
-}
-
 // ===========================================================================
 // cmdPrepareReview flag validation (prepare_review.go)
 // ===========================================================================
 
-func TestCmdPrepareReview_Help(t *testing.T) {
-	exitCode := cmdPrepareReview([]string{"--help"})
-	if exitCode != 0 {
-		t.Errorf("cmdPrepareReview(--help) = %d, want 0", exitCode)
-	}
-}
-
-func TestCmdPrepareReview_MissingPR(t *testing.T) {
-	exitCode := cmdPrepareReview([]string{})
-	if exitCode != 2 {
-		t.Errorf("cmdPrepareReview() = %d, want 2 (missing --pr)", exitCode)
-	}
-}
-
-func TestCmdPrepareReview_MissingIssue(t *testing.T) {
-	exitCode := cmdPrepareReview([]string{"--pr", "42"})
-	if exitCode != 2 {
-		t.Errorf("cmdPrepareReview(--pr only) = %d, want 2 (missing --issue)", exitCode)
-	}
-}
-
 // ===========================================================================
 // cmdSubmitReview flag validation (submit_review.go)
 // ===========================================================================
-
-func TestCmdSubmitReview_Help(t *testing.T) {
-	exitCode := cmdSubmitReview([]string{"--help"})
-	if exitCode != 0 {
-		t.Errorf("cmdSubmitReview(--help) = %d, want 0", exitCode)
-	}
-}
-
-func TestCmdSubmitReview_MissingPR(t *testing.T) {
-	exitCode := cmdSubmitReview([]string{})
-	if exitCode != 2 {
-		t.Errorf("cmdSubmitReview() = %d, want 2 (missing --pr)", exitCode)
-	}
-}
-
-func TestCmdSubmitReview_MissingIssue(t *testing.T) {
-	exitCode := cmdSubmitReview([]string{"--pr", "42"})
-	if exitCode != 2 {
-		t.Errorf("cmdSubmitReview(--pr only) = %d, want 2 (missing --issue)", exitCode)
-	}
-}
-
-func TestCmdSubmitReview_InvalidScore(t *testing.T) {
-	exitCode := cmdSubmitReview([]string{"--pr", "42", "--issue", "25", "--score", "0"})
-	if exitCode != 2 {
-		t.Errorf("cmdSubmitReview(score=0) = %d, want 2 (score out of range)", exitCode)
-	}
-}
-
-func TestCmdSubmitReview_ScoreTooHigh(t *testing.T) {
-	exitCode := cmdSubmitReview([]string{"--pr", "42", "--issue", "25", "--score", "11"})
-	if exitCode != 2 {
-		t.Errorf("cmdSubmitReview(score=11) = %d, want 2 (score out of range)", exitCode)
-	}
-}
-
-func TestCmdSubmitReview_InvalidCIStatus(t *testing.T) {
-	exitCode := cmdSubmitReview([]string{
-		"--pr", "42", "--issue", "25", "--score", "8",
-		"--ci-status", "invalid",
-	})
-	if exitCode != 2 {
-		t.Errorf("cmdSubmitReview(ci-status=invalid) = %d, want 2", exitCode)
-	}
-}
-
-func TestCmdSubmitReview_MissingBody(t *testing.T) {
-	exitCode := cmdSubmitReview([]string{
-		"--pr", "42", "--issue", "25", "--score", "8",
-		"--ci-status", "passed",
-	})
-	if exitCode != 2 {
-		t.Errorf("cmdSubmitReview(missing body) = %d, want 2", exitCode)
-	}
-}
 
 // ===========================================================================
 // cmdGenerate flag validation (generate.go)
@@ -612,68 +447,6 @@ func TestCmdReset_SpecificFlags(t *testing.T) {
 // cmdContextSnapshot (context_snapshot.go) - safe with temp dir
 // ===========================================================================
 
-func TestCmdContextSnapshot_TempDir(t *testing.T) {
-	tmpDir := t.TempDir()
-	// Create minimal .ai/state dir
-	os.MkdirAll(filepath.Join(tmpDir, ".ai", "state"), 0o755)
-
-	exitCode := cmdContextSnapshot([]string{tmpDir})
-	if exitCode != 0 {
-		t.Errorf("cmdContextSnapshot(tmpDir) = %d, want 0", exitCode)
-	}
-}
-
-func TestCmdContextSnapshot_EmptyDir(t *testing.T) {
-	tmpDir := t.TempDir()
-	exitCode := cmdContextSnapshot([]string{tmpDir})
-	if exitCode != 0 {
-		t.Errorf("cmdContextSnapshot(empty) = %d, want 0", exitCode)
-	}
-}
-
-func TestCmdContextSnapshot_WithSTOPFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	stateDir := filepath.Join(tmpDir, ".ai", "state")
-	os.MkdirAll(stateDir, 0o755)
-	os.WriteFile(filepath.Join(stateDir, "STOP"), []byte(""), 0o644)
-
-	exitCode := cmdContextSnapshot([]string{tmpDir})
-	if exitCode != 0 {
-		t.Errorf("cmdContextSnapshot(with STOP) = %d, want 0", exitCode)
-	}
-}
-
-func TestCmdContextSnapshot_WithLoopCount(t *testing.T) {
-	tmpDir := t.TempDir()
-	stateDir := filepath.Join(tmpDir, ".ai", "state")
-	os.MkdirAll(stateDir, 0o755)
-	os.WriteFile(filepath.Join(stateDir, "loop_count"), []byte("5\n"), 0o644)
-
-	var exitCode int
-	out := captureStdout(t, func() { exitCode = cmdContextSnapshot([]string{tmpDir}) })
-	if exitCode != 0 {
-		t.Errorf("cmdContextSnapshot(with loop_count) = %d, want 0", exitCode)
-	}
-	// The counter is the file the decision engine writes (loop_count). The
-	// snapshot looked for loop_count.txt, which nothing writes, and so never
-	// showed a count.
-	if !strings.Contains(out, "- Loop count: 5\n") {
-		t.Errorf("the snapshot does not show the loop count:\n%s", out)
-	}
-}
-
-// The snapshot names the text to read again after a compaction. It is one the
-// kit ships.
-func TestCmdContextSnapshot_NamesAFileTheKitShips(t *testing.T) {
-	out := captureStdout(t, func() { cmdContextSnapshot([]string{t.TempDir()}) })
-	if !strings.Contains(out, "`"+principalSkillFile+"`") {
-		t.Errorf("the snapshot does not name %s:\n%s", principalSkillFile, out)
-	}
-	if _, err := fs.Stat(awkit.KitFS, principalSkillFile); err != nil {
-		t.Errorf("the snapshot names %s, which the kit does not ship", principalSkillFile)
-	}
-}
-
 // ===========================================================================
 // cmdFeedbackStats (feedback_stats.go) - safe with temp dir
 // ===========================================================================
@@ -724,23 +497,6 @@ func TestUsageReset_ContainsContent(t *testing.T) {
 	}
 }
 
-func TestUsageCheckResult_ContainsContent(t *testing.T) {
-	output := captureStderr(usageCheckResult)
-	if !strings.Contains(output, "--issue") {
-		t.Error("usageCheckResult should mention --issue")
-	}
-}
-
-func TestUsageDispatchWorker_ContainsContent(t *testing.T) {
-	output := captureStderr(usageDispatchWorker)
-	if !strings.Contains(output, "--issue") {
-		t.Error("usageDispatchWorker should mention --issue")
-	}
-	if !strings.Contains(output, "--merge-issue") {
-		t.Error("usageDispatchWorker should mention --merge-issue")
-	}
-}
-
 func TestUsageCreateTask_ContainsContent(t *testing.T) {
 	output := captureStderr(usageCreateTask)
 	for _, flag := range []string{"--title", "--body-file", "--dry-run"} {
@@ -752,50 +508,6 @@ func TestUsageCreateTask_ContainsContent(t *testing.T) {
 		if strings.Contains(output, gone) {
 			t.Errorf("usageCreateTask still mentions %s", gone)
 		}
-	}
-}
-
-func TestUsageAnalyzeNext_ContainsContent(t *testing.T) {
-	output := captureStderr(usageAnalyzeNext)
-	if !strings.Contains(output, "analyze") {
-		t.Error("usageAnalyzeNext should mention 'analyze'")
-	}
-}
-
-func TestUsageStopWorkflow_ContainsContent(t *testing.T) {
-	output := captureStderr(usageStopWorkflow)
-	if !strings.Contains(output, "stop") {
-		t.Error("usageStopWorkflow should mention 'stop'")
-	}
-	if !strings.Contains(output, "all_tasks_complete") {
-		t.Error("usageStopWorkflow should mention 'all_tasks_complete'")
-	}
-}
-
-func TestUsageRunIssue_ContainsContent(t *testing.T) {
-	output := captureStderr(usageRunIssue)
-	if !strings.Contains(output, "--issue") {
-		t.Error("usageRunIssue should mention --issue")
-	}
-	if !strings.Contains(output, "--ticket") {
-		t.Error("usageRunIssue should mention --ticket")
-	}
-}
-
-func TestUsagePrepareReview_ContainsContent(t *testing.T) {
-	output := captureStderr(usagePrepareReview)
-	if !strings.Contains(output, "--pr") {
-		t.Error("usagePrepareReview should mention --pr")
-	}
-}
-
-func TestUsageSubmitReview_ContainsContent(t *testing.T) {
-	output := captureStderr(usageSubmitReview)
-	if !strings.Contains(output, "--score") {
-		t.Error("usageSubmitReview should mention --score")
-	}
-	if !strings.Contains(output, "--ci-status") {
-		t.Error("usageSubmitReview should mention --ci-status")
 	}
 }
 
@@ -886,8 +598,9 @@ func TestUsage_ListsWhatAPersonRuns(t *testing.T) {
 	}
 }
 
-// The command line reaches what it names: `awkit help --all` the long list,
-// and `awkit stop` the command that asks a run to stop.
+// The command line reaches what it names: `awkit help --all` the long list
+// (with what the short one leaves out), and `awkit stop` the command that
+// asks a run to stop.
 func TestRun_ReachesHelpAllAndStop(t *testing.T) {
 	previous := os.Args
 	t.Cleanup(func() { os.Args = previous })
@@ -895,12 +608,12 @@ func TestRun_ReachesHelpAllAndStop(t *testing.T) {
 	var code int
 	os.Args = []string{"awkit", "help", "--all"}
 	output := captureStderr(func() { code = run() })
-	if code != 0 || !strings.Contains(output, "dispatch-worker") {
-		t.Errorf("awkit help --all = %d, without the workflow's own commands:\n%s", code, output)
+	if code != 0 || !strings.Contains(output, "feedback-stats") {
+		t.Errorf("awkit help --all = %d, without what the short list leaves out:\n%s", code, output)
 	}
 	os.Args = []string{"awkit", "help"}
-	if output := captureStderr(func() { code = run() }); code != 0 || strings.Contains(output, "dispatch-worker") {
-		t.Errorf("awkit help = %d, with the workflow's own commands:\n%s", code, output)
+	if output := captureStderr(func() { code = run() }); code != 0 || strings.Contains(output, "feedback-stats") {
+		t.Errorf("awkit help = %d, with what only the long list has:\n%s", code, output)
 	}
 
 	os.Args = []string{"awkit", "stop", "--help"}
@@ -918,8 +631,6 @@ func TestUsageAll_ListsEveryCommandOnce(t *testing.T) {
 		"init", "doctor", "upgrade", "uninstall", "generate", "validate", "settings", "list-presets",
 		"plan", "gamedata", "create-task", "run", "status", "stop", "next", "reset",
 		"events", "feedback-stats", "lessons", "evaluate", "hooks",
-		"analyze-next", "dispatch-worker", "check-result", "run-issue", "prepare-review", "submit-review",
-		"jittest", "stop-workflow", "reconcile", "context-snapshot",
 		"check-update", "completion", "version", "help",
 	}
 	for _, command := range commands {
@@ -992,13 +703,6 @@ func TestUsageFeedbackStats_ContainsContent(t *testing.T) {
 	output := captureStderr(usageFeedbackStats)
 	if !strings.Contains(output, "feedback") {
 		t.Error("usageFeedbackStats should mention 'feedback'")
-	}
-}
-
-func TestUsageContextSnapshot_ContainsContent(t *testing.T) {
-	output := captureStderr(usageContextSnapshot)
-	if !strings.Contains(output, "context") {
-		t.Error("usageContextSnapshot should mention 'context'")
 	}
 }
 
@@ -1195,14 +899,7 @@ func TestAllCommands_HelpFlag(t *testing.T) {
 		name string
 		fn   func([]string) int
 	}{
-		{"check-result", cmdCheckResult},
-		{"dispatch-worker", cmdDispatchWorker},
 		{"create-task", cmdCreateTask},
-		{"analyze-next", cmdAnalyzeNext},
-		{"stop-workflow", cmdStopWorkflow},
-		{"run-issue", cmdRunIssue},
-		{"prepare-review", cmdPrepareReview},
-		{"submit-review", cmdSubmitReview},
 		{"generate", cmdGenerate},
 		{"validate", cmdValidate},
 		{"status", cmdStatus},

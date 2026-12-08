@@ -19,7 +19,7 @@ func envelope(t *testing.T, role Role, backend string, schema string) Envelope {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := Envelope{Profile: p, Prompt: "count the letters of lane", StateRoot: t.TempDir(), Issue: 12, Protected: []string{"develop", "main"}}
+	env := Envelope{Profile: p, Prompt: "count the letters of lane", StateRoot: t.TempDir(), Issue: 12}
 	if p.Tools != NoTools {
 		env.Dir = t.TempDir()
 	}
@@ -81,7 +81,7 @@ func TestRun_Claude(t *testing.T) {
 	}
 	hook := settings.Hooks["PreToolUse"][0].Hooks[0]
 	if strings.Join(settings.Permissions.Allow, ",") != "Read,Grep,Glob,LS" || !slices.Contains(settings.Permissions.Deny, "WebFetch") ||
-		!strings.Contains(hook.Command, `guard tool --role implementer`) || !strings.Contains(hook.Command, `--protect "develop"`) || hook.OnFailure != "block" {
+		!strings.Contains(hook.Command, `guard tool --role implementer`) || strings.Contains(hook.Command, "--protect") ||hook.OnFailure != "block" {
 		t.Errorf("settings: %s", res.Expanded.Settings)
 	}
 

@@ -1,8 +1,6 @@
 package worker
 
 import (
-	"slices"
-	"strings"
 	"testing"
 )
 
@@ -29,24 +27,5 @@ func TestPRTitle(t *testing.T) {
 				t.Errorf("titled %q, want %q", got, tt.want)
 			}
 		})
-	}
-}
-
-// The dispatch passes the issue's title to run-issue as one argument, so that
-// a title starting with a hyphen is not taken for a flag; with no title, no
-// flag.
-func TestRunIssueArgs_TheTitle(t *testing.T) {
-	args := runIssueArgs("/p", 7, "  -[feat] odd title ", "/p/ticket.md", "root", "", 0)
-	if !slices.Contains(args, "--title=-[feat] odd title") {
-		t.Errorf("the title is not passed as one argument: %q", args)
-	}
-	for _, a := range runIssueArgs("/p", 7, " ", "/p/ticket.md", "", "", 0) {
-		if strings.HasPrefix(a, "--title") {
-			t.Errorf("a blank title is passed: %q", a)
-		}
-	}
-	want := []string{"run-issue", "--issue", "7", "--ticket", "/p/ticket.md", "--state-root", "/p", "--title=x", "--repo", "root", "--merge-issue", "conflict", "--pr-number", "30"}
-	if got := runIssueArgs("/p", 7, "x", "/p/ticket.md", "root", "conflict", 30); !slices.Equal(got, want) {
-		t.Errorf("args = %q, want %q", got, want)
 	}
 }

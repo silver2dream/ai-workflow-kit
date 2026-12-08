@@ -93,25 +93,6 @@ func TestOutputFormatter_Info(t *testing.T) {
 	}
 }
 
-// TestOutputFormatter_WorkerMessage tests worker message format
-func TestOutputFormatter_WorkerMessage(t *testing.T) {
-	var buf bytes.Buffer
-	formatter := &OutputFormatter{writer: &buf, useColors: false}
-
-	formatter.WorkerMessage(42, "worker_start")
-
-	output := buf.String()
-	if !strings.Contains(output, "[#42]") {
-		t.Error("WorkerMessage should contain issue ID")
-	}
-	if !strings.Contains(output, "Worker:") {
-		t.Error("WorkerMessage should contain 'Worker:'")
-	}
-	if !strings.Contains(output, "worker_start") {
-		t.Error("WorkerMessage should contain message")
-	}
-}
-
 // TestOutputFormatter_WorkerComplete tests worker completion message
 func TestOutputFormatter_WorkerComplete(t *testing.T) {
 	var buf bytes.Buffer
@@ -128,25 +109,6 @@ func TestOutputFormatter_WorkerComplete(t *testing.T) {
 	}
 	if !strings.Contains(output, "45s") {
 		t.Error("WorkerComplete should contain duration")
-	}
-}
-
-// TestOutputFormatter_WorkerTimeout tests worker timeout warning
-func TestOutputFormatter_WorkerTimeout(t *testing.T) {
-	var buf bytes.Buffer
-	formatter := &OutputFormatter{writer: &buf, useColors: false}
-
-	formatter.WorkerTimeout(42, "worker_start")
-
-	output := buf.String()
-	if !strings.Contains(output, "[#42]") {
-		t.Error("WorkerTimeout should contain issue ID")
-	}
-	if !strings.Contains(output, "timeout") {
-		t.Error("WorkerTimeout should contain 'timeout'")
-	}
-	if !strings.Contains(output, "30 分鐘") {
-		t.Error("WorkerTimeout should mention 30 minutes")
 	}
 }
 

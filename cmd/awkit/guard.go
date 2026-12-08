@@ -26,10 +26,9 @@ on standard error, which Claude Code gives the agent; the verdict is written
 to the project's events. A call that cannot be read is refused.
 
 Roles:
-  principal     the Principal of AWKIT_ENGINE=principal, with its reviewer and
-                conflict resolver
-  implementer   who writes a ticket: the engine's implementer, and the Worker
-                of AWKIT_ENGINE=principal
+  implementer   who writes a ticket: the engine's implementer. The engine's
+                other roles with tools have policies of their own, given to
+                them in the settings they are started with
 
 With --format agy the call comes as agy gives it to a PreToolUse hook, and
 the answer is agy's: {"decision": "allow"} or {"decision": "deny", "reason":
@@ -83,8 +82,6 @@ func cmdGuard(args []string) int {
 	format := fs.String("format", "claude", "")
 	stateRoot := fs.String("state-root", "", "")
 	allowControl := fs.Bool("allow-control", false, "")
-	var protect stringList
-	fs.Var(&protect, "protect", "")
 	if err := fs.Parse(args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -93,7 +90,7 @@ func cmdGuard(args []string) int {
 	}
 
 	if *format == "agy" {
-		return guardAgy(os.Stdin, os.Stdout, os.Getenv, guard.Policy{Role: *role, Protected: protect, AllowControl: *allowControl}, *stateRoot)
+		return guardAgy(os.Stdin, os.Stdout, os.Getenv, guard.Policy{Role: *role, AllowControl: *allowControl}, *stateRoot)
 	}
 	if *format != "claude" {
 		fmt.Fprintf(os.Stderr, "AWK guard: no format %q (claude or agy)\n", *format)
@@ -111,7 +108,7 @@ func cmdGuard(args []string) int {
 	if err := json.Unmarshal(data, &in); err != nil || in.ToolName == "" {
 		return refuse("the call cannot be read, so it is not allowed")
 	}
-	policy := guard.Policy{Role: *role, Protected: protect, AllowControl: *allowControl}
+	policy := guard.Policy{Role: *role, AllowControl: *allowControl}
 	verdict := policy.Check(guard.ToolCall{Tool: in.ToolName, Input: in.ToolInput, Cwd: in.Cwd})
 	if verdict.Result != guard.Block {
 		return 0
@@ -145,7 +142,7 @@ func guardAgy(stdin io.Reader, stdout io.Writer, getenv func(string) string, pol
 	}
 	if policy.Role == "" {
 		run := agycli.PolicyFromEnv(getenv)
-		policy = guard.Policy{Role: run.Role, Protected: run.Protected, AllowControl: run.AllowControl}
+		policy = guard.Policy{Role: run.Role, AllowControl: run.AllowControl}
 		if stateRoot == "" {
 			stateRoot = run.StateRoot
 		}

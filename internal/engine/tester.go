@@ -193,7 +193,7 @@ func (s *ReviewStep) written(ctx context.Context, lane Lane, rc *reviewer.Review
 	runDir := filepath.Join(dir, "tester-"+strconv.Itoa(w.round))
 	env := agent.Envelope{
 		Profile: s.Tester, Dir: wt, Prompt: c.Prompt, Schema: schema,
-		StateRoot: s.Root, Issue: lane.Issue, RunDir: filepath.Join(runDir, "run"), Protected: s.Protected,
+		StateRoot: s.Root, Issue: lane.Issue, RunDir: filepath.Join(runDir, "run"),
 	}
 	if err := agent.SaveEnvelope(runDir, env, c, s.now().UTC()); err != nil {
 		return none("what the tester is given could not be kept: %v", err)

@@ -11,7 +11,7 @@ import (
 // and the commands already running are nothing to check; the web, and what
 // the policy does not know, are refused (design.md §5.5, "設計（5.2）").
 func TestPolicy_AgyCalls(t *testing.T) {
-	p := Policy{Role: RoleImplementer, Protected: []string{"develop"}}
+	p := Policy{Role: RoleImplementer}
 	check := func(name string, args map[string]any, windows bool) Verdict {
 		return p.Check(AgyCall(name, args, `D:\work\issue-7`, windows))
 	}
@@ -80,7 +80,7 @@ func TestPolicy_AgyCalls(t *testing.T) {
 // was read: its tool and its step, which the run is held to after (design.md
 // §5.5, 5.2b). A call that cannot be read is refused, and is no call.
 func TestPolicy_AnswerAgy(t *testing.T) {
-	p := Policy{Role: RoleImplementer, Protected: []string{"develop"}}
+	p := Policy{Role: RoleImplementer}
 	v, in := p.AnswerAgy([]byte(`{"toolCall":{"id":"call_1","name":"run_command","args":{"CommandLine":"git push origin develop"}},"cwd":"/work","stepIdx":4,"hookEventName":"PreToolUse"}`), false)
 	if v.Result != Block || !strings.HasSuffix(v.Rule, "#git-push") || v.Source != "implementer agy run_command" {
 		t.Errorf("a push: %+v", v)

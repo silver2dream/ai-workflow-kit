@@ -28,14 +28,6 @@ func (e ValidationError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Field, e.Message)
 }
 
-var agentName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-
-// AgentModels are the models a custom agent may name.
-var AgentModels = []string{"haiku", "sonnet", "opus"}
-
-// AgentTriggers are the points of the workflow a custom agent may be tied to.
-var AgentTriggers = []string{"review_pr", "check_result", "dispatch_worker"}
-
 func sortedKeys(m map[string]int) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -98,40 +90,6 @@ func (c *Config) Validate() []ValidationError {
 				Message:  fmt.Sprintf("the label cannot be renamed (%q): the workflow writes it under its own name. Remove the key", label.name),
 				Expected: label.fixed,
 			})
-		}
-	}
-
-	builtin := map[string]bool{}
-	for _, name := range c.Agents.Builtin {
-		builtin[name] = true
-	}
-	seen := map[string]bool{}
-	for i, agent := range c.Agents.Custom {
-		field := func(name string) string { return fmt.Sprintf("agents.custom[%d].%s", i, name) }
-		if agent.Name == "" {
-			missing(field("name"))
-		} else {
-			if !agentName.MatchString(agent.Name) {
-				errors = append(errors, ValidationError{Field: field("name"), Message: fmt.Sprintf("invalid name: %s", agent.Name),
-					Expected: "lowercase letters, digits, hyphens (must start with letter)"})
-			}
-			if builtin[agent.Name] {
-				errors = append(errors, ValidationError{Field: field("name"), Message: fmt.Sprintf("name '%s' collides with built-in agent", agent.Name)})
-			}
-			if seen[agent.Name] {
-				errors = append(errors, ValidationError{Field: field("name"), Message: fmt.Sprintf("duplicate agent name: %s", agent.Name)})
-			}
-			seen[agent.Name] = true
-		}
-		if agent.Description == "" {
-			missing(field("description"))
-		}
-		if agent.Model != "" && !oneOf(agent.Model, AgentModels) {
-			errors = append(errors, ValidationError{Field: field("model"), Message: fmt.Sprintf("invalid model: %s", agent.Model), Expected: "haiku, sonnet, or opus"})
-		}
-		if agent.Trigger != "" && !oneOf(agent.Trigger, AgentTriggers) {
-			errors = append(errors, ValidationError{Field: field("trigger"), Message: fmt.Sprintf("invalid trigger: %s", agent.Trigger),
-				Expected: "review_pr, check_result, or dispatch_worker"})
 		}
 	}
 

@@ -139,7 +139,7 @@ awkit create-task --title "[feat] add a health endpoint" --body-file ticket.md
 awkit run --issue 42   # 只做這一張票
 ```
 
-票券依編號由小到大處理，而且要等它依賴的 issue 都完成。區塊會被嚴格讀取：未知的欄位、設定檔裡沒有的 repo、在 repo 資料夾外的路徑，在建立 issue 之前就會被拒絕。完整格式在 `.claude/skills/principal-workflow/references/ticket.md`。
+票券依編號由小到大處理，而且要等它依賴的 issue 都完成。區塊會被嚴格讀取：未知的欄位、設定檔裡沒有的 repo、在 repo 資料夾外的路徑，在建立 issue 之前就會被拒絕。完整格式在 `.claude/skills/ticket/SKILL.md`。
 
 ## 「通過」是什麼意思
 
@@ -161,8 +161,7 @@ awkit run --issue 42   # 只做這一張票
 .claude/
   rules/_kit/        kit 的規則（分支、commit、pull request），產生的
   rules/             專案自己的規則；awkit init 先寫下一套，之後由你收緊
-  skills/            票券格式，以及主控流程的主迴圈（AWKIT_ENGINE=principal；下一版移除）
-  agents/            那個流程把審查與衝突交出去的 subagent
+  skills/            票券格式、失敗分析與發版檢查
 CLAUDE.md, AGENTS.md   告訴 agent 的事，由設定檔產生
 docs/                  議會寫的東西：文件、decisions.md、plans/
 <repo>/docs/           各 repo 的工程文件，也由議會寫
@@ -191,14 +190,14 @@ CI workflow 會跟著設定檔走，直到你刪掉它開頭那行註解；之�
 | `awkit reset` | 清掉之前的 run 留下的東西 |
 | `awkit uninstall` | 把 AWK 從專案移除 |
 
-`awkit help <指令>` 有更多說明；`awkit help --all` 會列出工作流程自己呼叫的指令。
+`awkit help <指令>` 有更多說明；`awkit help --all` 會列出所有指令。
 
 ## 設定
 
 `.ai/config.yaml`。新專案的設定檔就這麼短，沒寫的鍵用預設值：
 
 ```yaml
-version: "1.3"
+version: "1.4"
 
 project:
   name: "demo"

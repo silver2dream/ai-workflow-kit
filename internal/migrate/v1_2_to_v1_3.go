@@ -24,9 +24,10 @@ import (
 //     a positive number) is not moved either;
 //   - a section the move leaves empty goes.
 //
-// What stays under worker is what only the Principal's Worker reads
+// What stays under worker is what only the Principal's Worker read
 // (codex.full_auto, claude_code.max_turns and
-// dangerously_skip_permissions), and knowledge_graph.
+// dangerously_skip_permissions; version 1.4 takes them out), and
+// knowledge_graph.
 var migrationV1_2ToV1_3 = Migration{
 	FromVersion: "1.2",
 	ToVersion:   "1.3",

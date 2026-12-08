@@ -286,3 +286,12 @@ func (j *Journal) Note(eventType, level string, issue int, data any) error {
 	}
 	return j.writer.Write(Component, eventType, level, opts...)
 }
+
+// decode reads an event's data into v.
+func decode(data any, v any) error {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, v)
+}

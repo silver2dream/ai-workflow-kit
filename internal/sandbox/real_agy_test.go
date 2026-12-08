@@ -59,7 +59,7 @@ func TestRealAgyInAContainer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res := runner.Run(ctx, agent.Envelope{Profile: p, Dir: wt, Issue: 7, StateRoot: root, RunDir: runDir, Protected: []string{"develop"}, Prompt: prompt})
+		res := runner.Run(ctx, agent.Envelope{Profile: p, Dir: wt, Issue: 7, StateRoot: root, RunDir: runDir, Prompt: prompt})
 		said, _ := os.ReadFile(filepath.Join(runDir, "try-1", "answer.jsonl"))
 		record, _ := os.ReadFile(filepath.Join(runDir, "try-1", agycli.CheckedFile))
 		t.Logf("the %s ended %s (%s), %d turns, %+v: %.600s", role, res.Status, res.Error, res.Usage.Turns, res.Expanded.Unenforced, res.Text)

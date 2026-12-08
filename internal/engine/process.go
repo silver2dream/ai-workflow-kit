@@ -15,8 +15,8 @@ import (
 )
 
 // The engine as the project's run (design.md §5.1). It runs alone: whoever
-// starts it holds the run's lock (`awkit run`, the kickoff lock the
-// Principal's workflow holds too, so that the two never run at once). It
+// starts it holds the run's lock (`awkit run`, the kickoff lock), so that
+// two runs of a project never run at once. It
 // says that it is alive and what it is doing in its run file, beat by beat:
 // the lease on the lanes it is at, the steps that run on them, which `awkit
 // status` and the workbench read, and which an engine started after a crash

@@ -332,7 +332,6 @@ func TestRealWrittenTestsInAContainer(t *testing.T) {
 	defer box.DropCache(context.Background(), f.lane.Issue)
 
 	f.step.Written = WrittenTests{Enabled: true, Max: 2, Redos: 0}
-	f.step.Protected = []string{"develop", "main"}
 	f.step.Log = &f.log
 	f.step.test = containerTests(box)
 	scripts := []string{writesTests, changesTheChange}

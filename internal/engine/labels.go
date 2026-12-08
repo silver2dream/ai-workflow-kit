@@ -7,8 +7,8 @@ import (
 )
 
 // GitHub shows each lane's state to people as labels on its ticket, the
-// labels the Principal's workflow has always used, so that a person and the
-// workflow's other commands see the same thing. Only the engine writes them;
+// labels the workflow has always used, so that a person and awkit's other
+// commands see the same thing. Only the engine writes them;
 // a person who changes them gives the engine an instruction (reconciliation,
 // task 1.6), and Infer reads what they say.
 
@@ -111,8 +111,8 @@ func Diff(l Lane, labels []string, closed bool, names config.Labels) Ops {
 	return ops
 }
 
-// Inferred is a lane read from a ticket's labels: where the Principal's
-// workflow, or a person, left it.
+// Inferred is a lane read from a ticket's labels: where an earlier awkit, or
+// a person, left it.
 type Inferred struct {
 	State   State
 	Resolve string
@@ -120,7 +120,7 @@ type Inferred struct {
 }
 
 // Infer reads a lane from a ticket's labels and whether it is closed, in the
-// order the Principal's workflow reads them (internal/analyzer): a ticket
+// order the analyzer reads them (internal/analyzer): a ticket
 // with a worker at work first, then one in review, and so on. ok is false
 // for an open issue that is no ticket. landed says whether a closed ticket's
 // work is on the integration branch.

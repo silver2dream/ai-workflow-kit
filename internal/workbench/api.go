@@ -291,9 +291,9 @@ func issuesWithGhIn(root string) status.IssueLister {
 // EventsView is what happened in the run that is going on, or went on last.
 type EventsView struct {
 	Session string `json:"session,omitempty"`
-	// Dispatcher says who dispatched the run: the engine, or the Principal.
-	// What the worker's functions write is under the Principal's name
-	// whichever calls them.
+	// Dispatcher says who dispatched the run: the engine, or, in a run of an
+	// earlier awkit, the Principal. What the worker's functions write is
+	// under the Principal's name whichever calls them.
 	Dispatcher string        `json:"dispatcher,omitempty"`
 	Events     []trace.Event `json:"events"`
 }
