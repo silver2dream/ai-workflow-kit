@@ -2,7 +2,7 @@
 // person who does not write code reads. The server says it with the
 // engine's own names (internal/engine); they are put in words here, and a
 // name this page does not know is shown as it is.
-import type { Decision, EngineCommand, EngineRun, EngineStep, EngineView, Lane, LaneState, Spent, Ticket } from "./api";
+import type { Decision, EngineCommand, EngineRun, EngineStep, EngineView, Lane, LaneState, LaneTriage, Spent, Ticket } from "./api";
 import { waitingWhy } from "./approval";
 import type { StageMeta } from "./words";
 
@@ -181,7 +181,47 @@ export const WHY: Record<string, string> = {
   too_many_rounds: "這張工單被送回執行者的次數超過異常規則的上限",
   usage_spike: "有一次 AI 執行用的量遠超過平常",
   guard_repeated: "同一條防護規則在好幾個步驟裡都擋下或標記了 AI 的動作",
+  step_error: "它有一個步驟出錯了，engine 沒有固定的處置。",
+  triage_skip: "它有一個步驟出錯了；分診建議這張工單先不做，等你決定。",
 };
+
+/** The steps of a ticket a step's error is of (engine.Step…), as the person is told them. */
+export const TRIAGE_STEPS: Record<string, string> = {
+  implement: "寫工單",
+  check: "接回上一輪留下的派工",
+  review: "審查",
+  resolve: "解衝突",
+  merge: "合併",
+};
+
+/** What the engine did with a ticket after the triage of a step's error (engine.Triage…). */
+export const TRIAGE_ACTIONS: Record<string, string> = {
+  retry: "再做一次",
+  retry_with_note: "補說明後交回執行者重寫",
+  rework: "補說明後退回執行者",
+  needs_you: "交給你",
+  skip: "建議先不做這張，等你決定",
+  stopped: "那一步被停下了",
+};
+
+/** stepErrored says whether a lane waits for the person because a step of it ended with an error. */
+export const stepErrored = (lane: Pick<Lane, "state" | "why">) => lane.state === "needs_you" && (lane.why === "step_error" || lane.why === "triage_skip");
+
+/**
+ * triageSaid says what the triage made of a step's error, for the ticket that waits over it: its reason where it gave
+ * one that was acted on, or why it was not asked or not followed.
+ */
+export function triageSaid(triage: Pick<LaneTriage, "reason" | "said">): string {
+  if (triage.said) return `沒有照分診做：${triage.said}。`;
+  return triage.reason ? `分診的判斷：${triage.reason}` : "";
+}
+
+/** stepErrorWords says what the person can do of a ticket that waits over a step's error. */
+export function stepErrorWords(lane: Pick<Lane, "why">): string {
+  if (lane.why === "triage_skip")
+    return "同意分診的建議，就按「不做這張」：等於取消這張工單，AWK 不再做它。不同意就按「接著做」：它從出錯的那一步重做。AWK 不會自己取消工單。";
+  return "先把錯誤說的問題處理好（例如重新登入、把 Docker 開起來、確認網路），再按「接著做」：它從出錯的那一步重做，分診的次數也重新算。處理不了，可以取消這張工單。";
+}
 
 export function whyWords(why?: string): string {
   if (!why) return "";
@@ -388,6 +428,7 @@ export const CAUSES: Record<string, string> = {
   cancelled: "取消",
   reopened: "工單重新打開",
   interrupted: "正在做的那一步被停下，回到這一步之前",
+  triaged: "那一步出錯，照分診的判斷繼續",
   prioritized: "調了優先順序",
   pinned: "排進一起做的組",
   unpinned: "拿出一起做的組",
@@ -443,6 +484,8 @@ export const ROLES: Record<string, string> = {
   implementer: "執行者",
   // The judge of guardrails.injection: it reads what the others are about to be given.
   judge: "判讀者",
+  // The triage of a step's error: it says what becomes of the ticket.
+  triage: "分診",
 };
 
 /** The differences between the two the comparison knows the reason of. */

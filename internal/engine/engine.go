@@ -97,6 +97,10 @@ type Engine struct {
 	// analyzer would do with the tickets in hand, and the engine's decision
 	// is compared with it (shadow.go, task 1.7).
 	Shadow Shadow
+	// Triage is asked what to do with a lane whose step ended with an error
+	// the step has no move for (triage.go); nil hands such a lane to a
+	// person.
+	Triage *Triage
 
 	now func() time.Time
 	// logMu keeps what the run and its inbox say from running into each
@@ -132,6 +136,11 @@ type Engine struct {
 	// screen is the project's classifier, which the steps ask about what
 	// their agents are to read; nil where the project turned it off.
 	screen *Screen
+	// tail keeps the last lines the log has of each lane's step, for the
+	// triage of the step's error; wait waits before a step is done again (a
+	// test's does not).
+	tail *laneTail
+	wait func(ctx context.Context, d time.Duration) error
 }
 
 // newSandbox makes the containers of a project's agents; a test makes its
@@ -207,7 +216,8 @@ func New(opts Options) (*Engine, error) {
 	if opts.Log != nil {
 		log = opts.Log
 	}
-	log = &lockedWriter{w: log}
+	tail := &laneTail{}
+	log = &lockedWriter{w: log, tail: tail}
 	// The roles with no tools may be asked through the project's providers
 	// (design.md §5.5, 5.1); they run on this computer in container mode
 	// too.
@@ -291,7 +301,11 @@ func New(opts Options) (*Engine, error) {
 		MaxParallel: cfg.Engine.MaxParallel, MaxPerBackend: cfg.Engine.MaxPerBackend, Budget: cfg.Engine.Budget, Anomalies: AnomaliesOf(cfg.Engine.Anomalies),
 		Backends: Backends{Implementer: implementer.Backend, Reviewer: reviewer.Backend, Resolver: resolver.Backend},
 		sandbox:  box,
+		tail:     tail,
 	}
+	// The triage of a step's error (design.md §11, 5.3): an agent with no
+	// tools, on this computer in container mode too.
+	e.Triage = &Triage{Runner: runner, Profile: agents.Triage, Max: cfg.Engine.Triage.Limit(), Spent: e.spend}
 	if review.Written.Enabled {
 		// A review runs the tester first: it is a step of its backend too.
 		e.Backends.Tester = agents.Tester.Backend
@@ -319,6 +333,18 @@ func New(opts Options) (*Engine, error) {
 	}
 	review.Moderation, review.Holds = readers.Moderation, readers.Holds
 	guard.SetOutbound(&guard.Outbound{Reader: readers.Personal})
+	// How a step's error is triaged is said at every start, as what reads
+	// what the agents are given is.
+	if e.Triage.Max > 0 {
+		model := agents.Triage.Model
+		if model == "" {
+			model = "its own model"
+		}
+		e.logf("a step that ends with an error the engine has no move for is triaged (%s, %s), with no tools: its ticket alone is done again, sent back, or left to you, %d time(s) a ticket at most (engine.triage.max)",
+			agents.Triage.Backend, model, e.Triage.Max)
+	} else {
+		e.logf("engine.triage.max is 0: a ticket whose step ends with an error the engine has no move for waits for you, and no triage is asked")
+	}
 	if opts.Shadow {
 		e.Shadow = NewShadow(opts.Root, cfg, opts.Only, analyzer.NewGitHubClient(30*time.Second))
 	}
@@ -784,9 +810,10 @@ func (e *Engine) Step(ctx context.Context, d *analyzer.Decision) (string, error)
 
 // checked reads the result of a lane's Worker.
 func (e *Engine) checked(ctx context.Context, lane Lane) error {
+	e.tail.begin(lane.Issue)
 	t, err := e.Check(e.forLane(ctx, lane), lane)
 	if err != nil {
-		return err
+		return e.failed(ctx, lane, StepCheck, err)
 	}
 	// The Worker's result tells a person what it hands them; a Worker that
 	// left none does not.
@@ -903,6 +930,8 @@ var whyText = map[string]string{
 	WhyRounds:           "it was sent back to its implementer more often than the anomaly rule allows",
 	WhyUsageSpike:       "a run of one of its agents used far more than such runs usually do",
 	WhyGuardRepeated:    "one guard rule stopped or flagged what its agents did in step after step",
+	WhyStepError:        "a step of it ended with an error the engine has no move for",
+	WhyTriageSkip:       "the triage of a step's error proposes to leave the ticket out",
 }
 
 // WhyText says, for a person, why a lane needs them: what the engine's
@@ -1022,9 +1051,10 @@ func (e *Engine) toImplement(ctx context.Context, d *analyzer.Decision) (*Lane, 
 
 // implemented has the implementer write a ticket it was dispatched.
 func (e *Engine) implemented(ctx context.Context, lane Lane) error {
+	e.tail.begin(lane.Issue)
 	t, err := e.Implement(e.forLane(ctx, lane), lane)
 	if err != nil {
-		return err
+		return e.failed(ctx, lane, StepImplement, err)
 	}
 	return e.apply(ctx, t, true)
 }
@@ -1043,9 +1073,10 @@ func (e *Engine) toReview(ctx context.Context, d *analyzer.Decision) (*Lane, err
 
 // reviewed has a lane's pull request reviewed.
 func (e *Engine) reviewed(ctx context.Context, lane Lane) error {
+	e.tail.begin(lane.Issue)
 	t, err := e.Review(e.forLane(ctx, lane), lane)
 	if err != nil {
-		return err
+		return e.failed(ctx, lane, StepReview, err)
 	}
 	// The review's own decision (reviewer.SubmitReview) comments when it
 	// hands a ticket to a person; the review step does not, nor does it say
@@ -1074,9 +1105,10 @@ func (e *Engine) toResolve(ctx context.Context, d *analyzer.Decision) (*Lane, er
 
 // resolved has a lane's pull request rebased, and its conflict resolved.
 func (e *Engine) resolved(ctx context.Context, lane Lane) error {
+	e.tail.begin(lane.Issue)
 	t, err := e.Resolve(e.forLane(ctx, lane), lane)
 	if err != nil {
-		return err
+		return e.failed(ctx, lane, StepResolve, err)
 	}
 	return e.apply(ctx, t, false)
 }
@@ -1086,9 +1118,10 @@ func (e *Engine) merged(ctx context.Context, lane Lane) error {
 	if lane.State != Queued {
 		return fmt.Errorf("lane #%d is %s: the merge queue merges a lane in it", lane.Issue, lane.State)
 	}
+	e.tail.begin(lane.Issue)
 	t, err := e.Merge(e.forLane(ctx, lane), lane)
 	if err != nil {
-		return err
+		return e.failed(ctx, lane, StepMerge, err)
 	}
 	// The maintainers' gate says on the issue why it holds the pull
 	// request; the queue's other stops do not.

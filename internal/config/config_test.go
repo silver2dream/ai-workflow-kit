@@ -109,6 +109,7 @@ agents:
   resolver: {backend: claude-code, model: sonnet, effort: low, minutes: 15, usd: 1}
   tester: {backend: codex, model: gpt-5, effort: low, minutes: 12, usd: 0.5}
   judge: {backend: cheap, model: gpt-5-nano, effort: low, minutes: 3, usd: 0.05}
+  triage: {backend: cheap, model: gpt-5-mini, effort: medium, minutes: 4, usd: 0.1}
 review:
   score_threshold: 9
   merge_strategy: rebase
@@ -140,7 +141,7 @@ lessons:
   distiller: {model: haiku, timeout_seconds: 20, provider: cheap}
 providers:
   cheap: {api: openai, base_url: "https://api.example.com/v1", key_env: CHEAP_KEY, model: gpt-5-mini, usd_per_million: {input: 0.25, output: 2, cached: 0.025}}
-engine: {max_parallel: 3, max_per_backend: {codex: 2, claude-code: 1}, budget: {run_usd: 20, run_minutes: 180, lane_usd: 2.5, lane_minutes: 45}, anomalies: {rounds: 5, spike: 2.5, repeated: 0}}
+engine: {max_parallel: 3, max_per_backend: {codex: 2, claude-code: 1}, budget: {run_usd: 20, run_minutes: 180, lane_usd: 2.5, lane_minutes: 45}, anomalies: {rounds: 5, spike: 2.5, repeated: 0}, triage: {max: 2}}
 guardrails:
   high_risk: {paths: ["billing/**", "internal/payments/*.go"], delete_threshold: 8}
   egress: {sources: [packages.example.com], module_hosts: [git.example.com, go.example.org]}
@@ -182,7 +183,8 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 			Reviewer:    AgentRole{Backend: "codex", Model: "gpt-5", Effort: "high", Minutes: 30, USD: 2.5},
 			Resolver:    AgentRole{Backend: "claude-code", Model: "sonnet", Effort: "low", Minutes: 15, USD: 1},
 			Tester:      AgentRole{Backend: "codex", Model: "gpt-5", Effort: "low", Minutes: 12, USD: 0.5},
-			Judge:       AgentRole{Backend: "cheap", Model: "gpt-5-nano", Effort: "low", Minutes: 3, USD: 0.05}},
+			Judge:       AgentRole{Backend: "cheap", Model: "gpt-5-nano", Effort: "low", Minutes: 3, USD: 0.05},
+			Triage:      AgentRole{Backend: "cheap", Model: "gpt-5-mini", Effort: "medium", Minutes: 4, USD: 0.1}},
 		Review: Review{ScoreThreshold: 9, MergeStrategy: "rebase", MultiModel: true,
 			SecondaryReviewers:  []SecondaryReviewer{{Backend: "codex", Model: "o3", FocusArea: "security"}},
 			JiTTest:             JiTTest{Enabled: &yes, MaxTests: 2, TimeoutSeconds: 30, FailurePolicy: "block", Model: "haiku", MaxRedo: &two},
@@ -201,7 +203,8 @@ func TestLoad_WhatTheFileSays(t *testing.T) {
 		Providers: map[string]Provider{"cheap": {API: "openai", BaseURL: "https://api.example.com/v1", KeyEnv: "CHEAP_KEY", Model: "gpt-5-mini",
 			USDPerMillion: &ProviderPrices{Input: 0.25, Output: 2, Cached: 0.025}}},
 		Engine: Engine{MaxParallel: 3, MaxPerBackend: map[string]int{"codex": 2, "claude-code": 1}, Budget: Budget{RunUSD: 20, RunMinutes: 180, LaneUSD: 2.5, LaneMinutes: 45},
-			Anomalies: Anomalies{Rounds: &five, Spike: &twoAndAHalf, Repeated: &zero}},
+			Anomalies: Anomalies{Rounds: &five, Spike: &twoAndAHalf, Repeated: &zero},
+			Triage:    Triage{Max: &two}},
 		Guardrails: Guardrails{HighRisk: HighRisk{Paths: []string{"billing/**", "internal/payments/*.go"}, DeleteThreshold: 8},
 			Egress:       Egress{Sources: []string{"packages.example.com"}, ModuleHosts: []string{"git.example.com", "go.example.org"}},
 			Injection:    Injection{Classifier: "off", Threshold: &stopAt},
@@ -591,6 +594,18 @@ func TestValidate(t *testing.T) {
 			"agents.judge.backend: invalid value: cheap (expected: claude-code, codex, agy, or the name of one of providers)"},
 		{"a distiller on a provider there is none of", func(c *Config) { c.Lessons.Distiller.Provider = "cheap" },
 			"lessons.distiller.provider: invalid value: cheap (expected: claude (the Claude CLI), agy (the agy CLI), or the name of one of providers)"},
+		{"a triage on a provider there is none of", func(c *Config) { c.Agents.Triage.Backend = "cheap" },
+			"agents.triage.backend: invalid value: cheap (expected: claude-code, codex, agy, or the name of one of providers)"},
+		{"a triage on a provider with no model", func(c *Config) {
+			p := goodProvider()
+			p.Model = " "
+			c.Providers = map[string]Provider{"cheap": p}
+			c.Agents.Triage = AgentRole{Backend: "cheap"}
+		}, "agents.triage.model: no model: the provider cheap names none either (expected: a model of cheap here, or providers.cheap.model)"},
+		{"triages below none", func(c *Config) { n := -1; c.Engine.Triage.Max = &n },
+			"engine.triage.max: invalid value: -1 (expected: 0 (no triage: a step's error waits for you) to 10)"},
+		{"more triages than a ticket may have", func(c *Config) { n := 11; c.Engine.Triage.Max = &n },
+			"engine.triage.max: invalid value: 11 (expected: 0 (no triage: a step's error waits for you) to 10)"},
 		{"a judge on a provider with no model", func(c *Config) {
 			p := goodProvider()
 			p.Model = " "
@@ -1038,5 +1053,30 @@ func TestValidate_Agy(t *testing.T) {
 		if err != nil || loaded.Lessons.Distiller.Model != model {
 			t.Errorf("a distiller on %q asks on %q (%v), want %q", provider, loaded.Lessons.Distiller.Model, err, model)
 		}
+	}
+}
+
+// How often a ticket's errors are triaged: three times where the file does
+// not say, as often as it says, and none at 0. The least and the most a file
+// may say are valid.
+func TestTriage_Limit(t *testing.T) {
+	if got := (Triage{}).Limit(); got != DefaultTriages || DefaultTriages != 3 {
+		t.Errorf("no key: %d", got)
+	}
+	for _, n := range []int{0, 1, MaxTriages} {
+		c := Default()
+		c.Engine.Triage.Max = &n
+		if got := c.Engine.Triage.Limit(); got != n {
+			t.Errorf("max %d: %d", n, got)
+		}
+		for _, e := range c.Validate() {
+			if strings.HasPrefix(e.Field, "engine.triage") {
+				t.Errorf("max %d is refused: %s", n, e.Error())
+			}
+		}
+	}
+	loaded, err := Parse("config.yaml", []byte("project: {name: p, type: monorepo}\nrepos: [{name: root, path: ./, language: go}]\nengine: {triage: {max: 0}}\nagents: {triage: {backend: codex, effort: low}}\n"))
+	if err != nil || loaded.Engine.Triage.Limit() != 0 || loaded.Agents.Triage != (AgentRole{Backend: "codex", Effort: "low"}) {
+		t.Errorf("read from a file: %+v, %+v, %v", loaded.Engine.Triage, loaded.Agents.Triage, err)
 	}
 }

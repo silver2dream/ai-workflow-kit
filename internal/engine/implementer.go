@@ -465,6 +465,13 @@ func (w *writing) inputs(ctx context.Context) []agent.Input {
 	if feedback := readFeedback(s.Root, issue); feedback != "" {
 		in = append(in, agent.Input{Kind: agent.KindReview, Source: "the engine's checks of the last attempt", Title: "What the engine's checks found of your last attempt", Text: feedback, MaxChars: maxFeedback + 1000})
 	}
+	if note := readTriageNote(s.Root, issue); note != "" {
+		// What the triage of a step's error would have done differently
+		// (triage.go): a model's words on a log from outside, so it is
+		// trusted as that log is.
+		in = append(in, agent.Input{Kind: agent.KindReview, Source: "the triage of an error at the ticket last step", Title: "What the triage of the last step's error says to do differently",
+			Text: note, Quotes: []string{guard.External}, MaxChars: maxTriageNote + 200})
+	}
 	if gathered.Lessons != "" {
 		in = append(in, agent.Input{Kind: agent.KindLesson, Source: "lessons", Title: "Lessons", Text: gathered.Lessons, Judged: judge != nil})
 	}
@@ -586,6 +593,7 @@ func (w *writing) nothingNew(ctx context.Context) (Transition, error) {
 		return w.pullRequest(ctx, worker.PRTitle(w.ticket.Title, w.ticket.Body, w.lane.Issue), "the implementer changed nothing more: the branch's pull request is the change")
 	}
 	clearFeedback(w.step.Root, w.lane.Issue)
+	clearTriageNote(w.step.Root, w.lane.Issue)
 	return w.move(Completed, CauseNoChanges, "the implementer found nothing to change"), nil
 }
 
@@ -604,6 +612,7 @@ func (w *writing) pullRequest(ctx context.Context, title, note string) (Transiti
 		return w.failed("the pull request could not be opened: "+err.Error(), ""), nil
 	}
 	clearFeedback(s.Root, w.lane.Issue)
+	clearTriageNote(s.Root, w.lane.Issue)
 	t := w.move(Reviewing, CauseImplemented, note)
 	t.PR, w.prURL = prFromURL(url), url
 	return t, nil

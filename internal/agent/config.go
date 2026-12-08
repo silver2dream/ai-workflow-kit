@@ -18,6 +18,9 @@ type Agents struct {
 	// Judge reads a text with no tools: the guardrails' classifier and the
 	// readers of a run's output.
 	Judge Profile
+	// Triage says what becomes of a lane whose step ended with an error the
+	// engine has no move for: it has no tools.
+	Triage Profile
 }
 
 // FromConfig gives the engine's agents their settings: the implementer's
@@ -48,7 +51,25 @@ func FromConfig(cfg *config.Config) (Agents, error) {
 	if b := a.Judge.Backend; !IsCLI(b) && !cfg.IsProvider(b) {
 		return Agents{}, fmt.Errorf("agents.judge: no provider %q: the configuration's providers name none by that name", b)
 	}
+	if a.Triage, err = Resolve(Triage, a.Implementer, TriageOverride(cfg, a.Reviewer)); err != nil {
+		return Agents{}, fmt.Errorf("agents.triage: %w", err)
+	}
+	if b := a.Triage.Backend; !IsCLI(b) && !cfg.IsProvider(b) {
+		return Agents{}, fmt.Errorf("agents.triage: no provider %q: the configuration's providers name none by that name", b)
+	}
 	return a, nil
+}
+
+// TriageOverride is the triage's settings as the configuration gives them
+// (agents.triage). As the judge, a triage that names no backend runs on the
+// reviewer's: a project that uses one agent CLI alone is not asked to sign
+// in to another for it.
+func TriageOverride(cfg *config.Config, reviewer Profile) Override {
+	o := OverrideOf(cfg.Agents.Triage)
+	if o.Backend == "" {
+		o.Backend = reviewer.Backend
+	}
+	return o
 }
 
 // JudgeOverride is the judge's settings as the configuration gives them

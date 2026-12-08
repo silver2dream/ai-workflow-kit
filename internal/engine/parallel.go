@@ -454,11 +454,14 @@ func (e *Engine) begin(ctx context.Context, d *analyzer.Decision) (*Lane, func(c
 type lockedWriter struct {
 	mu sync.Mutex
 	w  io.Writer
+	// tail, when set, keeps the last lines of each lane (triage.go).
+	tail *laneTail
 }
 
 func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.tail.write(p)
 	return l.w.Write(p)
 }
 

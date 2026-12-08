@@ -179,6 +179,11 @@ func (c *Config) Validate() []ValidationError {
 			errors = append(errors, ValidationError{Field: "engine.anomalies." + a.key, Message: fmt.Sprintf("invalid value: %v", a.value), Expected: "0 (off) or more"})
 		}
 	}
+	// How often a lane's errors are triaged: each time a step is done again
+	// is one more run of its agent.
+	if max := c.Engine.Triage.Limit(); max < 0 || max > MaxTriages {
+		errors = append(errors, ValidationError{Field: "engine.triage.max", Message: fmt.Sprintf("invalid value: %d", max), Expected: fmt.Sprintf("0 (no triage: a step's error waits for you) to %d", MaxTriages)})
+	}
 	// A run that uses less than the usual is no spike: below 1 time, every
 	// other run would pause its lane.
 	if spike > 0 && spike < 1 {
@@ -309,8 +314,13 @@ func (c *Config) validateProviders() []ValidationError {
 			errors = append(errors, ValidationError{Field: at + ".usd_per_million", Message: "a price below 0", Expected: "dollars a million tokens, 0 or more"})
 		}
 	}
-	if b := c.Agents.Judge.Backend; b != "" && !oneOf(b, AgentBackends) && !c.IsProvider(b) {
-		errors = append(errors, ValidationError{Field: "agents.judge.backend", Message: fmt.Sprintf("invalid value: %s", b), Expected: strings.Join(AgentBackends, ", ") + ", or the name of one of providers"})
+	for _, role := range []struct{ field, backend string }{
+		{"agents.judge.backend", c.Agents.Judge.Backend},
+		{"agents.triage.backend", c.Agents.Triage.Backend},
+	} {
+		if b := role.backend; b != "" && !oneOf(b, AgentBackends) && !c.IsProvider(b) {
+			errors = append(errors, ValidationError{Field: role.field, Message: fmt.Sprintf("invalid value: %s", b), Expected: strings.Join(AgentBackends, ", ") + ", or the name of one of providers"})
+		}
 	}
 	if name := c.Lessons.Distiller.Provider; !OnCLI(name) && !c.IsProvider(name) {
 		errors = append(errors, ValidationError{Field: "lessons.distiller.provider", Message: fmt.Sprintf("invalid value: %s", name), Expected: "claude (the Claude CLI), agy (the agy CLI), or the name of one of providers"})
@@ -319,6 +329,7 @@ func (c *Config) validateProviders() []ValidationError {
 	// neither, its first question would fail.
 	for _, use := range []struct{ field, provider, model string }{
 		{"agents.judge.model", c.Agents.Judge.Backend, c.Agents.Judge.Model},
+		{"agents.triage.model", c.Agents.Triage.Backend, c.Agents.Triage.Model},
 		{"lessons.distiller.model", c.Lessons.Distiller.Provider, c.Lessons.Distiller.Model},
 	} {
 		if c.IsProvider(use.provider) && strings.TrimSpace(use.model) == "" && strings.TrimSpace(c.Providers[use.provider].Model) == "" {

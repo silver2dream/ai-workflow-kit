@@ -133,6 +133,9 @@ type Engine struct {
 	MaxPerBackend map[string]int `json:"max_per_backend"`
 	Budget        Budget         `json:"budget"`
 	Anomalies     Anomalies      `json:"anomalies"`
+	// Triages is how often one ticket's steps' errors are triaged
+	// (engine.triage.max): nil is the default, and 0 asks no model.
+	Triages *int `json:"triages"`
 }
 
 // Budget is what a lane's ticket and a run may spend (engine.budget), in
@@ -180,6 +183,10 @@ type Agents struct {
 	// Judge is agents.judge: the small model that reads a text with no
 	// tools, on a CLI or a provider.
 	Judge AgentRole `json:"judge"`
+	// Triage is agents.triage: the agent with no tools that says what
+	// becomes of a ticket whose step ended with an error, on a CLI or a
+	// provider.
+	Triage AgentRole `json:"triage"`
 }
 
 // AgentRole is one of them: the backend, its model and effort, and how long
@@ -239,10 +246,14 @@ type ConfigDefaults struct {
 	// DeleteThreshold is how many deleted files make a change high risk.
 	DeleteThreshold int `json:"delete_threshold"`
 	// Anomalies are the anomaly rules' thresholds when the file sets none.
-	Anomalies  AnomalyDefaults `json:"anomalies"`
-	Backends   []string        `json:"backends"`
-	Strategies []string        `json:"strategies"`
-	Efforts    []string        `json:"efforts"`
+	Anomalies AnomalyDefaults `json:"anomalies"`
+	// Triages is how often a ticket's errors are triaged when the file does
+	// not say; MaxTriages, the most it may say.
+	Triages    int      `json:"triages"`
+	MaxTriages int      `json:"max_triages"`
+	Backends   []string `json:"backends"`
+	Strategies []string `json:"strategies"`
+	Efforts    []string `json:"efforts"`
 	// Agents are what the reviewer's and the resolver's settings may be;
 	// their defaults follow the Worker, and the page works them out by the
 	// rules of agent.Defaults.
@@ -329,6 +340,8 @@ func DefaultsOfConfig() ConfigDefaults {
 		MaxParallel:     defaults.Engine.MaxParallel,
 		DeleteThreshold: defaults.Guardrails.HighRisk.DeleteThreshold,
 		Anomalies:       AnomalyDefaults{Rounds: config.DefaultRounds, Spike: config.DefaultSpike, Repeated: config.DefaultRepeated},
+		Triages:         config.DefaultTriages,
+		MaxTriages:      config.MaxTriages,
 		Backends:        []string{"codex", "claude-code", "agy"},
 		Strategies:      []string{"squash", "merge", "rebase"},
 		Efforts:         claudecli.Efforts,
@@ -351,7 +364,7 @@ func DefaultsOfConfig() ConfigDefaults {
 func agentLimits(defaults *config.Config) AgentLimits {
 	limits := AgentLimits{Minutes: map[string]int{}, MaxMinutes: map[string]int{}, CodexEfforts: agent.CodexEfforts(), AgyEfforts: append([]string{}, agycli.Efforts...)}
 	implementer := agent.ImplementerOf(defaults)
-	for _, role := range []agent.Role{agent.Implementer, agent.Reviewer, agent.Resolver, agent.Tester, agent.Judge} {
+	for _, role := range []agent.Role{agent.Implementer, agent.Reviewer, agent.Resolver, agent.Tester, agent.Judge, agent.Triage} {
 		limits.Minutes[string(role)] = agent.Defaults(role, implementer).Minutes
 		limits.MaxMinutes[string(role)] = agent.MaxMinutes(role)
 	}
@@ -379,7 +392,7 @@ func ReadConfig(data []byte) (*Config, error) {
 		Name: file.Project.Name, Description: file.Project.Description,
 		Integration: file.Git.IntegrationBranch, Release: release,
 		Repos:     []RepoCommands{},
-		Agents:    Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester), Judge: roleOf(file.Agents.Judge)},
+		Agents:    Agents{Implementer: roleOf(file.ImplementerAsWritten()), Reviewer: roleOf(file.Agents.Reviewer), Resolver: roleOf(file.Agents.Resolver), Tester: roleOf(file.Agents.Tester), Judge: roleOf(file.Agents.Judge), Triage: roleOf(file.Agents.Triage)},
 		Providers: providersOf(file.Providers),
 		Distiller: Distiller{Provider: file.Lessons.Distiller.Provider, Model: file.Lessons.Distiller.Model},
 		Review: Review{ScoreThreshold: positive(file.Review.ScoreThreshold), MergeStrategy: file.Review.MergeStrategy, Written: WrittenTests{
@@ -414,6 +427,8 @@ func ReadConfig(data []byte) (*Config, error) {
 	// 0 turns an anomaly rule off: it is not its default.
 	a := file.Engine.Anomalies
 	cfg.Engine.Anomalies = Anomalies{Rounds: copyOf(a.Rounds), Spike: copyOf(a.Spike), Repeated: copyOf(a.Repeated)}
+	// 0 asks no triage: it is not the default either.
+	cfg.Engine.Triages = copyOf(file.Engine.Triage.Max)
 	// Zero retries are written -1: a file that leaves the key out reads 0.
 	switch retries := file.Escalation.RetryCount; {
 	case retries < 0:
@@ -555,7 +570,7 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 		for _, r := range []struct {
 			key  string
 			role AgentRole
-		}{{"implementer", cfg.Agents.Implementer}, {"reviewer", cfg.Agents.Reviewer}, {"resolver", cfg.Agents.Resolver}, {"tester", cfg.Agents.Tester}, {"judge", cfg.Agents.Judge}} {
+		}{{"implementer", cfg.Agents.Implementer}, {"reviewer", cfg.Agents.Reviewer}, {"resolver", cfg.Agents.Resolver}, {"tester", cfg.Agents.Tester}, {"judge", cfg.Agents.Judge}, {"triage", cfg.Agents.Triage}} {
 			section(agents, r.key, func(role *yaml.Node) {
 				had := keysOf(role)
 				setOptional(role, "backend", strings.TrimSpace(r.role.Backend))
@@ -576,7 +591,7 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 				arrange(role, []string{"backend", "model", "effort", "minutes", "usd"}, had)
 			})
 		}
-		arrange(agents, []string{"implementer", "reviewer", "resolver", "tester", "judge"}, hadRoles)
+		arrange(agents, []string{"implementer", "reviewer", "resolver", "tester", "judge", "triage"}, hadRoles)
 	})
 	section(top, "review", func(review *yaml.Node) {
 		setOptionalInt(review, "score_threshold", positiveOrNil(cfg.Review.ScoreThreshold))
@@ -651,7 +666,14 @@ func ApplyConfig(data []byte, cfg Config) ([]byte, error) {
 			setOptionalInt(anomalies, "repeated", a.Repeated)
 			arrange(anomalies, []string{"rounds", "spike", "repeated"}, had)
 		})
-		arrange(engine, []string{"max_parallel", "max_per_backend", "budget", "anomalies"}, had)
+		// How often a ticket's errors are triaged: empty is the default, and
+		// taken out; 0 is written, as it asks no model.
+		section(engine, "triage", func(triage *yaml.Node) {
+			had := keysOf(triage)
+			setOptionalInt(triage, "max", cfg.Engine.Triages)
+			arrange(triage, []string{"max"}, had)
+		})
+		arrange(engine, []string{"max_parallel", "max_per_backend", "budget", "anomalies", "triage"}, had)
 	})
 	// What else the guardrails have stays as the file has it. A path that is
 	// no glob, a host that is no host name, a classifier, an action or a

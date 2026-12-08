@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Ban, CirclePause, GitMerge, Hand, Layers, MessageSquarePlus, Play, PlayCircle, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useProject } from "@/app/project";
 import { api, ApiError, type Lane, type LaneCommandView } from "@/lib/api";
 import { MAX_NOTE } from "@/lib/approval";
-import { goOnWords, groupOf, laneMeta, letGo, live, notTakenUp, stepWords, whyWords } from "@/lib/engine";
+import { goOnWords, groupOf, laneMeta, letGo, live, notTakenUp, stepErrored, stepErrorWords, stepWords, TRIAGE_STEPS, triageSaid, whyWords } from "@/lib/engine";
 import { givenLaneWords, LANE_PATHS, laneRefusedWords, laneSentWords, pendingOf, priorityChoices, type LaneKind } from "@/lib/lanes";
 import { href } from "@/lib/router";
 import { titleOf } from "@/lib/tickets";
@@ -43,6 +43,10 @@ export function LaneControls({ number, lane, notYet = false }: { number: number;
   const waitsForYou = lane.state === "paused" || lane.state === "needs_you";
   const canPause = lane.state !== "paused" && lane.state !== "needs_you" && lane.state !== "awaiting_approval";
   const doing = lane.step ? stepWords(lane.step) : "";
+  // A step of it ended with an error: what the triage made of it is shown, and what the person can do follows from it.
+  const errored = stepErrored(lane);
+  const triage = errored ? lane.triage : undefined;
+  const skip = errored && lane.why === "triage_skip";
   // Let go with no run going: only this ticket can be started.
   const letGoGiven = !going && pending.some((c) => letGo(lane).includes(c.kind));
 
@@ -85,17 +89,50 @@ export function LaneControls({ number, lane, notYet = false }: { number: number;
               {lane.state === "paused" ? "暫停中" : "要你決定怎麼辦"}
             </div>
             <p className="mt-1 text-[14.5px] leading-relaxed">{lane.state === "paused" ? meta.means : whyWords(lane.why) || meta.means}</p>
-            {lane.state === "needs_you" && lane.note && <p className="mt-1 break-words text-[12.5px] text-muted-foreground">engine 的說明：{lane.note}</p>}
+            {triage ? (
+              <dl className="mt-2 grid gap-2 text-[13.5px]" data-triage={triage.did} data-triage-step={triage.step}>
+                <div>
+                  <dt className="inline font-bold">出錯的步驟：</dt>
+                  <dd className="inline">{TRIAGE_STEPS[triage.step] ?? triage.step}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="font-bold">錯誤</dt>
+                  <dd className="mt-1 min-w-0">
+                    <pre tabIndex={0} aria-label="錯誤訊息" className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background/70 p-2 font-mono text-[12.5px] leading-relaxed ring-1 ring-inset ring-border">
+                      {triage.error}
+                    </pre>
+                  </dd>
+                </div>
+                {triageSaid(triage) && (
+                  <div>
+                    <dt className="sr-only">分診</dt>
+                    <dd className="break-words leading-relaxed" data-triage-said>
+                      {withCode(triageSaid(triage))}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            ) : (
+              lane.state === "needs_you" && lane.note && <p className="mt-1 break-words text-[12.5px] text-muted-foreground">engine 的說明：{lane.note}</p>
+            )}
             <p className="mt-2 text-[13.5px] leading-relaxed text-ink2">
               {lane.state === "paused"
                 ? goOnWords(lane)
-                : lane.why === "guard_blocked"
-                  ? "被擋下的是哪一段，在下面「防護的判定」：讀過之後內容沒問題，就按那裡的「放行並接著做」；真的有問題，到來源把它改掉再按「接著做」，或取消這張工單。"
-                  : "處理好之後按「接著做」，和在 GitHub 上拿掉標籤一樣。要執行者照你的意思改，先「補說明」再接著做；也可以改 GitHub 上的工單內容，或取消它。"}
+                : errored
+                  ? stepErrorWords(lane)
+                  : lane.why === "guard_blocked"
+                    ? "被擋下的是哪一段，在下面「防護的判定」：讀過之後內容沒問題，就按那裡的「放行並接著做」；真的有問題，到來源把它改掉再按「接著做」，或取消這張工單。"
+                    : "處理好之後按「接著做」，和在 GitHub 上拿掉標籤一樣。要執行者照你的意思改，先「補說明」再接著做；也可以改 GitHub 上的工單內容，或取消它。"}
             </p>
             {!given("resume") && (
               <div className="mt-3 flex flex-wrap gap-2">
-                <Button disabled={busy} onClick={() => one("resume")}>
+                {skip && (
+                  // The triage proposes to leave the ticket out: agreeing is cancelling it, which asks once more.
+                  <Button variant="destructive" disabled={busy || given("cancel")} data-skip-agree onClick={() => { setError(""); setAsking("cancel"); }}>
+                    <Ban aria-hidden /> 不做這張
+                  </Button>
+                )}
+                <Button variant={skip ? "outline" : "default"} disabled={busy} onClick={() => one("resume")}>
                   <PlayCircle aria-hidden /> 接著做
                 </Button>
               </div>
@@ -278,7 +315,7 @@ export function LaneControls({ number, lane, notYet = false }: { number: number;
       <Dialog open={asking === "cancel"} onOpenChange={(o) => !o && !busy && setAsking(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>取消 #{number}？</DialogTitle>
+            <DialogTitle>{skip ? `不做 #${number}？` : `取消 #${number}？`}</DialogTitle>
             <DialogDescription>AWK 不再做這張工單，它的工作標籤會拿掉。{lane.pr ? `PR #${lane.pr} 留著，要不要關由你決定。` : ""}要再做，在 GitHub 上把工作標籤加回去。</DialogDescription>
           </DialogHeader>
           {doing && (
@@ -336,6 +373,19 @@ export function LaneControls({ number, lane, notYet = false }: { number: number;
         </DialogContent>
       </Dialog>
     </section>
+  );
+}
+
+/** withCode shows what a text has between backticks (a key of the configuration, as the issue's comment marks it) as code. */
+function withCode(text: string): ReactNode[] {
+  return text.split("`").map((part, i) =>
+    i % 2 === 1 ? (
+      <code key={i} className="rounded bg-background/70 px-1 font-mono text-[12.5px]">
+        {part}
+      </code>
+    ) : (
+      part
+    ),
   );
 }
 

@@ -1,5 +1,5 @@
 import type { Decision, Dispatcher, LaneState, Stage, TraceEvent } from "./api";
-import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, spendWords, usdWords, whyWords } from "./engine";
+import { byWords, CAUSES, COMMANDS, decisionWords, KNOWN, LANES, laneMeta, ROLES, runEndWords, spendWords, TRIAGE_ACTIONS, TRIAGE_STEPS, usdWords, whyWords } from "./engine";
 import { isHighRisk, isMonitor, ownWords, ruleWords, sourceWords } from "./guard";
 
 /** The words of AWK a newcomer meets, said plainly; shown where they appear, and in the glossary. */
@@ -145,6 +145,18 @@ export function describe(event: TraceEvent, dispatcher?: Dispatcher): Described 
       const ticket = issue || (word(data, "issue") ? `#${word(data, "issue")}` : "");
       const role = ROLES[word(data, "role")] ?? word(data, "role");
       return say(`工單 ${ticket} 的${role}用了：${spendWords(data)}`);
+    }
+    case "engine_triage": {
+      const ticket = issue || (word(data, "issue") ? `#${word(data, "issue")}` : "");
+      const step = TRIAGE_STEPS[word(data, "step")] ?? word(data, "step");
+      const did = word(data, "did");
+      const what = `工單 ${ticket} 的「${step}」這一步出錯`;
+      const forYou = did === "needs_you" || did === "skip";
+      // What kept the triage from being followed is said as the issue was told it, without its marks of code.
+      const kept = word(data, "said").replaceAll("`", "");
+      if (kept) return say(`${what}，沒有照分診做：${kept}${did === "needs_you" ? "，交給你" : ""}`, forYou ? "signal" : "muted");
+      const why = word(data, "reason");
+      return say(`${what}，分診：${TRIAGE_ACTIONS[did] ?? did}${why ? `（${why}）` : ""}`, forYou ? "signal" : "muted");
     }
     case "engine_run":
       return word(data, "event") === "started"

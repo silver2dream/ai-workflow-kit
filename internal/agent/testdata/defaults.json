@@ -5,7 +5,8 @@
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a Codex implementer",
@@ -14,7 +15,8 @@
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a Codex implementer with a model, an effort and limits of its own: the resolver works as it does",
@@ -23,7 +25,8 @@
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "resolver": { "backend": "codex", "model": "gpt-5-codex", "effort": "low", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a model named with no backend is the default backend's",
@@ -32,7 +35,8 @@
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "resolver": { "backend": "codex", "model": "gpt-5-codex", "effort": "", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a Claude Code implementer on the default model",
@@ -41,7 +45,8 @@
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "resolver": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a Claude Code implementer on sonnet, thinking hard",
@@ -50,7 +55,8 @@
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "resolver": { "backend": "claude-code", "model": "sonnet", "effort": "high", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a Claude Code implementer on opus: the reviewer is another model",
@@ -59,7 +65,8 @@
     "reviewer": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 20 },
     "resolver": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a reviewer on another backend starts from that backend's defaults",
@@ -69,7 +76,8 @@
     "reviewer": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
     "resolver": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "codex", "model": "", "effort": "", "minutes": 2 }
+    "judge": { "backend": "codex", "model": "", "effort": "", "minutes": 2 },
+    "triage": { "backend": "codex", "model": "", "effort": "", "minutes": 2 }
   },
   {
     "name": "a backend named that is the default's keeps the default's model",
@@ -79,7 +87,8 @@
     "reviewer": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 20 },
     "resolver": { "backend": "claude-code", "model": "opus", "effort": "high", "minutes": 45 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "what is set is taken over the defaults",
@@ -90,7 +99,8 @@
     "reviewer": { "backend": "claude-code", "model": "haiku", "effort": "low", "minutes": 10, "usd": 1.5 },
     "resolver": { "backend": "claude-code", "model": "sonnet", "effort": "medium", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a tester on Codex, thinking little, with limits of its own: it does not follow the implementer",
@@ -100,7 +110,8 @@
     "reviewer": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 20 },
     "resolver": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "tester": { "backend": "codex", "model": "", "effort": "low", "minutes": 25, "usd": 1 },
-    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a judge on Codex starts from Codex's own model",
@@ -109,7 +120,8 @@
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "codex", "model": "", "effort": "", "minutes": 2 }
+    "judge": { "backend": "codex", "model": "", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a judge with a model, an effort and limits of its own",
@@ -118,7 +130,8 @@
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "claude-code", "model": "sonnet", "effort": "low", "minutes": 5, "usd": 0.5 }
+    "judge": { "backend": "claude-code", "model": "sonnet", "effort": "low", "minutes": 5, "usd": 0.5 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a judge on a provider asks on the provider's model",
@@ -128,7 +141,8 @@
     "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
     "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "cheap", "model": "", "effort": "", "minutes": 2 }
+    "judge": { "backend": "cheap", "model": "", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 }
   },
   {
     "name": "a judge on a provider, on a model and an effort of the vendor's",
@@ -139,6 +153,41 @@
     "reviewer": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
     "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
     "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
-    "judge": { "backend": "cheap", "model": "gpt-big", "effort": "minimal", "minutes": 2 }
+    "judge": { "backend": "cheap", "model": "gpt-big", "effort": "minimal", "minutes": 2 },
+    "triage": { "backend": "codex", "model": "", "effort": "", "minutes": 2 }
+  },
+  {
+    "name": "a triage on Codex starts from Codex's own model, whatever the reviewer runs on",
+    "triage_set": { "backend": "codex" },
+    "implementer": { "backend": "codex", "model": "", "effort": "", "minutes": 30 },
+    "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
+    "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
+    "judge": { "backend": "claude-code", "model": "haiku", "effort": "", "minutes": 2 },
+    "triage": { "backend": "codex", "model": "", "effort": "", "minutes": 2 }
+  },
+  {
+    "name": "a triage with a model, an effort and limits of its own, beside a judge on a provider",
+    "providers": ["cheap"],
+    "judge_set": { "backend": "cheap" },
+    "triage_set": { "model": "sonnet", "effort": "low", "minutes": 4, "usd": 0.2 },
+    "implementer": { "backend": "codex", "model": "", "effort": "", "minutes": 30 },
+    "reviewer": { "backend": "claude-code", "model": "opus", "effort": "", "minutes": 20 },
+    "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
+    "judge": { "backend": "cheap", "model": "", "effort": "", "minutes": 2 },
+    "triage": { "backend": "claude-code", "model": "sonnet", "effort": "low", "minutes": 4, "usd": 0.2 }
+  },
+  {
+    "name": "a triage on a provider, on a model of the vendor's",
+    "providers": ["cheap"],
+    "reviewer_set": { "backend": "codex" },
+    "triage_set": { "backend": "cheap", "model": "gpt-mini" },
+    "implementer": { "backend": "codex", "model": "", "effort": "", "minutes": 30 },
+    "reviewer": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
+    "resolver": { "backend": "codex", "model": "", "effort": "", "minutes": 20 },
+    "tester": { "backend": "claude-code", "model": "sonnet", "effort": "", "minutes": 15 },
+    "judge": { "backend": "codex", "model": "", "effort": "", "minutes": 2 },
+    "triage": { "backend": "cheap", "model": "gpt-mini", "effort": "", "minutes": 2 }
   }
 ]

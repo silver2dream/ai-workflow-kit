@@ -100,7 +100,14 @@ const (
 	WhyRounds        = "too_many_rounds" // it was sent back to its implementer more often than the rule allows
 	WhyUsageSpike    = "usage_spike"     // a run of one of its agents used far more than such runs usually do
 	WhyGuardRepeated = "guard_repeated"  // one guard rule stopped or flagged what its agents did in step after step
+	// The triage of a step's error (triage.go).
+	WhyStepError  = "step_error"  // a step of it ended with an error the engine has no move for, and the triage did not have it go on
+	WhyTriageSkip = "triage_skip" // the triage of a step's error proposes to leave the ticket out: a person says whether it is
 )
+
+// stepErrored says whether a lane waits for a person over a step's error:
+// it then knows the state the step was at (Lane.Resume).
+func stepErrored(why string) bool { return why == WhyStepError || why == WhyTriageSkip }
 
 // Attempts are the counts a lane's limits are checked against, as the
 // Principal's workflow counts them today.
@@ -122,6 +129,10 @@ type Attempts struct {
 	// the review asked for changes, the checks failed (anomaly.go). A
 	// person who lets it go on from the pause it led to starts it again.
 	Rounds int `json:"rounds,omitempty"`
+	// Triages counts the times the triage of a step's error had the lane go
+	// on (triage.go). A person who lets it go on from where such an error
+	// left it starts it again.
+	Triages int `json:"triages,omitempty"`
 }
 
 // Lane is a ticket's way to the integration branch, as its transitions left
@@ -139,7 +150,10 @@ type Lane struct {
 	// Note says the same for a person to read, or why a lane was paused or
 	// cancelled.
 	Note string `json:"note,omitempty"`
-	// Resume is the state a paused lane goes back to.
+	// Resume is the state a paused lane goes back to. For a lane that waits
+	// for a person over a step's error (stepErrored), it is the state that
+	// step was at: where the person who lets it go on sends it back to
+	// (releasedTo).
 	Resume State `json:"resume,omitempty"`
 	// Approved is the commit of the pull request its review approved: set
 	// when the lane enters the merge queue, and kept on its way to the merge
@@ -198,6 +212,9 @@ const (
 	// A person stopped the step a lane was at (to pause or cancel it): the
 	// lane goes back to where the step began, and nothing is counted.
 	CauseInterrupted Cause = "interrupted"
+	// The triage of a step's error had the lane go on (triage.go): the step
+	// is done again, or the change goes back to its implementer.
+	CauseTriaged Cause = "triaged"
 
 	// What a person changes of a lane, in the state it is in.
 	CausePrioritized  Cause = "prioritized"
@@ -301,6 +318,15 @@ var edges = []edge{
 	{Resolving, Queued, CauseResolved},
 	{Resolving, Reviewing, CauseResolved},
 
+	// The triage of a step's error (triage.go): the ticket is written again,
+	// the pull request resolved again, or the change sent back to its
+	// implementer. A review or a merge that is done again stays where it is
+	// (Allowed).
+	{Implementing, Rework, CauseTriaged},
+	{Implementing, Resolving, CauseTriaged},
+	{Reviewing, Rework, CauseTriaged},
+	{Queued, Rework, CauseTriaged},
+
 	{anyLive, NeedsYou, CauseEscalated},
 	{anyLive, Merged, CauseLanded},
 	{NeedsYou, Ready, CauseReleased},
@@ -325,6 +351,11 @@ func Allowed(from, to State, cause Cause) bool {
 	}
 	if cause == CauseResumed {
 		return from == Paused && to != Paused && !to.Terminal() && to.Known()
+	}
+	if cause == CauseTriaged && from == to {
+		// The review, or the merge, is done again from the state it starts
+		// in.
+		return from == Reviewing || from == Queued
 	}
 	if cause == CauseImported {
 		// A ticket the Principal's workflow, or a person, left somewhere:
@@ -381,6 +412,12 @@ func Apply(lane *Lane, t Transition) (*Lane, error) {
 		}
 		return &next, nil
 	}
+	if t.Cause == CauseTriaged && t.To == from {
+		// The step is done again: the lane stays as it is and where it is
+		// since (its place in the merge queue), and the triage is counted.
+		next.Attempts.Triages++
+		return &next, nil
+	}
 	next.State = t.To
 	next.Since = t.At
 	if t.PR != 0 {
@@ -402,9 +439,13 @@ func Apply(lane *Lane, t Transition) (*Lane, error) {
 	default:
 		next.Why, next.Note = "", ""
 	}
-	if t.To == Paused {
+	switch {
+	case t.To == Paused:
 		next.Resume = from
-	} else {
+	case t.To == NeedsYou && stepErrored(t.Why):
+		// The state the step that ended with the error was at.
+		next.Resume = from
+	default:
 		next.Resume = ""
 	}
 
@@ -449,6 +490,12 @@ func Apply(lane *Lane, t Transition) (*Lane, error) {
 		next.Attempts.Rounds++
 	case CauseChangesWanted:
 		next.Attempts.Rounds++
+	case CauseTriaged:
+		next.Attempts.Triages++
+		if from == Reviewing || from == Queued {
+			// The change was sent back to its implementer.
+			next.Attempts.Rounds++
+		}
 	case CauseResumed:
 		// A person looked at a lane that went round too often: it may go
 		// round as often again.
@@ -463,6 +510,8 @@ func Apply(lane *Lane, t Transition) (*Lane, error) {
 			next.Attempts.Reviews = 0
 		case WhyConflictRetries:
 			next.Attempts.Conflicts = 0
+		case WhyStepError, WhyTriageSkip:
+			next.Attempts.Triages = 0
 		}
 	case CauseConflicting:
 		if t.Resolve != ResolveRebase {

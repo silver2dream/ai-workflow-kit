@@ -244,11 +244,27 @@ func (e *Engine) resume(ctx context.Context, c Command) (string, string) {
 // implementer. A review or a resolution tried as often as it may is tried
 // again; a merge GitHub refused, or checks that did not run, is reviewed
 // again on its way to the queue (a lane that waits for a person does not go
-// to the queue). Anything else goes to its implementer: Rework with a pull
-// request, Ready without.
+// to the queue). A lane a step's error left goes back to that step. Anything
+// else goes to its implementer: Rework with a pull request, Ready without.
 func releasedTo(l Lane) (to State, resolve string) {
 	if l.PR == 0 {
 		return Ready, ""
+	}
+	if stepErrored(l.Why) {
+		// Back to the step that ended with the error (Lane.Resume says where
+		// it was at): a resolution is done again, and so is a review; a
+		// merge is reviewed again on its way to the queue. A ticket that was
+		// being written goes to its implementer, as anything else does.
+		switch {
+		case l.Resume == Resolving, l.Resume == Implementing && l.Resolve != "":
+			if l.Resolve == "" {
+				return Resolving, ResolveConflict
+			}
+			return Resolving, l.Resolve
+		case l.Resume == Reviewing, l.Resume == ReviewRetry, l.Resume == Queued:
+			return Reviewing, ""
+		}
+		return Rework, ""
 	}
 	switch l.Why {
 	case WhyReviewMaxRetries, WhyMergeBlocked, WhyChecksStuck:

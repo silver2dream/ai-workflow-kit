@@ -344,6 +344,7 @@ func printLanes(w io.Writer, v statusView) {
 			{"conflicts sent to be resolved", l.Attempts.Conflicts, e.Limits.Conflicts},
 			{"checks failed in the merge queue", l.Attempts.Checks, e.Limits.Checks},
 			{"sent back to its implementer", l.Attempts.Rounds, e.Limits.Rounds},
+			{"errors of its steps triaged", l.Attempts.Triages, e.Limits.Triages},
 		} {
 			switch {
 			case count.used > 0 && count.max > 0:
@@ -415,6 +416,12 @@ func printLanes(w io.Writer, v statusView) {
 		switch {
 		case l.State == engine.Paused:
 			fmt.Fprintf(w, "          awkit lane resume %d lets it go on; awkit lane cancel %d drops it\n", l.Issue, l.Issue)
+		case l.State == engine.NeedsYou && l.Why == engine.WhyTriageSkip:
+			// The triage proposes, and the person says: the engine cancels
+			// nothing by it.
+			fmt.Fprintf(w, "          awkit lane cancel %d leaves it out, as the triage proposes; awkit lane resume %d has it go on from the step that failed\n", l.Issue, l.Issue)
+		case l.State == engine.NeedsYou && l.Why == engine.WhyStepError:
+			fmt.Fprintf(w, "          awkit lane resume %d has it go on from the step that failed, once what the error says is dealt with\n", l.Issue)
 		case l.State == engine.NeedsYou:
 			fmt.Fprintf(w, "          awkit lane resume %d lets it go on once it is dealt with\n", l.Issue)
 		case l.Hold && !l.State.Terminal():

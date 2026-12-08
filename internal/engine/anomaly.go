@@ -296,6 +296,8 @@ func roleWords(role string) string {
 		return "測試者"
 	case SpendJudge:
 		return "判讀者"
+	case SpendTriage:
+		return "分診"
 	}
 	return role
 }

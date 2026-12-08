@@ -233,14 +233,14 @@ export interface Lane {
   resolve?: string;
   why?: string;
   note?: string;
-  attempts: { failures?: number; reviews?: number; conflicts?: number; checks?: number; rounds?: number };
+  attempts: { failures?: number; reviews?: number; conflicts?: number; checks?: number; rounds?: number; triages?: number };
   /** The person's priority: 1 first; none is after every lane that has one. */
   priority?: number;
   /** When the person pinned it in a group to be done together: the lanes pinned at one time are a group. */
   pinned?: string;
   /** The person wants it not merged yet. */
   hold?: boolean;
-  /** Where a paused lane goes back to. */
+  /** Where a paused lane goes back to; for one that waits over a step's error, where that step was at. */
   resume?: LaneState;
   since: string;
   /** Its place in the merge queue, 1 the next to be merged; none when it is not in it. */
@@ -251,6 +251,25 @@ export interface Lane {
   verdict?: LaneVerdict;
   /** What its ticket's agents used, over its life; none when none ran. */
   spent?: Spent;
+  /** The triage it waits for the person over: set while it waits because a step of it ended with an error. */
+  triage?: LaneTriage;
+}
+
+/** The triage of a step's error (engine.TriageEvent): the step, its error, and what the triage said or why it was not acted on. */
+export interface LaneTriage {
+  step: string;
+  /** The step's error, with credentials masked. */
+  error: string;
+  /** What the triage chose and why, as far as it answered. */
+  action?: string;
+  reason?: string;
+  note?: string;
+  /** Why the triage was not asked, or its answer not acted on, in the person's words. */
+  said?: string;
+  /** What the engine did with the ticket: one of the actions, or stopped. */
+  did: string;
+  /** How often the ticket's errors were triaged and it went on. */
+  triaged: number;
 }
 
 export interface ShadowDifference {
@@ -284,7 +303,7 @@ export interface EngineView {
   lanes: Lane[];
   /** The lanes that ended before the last run: not listed. */
   earlier: number;
-  limits: { failures: number; reviews: number; conflicts: number; checks?: number; rounds?: number };
+  limits: { failures: number; reviews: number; conflicts: number; checks?: number; rounds?: number; triages?: number };
   /** What a lane's ticket and a run may spend. */
   budget?: Budget;
   shadow?: ShadowRun;
