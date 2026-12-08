@@ -510,6 +510,7 @@
   - 相依：1.6
   - 錯誤對照表外的錯誤交給 triage；處置清單、次數上限、`skip` 需人確認
   - 需求：R15
+  - 設計在 `design.md` §11 的「設計（5.3 分診）」（2026-12-08，讀過 engine 現況之後寫，動工前）：現在步驟回 error 會讓整輪結束，改成只處理那一條線。engine 把錯誤與 log（不可信）交給沒有工具的分診，它從這一步能選的處置裡選一個（`retry`、`retry_with_note`、`rework`、`needs_you`、`skip`），engine 核對後才做。每條線最多 3 次（`engine.triage.max`），重試前等 30 秒起跳；`skip` 只會把線交給人確認，engine 不自己取消；分診本身出狀況一律轉人。設定：`agents.triage`、`engine.triage.max`
 - [ ] 5.4 白話指令翻譯
   - 相依：2.6
   - interpreter；工作台的輸入框與確認畫面
