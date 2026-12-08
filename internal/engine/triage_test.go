@@ -977,8 +977,8 @@ func TestImplementer_IsGivenTheTriagesNoteAsData(t *testing.T) {
 	prompt := f.agents.asked[0].Prompt
 	note := strings.Index(prompt, "Do not commit the build's output")
 	block := strings.LastIndex(prompt[:max(note, 0)], "<data ")
-	if note < 0 || block < 0 || !strings.Contains(prompt[block:note], `source="the triage of an error at the ticket last step"`) || strings.Contains(prompt[block:note], "</data>") {
-		t.Fatalf("the note is not given as data:\n%s", prompt)
+	if note < 0 || block < 0 || !strings.Contains(prompt[block:note], `source="the triage of an error at the ticket last step" trust="external"`) || strings.Contains(prompt[block:note], "</data>") {
+		t.Fatalf("the note is not given as data, trusted as the log it was written from:\n%s", prompt)
 	}
 	if readTriageNote(f.root, 12) != "" {
 		t.Error("the note of an attempt that was handed in stays")
@@ -1004,6 +1004,8 @@ func TestLaneTail(t *testing.T) {
 		"[#] no number":                         0,
 		"[#12 no end":                           0,
 		"#12 no colon":                          0,
+		"#12":                                   0,
+		"[#12]":                                 12,
 		"#: no number":                          0,
 		"[#1a] not a number":                    0,
 		"#-3: not a number":                     0,
@@ -1294,5 +1296,30 @@ func TestEngine_TheEarlierTriagesOfALane(t *testing.T) {
 	fail(12, StepImplement, "five", triageSays(TriageRetry, "再試。", ""))
 	if p := f.agents.asked[0].Prompt; !strings.Contains(p, "2. In the implement step: a long error "+strings.Repeat("x", 387)+" […]\n   The engine did: retry.") {
 		t.Errorf("a long earlier error:\n%s", p)
+	}
+}
+
+// What the triage wrote is said on the issue with no markup of its own, and
+// no name in it is told: it is a model's words on a log from outside.
+// Whether it hands the ticket over or proposes to leave it out.
+func TestTriage_TheReasonOnTheIssue(t *testing.T) {
+	for _, action := range []string{TriageNeedsYou, TriageSkip} {
+		f := newTriageFixture(t, 3)
+		lane := f.at(12, StepReview)
+		f.agents.replies = []agent.Result{triageSays(action, "請 @octocat 看一下\n<!-- 藏起來 --> 再跑 `rm -rf`", "")}
+		if err := f.e.failed(context.Background(), lane, StepReview, errFetch); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.gh.comments) != 1 {
+			t.Fatalf("%s: comments: %v", action, f.gh.comments)
+		}
+		said := f.gh.comments[0]
+		if !strings.Contains(said, "請 @\u200boctocat 看一下 &lt;!-- 藏起來 --> 再跑 'rm -rf'") || strings.Contains(said, "@octocat") || strings.Contains(said, "<!--") || strings.Contains(said, "`rm -rf`") {
+			t.Errorf("%s: the issue is told the triage's words as markup:\n%s", action, said)
+		}
+		// The lane and the event keep them as they were given.
+		if l := f.lane(12); !strings.Contains(l.Note, "請 @octocat 看一下") {
+			t.Errorf("%s: the lane's note: %q", action, l.Note)
+		}
 	}
 }

@@ -1014,6 +1014,14 @@ func TestMergeConfig_TheTriage(t *testing.T) {
 	if err != nil || merged.Engine.Triages == nil || *merged.Engine.Triages != 5 || merged.Agents.Triage.Backend != "codex" {
 		t.Errorf("merged %+v, %+v, %v", merged.Engine, merged.Agents.Triage, err)
 	}
+	// What the person left as it was is the branch's: the count it set since.
+	four := 4
+	untouched := readConfig(t, configFile)
+	theirs.Engine.Triages = &four
+	merged, err = mergeConfig(was, untouched, theirs)
+	if err != nil || merged.Engine.Triages == nil || *merged.Engine.Triages != 4 || merged.Agents.Triage.Backend != "codex" {
+		t.Errorf("the branch's count: %+v, %+v, %v", merged.Engine.Triages, merged.Agents.Triage, err)
+	}
 	// Mine set the count back to the default, and the role to another
 	// backend: nil, not the branch's count; mine, not the branch's role.
 	was.Engine.Triages, theirs.Engine.Triages, mine.Engine.Triages = &two, &two, nil
