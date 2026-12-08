@@ -34,8 +34,11 @@ const (
 	MaxWords = 1000
 	// MaxCommands is the most commands a draft may have.
 	MaxCommands = 20
-	// MaxParallel is the most steps at once a draft may set a run to.
-	MaxParallel = 32
+	// MaxParallel is the most steps at once a draft may set a run to: the
+	// most the run page's own control offers (MAX_PARALLEL in
+	// web/src/lib/lanes.ts). A number misread from a sentence starts no more
+	// agents than a click can.
+	MaxParallel = 10
 	// maxTitle is the most of a ticket's title the interpreter is told.
 	maxTitle = 80
 	// maxSaid is the most of the interpreter's explanation, or of its reason

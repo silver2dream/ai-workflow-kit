@@ -163,7 +163,7 @@ func TestDraft_WhatTheInterpreterIsGiven(t *testing.T) {
 	}
 	item := schema.Properties.Commands.Items
 	if !slices.Equal(item.Properties.Kind.Enum, Kinds) || schema.Properties.Commands.MaxItems != 20 || item.Properties.Note.MaxLength != 4000 ||
-		item.Properties.Priority.Maximum != 99 || item.Properties.Parallel.Maximum != 32 || item.Properties.Issues.Items.Minimum != 1 ||
+		item.Properties.Priority.Maximum != 99 || item.Properties.Parallel.Maximum != 10 || item.Properties.Issues.Items.Minimum != 1 ||
 		!slices.Equal(item.Required, []string{"kind", "issue", "issues", "note", "priority", "parallel"}) || item.AdditionalProperties == nil || *item.AdditionalProperties ||
 		!slices.Equal(schema.Required, []string{"commands", "explanation", "error"}) || schema.AdditionalProperties == nil || *schema.AdditionalProperties ||
 		schema.Properties.Explanation.MaxLength != 600 || schema.Properties.Error.MaxLength != 600 {
@@ -339,8 +339,8 @@ func TestCheck_WhatDoesNotHold(t *testing.T) {
 		"a group of none taken out":                   {[]Command{{Kind: engine.CommandUnpin}}, situation(), "翻出來的第 1 個指令（拿出一起做的組）至少要 1 張工單，所以整份不用。"},
 		"a group with a ticket there is none of":      {[]Command{{Kind: engine.CommandPin, Issues: []int{12, 98}}}, situation(), "翻出來的第 1 個指令（一起做）說的工單 #98 不在 engine 手上，也不是開著的工單，所以整份不用。"},
 		"steps at once with no run going":             {[]Command{{Kind: engine.CommandParallel, Parallel: 2}}, notGoing, "翻出來的第 1 個指令（同時做幾件事）要有在工作才能改：現在沒有在工作，預設值到設定頁改，所以整份不用。"},
-		"no steps at once":                            {[]Command{{Kind: engine.CommandParallel}}, situation(), "翻出來的第 1 個指令（同時做幾件事）要同時做 0 件事：要 1 到 32，所以整份不用。"},
-		"too many steps at once":                      {[]Command{{Kind: engine.CommandParallel, Parallel: 33}}, situation(), "翻出來的第 1 個指令（同時做幾件事）要同時做 33 件事：要 1 到 32，所以整份不用。"},
+		"no steps at once":                            {[]Command{{Kind: engine.CommandParallel}}, situation(), "翻出來的第 1 個指令（同時做幾件事）要同時做 0 件事：要 1 到 10，所以整份不用。"},
+		"too many steps at once":                      {[]Command{{Kind: engine.CommandParallel, Parallel: 11}}, situation(), "翻出來的第 1 個指令（同時做幾件事）要同時做 11 件事：要 1 到 10，所以整份不用。"},
 		// One that does not hold drops the others with it.
 		"the last of three": {[]Command{{Kind: engine.CommandPause, Issue: 12}, {Kind: engine.CommandResume, Issue: 13}, {Kind: engine.CommandHold, Issue: 99}}, situation(), "翻出來的第 3 個指令（先別合併）說的工單 #99"},
 	} {
@@ -401,7 +401,7 @@ func TestCheck_WhatHolds(t *testing.T) {
 		}
 	}
 	// The steps at once, at their least and their most, while a run goes.
-	for _, n := range []int{1, 32} {
+	for _, n := range []int{1, 10} {
 		if got, problem := Check([]Command{{Kind: engine.CommandParallel, Parallel: n}}, situation()); problem != "" || len(got) != 1 || got[0].Parallel != n {
 			t.Errorf("%d steps at once: %+v, %q", n, got, problem)
 		}
