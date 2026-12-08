@@ -221,6 +221,14 @@ func TestDraft_WhatTheInterpreterIsGiven(t *testing.T) {
 	if p := r.asked[0].Prompt; !strings.Contains(p, "- #3 \"a title of two lines "+strings.Repeat("長", 59)+"…\": ready to be written.\n") {
 		t.Errorf("a long title:\n%s", p)
 	}
+	// A title at its most is told whole; a ticket GitHub gave no title of
+	// is told by its number alone.
+	whole := strings.Repeat("題", 80)
+	in, r = interpreter(says("", "沒有。"))
+	_, _ = in.Draft(context.Background(), "the-project", "全部暫停", Situation{Tickets: []Ticket{{Issue: 4, Title: whole, State: engine.Ready}, {Issue: 5, State: engine.Ready}, {Issue: 6}}})
+	if p := r.asked[0].Prompt; !strings.Contains(p, "- #4 \""+whole+"\": ready to be written.\n") || !strings.Contains(p, "- #5: ready to be written.\n") || !strings.Contains(p, "- #6: not started: the workflow takes it up when work next starts.\n") {
+		t.Errorf("a title at its most, and none:\n%s", p)
+	}
 }
 
 // Where each lane is, in the interpreter's words.

@@ -90,7 +90,8 @@ type Ticket struct {
 	// taken up yet.
 	State   engine.State
 	Resolve string
-	// Was is the state a paused lane was in.
+	// Was is the state its lane goes back to (the lane's Resume): it is told
+	// of a paused one, as where it was.
 	Was engine.State
 	// Why is why a lane waits for its owner.
 	Why      string
@@ -372,10 +373,10 @@ func Check(commands []Command, s Situation) ([]Command, string) {
 	}
 	var out []Command
 	for i, c := range commands {
-		name, ok := kindNames[c.Kind]
-		if !ok || !slices.Contains(Kinds, c.Kind) {
+		if !slices.Contains(Kinds, c.Kind) {
 			return nil, fmt.Sprintf("翻出來的第 %d 個指令是「%s」，沒有這種指令，所以整份不用。", i+1, oneLine(c.Kind, 40))
 		}
+		name := kindNames[c.Kind]
 		bad := func(why string) ([]Command, string) {
 			return nil, fmt.Sprintf("翻出來的第 %d 個指令（%s）%s，所以整份不用。換個說法再試一次。", i+1, name, why)
 		}

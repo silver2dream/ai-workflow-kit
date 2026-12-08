@@ -75,10 +75,7 @@ func (s *Server) situation(ctx context.Context, root string) (interpret.Situatio
 		if l.State.Terminal() {
 			continue
 		}
-		t := interpret.Ticket{Issue: l.Issue, Title: titles[l.Issue], State: l.State, Resolve: l.Resolve, Why: l.Why, PR: l.PR, Priority: l.Priority, Hold: l.Hold}
-		if l.State == engine.Paused {
-			t.Was = l.Resume
-		}
+		t := interpret.Ticket{Issue: l.Issue, Title: titles[l.Issue], State: l.State, Resolve: l.Resolve, Was: l.Resume, Why: l.Why, PR: l.PR, Priority: l.Priority, Hold: l.Hold}
 		if !l.Pinned.IsZero() {
 			// The lanes pinned at one time are a group.
 			for _, other := range lanes {
@@ -130,11 +127,11 @@ func (s *Server) handleInterpret(w http.ResponseWriter, r *http.Request, root st
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	make := s.opts.Interpreter
-	if make == nil {
-		make = interpreterOf
+	setUp := s.opts.Interpreter
+	if setUp == nil {
+		setUp = interpreterOf
 	}
-	in, err := make(root)
+	in, err := setUp(root)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "the interpreter cannot be set up: "+err.Error())
 		return

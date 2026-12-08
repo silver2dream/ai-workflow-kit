@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -109,6 +113,11 @@ func TestInterpret_TheDraft(t *testing.T) {
 	// title; one pinned at another time is in another group, here alone.
 	writeLane(t, root, engine.Lane{Issue: 16, State: engine.AwaitingApproval, PR: 40, Hold: true, Pinned: now.Add(time.Minute)})
 	writeLane(t, root, engine.Lane{Issue: 17, State: engine.NeedsYou, Why: engine.WhyMergeBlocked, Resume: engine.Queued, Resolve: engine.ResolveRebase})
+	// A lane whose pull request the resolver works on.
+	writeLane(t, root, engine.Lane{Issue: 18, State: engine.Implementing, Resolve: engine.ResolveConflict, PR: 41})
+	// The last run ended: none goes.
+	ended, _ := json.Marshal(engine.RunInfo{PID: os.Getpid(), Host: "here", Started: time.Now().Add(-time.Hour), Beat: time.Now().Add(-time.Minute), Ended: time.Now().Add(-time.Minute), Reason: "needs_human_review"})
+	write(t, root, filepath.ToSlash(engine.RunFile), string(ended))
 
 	w := do(t, s, http.MethodPost, base+"/interpret", `{"text":"  12 先暫停，不要動 util.go；15 排第一，跟 12 一起做  "}`)
 	if w.Code != http.StatusOK {
@@ -147,6 +156,7 @@ func TestInterpret_TheDraft(t *testing.T) {
 		"- #15 \"[feat] new\": not started: the workflow takes it up when work next starts.\n",
 		"- #16: a high-risk change that waits for its owner's approval. Its pull request is #40. Its merge is held.\n",
 		"- #17: waits for its owner (GitHub refused the merge).\n",
+		"- #18: its pull request is being brought up to its base. Its pull request is #41.\n",
 		"The owner's words:\n12 先暫停，不要動 util.go；15 排第一，跟 12 一起做",
 	} {
 		if !strings.Contains(p, part) {
@@ -156,10 +166,20 @@ func TestInterpret_TheDraft(t *testing.T) {
 	if strings.Contains(p, "#14") {
 		t.Errorf("a lane that is over is told:\n%s", p)
 	}
+	// A ticket with a lane is told once, as its lane: GitHub's list of the
+	// open tickets has it too.
+	for _, issue := range []string{"12", "13", "15", "16", "17", "18"} {
+		if n := strings.Count(p, "- #"+issue); n != 1 {
+			t.Errorf("#%s is told %d times:\n%s", issue, n, p)
+		}
+	}
+	if strings.Contains(p, "#12 \"[feat] a\": not started") || strings.Contains(p, "#13 \"[feat] b\": not started") {
+		t.Errorf("a ticket with a lane is told as not started:\n%s", p)
+	}
 	// In the order of their numbers, the lanes and the tickets without one
 	// together.
 	at := func(issue string) int { return strings.Index(p, "- #"+issue) }
-	if !(at("12") < at("13") && at("13") < at("15") && at("15") < at("16") && at("16") < at("17")) {
+	if !(at("12") < at("13") && at("13") < at("15") && at("15") < at("16") && at("16") < at("17") && at("17") < at("18")) {
 		t.Errorf("the order of the tickets:\n%s", p)
 	}
 	// The request lasts the role's time and a little: the runtime ends the
@@ -265,8 +285,19 @@ func TestInterpret_OneAtATime(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the first sentence was not read")
 	}
-	if w := do(t, s, http.MethodPost, base+"/interpret", `{"text":"暫停 12"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "another sentence of this project is being read") {
-		t.Errorf("a second sentence: %d %s", w.Code, w.Body)
+	// The second is answered at once; were it read, it would get to the
+	// interpreter, and say so here.
+	second := make(chan *httptest.ResponseRecorder, 1)
+	go func() { second <- do(t, s, http.MethodPost, base+"/interpret", `{"text":"暫停 12"}`) }()
+	select {
+	case w := <-second:
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "another sentence of this project is being read") {
+			t.Errorf("a second sentence: %d %s", w.Code, w.Body)
+		}
+	case <-r.entered:
+		t.Error("a second sentence of the project was read while the first was")
+	case <-time.After(10 * time.Second):
+		t.Fatal("a second sentence was not answered")
 	}
 	// Another project's sentence is read while it.
 	beside := make(chan int, 1)
@@ -353,6 +384,72 @@ providers:
 `)
 	if w := do(t, s, http.MethodPost, base+"/interpret", `{"text":"暫停 12"}`); w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "the interpreter cannot be set up") {
 		t.Errorf("the server's own interpreter: %d %s", w.Code, w.Body)
+	}
+}
+
+// The server's own interpreter, with no stand-in for it: a project whose
+// interpreter is on a provider is asked through that provider, with the
+// provider's key and model, and the draft comes back as from any other.
+func TestInterpret_ThroughAProviderOfTheProject(t *testing.T) {
+	var asked []map[string]any
+	var auth []string
+	var mu sync.Mutex
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+			http.Error(w, "not the API", http.StatusNotFound)
+			return
+		}
+		data, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(data, &body)
+		mu.Lock()
+		asked = append(asked, body)
+		auth = append(auth, r.Header.Get("Authorization"))
+		mu.Unlock()
+		draft, _ := json.Marshal(map[string]any{"commands": []any{map[string]any{"kind": "pause", "issue": 12, "issues": []int{}, "note": "", "priority": 0, "parallel": 0}}, "explanation": "暫停 #12。", "error": ""})
+		out, _ := json.Marshal(map[string]any{
+			"model":   "small-1",
+			"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": string(draft)}, "finish_reason": "stop"}},
+			"usage":   map[string]any{"prompt_tokens": 900, "completion_tokens": 40},
+		})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(out)
+	}))
+	defer api.Close()
+	t.Setenv("AWKIT_TEST_INTERPRETER_KEY", "sk-test-interpreter-0001")
+
+	s, root, base := added(t, openTickets)
+	write(t, root, ".ai/config.yaml", testConfig+`agents:
+  interpreter:
+    backend: cheap
+providers:
+  cheap: {api: openai, base_url: "`+api.URL+`/v1", key_env: AWKIT_TEST_INTERPRETER_KEY, model: small-1}
+`)
+	writeLane(t, root, engine.Lane{Issue: 12, State: engine.Implementing})
+	w := do(t, s, http.MethodPost, base+"/interpret", `{"text":"12 先暫停"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if v := decode[InterpretView](t, w); len(v.Commands) != 1 || v.Commands[0].Kind != engine.CommandPause || v.Commands[0].Issue != 12 || v.Explanation != "暫停 #12。" {
+		t.Errorf("the draft: %+v", v)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 1 || auth[0] != "Bearer sk-test-interpreter-0001" || asked[0]["model"] != "small-1" {
+		t.Fatalf("the provider was asked %d times, as %v, on %v", len(asked), auth, asked[0]["model"])
+	}
+	messages, _ := asked[0]["messages"].([]any)
+	prompt := ""
+	if len(messages) > 0 {
+		prompt, _ = messages[0].(map[string]any)["content"].(string)
+	}
+	if !strings.Contains(prompt, "The owner's words:\n12 先暫停") || !strings.Contains(prompt, "- #12 \"[feat] a\": being written.") {
+		t.Errorf("the provider was asked:\n%s", prompt)
+	}
+	// The run is on record in the project, as the interpreter's, on no ticket.
+	events, err := os.ReadFile(filepath.Join(root, ".ai", "state", "events", "agent.jsonl"))
+	if err != nil || !strings.Contains(string(events), `"role":"interpreter"`) || !strings.Contains(string(events), `"backend":"cheap"`) || strings.Contains(string(events), `"issue_id"`) {
+		t.Errorf("the run on record: %s, %v", events, err)
 	}
 }
 
