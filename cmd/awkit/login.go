@@ -19,7 +19,7 @@ Usage:
 
 In container mode the agents run with no login at all: the egress proxy on
 this computer puts one into each request they make. It borrows the logins
-Claude Code and Codex already have here, and never writes them:
+Claude Code, Codex and agy already have here, and never writes them:
 
   Claude Code   ANTHROPIC_API_KEY, or its own login (~/.claude/.credentials.json,
                 CLAUDE_CONFIG_DIR, or the macOS keychain)
@@ -28,10 +28,16 @@ Claude Code and Codex already have here, and never writes them:
                 the system keyring (cli_auth_credentials_store) is not read:
                 Codex is run once when a container needs it, and shows it to
                 awkit's proxy, which keeps it in memory only
+  agy           its own login, which it keeps in the system's credential
+                store: awkit does not read it. agy is run when a container
+                needs it (and again when the login is about to expire), and
+                shows it to awkit's proxy, which keeps it in memory only;
+                the run is stopped before it asks a model
 
 When a subscription's login is about to expire, awkit asks the CLI itself to
 renew it (claude auth status; a tiny codex exec), so your own use of the CLI
-stays signed in. To sign in, use the CLI: claude, then /login; codex login.
+stays signed in. To sign in, use the CLI: claude, then /login; codex login;
+agy (it signs in when it starts).
 `)
 }
 
@@ -57,8 +63,11 @@ func cmdLogin(args []string) int {
 
 // backendName is a backend as people know it.
 func backendName(backend string) string {
-	if backend == egress.BackendClaude {
+	switch backend {
+	case egress.BackendClaude:
 		return "Claude Code"
+	case egress.BackendAgy:
+		return "agy"
 	}
 	return "Codex"
 }
@@ -79,6 +88,9 @@ func loginLine(s egress.LoginStatus, now time.Time) string {
 		return fmt.Sprintf("%s: an API key, from %s", name, s.From)
 	}
 	what := "a ChatGPT login"
+	if s.Kind == "google" {
+		what = "a Google login"
+	}
 	if s.Kind == "subscription" {
 		what = "a subscription login"
 		if s.Plan != "" {

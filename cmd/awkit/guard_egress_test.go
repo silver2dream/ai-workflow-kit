@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,7 @@ func TestEgressSpec(t *testing.T) {
 		{"implementer", "", "chatgpt", egress.Spec{Role: "implementer", Backend: "claude-code", CodexLogin: egress.LoginChatGPT}},
 		{"reviewer", "codex", "api-key", egress.Spec{Role: "reviewer", Backend: "codex", CodexLogin: egress.LoginOpenAI}},
 		{"verify", "", "chatgpt", egress.Spec{Role: "verify", CodexLogin: egress.LoginChatGPT}},
+		{"implementer", "agy", "chatgpt", egress.Spec{Role: "implementer", Backend: egress.BackendAgy, CodexLogin: egress.LoginChatGPT}},
 	}
 	for _, c := range good {
 		got, err := egressSpec(c.role, c.backend, c.login)
@@ -112,5 +114,70 @@ func TestWritePlaceholders(t *testing.T) {
 	}
 	if _, err := os.Stat(none); !os.IsNotExist(err) {
 		t.Fatal("a placeholder was written for Codex with an API key, which needs none")
+	}
+}
+
+// A try on agy is given agy's folder with a placeholder for its login, and
+// told to keep its login there and to trust the proxy's authority (design.md
+// §5.5, 5.2b). No login of this computer is in what it is given.
+func TestTryArgs_Agy(t *testing.T) {
+	s := &egressSetup{spec: egress.Spec{Role: "implementer", Backend: egress.BackendAgy}, certPath: filepath.Join(t.TempDir(), "ca-cert.pem"), logins: &egress.HostLogins{}}
+	run, err := tryArgs(s, "d1", "proj", "awkit-net-d1", "awkit-agent:x", "", []string{"agy", "--version"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(run.placeholders)
+	args := strings.Join(run.args, " ")
+	folder := filepath.Join(run.placeholders, "agy")
+	for _, want := range []string{
+		"--mount type=bind,source=" + folder + ",target=/awkit/agy",
+		"--env AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1", "--env AGY_CA_CERT=/etc/awkit/ca.pem", "--env AGY_CLI_DISABLE_AUTO_UPDATE=true",
+		"awkit-agent:x agy --version",
+	} {
+		if !strings.Contains(args, want) {
+			t.Errorf("the run lacks %q:\n%s", want, args)
+		}
+	}
+	if strings.Contains(args, "CLAUDE_CODE_OAUTH_TOKEN") || strings.Contains(args, "CODEX_HOME") {
+		t.Errorf("another backend's placeholder:\n%s", args)
+	}
+	login, err := os.ReadFile(filepath.Join(folder, "antigravity-cli", "antigravity-oauth-token"))
+	if err != nil || !strings.Contains(string(login), `"access_token":"`+egress.Placeholder+`"`) {
+		t.Errorf("the placeholder login: %s, %v", login, err)
+	}
+	if hook, _ := os.ReadFile(filepath.Join(folder, "hook.js")); !strings.Contains(string(hook), "/awkit/hook") {
+		t.Error("the folder has no hook")
+	}
+}
+
+// The setup has agy show its login to the proxy's authority.
+func TestSetupEgress_Agy(t *testing.T) {
+	t.Setenv(egress.DirEnv, t.TempDir())
+	t.Chdir(t.TempDir())
+	fs, f := newEgressFlags("guard egress serve")
+	if err := fs.Parse([]string{"--backend", "agy"}); err != nil {
+		t.Fatal(err)
+	}
+	s, code := setupEgress(f)
+	if s == nil {
+		t.Fatalf("setup: exit %d", code)
+	}
+	p, ok := s.logins.Agy.(*egress.AgyPresenter)
+	if !ok || p.CA != s.ca || p.CertPath != s.certPath || s.spec.Backend != egress.BackendAgy {
+		t.Errorf("agy's presenter: %+v", s.logins.Agy)
+	}
+	if hosts := s.policy.Hosts(); len(hosts) != 1 || hosts[0] != egress.AgyHost {
+		t.Errorf("the hosts allowed: %v", hosts)
+	}
+	var out bytes.Buffer
+	proxy, recorder := s.proxy(&out, "egress: ")
+	defer recorder.next.Close()
+	if proxy.Logins != s.logins || s.logins.OnAgyPresent == nil {
+		t.Fatal("the proxy's logins")
+	}
+	s.logins.OnAgyPresent(nil)
+	s.logins.OnAgyPresent(errors.New("it did not send it"))
+	if got := out.String(); got != "egress: asked agy to show its login (kept in memory only)\negress: asked agy to show its login, which failed: it did not send it\n" {
+		t.Errorf("what is said of a presentation: %q", got)
 	}
 }

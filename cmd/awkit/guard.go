@@ -124,15 +124,6 @@ func cmdGuard(args []string) int {
 	return refuse(verdict.Reason + " (" + verdict.Rule + "). If the task needs it, say so in your answer instead.")
 }
 
-// agyHookInput is what agy gives a PreToolUse hook on standard input.
-type agyHookInput struct {
-	ToolCall struct {
-		Name string         `json:"name"`
-		Args map[string]any `json:"args"`
-	} `json:"toolCall"`
-	Cwd string `json:"cwd"`
-}
-
 // guardWindows says whether agy runs its commands in PowerShell here. A
 // variable for tests.
 var guardWindows = runtime.GOOS == "windows"
@@ -166,16 +157,21 @@ func guardAgy(stdin io.Reader, stdout io.Writer, getenv func(string) string, pol
 	if err != nil {
 		return answer("deny", "the call cannot be read: "+err.Error())
 	}
-	var in agyHookInput
-	if err := json.Unmarshal(data, &in); err != nil || in.ToolCall.Name == "" {
+	verdict, in := policy.AnswerAgy(data, guardWindows)
+	if in.ToolCall.Name == "" {
 		return answer("deny", "the call cannot be read, so it is not allowed")
 	}
-	call := guard.AgyCall(in.ToolCall.Name, in.ToolCall.Args, in.Cwd, guardWindows)
-	verdict := policy.Check(call)
+	// The run's record of the calls the policy was asked about: the run is
+	// held to it when it ends (design.md §5.5, 5.2b). A call that cannot
+	// be put on record is not allowed: the run would not be kept for it.
+	if record := getenv(agycli.EnvChecked); record != "" {
+		if err := agycli.AppendChecked(record, agycli.Checked{Step: in.Step, Tool: in.ToolCall.Name, Allowed: verdict.Result != guard.Block}); err != nil {
+			return answer("deny", "the check of the call could not be put on the run's record, so it is not allowed")
+		}
+	}
 	if verdict.Result != guard.Block {
 		return answer("allow", "")
 	}
-	verdict.Source = policy.Role + " agy " + in.ToolCall.Name
 	if stateRoot == "" {
 		stateRoot = guard.ProjectRoot(in.Cwd)
 	}

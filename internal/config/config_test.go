@@ -994,34 +994,41 @@ func TestValidate_Agy(t *testing.T) {
 		}
 		return out
 	}
+	// A role with tools runs on agy in the agents' containers and on this
+	// computer alike (design.md §5.5, 5.2b): the image then holds agy.
 	cfg := Default()
+	if cfg.AgyWithTools() {
+		t.Error("a project that names no agy has agy in its image")
+	}
 	cfg.Agents.Implementer.Backend = BackendAgy
 	cfg.Agents.Tester.Backend = BackendAgy
-	want := []string{
-		"agents.implementer.backend: agy runs on this computer only, for now: not in the agents' containers (isolation: container) (expected: isolation: host, or claude-code or codex for this role)",
-		"agents.tester.backend: agy runs on this computer only, for now: not in the agents' containers (isolation: container) (expected: isolation: host, or claude-code or codex for this role)",
+	for _, isolation := range []string{"", IsolationHost} {
+		cfg.Isolation = isolation
+		if got := agyProblems(cfg); len(got) != 0 || !cfg.AgyWithTools() {
+			t.Errorf("isolation %q: %v, in the image: %v", isolation, got, cfg.AgyWithTools())
+		}
 	}
-	if got := agyProblems(cfg); strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("in containers:\n%s", strings.Join(got, "\n"))
+	// Each role with tools, as it is named: the implementer by the key of
+	// before too, the reviewer, the resolver, the tester.
+	for name, set := range map[string]func(*Config){
+		"worker.backend": func(c *Config) { c.Worker.Backend = BackendAgy },
+		"the reviewer":   func(c *Config) { c.Agents.Reviewer.Backend = BackendAgy },
+		"the resolver":   func(c *Config) { c.Agents.Resolver.Backend = BackendAgy },
+		"the tester":     func(c *Config) { c.Agents.Tester.Backend = BackendAgy },
+	} {
+		cfg = Default()
+		set(cfg)
+		if got := agyProblems(cfg); len(got) != 0 || !cfg.AgyWithTools() {
+			t.Errorf("%s: %v, in the image: %v", name, got, cfg.AgyWithTools())
+		}
 	}
-	cfg.Isolation = IsolationHost
-	if got := agyProblems(cfg); len(got) != 0 {
-		t.Errorf("on this computer: %v", got)
-	}
-	// The key of before is the implementer's too; the reviewer and the
-	// resolver are refused as named.
-	cfg = Default()
-	cfg.Worker.Backend = BackendAgy
-	cfg.Agents.Reviewer.Backend, cfg.Agents.Resolver.Backend = BackendAgy, BackendAgy
-	if got := agyProblems(cfg); len(got) != 3 || !strings.HasPrefix(got[0], "agents.implementer.backend") || !strings.HasPrefix(got[1], "agents.reviewer.backend") || !strings.HasPrefix(got[2], "agents.resolver.backend") {
-		t.Errorf("worker.backend, the reviewer and the resolver: %v", got)
-	}
-	// The judge, the distiller: no tools, anywhere.
+	// The judge, the distiller: no tools, so no agy in the image for them
+	// (they run on this computer).
 	cfg = Default()
 	cfg.Agents.Judge.Backend = BackendAgy
 	cfg.Lessons.Distiller.Provider = AgyProvider
-	if got := agyProblems(cfg); len(got) != 0 {
-		t.Errorf("the judge and the distiller: %v", got)
+	if got := agyProblems(cfg); len(got) != 0 || cfg.AgyWithTools() {
+		t.Errorf("the judge and the distiller: %v, in the image: %v", got, cfg.AgyWithTools())
 	}
 	if !OnCLI("") || !OnCLI("claude") || !OnCLI("agy") || OnCLI("openai") {
 		t.Error("OnCLI")

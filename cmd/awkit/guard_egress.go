@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
@@ -46,8 +47,8 @@ image build).
 Options:
   --role <role>          implementer, reviewer, resolver, triage, interpreter,
                          judge, distiller or verify (default implementer)
-  --backend <backend>    claude-code or codex (default claude-code; none for
-                         verify)
+  --backend <backend>    claude-code, codex or agy (default claude-code; none
+                         for verify)
   --codex-login <kind>   chatgpt or api-key: how Codex is signed in (default:
                          as it is on this computer)
   --source <host>        A package source of the project's own, read only
@@ -169,6 +170,10 @@ func setupEgress(f *egressFlags) (*egressSetup, int) {
 	if p, ok := s.logins.Presenter.(*egress.CodexPresenter); ok {
 		p.CA, p.CertPath = s.ca, s.certPath
 	}
+	// agy's login is shown by agy the same way (design.md §5.5, 5.2b).
+	if s.logins.Agy == nil {
+		s.logins.Agy = &egress.AgyPresenter{CA: s.ca, CertPath: s.certPath}
+	}
 	return s, 0
 }
 
@@ -184,6 +189,15 @@ func (s *egressSetup) proxy(out io.Writer, prefix string) (*egress.Proxy, *print
 			return
 		}
 		fmt.Fprintf(recorder.out, "%sasked %s to renew its login\n", prefix, backendName(backend))
+	}
+	s.logins.OnAgyPresent = func(err error) {
+		recorder.mu.Lock()
+		defer recorder.mu.Unlock()
+		if err != nil {
+			fmt.Fprintf(recorder.out, "%sasked agy to show its login, which failed: %v\n", prefix, err)
+			return
+		}
+		fmt.Fprintf(recorder.out, "%sasked agy to show its login (kept in memory only)\n", prefix)
 	}
 	return &egress.Proxy{CA: s.ca, Logins: s.logins, Recorder: recorder}, recorder
 }
@@ -390,6 +404,16 @@ func tryArgs(s *egressSetup, dispatch, project, network, image, work string, com
 		} else {
 			env = append(env, "OPENAI_API_KEY="+egress.Placeholder)
 		}
+	case egress.BackendAgy:
+		// agy's folder with a placeholder for its login. Its hook asks the
+		// proxy, which answers no hook of a try: a tool call is refused.
+		folder := filepath.Join(dir, "agy")
+		if err := agycli.PrepareContainer(folder, egress.Placeholder, time.Now()); err != nil {
+			os.RemoveAll(dir)
+			return nil, err
+		}
+		r.args = append(r.args, "--mount", "type=bind,source="+folder+",target="+agycli.ContainerDir)
+		env = append(env, agycli.ContainerEnv(container.CAPath)...)
 	}
 	if work != "" {
 		abs, err := filepath.Abs(work)
@@ -437,8 +461,8 @@ func egressSpec(role, backend, codexLogin string) (egress.Spec, error) {
 		if backend == "" {
 			backend = "claude-code"
 		}
-		if backend != "claude-code" && backend != "codex" {
-			return egress.Spec{}, fmt.Errorf("unknown backend %q (claude-code or codex)", backend)
+		if backend != "claude-code" && backend != "codex" && backend != egress.BackendAgy {
+			return egress.Spec{}, fmt.Errorf("unknown backend %q (claude-code, codex or agy)", backend)
 		}
 	}
 	login := egress.LoginChatGPT

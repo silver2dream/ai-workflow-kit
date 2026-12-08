@@ -448,6 +448,21 @@ func OnCLI(provider string) bool {
 	return provider == "" || provider == ClaudeProvider || provider == AgyProvider
 }
 
+// AgyWithTools says whether a role with tools runs on agy: the implementer
+// as the file names it, the reviewer, the resolver or the tester (a resolver
+// that names no backend follows the implementer's). The agents' image then
+// holds agy (design.md §5.5, 5.2b).
+func (c *Config) AgyWithTools() bool {
+	for _, backend := range []string{
+		c.ImplementerAsWritten().Backend, c.Agents.Reviewer.Backend, c.Agents.Resolver.Backend, c.Agents.Tester.Backend,
+	} {
+		if backend == BackendAgy {
+			return true
+		}
+	}
+	return false
+}
+
 // IsProvider says whether a role's backend names a provider of the
 // configuration.
 func (c *Config) IsProvider(name string) bool {

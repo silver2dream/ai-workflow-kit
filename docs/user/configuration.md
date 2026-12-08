@@ -152,12 +152,19 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 - **安裝與登入**：從 https://antigravity.google/download 安裝，裝好在終端機跑一次 `agy` 登入。有角色用它時，`awkit doctor` 會檢查它在不在、夠不夠新：要有 `--gemini_dir`、`--input-format`、`--json-schema`、`--agent`，太舊就 `agy update`。登入不另外檢查，因為會花額度；沒登入時，第一次執行就會說。
 - **模型與想多深**：模型照 agy 的名稱寫，例如 `gemini-4-neon-high`、`gemini-4-carbon-medium`，`agy models` 列出全部；沒寫就用 agy 自己的預設。想多深是 `low`、`medium`、`high`、`xhigh` 或 `max`，有的模型只收其中幾個。
 - **金額**：agy 不回報金額，所以 `usd` 對它沒有作用，只受時間限制（和 Codex 一樣）。
-- **有工具的角色現在只在你的電腦上跑**：執行者、審查者、解衝突者、測試者選 agy 時，[`isolation`](#isolation) 要是 `host`；容器模式（預設）下 `awkit validate` 會擋下並說明。判讀者、議會、濃縮教訓沒有工具，本來就在你的電腦上跑，兩種模式都能用。容器裡的 agy 是之後的一步。
-- **awkit 給 agy 的設定**：放在 awkit 自己的資料夾，用 `--gemini_dir` 交給 agy。位置是 Windows 的 `%APPDATA%wkitgy`、macOS 的 `~/Library/Application Support/awkit/agy`、Linux 的 `~/.config/awkit/agy`，環境變數 `AWKIT_AGY_DIR` 可以換地方。
+- **容器模式**（預設）：執行者、審查者、解衝突者、測試者選 agy 時，代理的映像會多裝一份固定版本的 agy（執行檔約 300 MB，沒有角色用它的專案不裝）。
+  - 把角色改成 agy 之後，要再跑一次 `awkit image build`；`awkit doctor` 的「Agent image」會說映像還對不對得上。
+  - 容器裡沒有你的登入：登入由你電腦上的 agy 出示給 awkit，見[容器裡的代理用誰的登入](#容器裡的代理用誰的登入)。所以你的電腦上也要裝著 agy、而且登入著。
+  - 判讀者、議會、濃縮教訓沒有工具，在你的電腦上跑，不進容器。
+- **awkit 給 agy 的設定**：放在 awkit 自己的資料夾，用 `--gemini_dir` 交給 agy。位置是 Windows 的 `%APPDATA%\awkit\agy`、macOS 的 `~/Library/Application Support/awkit/agy`、Linux 的 `~/.config/awkit/agy`，環境變數 `AWKIT_AGY_DIR` 可以換地方。
   - 你自己的 `~/.gemini`（規則、技能、外掛、MCP、hook）不會被讀，也不會被改。
   - 裡面有每個工具層級的 agent（例如審查者只能讀檔）、讓每個工具呼叫都先問 awkit 指令政策的 hook，以及讓 agy 自己不審的設定。
   - 每次執行完，那次的對話紀錄會刪掉。
-- **指令政策**：和其他 CLI 一樣（見 [`guardrails`](#guardrails)）。hook 程式本身掛掉或逾時時，agy 會放行（這是 agy 的設計），awkit 在每次執行的紀錄（`agent_run` 事件）裡寫明這一點。
+- **指令政策**：和其他 CLI 一樣（見 [`guardrails`](#guardrails)），由 awkit 掛在 agy 上的 hook 在每個工具呼叫之前問。agy 有兩種情形不會問：
+  - hook 程式本身掛掉或逾時，agy 會放行（agy 的設計）。
+  - agy 的 hook 會不會執行，由 Google 那邊下發的設定決定；那個設定關掉時，hook 不執行，agy 也不會說。
+
+  所以 awkit 在每次執行結束時核對：agy 做過的每個工具呼叫，都要有一筆「問過指令政策」的紀錄。少一筆，那次執行就算失敗、結果不採用，錯誤訊息會列出是哪幾個呼叫，防護紀錄也會記一筆（`tool-policy/1#unchecked`）。在容器模式下，那個沒問過的呼叫是做在容器裡；在你的電腦上跑（`isolation: host`）時，它已經在你的電腦上做了，awkit 只能讓你知道。
 - **讀到的說明**：有工具的角色在工作區裡跑，會讀那裡的 `GEMINI.md`、`AGENTS.md`；沒有工具的角色在空資料夾裡跑，不讀。
 - **agy 的資料夾**：寫專案裡的 `.gemini/`、`.agents/`（agy 從那裡讀 hook 與規則）和寫 `.claude/`、`.ai/` 一樣，要工單允許（`allow_script_changes`）。awkit 的 agy 資料夾任何角色都不能寫。
 
@@ -563,16 +570,21 @@ build context 是 `.ai/agent/`，所以 `COPY` 的檔案放在它旁邊。映像
 
 ### 容器裡的代理用誰的登入
 
-**容器裡沒有任何登入。** 代理對外的每個請求都經過你電腦上的 awkit，awkit 在轉送時換上登入，而且借的就是你電腦上 Claude Code 與 Codex 現在的登入，不用另外設定：
+**容器裡沒有任何登入。** 代理對外的每個請求都經過你電腦上的 awkit，awkit 在轉送時換上登入，而且借的就是你電腦上 Claude Code、Codex 與 agy 現在的登入，不用另外設定：
 
 - **Claude Code**：`ANTHROPIC_API_KEY`，沒有的話用你在 Claude Code 登入的帳號。
 - **Codex**：`CODEX_API_KEY` 或 `OPENAI_API_KEY`，沒有的話用你 `codex login` 的登入（ChatGPT 或 API 金鑰）。
+- **agy**：你在 agy 登入的 Google 帳號。agy 把登入存在系統的認證管理員，awkit 不去讀它；容器需要時，awkit 在你的電腦上跑一次 agy，讓它把登入出示給 awkit。
+  - 那一次執行在問到模型之前就被停掉，不花額度。
+  - 登入只放在 awkit 的記憶體裡，不寫到任何地方，也不進容器；容器裡的 agy 拿的是一個假的登入檔。
+  - Google 的登入大約一小時到期。快到期時 awkit 再請 agy 出示一次（agy 那時會自己換新）。到期時間是 awkit 向 Google 的 token 服務問來的，這個查詢不花額度。
 
 awkit 只讀、不改這些登入。訂閱帳號的登入快過期時，awkit 叫那個 CLI 自己換新：
 - Claude Code 跑一次 `claude auth status`，不花額度。
 - Codex 跑一個極小的請求，大約 10 天一次。
+- agy 在被請來出示登入時自己換新。
 
-所以你自己用 Claude Code 或 Codex 時不會被登出。你在電腦上登出，容器裡的代理也就跟著不能用。
+所以你自己用 Claude Code、Codex 或 agy 時不會被登出。你在電腦上登出，容器裡的代理也就跟著不能用。
 
 | 指令 | 做什麼 |
 |---|---|
@@ -584,7 +596,7 @@ awkit 只讀、不改這些登入。訂閱帳號的登入快過期時，awkit �
 
 每次派工有自己的網路，容器在裡面查不到外面的網域、也連不到任何位址，只能經過你電腦上的 awkit 對外：
 
-- **模型 API**：代理用的 CLI 的那一家。
+- **模型 API**：代理用的 CLI 的那一家。agy 是 `daily-cloudcode-pa.googleapis.com`，只放行它問模型要用的那幾個路徑；它自己會送的遙測、分析資料、管理員設定、帳號資料都擋下，不算代理的違規。
 - **套件來源**：執行者與建置測試才有，只能讀（下載），不能上傳。
   - Go 的模組代理與 checksum 資料庫。
   - npm、PyPI、NuGet。

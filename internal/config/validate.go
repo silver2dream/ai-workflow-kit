@@ -250,31 +250,6 @@ func (c *Config) Validate() []ValidationError {
 			Expected: claudecli.EffortHint})
 	}
 	errors = append(errors, c.validateProviders()...)
-	errors = append(errors, c.validateAgy()...)
-	return errors
-}
-
-// validateAgy refuses a role with tools on agy where the agents run in
-// containers: agy runs on this computer only, for now (design.md §5.5,
-// "設計（5.2）": in containers it is task 5.2b). The roles with no tools run
-// on this computer in either mode. The resolver follows the implementer's
-// backend where it names none.
-func (c *Config) validateAgy() []ValidationError {
-	if !c.InContainers() {
-		return nil
-	}
-	var errors []ValidationError
-	for _, r := range []struct{ key, backend string }{
-		{"agents.implementer.backend", c.ImplementerAsWritten().Backend},
-		{"agents.reviewer.backend", c.Agents.Reviewer.Backend},
-		{"agents.resolver.backend", c.Agents.Resolver.Backend},
-		{"agents.tester.backend", c.Agents.Tester.Backend},
-	} {
-		if r.backend == BackendAgy {
-			errors = append(errors, ValidationError{Field: r.key, Message: "agy runs on this computer only, for now: not in the agents' containers (isolation: container)",
-				Expected: "isolation: host, or claude-code or codex for this role"})
-		}
-	}
 	return errors
 }
 

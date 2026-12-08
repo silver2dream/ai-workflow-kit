@@ -443,6 +443,13 @@ func (t *tunnel) refuse(w http.ResponseWriter, r *http.Request, ref *refusal) {
 		t.session.verdict(t.host, ref.Rule, ref.Reason, r.Method+" "+r.URL.Path)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if ref.Unavailable {
+		// Not "refused": a CLI that gives up on a refusal goes on without
+		// what is not to be had.
+		w.WriteHeader(http.StatusServiceUnavailable)
+		io.WriteString(w, "awkit egress: not available to the dispatch: "+ref.Reason+" ("+ref.Rule+")\n")
+		return
+	}
 	w.WriteHeader(http.StatusForbidden)
 	io.WriteString(w, "awkit egress: refused by the dispatch's network policy: "+ref.Reason+" ("+ref.Rule+")\n")
 }

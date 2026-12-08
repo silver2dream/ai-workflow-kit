@@ -24,7 +24,7 @@ awkit run  ──►  next ticket ──► implementer writes the change ──
 | [`gh`](https://cli.github.com/), logged in with write access to that repository | the workflow lives in its issues and pull requests |
 | [`claude`](https://claude.com/claude-code) (Claude Code) | plays the reviewer and the council |
 | `codex`, or `claude` again | plays the implementer (`agents.implementer.backend`, `codex` unless you change it) |
-| Optional: [`agy`](https://antigravity.google/download) (Google Antigravity) | any role on Gemini's models, on its own login; the roles with tools on your computer only for now (`isolation: host`) |
+| Optional: [`agy`](https://antigravity.google/download) (Google Antigravity) | any role on Gemini's models, on its own login, in the agents' containers too |
 | On Windows: Git for Windows | Claude Code needs its Git Bash, and the build and test commands run through it |
 | Docker (Docker Desktop on Windows and macOS) | the agents, and the build and test commands, run in containers that reach only the files of their ticket and the hosts on a list (`awkit image build` builds the image). Without Docker, `isolation: host` in `.ai/config.yaml` runs them on your computer, with none of that |
 

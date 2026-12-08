@@ -35,6 +35,25 @@ const (
 	DefaultDotnet = "8.0"
 )
 
+// agy, Google Antigravity's CLI (design.md §5.5, 5.2b), is one program
+// Google publishes by version, with its SHA-512, in a manifest for each
+// platform (https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json):
+// the version awkit pins, where it is fetched from for each architecture of
+// Debian's, and the checksum the download must have. A container's agy
+// keeps its login in a file of a form that is this version's.
+const AgyVersion = "1.5.25"
+
+var agyReleases = map[string][2]string{
+	"amd64": {
+		"https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/linux-x64/cli_linux_x64.tar.gz",
+		"b14aeb6be86ba4111ed327e18c6b7b624bb17d34dbf9d72b9e3abb77af7caf1108a45fe6f480764f1e95adeb684bc4112642bc0ce4d5a7637a6eef74edf85e0a",
+	},
+	"arm64": {
+		"https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/linux-arm/cli_linux_arm64.tar.gz",
+		"dc0b974affde9623b159eec34d72fd48f0d220538a7fa60c68ff78615e65b732a3e02069f0c46c3c7d25493a19f9a6da6fe60dd71d35dc3eb1dc5718b747d446",
+	},
+}
+
 // The images an agent image is made of.
 const (
 	BaseImage = "debian:trixie-slim"
@@ -56,12 +75,15 @@ const BaseArg = "AWKIT_AGENT_BASE"
 
 // Toolchains are what an image holds beside its base: the version of each
 // toolchain the project's repos use, "" (0 for Node) for one none uses.
-// Node is always there: the agent CLIs run on it.
+// Node is always there: the agent CLIs run on it. Agy says the image holds
+// agy: a role with tools runs on it (it is 300 MB, and a project that uses
+// none has none).
 type Toolchains struct {
 	Go     string
 	Node   int
 	Dotnet string
 	Python bool
+	Agy    bool
 }
 
 // Detect reads, of each repo the configuration names, the toolchain its
@@ -69,7 +91,7 @@ type Toolchains struct {
 // or go directive, global.json's SDK, .nvmrc or .node-version. Of two repos
 // of one toolchain the image takes the later version.
 func Detect(root string, cfg *config.Config) (Toolchains, error) {
-	t := Toolchains{Node: NodeMajor}
+	t := Toolchains{Node: NodeMajor, Agy: cfg.AgyWithTools()}
 	for _, repo := range cfg.Repos {
 		dir := filepath.Join(root, filepath.FromSlash(repo.Path))
 		switch awkrepo.ToolchainOf(repo.Language) {
@@ -212,6 +234,24 @@ func Dockerfile(t Toolchains) string {
 	if t.Python {
 		w("FROM %s AS uv", UVImage)
 	}
+	if t.Agy {
+		// agy is fetched by its version and held to its checksum: a download
+		// that is not the one awkit pins builds no image.
+		w("FROM %s AS agy", BaseImage)
+		w("RUN apt-get update \\")
+		w(" && apt-get install -y --no-install-recommends ca-certificates curl \\")
+		w(" && rm -rf /var/lib/apt/lists/*")
+		w("RUN case \"$(dpkg --print-architecture)\" in \\")
+		for _, arch := range []string{"amd64", "arm64"} {
+			w("      %s) url=%s; sum=%s ;; \\", arch, agyReleases[arch][0], agyReleases[arch][1])
+		}
+		w("      *) echo \"agy %s has no build for $(dpkg --print-architecture)\" >&2; exit 1 ;; \\", AgyVersion)
+		w("    esac \\")
+		w(" && curl -fsSL -o /tmp/agy.tar.gz \"$url\" \\")
+		w(" && echo \"$sum  /tmp/agy.tar.gz\" | sha512sum -c - \\")
+		w(" && tar -xzf /tmp/agy.tar.gz -C /tmp antigravity \\")
+		w(" && install -m 0755 /tmp/antigravity /usr/local/bin/agy")
+	}
 	w("")
 	w("FROM %s", BaseImage)
 	// socat is the relay of a dispatch's network: it carries the agents'
@@ -260,6 +300,11 @@ func Dockerfile(t Toolchains) string {
 		// After the image's own: what a lane installed is found (pytest),
 		// and stands in for no tool of the image.
 		path = path + ":" + PythonUserBase + "/bin"
+	}
+	if t.Agy {
+		w("COPY --from=agy /usr/local/bin/agy /usr/local/bin/agy")
+		// The image's agy is the one awkit pins: it does not update itself.
+		env = append(env, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 	}
 	env = append(env, "PATH="+path)
 	w("ENV %s", strings.Join(env, " \\\n    "))

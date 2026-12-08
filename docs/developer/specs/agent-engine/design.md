@@ -603,6 +603,145 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
 - Windows：改到的每個套件與 engine 全套；WSL（Linux）`go test -race ./...` 全套。
 - 沒做的：engine 一整輪 `awkit run` 由 agy 寫一張真的工單（要真的 GitHub）。runtime 的五項走的是 engine 用的同一個 runner。
 
+設計（5.2b：agy 進容器；2026-12-07，實測之後寫，動工前）：
+
+**要解決的事：** 預設是容器模式（`isolation: container`），5.2a 在這個模式下擋掉有工具的角色選 agy。要讓它能選，而且和 Claude Code、Codex 一樣：容器裡沒有真的登入，對外只經過 awkit 的 proxy，每個工具呼叫都過指令政策。
+
+**實測查到的**（agy 1.5.25；都在 scratch 與用完就丟的容器裡。使用者的登入只由他自己的 agy 讀，awkit 與實測工具都沒有讀認證管理員）：
+
+- **Linux 版：** 發行清單在 `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_<amd64|arm64>.json`，內容是版本、下載網址（`https://storage.googleapis.com/antigravity-public/antigravity-cli/<版本>-<編號>/linux-x64/cli_linux_x64.tar.gz`，arm 是 `linux-arm/cli_linux_arm64.tar.gz`）與 SHA-512。壓縮檔裡只有一個執行檔 `antigravity`（Go 寫的）。參數和 Windows 版一樣。
+- **容器裡的登入放哪裡：** agy 在 Linux 預設把登入存在 Secret Service（D-Bus），容器裡沒有。設 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` 之後，它改存成 `--gemini_dir` 那個資料夾裡的 `antigravity-cli/antigravity-oauth-token`，純 JSON：
+
+  ```json
+  {"token":{"access_token":"…","token_type":"Bearer","refresh_token":"…","expiry":"…"},"auth_method":"consumer","id_token_email":"…"}
+  ```
+
+  這個格式是讓容器裡的 agy 自己走一次登入流程、由實測用的 proxy 冒充 Google 回一個假登入之後看到的，沒有用到真的登入。文件沒有寫這個變數與這個檔。
+- **proxy 與憑證：** agy 走 `HTTPS_PROXY`。憑證有兩個變數，agy 自己的錯誤訊息有寫它們是給公司 proxy 用的。兩個的效果不一樣（2026-12-08 重量；原先這裡寫「Linux 上認 `SSL_CERT_FILE`，Windows 上要用 `AGY_CA_CERT`」，不對）：
+  - `AGY_CA_CERT`：在系統原本信任的憑證之外，多信任這一張。Windows 與 Linux 都量過：設了它，agy 信任 awkit 的 proxy，也照樣信任真的 Google。
+  - `SSL_CERT_FILE`：取代系統的。設了它，agy 只信任這個檔裡的憑證，真的 Google 反而不信任（Windows 上量到；Linux 上這是 Go 本來的行為）。容器裡每條連線都經過 awkit 的 proxy，所以容器裡設它沒有問題；主機上出示登入時不能設（見「實作」）。
+- **它連哪裡**（容器裡一次有工具的執行）：
+
+  | 網址 | 做什麼 | 擋掉會怎樣 |
+  |---|---|---|
+  | `daily-cloudcode-pa.googleapis.com` `POST /v1internal:loadCodeAssist`、`:fetchUserInfo` | 資格檢查 | 不能跑（`Eligibility check failed`） |
+  | 同上 `:fetchAvailableModels`、`:streamGenerateContent` | 模型清單、問模型（SSE） | 不能跑 |
+  | 同上 `:listExperiments` | 伺服器下發的實驗設定 | 照樣跑，**但 hook 不再被執行**（見下） |
+  | 同上 `:fetchAdminControls`、`:retrieveUserQuotaSummary`、`:writeTrajectoryAcls`、`:recordTrajectoryAnalytics`（一次 87 KB）、`GET /v1internal/cascadeNuxes` | 管理員設定、額度、分析資料上傳 | 回 403 照樣跑 |
+  | `aicode.googleapis.com` `GET /v1alpha:fetchConfig` | 設定 | 回 503 照樣跑 |
+  | `www.googleapis.com` `GET /oauth2/v2/userinfo` | 帳號資料 | 回 503 照樣跑；**回 403 整個停下**（`failed to fetch user info`） |
+  | `play.googleapis.com` `POST /log` | 遙測（一次最多 38 KB） | 回 503 照樣跑 |
+  | `oauth2.googleapis.com` | 換新登入 | 容器裡不該發生（假登入的到期日設在很久以後） |
+
+- **hook 的開關在 Google 那邊：** `listExperiments` 被擋時，agy 載入了 `hooks.json`（log 有寫），但每個工具呼叫都沒有執行 hook，也不報錯；放行之後 hook 照常執行。也就是說 agy 的 hook 會不會跑，由伺服器的設定決定。這對主機模式（5.2a）同樣成立。
+- **登入被明確拒絕時 agy 會登出：** 執行檔裡有「Stored OAuth credentials definitively rejected; evicting token and signing out」。所以向使用者的 agy 借登入時，絕不能讓它收到「登入被拒」的回答。
+- **主機上的 agy 可以出示登入：** 讓它走 awkit 的 proxy（`HTTPS_PROXY`＋`AGY_CA_CERT`），它先自己到 `oauth2.googleapis.com` 換新（如果過期了），再對 `daily-cloudcode-pa.googleapis.com` 發 `loadCodeAssist`，帶 `Authorization: Bearer`。Windows 上實測 0.7 秒。在那個請求到 Google 之前把 agy 停掉，不花額度。
+- **整條路：** 容器裡的 agy 只有假登入，proxy 換成主機出示的登入之後，它建了檔、跑了指令（`SUCCESS`）；要固定格式的回答（`finish`）也行；放了 hook 之後寫檔放行、指令被擋。
+- **每個工具呼叫對得上：** agy 輸出的 `step_update`（`step_type: tool`）有 `step_index` 與 `tool_name`；hook 收到的輸入有 `stepIdx` 與 `toolCall.name`，兩邊一樣。
+- **還沒量的**（實作時量，結果寫進「實作」）：
+  1. 背景網域在 CONNECT 階段就被拒（現有 proxy 的做法）時，agy 的反應；特別是帳號資料那個網域。
+  2. 較長的工作（真的寫程式）會不會打上表以外的路徑。
+  3. 登入過期、Google 回 401 時，容器裡 agy 的反應。
+  4. `finish`、`update_steps` 會不會經過 hook。
+
+**做法：**
+
+1. **映像：** 專案有「有工具的角色」用 agy 時，awkit 產生的 Dockerfile 才裝 agy（執行檔 319 MB，不用的專案不裝）。
+   - 版本、兩種架構的網址與 SHA-512 寫在 awkit 裡（和 Claude Code、Codex 的版本一樣，跟著 awkit 發版更新）；下載後核對 SHA-512，不對就建不成。
+   - 裝在 `/usr/local/bin/agy`；映像裡設 `AGY_CLI_DISABLE_AUTO_UPDATE=true`。建好的試跑多一項 `agy --version`。
+   - 角色換成 agy（或換走）會改變 Dockerfile，tag 跟著變，下次建一個新的。
+2. **容器裡的 agy 資料夾：** 每次派工一個暫存資料夾，掛在 `/awkit/agy`，`--gemini_dir` 指過去；派工結束就刪。裡面是：
+   - 5.2a 的那些檔（agent、`hooks.json`、`settings.json`），hook 的指令換成容器裡的那一支（第 3 點）。
+   - 假登入 `antigravity-cli/antigravity-oauth-token`：`access_token` 與 `refresh_token` 都是 `awkit-placeholder`，到期日一年後（agy 不會在容器裡試著換新），`auth_method: consumer`，email 是假的。沒有任何真的資料。
+   - 容器的環境變數多 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`、`AGY_CA_CERT=/etc/awkit/ca.pem`。
+3. **容器裡的 hook：** 和 Claude Code 在容器裡的一樣，一支 Node 腳本把 agy 給的呼叫送到 `egress:3128/awkit/hook`，主機上那次派工的工作階段用角色的政策回答。
+   - 主機這邊依 backend 讀法不同：agy 的輸入用 `guard.AgyCall` 對到政策（容器裡是 bash）。
+   - 腳本用 agy 的格式回答（`{"decision":"allow"}`／`deny` 加原因），一律結束碼 0；問不到、讀不懂、任何例外都回 deny。
+4. **登入：借主機上 agy 的，由它自己出示**（和 3.3e 的 Codex keyring 同一個做法，`egress.AgyPresenter`）：
+   - 在主機上跑一次 agy：空的暫存資料夾當工作目錄與 `--gemini_dir`，`HTTPS_PROXY` 指到這一次專用的擷取 proxy（只聽 `127.0.0.1`，連線要帶這一次的通關碼），`AGY_CA_CERT` 指 awkit 的 CA 憑證，`AGY_CLI_DISABLE_AUTO_UPDATE=true`。
+   - 擷取 proxy 只解開 `daily-cloudcode-pa.googleapis.com` 與 `cloudcode-pa.googleapis.com`（使用者的 agy 版本可能用另一個）。其他網域原封不動轉送，不讀內容：agy 自己換新登入的連線就在這裡面。
+   - 第一個帶 `Bearer` 的請求一到，記下登入、馬上停掉 agy 與它啟動的行程。那個請求由擷取 proxy 自己回 503，不會到 Google。**任何情況都不回 401／403**，agy 不會以為登入被拒。
+   - 登入只在 awkit 的記憶體裡，不寫到任何地方，不進任何容器。
+   - **到期：** Google 的存取權杖看不出到期時間。awkit 拿到之後問一次 Google 自己的 `oauth2.googleapis.com/tokeninfo`（只回這個權杖的資訊，不花額度），記下到期時間。問不到就當它 5 分鐘後到期。
+   - **換新：** agy 在到期前 10 秒起會自己換（Go 的 oauth2 預設）。所以手上的登入剩不到 15 秒時，等到剩 9 秒再請 agy 出示一次，拿到的就是新的。出示一次只跑一個，同時要登入的多條線共用結果。
+   - **被拒（401）：** 照現有的做法告訴借出登入的一方（`Refused`），下一個請求重新出示。容器裡的 agy 收到 401 會怎樣是待量的第 3 項；量到會讓那次派工失敗的話，proxy 改成自己重新出示、重送一次，不把 401 交給容器。
+   - `awkit login status` 與 doctor 的「Agent logins」多 agy 一項：登入由 agy 出示、什麼時候到期。只在專案有角色用 agy 時出現。
+5. **放行規則**（`egress.AgyRule`，登入 `LoginAgy`，只放進 `daily-cloudcode-pa.googleapis.com`）：
+   - 放行：`POST /v1internal:loadCodeAssist`、`:fetchUserInfo`、`:fetchAvailableModels`、`:streamGenerateContent`、`:listExperiments`。
+   - 背景（擋下、不記判定）：`:fetchAdminControls`、`:retrieveUserQuotaSummary`、`:writeTrajectoryAcls`、`:recordTrajectoryAnalytics`、`/v1internal/cascadeNuxes`。
+   - 背景網域：`www.googleapis.com`、`play.googleapis.com`、`oauth2.googleapis.com`、`accounts.google.com`、`aicode.googleapis.com`、`cloudcode-pa.googleapis.com`、自動更新的那個網域。
+   - 待量的第 1 項決定帳號資料那個網域怎麼擋：CONNECT 就拒如果讓 agy 停下，那個網域改成由 proxy 解開之後回 503（實測 agy 接受），一樣不放登入、不轉送。
+   - `listExperiments` 放行的理由是 hook 靠它才開著。管理員設定與其他設定不放：別處來的設定會改變角色能做的事（和 Claude Code 的組織設定同一個理由）。
+6. **跑完核對：每個工具呼叫都要對得上一次檢查**（主機與容器都做；補上「hook 沒被執行也沒人知道」的洞）：
+   - 檢查的那一邊每答一次，就在那次執行的資料夾記一筆（`stepIdx`、工具名、放行或擋下）。主機模式是 `awkit guard tool --format agy`（檔名由環境變數給）；容器模式是主機上回答 hook 的那個函式。
+   - 跑完，轉接器把 agy 輸出裡的每個工具步驟拿去對這份紀錄。不讀不寫的工具（`finish`、`update_steps` 這類，政策本來就放行）不要求。
+   - 有一個對不上：這次執行算失敗，結果不採用，錯誤說有幾個工具呼叫沒有經過指令政策；另外記一筆工具層的防護判定（`tool-policy/1#unchecked`），防護紀錄頁看得到。
+   - 這也涵蓋 hook 程式自己當掉或逾時（agy 會放行）的情形。`unenforced` 的那一句改成說明：放行的當下擋不住，跑完會被發現、結果不採用。
+   - 主機模式下，沒經過檢查的指令已經在使用者的電腦上跑過了，這一點核對救不回來，只能讓人知道；容器模式下它跑在容器裡，對外仍然只有 proxy。
+7. **設定：** 拿掉 5.2a 的 `validateAgy`（容器模式不能選 agy）與設定頁的那個提示；轉接器不再拒絕容器。文件照實改。
+
+**不變的：** 沒用 agy 的專案，映像、規則、行為都不變。主機模式除了第 6 點的核對，其他不變。
+
+**靠沒有文件的行為的地方，與對應的保護：**
+
+- `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` 與登入檔的格式：只用在容器裡，容器裡的 agy 版本是 awkit 釘住的，awkit 換版本時重新實測。格式不對時 agy 說沒有登入，派工當場失敗，不會帶著錯的狀態跑。
+- hook 由伺服器的設定開關：第 6 點的核對。
+- 主機上出示登入用的 `HTTPS_PROXY`、`AGY_CA_CERT`：agy 自己的訊息有寫；不成立時出示失敗，說明 agy 沒有把登入送到 awkit 的 proxy，容器模式的 agy 用不了，主機模式不受影響。
+
+**驗證（做的時候）：**
+
+- 單元測試：Dockerfile 與版本表、容器裡的資料夾與假登入、容器的 hook 腳本與主機的回答、出示（用替身 agy：送登入、不送、不信任憑證、先連別的網域）、到期與換新的時機、規則的每一條、跑完的核對（對得上、少一筆、被擋的、不要求的工具）。
+- 待量的四項。
+- 真的 Docker 與使用者的 agy 登入：`awkit guard egress try --backend agy`；runtime 在容器裡跑執行者（寫檔、跑指令、`git push` 被擋）與審查者（只讀）；每次前後確認容器裡沒有真的登入、主機上 agy 的登入照常可用。
+- 一張真的工單由 agy 在容器裡寫到合併（要真的 GitHub，先問）。
+- Go 的突變測試、Windows 與 Linux 全套；設定頁改掉的提示在瀏覽器實際點過。
+
+實作（5.2b，2026-12-07）：
+
+- **映像**（`internal/container`）：`Toolchains.Agy`（設定檔有「有工具的角色」用 agy 時為真，`config.AgyWithTools`）。Dockerfile 多一個建置階段：依 `dpkg --print-architecture` 選 `amd64` 或 `arm64` 的網址，下載、`sha512sum -c` 核對、再解開安裝到 `/usr/local/bin/agy`；其他架構直接建不成。版本與兩份 SHA-512 在 `AgyVersion`、`agyReleases`。建好的試跑多一項 `agy --version`。
+- **容器裡的資料夾**（`agycli.PrepareContainer`）：5.2a 的 agent 與設定、問主機的 hook（`RemoteHookScript`，Node）、假的登入檔。sandbox 把它掛在 `/awkit/agy`，其中管住 agy 的四樣（hook 腳本、`hooks.json`、agent、設定）另外唯讀掛載。派工結束整個刪掉。
+- **hook**：sandbox 回答 hook 時依 backend 讀輸入，agy 的用 `guard.Policy.AnswerAgy`，並把每個問過的呼叫（步驟編號、工具、放行或擋下）記在那次派工的記憶體裡。
+- **登入**（`egress.AgyPresenter`、`HostLogins`）：照設計。擷取 proxy 改成 Codex 與 agy 共用（讀哪些網域、怎麼取登入各自給）。到期時間問 `oauth2.googleapis.com/tokeninfo`，權杖放在請求的內容裡，不放在網址。
+- **規則**（`egress.AgyRule`、`AgyProfileRule`）：`Rule` 多兩個欄位，`Unavailable`（proxy 自己回 503 的路徑）與 `Closed`（這個網域其他的一律不放）。
+- **跑完核對**（`agent.held`、`agycli.Checked`／`ToolSteps`／`Unchecked`）：runtime 在每次嘗試結束時問轉接器有沒有沒問過的呼叫。主機模式的紀錄是 hook 寫的檔（檔名用 `AWKIT_GUARD_CHECKED` 給 hook）；容器模式的紀錄是主機上回答 hook 時記的，容器寫在執行資料夾裡的同名檔不讀、並且覆寫掉。
+- **指令**：`awkit login status`、doctor 的「Agent logins」、`awkit guard egress try|serve --backend agy`。
+- **設定頁**：拿掉提示、檢查，以及只為了它才讀的 `isolation`。
+
+和設計不同的地方：
+
+1. **帳號資料那個網域**：在 CONNECT 就拒絕時 agy 停下（`Eligibility check failed`），所以用了設計裡寫的備案：proxy 解開那個網域，那一個路徑回 503，其他路徑照樣拒絕。
+
+待量四項的結果：
+
+1. 背景網域在 CONNECT 被拒：遙測、其他設定、更新都沒事；帳號資料不行，見上面第 1 點。
+2. 較長的工作：容器裡的執行者寫一個套件並把測試跑到過，7 個工具呼叫，沒有打放行清單與背景清單以外的路徑。
+3. 登入過期被回 401：沒有遇到，因為 awkit 在到期前就再請 agy 出示（agy 那時自己換新）。401 仍照既有的做法處理（告訴借出登入的一方，下一個請求重新出示），這條路只有單元測試。
+4. `finish` 會經過 hook（主機模式的紀錄裡有它）；agy 的輸出不把它列成工具步驟。核對照設計不要求它。
+
+做的時候找到、一起改的：
+
+1. 5.2a 的兩份使用者文件裡，awkit 的 agy 資料夾在 Windows 的路徑被寫壞了（反斜線變成控制字元）。
+2. 突變測試的工具：改壞之後編不過的突變會被算成「抓到」。這一輪有 2 個是這樣，改成編得過的寫法之後重跑（都抓到）。
+3. **實作自己的錯：出示登入時多設了 `SSL_CERT_FILE`**（最後一項驗證找到，2026-12-08 改掉）。
+   - 設計寫的是只設 `AGY_CA_CERT`，實作時多設了 `SSL_CERT_FILE`。agy 把它當成「只信任這個檔」，所以擷取 proxy 原封轉送的網域（真的 Google）它都不信任，換新登入的 `oauth2.googleapis.com` 也在裡面。
+   - 登入沒過期時看不出來。過期時 agy 換新失敗（log 寫 `token refresh failed … x509: certificate signed by unknown authority`），改成要求重新登入並一直等，出示逾時。使用者的登入沒有被動到。
+   - 第一次的處理是在出示之前先請 agy 跑一次 `agy usage` 讓它換新（commit `86bb1b0`）。那是繞過去，不是修好；找到原因之後撤掉。
+   - 現在只設 `AGY_CA_CERT`，使用者自己的 `SSL_CERT_FILE` 也不帶進去。在登入過期的狀態下實測：agy 自己換新（0.24 秒）、接著出示，換新後的登入有存回系統的認證管理員。Linux 版在 WSL 用假的登入檔量過：只設 `AGY_CA_CERT` 時信任 awkit 的 proxy，也照樣連得到真的 Google；不設就不信任 awkit 的 proxy。
+
+驗證：
+
+- 單元測試：上面每一塊，用替身 agy（測試程式自己扮）、真的 Node 跑 hook 腳本、proxy 的測試架。
+- 真的 agy，用使用者的登入，測試專案在 repo 外的暫存資料夾，沒有碰 GitHub：
+  - `awkit image build`：建出有 agy 1.5.25 的映像。
+  - `awkit guard egress try --backend agy`：容器裡的 agy 只有假登入，經 awkit 的 proxy 答對。
+  - `TestRealAgyInAContainer`（sandbox 加 runtime）四項：執行者寫檔並跑指令、結果收回 worktree；`git push` 經容器的 hook 被主機的政策擋下並有紀錄；審查者寫不了檔；執行者寫一個套件並把測試跑到過。四次執行留下的檔案與事件裡沒有登入。
+  - `TestRealAgy`（主機模式，5.2a 的五項）：全過，每個工具步驟都對得上一筆檢查紀錄。
+  - `TestRealAgyShowsItsLogin`：出示 0.5 秒，Google 的 token 服務回了到期時間。登入過期的狀態另外量過兩次，見上面「實作自己的錯」那一項。
+- 設定頁：真的 `awkit ui` 與真的 `awkit settings apply`，40 項自動檢查，兩種寬度；容器模式下把審查者設成 agy 能存檔。
+- 突變測試（`mutate52b.py`，WSL 的 repo 副本）：Go 124 個全部抓到。第一輪漏了 2 個，補了測試（沒有憑證檔的出示不該去跑 agy；過期的登入即使剛問過也要再問）。出示的環境變數改掉之後另外做了 2 個（把 `SSL_CERT_FILE` 設回去、把使用者自己的 `SSL_CERT_FILE` 留著），都抓到。
+- Windows：改到的每個套件。WSL（Linux）：`go test -race ./...` 全套。
+- 沒做的：一張真的工單由 agy 在容器裡寫到合併（要真的 GitHub，先問）。
+
 ### 5.6 Context builder 與任務信封
 
 - 每個角色有一份「需要什麼」的清單（最少 context）：

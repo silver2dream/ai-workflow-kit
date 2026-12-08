@@ -92,7 +92,7 @@ var registries = map[string][]Rule{
 type Spec struct {
 	// Role is the agent's role, or RoleVerify.
 	Role string
-	// Backend is the agent's CLI: claude-code or codex. None for verify.
+	// Backend is the agent's CLI: claude-code, codex or agy. None for verify.
 	Backend string
 	// CodexLogin is how Codex is signed in: LoginChatGPT or LoginOpenAI.
 	CodexLogin string
@@ -121,6 +121,9 @@ func PolicyFor(s Spec) Policy {
 			p.Rules = append(p.Rules, CodexChatGPTRule())
 		}
 		p.BackgroundHosts = append(p.BackgroundHosts, codexBackgroundHosts...)
+	case BackendAgy:
+		p.Rules = append(p.Rules, AgyRule(), AgyProfileRule())
+		p.BackgroundHosts = append(p.BackgroundHosts, agyBackgroundHosts...)
 	}
 	// The roles that build and test what a ticket needs reach the package
 	// sources: the implementer, the tester, and the verify container.

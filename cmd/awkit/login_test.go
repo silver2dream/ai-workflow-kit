@@ -28,6 +28,12 @@ func TestLoginLine(t *testing.T) {
 			[]string{"Codex: an API key, from OPENAI_API_KEY"}},
 		{egress.LoginStatus{Backend: egress.BackendCodex, Problem: "Codex is not signed in on this computer"},
 			[]string{"Codex: no login: Codex is not signed in on this computer"}},
+		{egress.LoginStatus{Backend: egress.BackendAgy, Kind: "google", From: "agy's own store, which agy shows awkit", Expires: now.Add(30 * time.Minute)},
+			[]string{"agy: a Google login, from agy's own store, which agy shows awkit; its token is good until 2026-12-02 09:30"}},
+		{egress.LoginStatus{Backend: egress.BackendAgy, Kind: "google", From: "agy's own store", Expires: now.Add(-time.Minute)},
+			[]string{"agy: a Google login, from agy's own store; its token expired at 2026-12-02 08:59, and agy renews it the next time it is used"}},
+		{egress.LoginStatus{Backend: egress.BackendAgy, Problem: "agy is not installed on this computer"},
+			[]string{"agy: no login: agy is not installed on this computer"}},
 	}
 	for _, c := range cases {
 		got := loginLine(c.s, now)
@@ -47,7 +53,7 @@ func TestCmdLogin(t *testing.T) {
 	was := loginHost
 	defer func() { loginHost = was }()
 	loginHost = func() *egress.HostLogins {
-		return &egress.HostLogins{Home: home, Getenv: func(string) string { return "" }}
+		return &egress.HostLogins{Home: home, Getenv: func(string) string { return "" }, AgyInstalled: func() bool { return true }}
 	}
 	var out bytes.Buffer
 	h := loginHost()
@@ -55,6 +61,10 @@ func TestCmdLogin(t *testing.T) {
 	got := out.String()
 	if !strings.Contains(got, "Claude Code: no login") || !strings.Contains(got, "Codex: an API key, from "+filepath.Join(home, ".codex", "auth.json")) || strings.Contains(got, "sk-secret") {
 		t.Fatalf("status:\n%s", got)
+	}
+	// agy's line: where its login comes from, with nothing asked of agy.
+	if !strings.Contains(got, "agy: a Google login, from agy's own store (the system's credential store), which agy shows awkit when a container needs it\n") || strings.Count(got, "\n") != 3 {
+		t.Fatalf("agy's status:\n%s", got)
 	}
 	if code := cmdLogin([]string{"status"}); code != 0 {
 		t.Fatalf("status: exit %d", code)

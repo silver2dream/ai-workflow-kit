@@ -499,13 +499,13 @@
   - 需求：R16
   - 設計在 `design.md` §5.5 的「設計（5.1）」（2026-12-07，動工前）：`internal/provider` 的 `Ask`；兩種 provider：Claude CLI（議會與濃縮原本的呼叫）與 OpenAI 相容的 API（`chat/completions`，一個實作接 OpenAI、Gemini、DeepSeek、OpenRouter、本機 Ollama 這類）；`.ai/config.yaml` 的 `providers`（金鑰只寫環境變數的名字）；判讀者用 `agents.judge.backend`、濃縮者用 `lessons.distiller.provider`、議會用名冊的 `provider` 選；agent runtime 的沒有工具的角色可以跑在 provider 上，有工具的不行；`awkit doctor` 檢查金鑰在不在、`awkit provider try` 試一句；工作台設定頁編輯。真的廠商 API 做完先問
   - 做完了（2026-12-07），`design.md` §5.5 的「實作（5.1）」。和設計不同：伺服器不接受 `json_schema` 時退一步（`json_object`，再不行不指定格式，schema 寫進 prompt），因為設計列的 DeepSeek 只接受 `json_object`。一起改的：濃縮者與議會原本不管問誰都補成 `sonnet`，改成只在 Claude CLI 上補；名冊在 provider 上的想多深照原樣送；名冊的 provider 在 `awkit validate`、`awkit plan`、設定頁存檔前都檢查。分診與翻譯在 5.3、5.4 做的時候接上。驗證：本機的 OpenAI 相容替身伺服器走過判讀者、內容審核、個資、濃縮、議會、`awkit doctor` 與 `awkit provider try`，以及伺服器不接受格式、出錯、金鑰錯的情況；工作台在真的 `awkit ui` 上點過新欄位，兩種寬度。沒有用真的廠商 API（要金鑰）
-- [ ] 5.2 更多 coding agent 轉接器
+- [x] 5.2 更多 coding agent 轉接器
   - 相依：1.2、3.3
   - 至少一家（例如 Gemini CLI）；角色設定展開與能力探測
   - 需求：R16
   - 設計在 `design.md` §5.5 的「設計（5.2）」（2026-12-07，用使用者的登入實跑 agy 之後寫，動工前）：做 agy（Google Antigravity 的 CLI，Gemini 的模型，使用者要的）。每個角色都能選 `agy`；awkit 用自己的 agy 資料夾（`--gemini_dir`）給它工具層級的 agent、每個工具呼叫先問 `awkit guard tool --format agy` 的 hook、不自己審；prompt 從 stdin（`stream-json`）；議會與濃縮的 provider 也能是 `agy`。拆成兩段，原因：容器裡借主機登入要另外實測，和 3.2、3.3 一樣大
   - 5.2a：主機上的 agy（有工具的角色選 agy 時要 `isolation: host`；沒有工具的角色在容器模式也能用）。做完了（2026-12-07），`design.md` §5.5 的「實作（5.2a）」，照設計做。一起改的：受保護的檔案多 `.agents/`、`.gemini/`、`GEMINI.md`；設定頁拿掉鍵時保留上方的註解。驗證：用使用者的 agy 登入實跑 runtime 的五項、判讀、內容審核、個資、濃縮與一場小規劃；工作台在真的 `awkit ui` 上點過，兩種寬度。沒有讓 agy 在真的 GitHub 上寫一張工單
-  - 5.2b：agy 進容器（映像裝 agy、proxy 借登入、白名單、換新）
+  - 5.2b：agy 進容器。設計在 `design.md` §5.5 的「設計（5.2b）」（2026-12-07，實測之後寫，動工前）：專案有角色用 agy 時映像才裝固定版本的 agy（核對 SHA-512）；容器裡只有假的登入檔，真的登入由主機上的 agy 自己出示給 awkit、由 proxy 換上；proxy 只放行 Google 的 5 個路徑；容器裡的 hook 問主機的政策；拿掉 5.2a「容器模式不能選 agy」的檢查。實測發現 agy 的 hook 會不會執行由 Google 伺服器的設定決定，所以主機與容器都加「跑完核對每個工具呼叫都經過檢查，對不上就不採用結果」。做完了（2026-12-07），`design.md` §5.5 的「實作（5.2b）」。和設計不同：帳號資料那個網域改由 proxy 自己回「暫時沒有」（在連線階段拒絕會讓 agy 停下）。驗證時找到實作自己的一個錯並改掉（2026-12-08）：出示登入時多設了 `SSL_CERT_FILE`，agy 因此不信任真的 Google，登入過期時換不了新；改回設計寫的只設 `AGY_CA_CERT`，在登入過期的狀態下實測 agy 會自己換新並出示。驗證：用使用者的 agy 登入，在 repo 外的測試專案實跑映像建置、awkit 的 proxy、容器裡的執行者與審查者（寫檔、跑指令、`git push` 被擋、寫一個套件並跑測試）；設定頁在真的 `awkit ui` 上點過。沒有讓 agy 在真的 GitHub 上寫一張工單
 - [ ] 5.3 分診 agent
   - 相依：1.6
   - 錯誤對照表外的錯誤交給 triage；處置清單、次數上限、`skip` 需人確認

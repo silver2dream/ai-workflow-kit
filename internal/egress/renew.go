@@ -19,6 +19,9 @@ import (
 //     login status` does not, so a tiny `codex exec` is run, which spends
 //     one small request every ten days or so.
 //
+// agy is not among them: awkit does not read its login, agy shows it
+// (AgyPresenter), and renews an expired one as it does.
+//
 // Each runs in its own folder with the user's environment, less what would
 // point the CLI elsewhere or at another login.
 type CLIRenewer struct {

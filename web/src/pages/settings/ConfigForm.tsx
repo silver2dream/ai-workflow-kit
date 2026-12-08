@@ -137,7 +137,6 @@ function AgentFields({ role, config, onChange, defaults, problems }: AgentProps)
       <SelectField
         label="用哪一個工具"
         value={set.backend}
-        error={problems[`${role}.backend`]}
         options={[
           { value: "", label: `預設（${BACKENDS[fallback.backend]?.label ?? fallback.backend}）` },
           ...defaults.backends.map((id) => ({ value: id, label: BACKENDS[id]?.label ?? id })),
@@ -1013,11 +1012,6 @@ export function ConfigForm({
               </label>
             ))}
           </fieldset>
-          {problems["implementer.backend"] && (
-            <p role="alert" className="text-[12.5px] font-bold text-destructive" data-problem="implementer.backend">
-              {problems["implementer.backend"]}
-            </p>
-          )}
           <AgentTuning role="implementer" config={config} onChange={onChange} defaults={d} problems={problems} />
         </div>
       </Panel>

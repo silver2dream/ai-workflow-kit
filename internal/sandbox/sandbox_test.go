@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
+	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
@@ -467,7 +468,7 @@ func TestHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer := s.hook(agent.Envelope{Profile: agent.Defaults(agent.Resolver, agent.Profile{}), Issue: 9, Protected: []string{"develop"}})
+	answer := s.hook(agent.Envelope{Profile: agent.Defaults(agent.Resolver, agent.Profile{}), Issue: 9, Protected: []string{"develop"}}, &checked{})
 	if allow, _ := answer([]byte(`{"tool_name":"Read","tool_input":{"file_path":"/work/a.go"}}`)); !allow {
 		t.Fatal("a read was refused")
 	}
@@ -488,5 +489,122 @@ func TestCPULimits(t *testing.T) {
 		if got := cpuLimits(ncpu); !slices.Equal(got, want) {
 			t.Errorf("cpuLimits(%q) = %v, want %v", ncpu, got, want)
 		}
+	}
+}
+
+// A role on agy has its container given agy's folder (design.md §5.5,
+// "設計（5.2b）"): a placeholder for its login, the hook that asks this
+// computer, what holds it to the policy read only; it is told to keep its
+// login in that folder's file and to trust the proxy's authority. The
+// session answers its hook in agy's words, and keeps the calls it was asked
+// about for the run to be held to. The folder goes with the run.
+func TestRunner_AgysContainer(t *testing.T) {
+	root, cfg := project(t)
+	_, wt := worktree(t, root)
+	d := &fakeDocker{built: true}
+	s, err := New(t.Context(), Options{Root: root, Cfg: cfg, Docker: d, Logins: logins(t, true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var login, script, hooks string
+	var answers []string
+	var taken [][]agycli.Checked
+	inner := &captured{during: func(env agent.Envelope) {
+		c := env.Container
+		i := slices.IndexFunc(c.Mounts, func(m agent.Mount) bool { return m.Target == agycli.ContainerDir })
+		if i < 0 {
+			return
+		}
+		read := func(name string) string {
+			data, _ := os.ReadFile(filepath.Join(c.Mounts[i].Source, filepath.FromSlash(name)))
+			return string(data)
+		}
+		login, script, hooks = read(agycli.LoginFile), read("hook.js"), read("config/hooks.json")
+		// What the container's hook would ask, of the dispatch's session.
+		ask := func(body string) {
+			resp, err := http.Post("http://127.0.0.1:"+relayPort(t, d)+egress.HookPath, "application/json", strings.NewReader(body))
+			if err != nil {
+				t.Errorf("the hook could not be asked: %v", err)
+				return
+			}
+			data, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			answers = append(answers, string(data))
+		}
+		ask(`{"toolCall":{"name":"write_file","args":{"Path":"/work/a.go"}},"cwd":"/work","stepIdx":2}`)
+		ask(`{"toolCall":{"name":"run_command","args":{"CommandLine":"git push origin develop"}},"cwd":"/work","stepIdx":4}`)
+		ask(`not agy's`)
+		taken = append(taken, c.Checked(), c.Checked())
+	}}
+	p, err := agent.Resolve(agent.Implementer, agent.Profile{Backend: agent.Codex}, agent.Override{Backend: agent.Agy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := (&Runner{Inner: inner, Sandbox: s}).Run(t.Context(), agent.Envelope{Profile: p, Dir: wt, Issue: 7, StateRoot: root, Protected: []string{"develop"}})
+	if res.Status != agent.StatusOK {
+		t.Fatalf("result %+v", res)
+	}
+	c := inner.envs[0].Container
+	env := envOf(c)
+	if env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] != "1" || env["AGY_CA_CERT"] != container.CAPath || env["AGY_CLI_DISABLE_AUTO_UPDATE"] != "true" || env["CLAUDE_CODE_OAUTH_TOKEN"] != "" || env["CODEX_HOME"] != "" {
+		t.Errorf("what agy is told: %v", env)
+	}
+	folder := slices.IndexFunc(c.Mounts, func(m agent.Mount) bool { return m.Target == agycli.ContainerDir })
+	if folder < 0 || c.Mounts[folder].ReadOnly {
+		t.Fatalf("agy's folder: %+v", c.Mounts)
+	}
+	for _, name := range agycli.ContainerReadOnly {
+		i := slices.IndexFunc(c.Mounts, func(m agent.Mount) bool { return m.Target == agycli.ContainerDir+"/"+name })
+		if i < 0 || !c.Mounts[i].ReadOnly || c.Mounts[i].Source != filepath.Join(c.Mounts[folder].Source, filepath.FromSlash(name)) {
+			t.Errorf("%s is not mounted read only: %+v", name, c.Mounts)
+		}
+	}
+	if !strings.Contains(login, `"access_token":"`+egress.Placeholder+`"`) || strings.Contains(login, "ya29") || script != agycli.RemoteHookScript || !strings.Contains(hooks, agycli.ContainerHookCommand) {
+		t.Errorf("the folder: login %s, hooks %s", login, hooks)
+	}
+	if _, err := os.Stat(c.Mounts[folder].Source); !os.IsNotExist(err) {
+		t.Error("agy's folder was left after the run")
+	}
+	if len(answers) != 3 || !strings.Contains(answers[0], `"allow":true`) || !strings.Contains(answers[1], `"allow":false`) || !strings.Contains(answers[1], "tool-policy/1#git-push") || !strings.Contains(answers[2], `"allow":false`) {
+		t.Fatalf("the hook's answers: %q", answers)
+	}
+	// The calls asked about, once: the two that were read.
+	want := []agycli.Checked{{Step: 2, Tool: "write_file", Allowed: true}, {Step: 4, Tool: "run_command", Allowed: false}}
+	if len(taken) != 2 || !slices.Equal(taken[0], want) || len(taken[1]) != 0 {
+		t.Errorf("the calls kept: %+v", taken)
+	}
+	verdicts, _ := os.ReadFile(filepath.Join(root, ".ai", "state", "events", "guard.jsonl"))
+	if !strings.Contains(string(verdicts), "implementer agy run_command") || !strings.Contains(string(verdicts), `"issue_id":7`) {
+		t.Errorf("the refusal on record:\n%s", verdicts)
+	}
+	// A role on Claude Code has none of it, and its hook is read as Claude
+	// Code's.
+	inner = &captured{}
+	(&Runner{Inner: inner, Sandbox: s}).Run(t.Context(), agent.Envelope{Profile: agent.Defaults(agent.Reviewer, agent.Profile{}), Dir: wt, Issue: 8, StateRoot: root})
+	c = inner.envs[0].Container
+	if slices.ContainsFunc(c.Mounts, func(m agent.Mount) bool { return strings.HasPrefix(m.Target, agycli.ContainerDir) }) || envOf(c)["AGY_CA_CERT"] != "" || c.Checked != nil {
+		t.Errorf("a Claude Code container has agy's: %+v", c)
+	}
+	var calls checked
+	claude := s.hook(agent.Envelope{Profile: agent.Defaults(agent.Reviewer, agent.Profile{}), Issue: 8}, &calls)
+	if allow, _ := claude([]byte(`{"tool_name":"Read","tool_input":{"file_path":"/work/a.go"}}`)); !allow || len(calls.take()) != 0 {
+		t.Error("Claude Code's hook")
+	}
+	if allow, _ := claude([]byte(`{"toolCall":{"name":"read_file","args":{"Path":"/work/a.go"}}}`)); allow {
+		t.Error("agy's words were read on Claude Code's hook")
+	}
+}
+
+// The sandbox of this computer has agy show its login to the proxy's
+// authority.
+func TestNew_AgyShowsItsLogin(t *testing.T) {
+	root, cfg := project(t)
+	s, err := New(t.Context(), Options{Root: root, Cfg: cfg, Docker: &fakeDocker{built: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := s.logins.Agy.(*egress.AgyPresenter)
+	if !ok || p.CA == nil || p.CertPath != s.certPath || s.logins.OnAgyPresent == nil {
+		t.Errorf("agy's presenter: %+v", s.logins.Agy)
 	}
 }

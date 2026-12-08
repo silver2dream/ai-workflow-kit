@@ -122,7 +122,7 @@ func (p *CodexPresenter) Present(ctx context.Context) (Presented, error) {
 		ln.Close()
 		return Presented{}, err
 	}
-	c := &capture{ca: p.CA, user: "awkit", pass: hex.EncodeToString(pass), got: make(chan Presented, 1)}
+	c := &capture{ca: p.CA, who: "Codex", hosts: presentedHosts, take: takeCodex, user: "awkit", pass: hex.EncodeToString(pass), got: make(chan Presented, 1)}
 	var conns sync.WaitGroup
 	go c.accept(ln, &conns)
 	defer func() {
@@ -228,9 +228,14 @@ func (p *CodexPresenter) env(proxy string) []string {
 		"CODEX_CA_CERTIFICATE="+p.CertPath, "SSL_CERT_FILE="+p.CertPath)
 }
 
-// capture is the proxy of one presentation.
+// capture is the proxy of one presentation: of who (the CLI's name, for
+// what is said), reading the connections to hosts, and taking the login a
+// request carries with take, which says why when it carries none it takes.
 type capture struct {
 	ca         *CA
+	who        string
+	hosts      []string
+	take       func(r *http.Request) (Presented, string)
 	user, pass string
 	got        chan Presented
 
@@ -305,7 +310,7 @@ func (c *capture) serve(conn net.Conn) {
 		return
 	}
 	if !c.allowed(req) {
-		c.say("its connection to awkit's proxy did not carry the pass it was given (a Codex that does not send a proxy's login?)")
+		c.say("its connection to awkit's proxy did not carry the pass it was given (a " + c.who + " that does not send a proxy's login?)")
 		io.WriteString(conn, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"awkit\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 		return
 	}
@@ -315,7 +320,7 @@ func (c *capture) serve(conn net.Conn) {
 	}
 	host := canonical(hostOnly(req.Host))
 	read := false
-	for _, h := range presentedHosts {
+	for _, h := range c.hosts {
 		read = read || host == h
 	}
 	if !read {
@@ -344,33 +349,54 @@ func (c *capture) serve(conn net.Conn) {
 		}
 		io.Copy(io.Discard, io.LimitReader(r.Body, 1<<20))
 		r.Body.Close()
-		c.take(r)
-		// A passing failure, not "your login is wrong": Codex keeps its
-		// login as it is, and may ask again.
+		c.keep(r)
+		// A passing failure, not "your login is wrong": the CLI keeps its
+		// login as it is, and may ask again. (agy signs itself out when its
+		// login is refused outright: design.md §5.5, 5.2b.)
 		io.WriteString(tlsConn, "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")
 	}
 }
 
-// take keeps the login a request of Codex's carries, when it carries one.
-func (c *capture) take(r *http.Request) {
-	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	token = strings.TrimSpace(token)
-	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
-		return
+// keep keeps the login a request carries, when it carries one.
+func (c *capture) keep(r *http.Request) {
+	got, why := c.take(r)
+	if why != "" {
+		c.say(why)
 	}
-	account := strings.TrimSpace(r.Header.Get("chatgpt-account-id"))
-	if account == "" {
-		c.say("the login it sent is not a ChatGPT login (an API key kept in the keyring is not borrowed: give it in OPENAI_API_KEY, or sign Codex in with ChatGPT)")
+	if got.Access == "" {
 		return
 	}
 	select {
-	case c.got <- Presented{Access: token, Account: account}:
+	case c.got <- got:
 	default:
 	}
 }
 
-// passOn passes a connection to another host on, unread: where Codex renews
-// an expired login before it uses it.
+// bearer is the bearer token a request carries, or "".
+func bearer(r *http.Request) string {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(token)
+}
+
+// takeCodex takes the login a request of Codex's carries: its token and the
+// ChatGPT account it is of.
+func takeCodex(r *http.Request) (Presented, string) {
+	token := bearer(r)
+	if token == "" {
+		return Presented{}, ""
+	}
+	account := strings.TrimSpace(r.Header.Get("chatgpt-account-id"))
+	if account == "" {
+		return Presented{}, "the login it sent is not a ChatGPT login (an API key kept in the keyring is not borrowed: give it in OPENAI_API_KEY, or sign Codex in with ChatGPT)"
+	}
+	return Presented{Access: token, Account: account}, ""
+}
+
+// passOn passes a connection to another host on, unread: where the CLI
+// renews an expired login before it uses it.
 func (c *capture) passOn(conn net.Conn, br *bufio.Reader, hostport string) {
 	if _, port, err := net.SplitHostPort(hostport); err != nil || port != "443" {
 		io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")

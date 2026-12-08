@@ -31,7 +31,7 @@ export const STRATEGIES: Record<string, string> = {
 export const BACKENDS: Record<string, { label: string; name: string; sub: string }> = {
   codex: { label: "Codex", name: "Codex", sub: "OpenAI 的 Codex CLI，要先裝好並登入。" },
   "claude-code": { label: "Claude Code", name: "Claude Code", sub: "Anthropic 的 Claude Code，要先裝好並登入。" },
-  agy: { label: "agy（Gemini）", name: "agy", sub: "Google Antigravity 的 CLI，用 Gemini 的模型。要先裝好，在終端機跑一次 agy 登入。現在只在你的電腦上跑。" },
+  agy: { label: "agy（Gemini）", name: "agy", sub: "Google Antigravity 的 CLI，用 Gemini 的模型。要先裝好，在終端機跑一次 agy 登入。" },
 };
 
 /** effortsOf are the efforts a backend takes: Claude Code's, codex's, agy's. */
@@ -43,12 +43,6 @@ export function effortsOf(backend: string, d: Defaults["config"]): string[] {
 
 /** AGY_MODELS are examples of agy's models, as `agy models` lists them. */
 export const AGY_MODELS = "例如 gemini-4-neon-high、gemini-4-carbon-medium、gemini-4-hydrogen-low；agy models 列出全部。";
-
-/** inContainers says whether the agents run in containers: the file says host, or the default, container. */
-export const inContainers = (config: Config) => (config.isolation ?? "").trim() !== "host";
-
-/** The tool roles a container runs, by the key a backend of theirs is set under. */
-const CONTAINED_ROLES: AgentRoleName[] = ["implementer", "reviewer", "resolver", "tester"];
 
 /** What is wrong with a roster, for the page: of the whole, and of each role by its place. */
 export interface RosterProblems {
@@ -525,13 +519,6 @@ export function configProblems(config: Config, d?: Defaults["config"], roster?: 
     const at = providers.findIndex((p) => p.name.trim() === roster.provider.trim());
     if (at < 0) fields["providers.roster"] = `議會名單用的「${roster.provider.trim()}」不在這裡了：把它加回來（或改回原來的名字），或先到「議會名單」改用別家。`;
     else if (!providers[at].model.trim() && !roster.model.trim()) fields[`providers.${at}.model`] ??= "議會名單用它，名單又沒寫模型：這裡要填。";
-  }
-  // agy runs a role with tools on this computer only, for now (config.validateAgy).
-  if (inContainers(config)) {
-    for (const role of CONTAINED_ROLES) {
-      if ((config.agents[role]?.backend ?? "").trim() === "agy")
-        fields[`${role}.backend`] = "agy 現在只能在你的電腦上跑有工具的角色：要在容器裡跑，換 Claude Code 或 Codex；或把 .ai/config.yaml 的 isolation 改成 host。";
-    }
   }
   for (const role of LIMITED_ROLES) {
     const set = config.agents?.[role];

@@ -134,12 +134,18 @@ var prepareMu sync.Mutex
 // written again, and one that is written is written whole: runs that start
 // meanwhile read the old or the new, never half.
 func Prepare(dir, awkit string) error {
-	prepareMu.Lock()
-	defer prepareMu.Unlock()
-	files, err := folderFiles(awkit)
+	files, err := folderFiles(HookCommand(awkit))
 	if err != nil {
 		return err
 	}
+	return writeFolder(dir, files)
+}
+
+// writeFolder writes the files of an agy folder, each whole and only when it
+// differs.
+func writeFolder(dir string, files map[string][]byte) error {
+	prepareMu.Lock()
+	defer prepareMu.Unlock()
 	names := make([]string, 0, len(files))
 	for name := range files {
 		names = append(names, name)
@@ -153,14 +159,15 @@ func Prepare(dir, awkit string) error {
 	return nil
 }
 
-// folderFiles are the folder's files by their paths in it.
-func folderFiles(awkit string) (map[string][]byte, error) {
+// folderFiles are the folder's files by their paths in it; hook is the
+// command that checks every tool call.
+func folderFiles(hook string) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	hooks := map[string]any{
 		"awkit-command-policy": map[string]any{
 			"PreToolUse": []any{map[string]any{
 				"matcher": "*",
-				"hooks":   []any{map[string]any{"type": "command", "command": HookCommand(awkit), "timeout": HookTimeoutSeconds}},
+				"hooks":   []any{map[string]any{"type": "command", "command": hook, "timeout": HookTimeoutSeconds}},
 			}},
 		},
 	}

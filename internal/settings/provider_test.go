@@ -228,24 +228,16 @@ func TestChange_RosterOnAProvider(t *testing.T) {
 }
 
 // agy on the settings page (design.md §5.5, 5.2): one of the backends, with
-// its efforts and its name as a CLI provider; the isolation is shown as the
-// file has it, and a save leaves it as it was.
+// its efforts and its name as a CLI provider; a save leaves the file's
+// isolation as it was.
 func TestConfig_Agy(t *testing.T) {
 	d := DefaultsOfConfig()
 	if strings.Join(d.Backends, ",") != "codex,claude-code,agy" || strings.Join(d.Agents.AgyEfforts, ",") != "low,medium,high,xhigh,max" || d.Providers.Agy != "agy" {
 		t.Errorf("the defaults: %v, %v, %+v", d.Backends, d.Agents.AgyEfforts, d.Providers)
 	}
-	cfg := readConfig(t, configFile)
-	if cfg.Isolation != "" {
-		t.Errorf("a file that names none: %q", cfg.Isolation)
-	}
 	file := configFile + "isolation: host\n"
-	cfg = readConfig(t, file)
-	if cfg.Isolation != "host" {
-		t.Errorf("isolation: %q", cfg.Isolation)
-	}
+	cfg := readConfig(t, file)
 	cfg.Agents.Implementer.Backend, cfg.Agents.Judge.Backend, cfg.Distiller.Provider = "agy", "agy", "agy"
-	cfg.Isolation = "container"
 	out, err := ApplyConfig([]byte(file), *cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -254,11 +246,15 @@ func TestConfig_Agy(t *testing.T) {
 	if err != nil || loaded.Isolation != "host" || loaded.Implementer().Backend != "agy" || loaded.Agents.Judge.Backend != "agy" || loaded.Lessons.Distiller.Provider != "agy" {
 		t.Errorf("read back: %v\n%s", err, out)
 	}
-	// In containers, a role with tools on agy is refused, as the engine
-	// would refuse it.
+	// In containers too, a role with tools may be on agy (design.md §5.5,
+	// 5.2b).
 	cfg = readConfig(t, configFile)
 	cfg.Agents.Reviewer.Backend = "agy"
-	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "agents.reviewer.backend: agy runs on this computer only") {
-		t.Errorf("a reviewer on agy in containers: %v", err)
+	out, err = ApplyConfig([]byte(configFile), *cfg)
+	if err != nil {
+		t.Fatalf("a reviewer on agy in containers: %v", err)
+	}
+	if loaded, err := config.Parse("config.yaml", out); err != nil || loaded.Agents.Reviewer.Backend != "agy" || !loaded.InContainers() || !loaded.AgyWithTools() {
+		t.Errorf("read back: %v\n%s", err, out)
 	}
 }

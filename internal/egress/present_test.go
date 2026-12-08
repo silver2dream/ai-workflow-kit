@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 	if how := os.Getenv("AWKIT_FAKE_CODEX"); how != "" {
 		os.Exit(fakeCodex(how))
 	}
+	if how := os.Getenv("AWKIT_FAKE_AGY"); how != "" {
+		os.Exit(fakeAgy(how))
+	}
 	os.Exit(m.Run())
 }
 
@@ -241,7 +244,7 @@ func TestCapture_OnlyWithThePass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &capture{ca: ca, user: "awkit", pass: "the-pass", got: make(chan Presented, 1)}
+	c := &capture{ca: ca, who: "Codex", hosts: presentedHosts, take: takeCodex, user: "awkit", pass: "the-pass", got: make(chan Presented, 1)}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

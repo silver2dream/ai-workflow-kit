@@ -61,8 +61,6 @@ export interface Config {
   providers?: ProviderSettings[];
   /** Who distills the lessons (lessons.distiller): an empty provider is the Claude CLI, an empty model its default. */
   distiller?: { provider: string; model: string };
-  /** Where the agents run, as the file has it ("" is container): shown, not changed here. agy runs a role with tools on this computer only, for now. */
-  isolation?: string;
 }
 
 /**

@@ -42,12 +42,33 @@ type HostLogins struct {
 	// OnPresent hears of each time Codex was asked to show its login, and
 	// how it went.
 	OnPresent func(err error)
-	// Now is the clock; nil is time.Now.
-	Now func() time.Time
+	// Agy has this computer's agy show its login, which it keeps in the
+	// system's credential store (design.md §5.5, 5.2b); nil has none shown,
+	// and agy's login is not found.
+	Agy AgyShower
+	// AgyExpiry says when a token agy showed expires; nil asks Google's
+	// token service.
+	AgyExpiry func(ctx context.Context, token string) (time.Time, error)
+	// OnAgyPresent hears of each time agy was asked to show its login, and
+	// how it went.
+	OnAgyPresent func(err error)
+	// AgyInstalled says whether agy is on this computer, for the status;
+	// nil looks for it on the PATH.
+	AgyInstalled func() bool
+	// Now is the clock; nil is time.Now. Sleep waits; nil waits by the
+	// clock of the system.
+	Now   func() time.Time
+	Sleep func(ctx context.Context, d time.Duration) error
 
 	mu    sync.Mutex
 	tried map[string]time.Time
 	locks map[string]*sync.Mutex
+	// agyShown is the login agy last showed, kept in memory only; agyTried
+	// is when it was last asked, and agyRefused the token of it a host
+	// answered 401 to.
+	agyShown   *agyLogin
+	agyTried   time.Time
+	agyRefused string
 	// shown is the login Codex last showed, kept in memory only; shownAt
 	// is when, and refused the token of it a host answered 401 to.
 	shown   *codexLogin
@@ -109,6 +130,8 @@ func (h *HostLogins) Login(ctx context.Context, name string) (Secret, error) {
 		return h.chatgpt(ctx)
 	case LoginOpenAI:
 		return h.openai()
+	case LoginAgy:
+		return h.agy(ctx)
 	}
 	return Secret{}, fmt.Errorf("%w: no login is named %q", ErrNoLogin, name)
 }
@@ -219,13 +242,18 @@ func (h *HostLogins) present(ctx context.Context, stale string) (codexLogin, err
 // login Codex showed is then asked for again, once Codex has renewed it:
 // awkit holds a copy, and Codex's own may be newer.
 func (h *HostLogins) Refused(name string, secret Secret) {
-	if name != LoginChatGPT {
-		return
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.shown != nil && h.shown.Access == secret.Token {
-		h.refused = secret.Token
+	switch name {
+	case LoginChatGPT:
+		if h.shown != nil && h.shown.Access == secret.Token {
+			h.refused = secret.Token
+		}
+	case LoginAgy:
+		// The same for the login agy showed.
+		if h.agyShown != nil && h.agyShown.Access == secret.Token {
+			h.agyRefused = secret.Token
+		}
 	}
 }
 

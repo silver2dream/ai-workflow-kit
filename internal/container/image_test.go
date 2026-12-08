@@ -392,3 +392,101 @@ func contains(args []string, words ...string) bool {
 	}
 	return false
 }
+
+// A project whose role with tools runs on agy has agy in its image (design.md
+// §5.5, 5.2b): the version awkit pins, fetched for the image's architecture
+// and held to its checksum before it is installed, and told not to update
+// itself. A project that uses none has none of it.
+func TestDockerfile_Agy(t *testing.T) {
+	without := Dockerfile(Toolchains{Node: NodeMajor, Go: "1.27"})
+	if strings.Contains(strings.ToLower(without), "agy") || strings.Contains(without, "antigravity") {
+		t.Fatalf("an image with no agy names it:\n%s", without)
+	}
+	with := Dockerfile(Toolchains{Node: NodeMajor, Go: "1.27", Agy: true})
+	for _, want := range []string{
+		"FROM " + BaseImage + " AS agy\n",
+		"apt-get install -y --no-install-recommends ca-certificates curl",
+		`case "$(dpkg --print-architecture)" in`,
+		"amd64) url=" + agyReleases["amd64"][0] + "; sum=" + agyReleases["amd64"][1] + " ;;",
+		"arm64) url=" + agyReleases["arm64"][0] + "; sum=" + agyReleases["arm64"][1] + " ;;",
+		`*) echo "agy ` + AgyVersion + ` has no build for $(dpkg --print-architecture)" >&2; exit 1 ;;`,
+		`curl -fsSL -o /tmp/agy.tar.gz "$url"`,
+		`echo "$sum  /tmp/agy.tar.gz" | sha512sum -c -`,
+		"tar -xzf /tmp/agy.tar.gz -C /tmp antigravity",
+		"install -m 0755 /tmp/antigravity /usr/local/bin/agy",
+		"COPY --from=agy /usr/local/bin/agy /usr/local/bin/agy",
+		"AGY_CLI_DISABLE_AUTO_UPDATE=true",
+	} {
+		if !strings.Contains(with, want) {
+			t.Errorf("the Dockerfile lacks %q:\n%s", want, with)
+		}
+	}
+	// The checksum is checked before the archive is opened, and each step
+	// must hold for the next.
+	sum, tar := strings.Index(with, "sha512sum -c -"), strings.Index(with, "tar -xzf /tmp/agy.tar.gz")
+	if sum < 0 || tar < sum || !strings.Contains(with, "sha512sum -c - \\\n && tar -xzf") {
+		t.Errorf("the archive is opened before its checksum holds:\n%s", with)
+	}
+	// The releases are the pinned version's, each with a SHA-512.
+	for arch, r := range agyReleases {
+		if !strings.Contains(r[0], "/antigravity-cli/"+AgyVersion+"-") || !strings.HasPrefix(r[0], "https://storage.googleapis.com/antigravity-public/") || len(r[1]) != 128 {
+			t.Errorf("%s: %v", arch, r)
+		}
+	}
+	if len(agyReleases) != 2 || Tag(with, nil) == Tag(without, nil) {
+		t.Error("the releases, or an image with agy that has the tag of one without")
+	}
+}
+
+// The image holds agy where the configuration has a role with tools on it.
+func TestDetect_Agy(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Default()
+	cfg.Repos = nil
+	if got, err := Detect(root, cfg); err != nil || got.Agy {
+		t.Errorf("a project with no agy: %+v, %v", got, err)
+	}
+	cfg.Agents.Reviewer.Backend = config.BackendAgy
+	if got, err := Detect(root, cfg); err != nil || !got.Agy {
+		t.Errorf("a reviewer on agy: %+v, %v", got, err)
+	}
+	cfg = config.Default()
+	cfg.Repos = nil
+	cfg.Agents.Judge.Backend = config.BackendAgy
+	if got, _ := Detect(root, cfg); got.Agy {
+		t.Error("a judge on agy, which has no tools and no container, put agy in the image")
+	}
+}
+
+// An image with agy is tried with it: an agy that does not run there is a
+// build that failed. One without is not asked for it.
+func TestBuild_TriesAgy(t *testing.T) {
+	root := t.TempDir()
+	cfg := repos(config.Repo{Name: "root", Language: "go"})
+	cfg.Agents.Implementer.Backend = config.BackendAgy
+	p, err := PlanOf(root, cfg)
+	if err != nil || !p.Toolchains.Agy {
+		t.Fatalf("the plan: %+v, %v", p, err)
+	}
+	d := &fakeDocker{images: map[string]bool{}, run: runs + "agy=" + AgyVersion + "\n"}
+	_, b, err := Build(context.Background(), d, root, p, BuildOptions{})
+	if err != nil || b.Versions["agy"] != AgyVersion {
+		t.Fatalf("built %+v, %v", b, err)
+	}
+	if run := d.said("run"); len(run) != 1 || !strings.Contains(strings.Join(run[0], " "), "printf '%s=' agy; agy --version") {
+		t.Errorf("tried %v", run)
+	}
+	d = &fakeDocker{images: map[string]bool{}, run: runs}
+	if _, _, err := Build(context.Background(), d, t.TempDir(), p, BuildOptions{}); err == nil || !strings.Contains(err.Error(), "agy does not run in it") {
+		t.Errorf("an image whose agy does not run: %v", err)
+	}
+	// A project with no agy.
+	plain, _ := PlanOf(root, repos(config.Repo{Name: "root", Language: "go"}))
+	d = &fakeDocker{images: map[string]bool{}, run: runs}
+	if _, _, err := Build(context.Background(), d, t.TempDir(), plain, BuildOptions{}); err != nil || strings.Contains(strings.Join(d.said("run")[0], " "), "agy") {
+		t.Errorf("no agy: %v, tried %v", err, d.said("run"))
+	}
+	if plain.Image == p.Image {
+		t.Error("the image with agy is the image without")
+	}
+}
