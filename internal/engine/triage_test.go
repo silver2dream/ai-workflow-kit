@@ -261,6 +261,27 @@ func (f *triageFixture) triages() []TriageEvent {
 	return out
 }
 
+// spends are the runs of agents the event log has, in turn.
+func (f *triageFixture) spends() []Spend {
+	f.t.Helper()
+	events, err := trace.NewEventReader(f.e.Root).ReadSession(Session)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var out []Spend
+	for _, e := range events {
+		if e.Type != TypeSpend {
+			continue
+		}
+		var sp Spend
+		if err := decode(e.Data, &sp); err != nil {
+			f.t.Fatal(err)
+		}
+		out = append(out, sp)
+	}
+	return out
+}
+
 var errFetch = errors.New("git fetch: fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com")
 
 // Each action of each step: where the lane goes, what is counted, whether
@@ -417,9 +438,13 @@ func TestTriage_EachActionOfEachStep(t *testing.T) {
 					ev.Note != note || ev.Untaken != "" || ev.Did != action || ev.Triaged != w.triages {
 					t.Errorf("the event: %+v", ev)
 				}
-				// What the triage used is the ticket's.
+				// What the triage used is the ticket's, and on record as the
+				// triage's own run.
 				if spent, _ := ReadSpent(f.e.Root, 12); spent.Runs != 1 || spent.CostUSD != 0.002 {
 					t.Errorf("the ticket's spend: %+v", spent)
+				}
+				if runs := f.spends(); len(runs) != 1 || runs[0].Role != SpendTriage || runs[0].Issue != 12 || runs[0].Backend != agent.ClaudeCode || runs[0].Model != "haiku" || runs[0].DurationMS != 1200 {
+					t.Errorf("the run on record: %+v", runs)
 				}
 			})
 		}
@@ -765,6 +790,16 @@ func TestEngine_Sleep(t *testing.T) {
 	}
 }
 
+// bounded is a context that ends a run that does not end by itself: a lane
+// whose error were never seen to would have its step done again for ever,
+// and the test would wait for it until the whole package's time is up.
+func bounded(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
 // errorsOnce is a step that ends with an error the first n times it runs of
 // a ticket, and then as then says.
 func errorsOnce(f *engineFixture, name string, n map[int]int, err error, then func(Lane) Transition) Step {
@@ -788,7 +823,7 @@ func TestEngine_AStepsErrorIsItsLanesAlone(t *testing.T) {
 	f.review = []func(Lane) Transition{goTo(Merged, CauseMerged)}
 	f.agents.replies = []agent.Result{triageSays(TriageNeedsYou, "這台電腦上的資料夾權限不對，要人處理。", "")}
 
-	end, err := f.e.Run(context.Background())
+	end, err := f.e.Run(bounded(t))
 	if err != nil || end != analyzer.ReasonNeedsHumanReview {
 		t.Fatalf("ended %q, %v\n%s", end, err, f.log.String())
 	}
@@ -833,7 +868,7 @@ func TestEngine_AStepDoneAgainGoesOn(t *testing.T) {
 			}
 			f.agents.replies = []agent.Result{triageSays(TriageRetry, "網路一時連不上。", "")}
 
-			end, err := f.e.Run(context.Background())
+			end, err := f.e.Run(bounded(t))
 			if err != nil || end != EndComplete {
 				t.Fatalf("ended %q, %v\n%s", end, err, f.log.String())
 			}
@@ -860,7 +895,7 @@ func TestEngine_AnErrorThatStaysWaitsForAPerson(t *testing.T) {
 	f.e.Review = errorsOnce(f.engineFixture, "review", map[int]int{12: 99}, errFetch, approve)
 	f.agents.replies = []agent.Result{triageSays(TriageRetry, "網路一時連不上。", "")}
 
-	end, err := f.e.Run(context.Background())
+	end, err := f.e.Run(bounded(t))
 	if err != nil || end != analyzer.ReasonNeedsHumanReview {
 		t.Fatalf("ended %q, %v\n%s", end, err, f.log.String())
 	}
@@ -893,7 +928,7 @@ func TestEngine_ASkipIsThePersons(t *testing.T) {
 		f.review = []func(Lane) Transition{approve}
 		f.e.Merge = errorsOnce(f.engineFixture, "merge", map[int]int{12: 99}, errors.New("PR #30 could not be read: the repository was archived"), goTo(Merged, CauseMerged))
 		f.agents.replies = []agent.Result{triageSays(TriageSkip, "這個 repository 已經封存，這張工單在這裡做不了。", "")}
-		end, err := f.e.Run(context.Background())
+		end, err := f.e.Run(bounded(t))
 		if err != nil || end != analyzer.ReasonNeedsHumanReview {
 			t.Fatalf("ended %q, %v\n%s", end, err, f.log.String())
 		}

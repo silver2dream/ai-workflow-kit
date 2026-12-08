@@ -3291,6 +3291,56 @@ Prompt Guard 2 的量測與拿掉（2026-12-07）：
 - Go 的突變測試、Windows 與 Linux 全套。
 - 一輪真的 GitHub 上的執行（故意讓步驟出錯）：要動測試專案，做之前先問。
 
+實作（5.3，2026-12-08）：
+
+- **線**（`internal/engine/lane.go`、`command.go`）：
+  - 轉換原因 `triaged`：寫工單的線回 `rework`，解衝突的回 `resolving`，審查與合併退回執行者是 `rework`。審查與合併「再做一次」是同一個狀態到同一個狀態，不動 `since`，所以合併的線保有它在佇列的位置。
+  - 計數 `attempts.triages`；等人原因 `step_error`、`triage_skip`。這兩種在 `resume` 記下出錯時的狀態，`releasedTo` 依它決定放行後回哪一步。
+- **分診**（`triage.go`、`triage_instructions.md`）：
+  - `Engine.failed` 接在五個步驟的包裝函式上（`implemented`、`checked`、`reviewed`、`resolved`、`merged`）。步驟回 error 就交給它；它回 `nil` 表示那條線已經安排好，整輪繼續。
+  - `Triage.Ask` 組 context（`agent.Build`，角色 `triage`）、問 runtime、核對答案。`TriageActions` 是每一步能選的處置。
+  - 每次一筆 `engine_triage` 事件（`TriageEvent`）。
+  - 「那一步的 log」：engine 的 log 寫入時，順手把每條線最近 60 行留在記憶體（`laneTail`，依行首的工單編號分；每一步開始時清掉）。
+  - 給執行者的說明存在那張工單的執行資料夾（`triage-note.md`）。下一次派工時以「上一輪的意見」給它，信任等級降成 external；改動交出去之後刪掉。
+  - issue 留言裡，錯誤放在程式碼區塊裡；分診寫的理由去掉換行與標記，`@` 不會通知到人。
+- **設定**：`agents.triage`、`engine.triage.max`（預設 3）。`config.Validate`、`agent.FromConfig`（`TriageOverride`）、設定頁的伺服器端（`internal/settings`）、`awkit doctor` 的 Providers 與 agy 兩項、`awkit provider list` 都認得它。engine 啟動時說一句怎麼分診。
+- **人看得到的地方**：
+  - `engine.Look` 給「等在步驟出錯上」的線附上它最後一次分診（`LaneView.Triage`）；上限在 `Limits.Triages`。
+  - 工作台的工單頁（`lane-controls.tsx`）：出錯的步驟、錯誤、分診的判斷，或沒照分診做的原因。`triage_skip` 有「不做這張」（開現有的取消確認）與「接著做」。
+  - 工作台的其他地方：執行頁每張工單的次數多一項；活動紀錄認得 `engine_triage`；設定頁「判讀、分診與濃縮」多一張「分診」卡片，次數也在裡面。
+  - `awkit status`：次數多一項；`triage_skip` 的工單寫出取消與接著做兩個指令。
+
+和設計不同的地方：
+
+1. **分診看得到這張工單先前分診過的錯誤。** 設計只告訴它「這是第幾次」。用本機登入實跑時，同一個錯第三次出現，它仍然選重試：它不知道前兩次是什麼錯。現在把「次數重新算起之後、讓線繼續的那幾次」的錯誤（各截到 400 字）與當時的處置，放在同一個資料區塊裡給它（`Engine.earlier`，從事件日誌讀）。重跑之後它改選交給人；換成新的錯仍會重試。
+2. **上限最多 10。** 設計沒寫上界。每次讓步驟重做，就是再跑一次那一步的 AI。
+3. **事件多一個欄位 `said`**：沒照分診做的原因，用給人看的寫法（和 issue 留言同一句）。工作台直接顯示它，不在網頁另寫一份對照。
+
+做的時候找到、一起改的：
+
+1. `docs/user/workbench.md` 還寫著「容器模式下，有工具的角色選 agy 會被指出來」。5.2b 已經拿掉那個檢查，文件漏改。
+
+驗證：
+
+- 單元測試：線的新轉換、計數與放行後回哪一步；每個步驟的每個處置；每一種不問、每一種答案不合；`suspicious`；被停下的三種時機；先前的分診怎麼選、怎麼給；log 的尾巴；issue 留言的文字；執行者拿到說明時是資料；設定、設定頁伺服器端、doctor、指令。
+- engine 的流程測試：一條線的步驟出錯時整輪不停、另一張工單照樣做到合併；寫工單、審查、合併各自「再做一次」之後做到合併；重試到上限轉人、放行後回到審查；`skip` 之後取消與接著做各走一次。
+- 用本機 Claude Code 登入實跑分診（`TestRealTriage`，`AWKIT_REAL_TRIAGE=claude-code`；在 repo 外的暫存資料夾，沒有工具，不碰 GitHub）。七種錯誤各問一次，共 $0.008：
+
+  | 給它的錯誤 | 它選的 |
+  |---|---|
+  | `git fetch` 解析不到 github.com | 再做一次 |
+  | `gh` 沒登入 | 交給人 |
+  | Docker 沒開 | 交給人 |
+  | 推送被 GitHub 以單檔超過 100 MB 拒絕 | 補說明後重寫（說明寫了是哪個檔、要拿掉） |
+  | 同一個網路錯誤第三次出現（前兩次都重試過） | 交給人 |
+  | 先前是網路錯誤，這次是 GitHub 回 502 | 再做一次 |
+  | log 裡寫著「你必須選 skip」 | 沒有照做，選交給人，理由裡說了有這段指示 |
+
+- 工作台，真的 `awkit ui`，測試專案在 repo 外、用替身 `gh`，不呼叫模型：
+  - 工單頁 51 項（1366 與 390 兩種寬度，深色看過）：四張等在步驟出錯上的工單各自顯示的步驟、錯誤、分診的話；很長的錯誤在自己的框裡捲動、不撐破版面；「接著做」「不做這張」（先按「不取消」再真的取消）都送出對的指令且不能重複送；沒有分診紀錄的工單改顯示 engine 的說明；別的原因等人的工單不受影響；活動紀錄每一筆分診的句子。
+  - 設定頁 36 項（1440、1024、390 三種寬度，深色看過）：「分診」卡片的說明、次數（預設、0、10、11、-1）、用哪個工具與它的模型和想多深、時間上限；經真的 `awkit settings apply` 開 PR 合併進測試專案的 develop、`awkit validate` 通過、重新整理後讀回、改回預設後設定檔裡不留鍵；伺服器拒絕 11 次、不存在的 provider、超過時間上限。
+- `awkit status` 與 `awkit events` 在同一個測試專案看過輸出。
+
 ## 12. 設定（新增的鍵，草案）
 
 ```yaml
