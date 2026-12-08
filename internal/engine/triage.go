@@ -519,7 +519,7 @@ func fenced(text string) string {
 // markup of its own, and no name in it told (a mention).
 func plainText(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
-	return strings.NewReplacer("@", "@​", "<", "&lt;", "`", "'").Replace(text)
+	return strings.NewReplacer("@", "@\u200b", "<", "&lt;", "`", "'").Replace(text)
 }
 
 // oneLine is a text on one line, cut to n characters.
