@@ -115,7 +115,7 @@ func byWords(c Command) string {
 	case ByWorkbench:
 		return "工作台"
 	case ByWords:
-		return "工作台（照你說的話翻成的指令）"
+		return "工作台（照你說的話）"
 	case "awkit lane":
 		return "終端機（`awkit lane`）"
 	}

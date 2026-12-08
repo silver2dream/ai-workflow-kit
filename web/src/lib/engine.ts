@@ -454,6 +454,8 @@ export function runEndWords(reason: string): string {
 /** Who gave the engine a command. */
 export function byWords(by: string): string {
   if (by === "the workbench") return "工作台";
+  // A command of a draft the interpreter made of the person's plain words, which they confirmed (engine.ByWords).
+  if (by === "the workbench (your words)") return "工作台，照你說的話";
   if (by === "awkit lane") return "終端機";
   return by;
 }
@@ -486,6 +488,8 @@ export const ROLES: Record<string, string> = {
   judge: "判讀者",
   // The triage of a step's error: it says what becomes of the ticket.
   triage: "分診",
+  // The interpreter of the person's plain words: it drafts commands of them.
+  interpreter: "白話指令",
 };
 
 /** The differences between the two the comparison knows the reason of. */

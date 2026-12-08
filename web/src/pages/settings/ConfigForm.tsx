@@ -59,12 +59,17 @@ const AGENT_WORDS: Record<AgentRoleName, { title: string; sub: string }> = {
     title: "分診",
     sub: "工單的某一步出了沒有固定處置的錯（例如連不上 GitHub、PR 讀不到）時，讀錯誤訊息，決定那張工單再做一次、交回執行者，還是交給你。它沒有工具，小模型就夠。",
   },
+  interpreter: {
+    title: "白話指令",
+    sub: "執行頁的「用說的」：把你打的一句話翻成指令的草稿，你確認之後才送出。它只看得到工單的編號、標題和狀態，沒有工具，小模型就夠。",
+  },
 };
 
 /** What a helper's run that takes too long comes to, in the page's words. */
 const HELPER_TIMEOUT: Record<HelperRoleName, string> = {
   judge: "超過就算這一段沒判讀成。",
   triage: "超過就算分診沒答成，那張工單交給你。",
+  interpreter: "超過就算這一句沒翻成，再說一次就好。",
 };
 
 interface AgentProps {
@@ -653,8 +658,9 @@ function ProviderModel({
 }
 
 /**
- * HelperFields edit a role with no tools: the judge (agents.judge), the small model that reads a text, and the triage
- * (agents.triage), which says what becomes of a ticket whose step ended with an error. Each runs on an agent CLI or a
+ * HelperFields edit a role with no tools: the judge (agents.judge), the small model that reads a text, the triage
+ * (agents.triage), which says what becomes of a ticket whose step ended with an error, and the interpreter
+ * (agents.interpreter), which reads the person's plain words as a draft of commands. Each runs on an agent CLI or a
  * provider; empty is the default: the reviewer's tool. The triage's card also says how often a ticket's errors are
  * triaged (engine.triage.max).
  */
@@ -799,7 +805,7 @@ const PRICES: { key: "input_usd" | "output_usd" | "cached_usd"; label: string; e
 /**
  * ProviderFields edit the APIs of other vendors (providers, design.md §5.5, 5.1): their names, addresses, the
  * environment variable their key is in, their model and prices. The key itself is never on the page. Each says what uses
- * it: a renamed one takes the judge, the triage and the distiller that named it along.
+ * it: a renamed one takes the judge, the triage, the interpreter and the distiller that named it along.
  */
 function ProviderFields({ config, onChange, defaults, problems, roster }: FormProps & { roster?: { provider: string } | null }) {
   const providers = providersOf(config);
@@ -814,6 +820,7 @@ function ProviderFields({ config, onChange, defaults, problems, roster }: FormPr
   const apis = defaults.providers?.apis ?? Object.keys(APIS);
   const judge = (config.agents.judge ?? NO_ROLE).backend.trim();
   const triage = (config.agents.triage ?? NO_ROLE).backend.trim();
+  const interpreter = (config.agents.interpreter ?? NO_ROLE).backend.trim();
   const distiller = distillerOf(config).provider.trim();
   return (
     <div className="grid gap-3 px-5 pb-5">
@@ -822,7 +829,7 @@ function ProviderFields({ config, onChange, defaults, problems, roster }: FormPr
           {problems["providers.roster"]}
         </p>
       )}
-      {providers.length === 0 && <p className="text-[14px] text-muted-foreground">還沒有。沒有設定的話，判讀、分診、濃縮教訓、議會都用 AI 工具。</p>}
+      {providers.length === 0 && <p className="text-[14px] text-muted-foreground">還沒有。沒有設定的話，判讀、分診、白話指令、濃縮教訓、議會都用 AI 工具。</p>}
       <ol className="grid grid-cols-[minmax(0,1fr)] gap-3">
         {providers.map((p, i) => {
           const name = p.name.trim();
@@ -830,6 +837,7 @@ function ProviderFields({ config, onChange, defaults, problems, roster }: FormPr
           const users = [
             name && judge === name && "判讀者",
             name && triage === name && "分診",
+            name && interpreter === name && "白話指令",
             name && distiller === name && "濃縮教訓",
             name && roster?.provider.trim() === name && "議會",
           ].filter(Boolean);
@@ -1083,12 +1091,13 @@ export function ConfigForm({
 
       <Panel data-settings="judge">
         <PanelHead
-          title="判讀、分診與濃縮"
+          title="判讀、分診、白話指令與濃縮"
           sub="不用工具、讀一段文字就回答的工作。可以用 AI 工具，也可以用下面「其他廠商的模型」。空著就用預設。"
         />
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-5 pb-5 xl:grid-cols-2">
           <HelperFields role="judge" config={config} onChange={onChange} defaults={d} problems={problems} />
           <HelperFields role="triage" config={config} onChange={onChange} defaults={d} problems={problems} />
+          <HelperFields role="interpreter" config={config} onChange={onChange} defaults={d} problems={problems} />
           <DistillerFields config={config} onChange={onChange} defaults={d} problems={problems} />
         </div>
       </Panel>
@@ -1096,7 +1105,7 @@ export function ConfigForm({
       <Panel data-settings="providers">
         <PanelHead
           title="其他廠商的模型"
-          sub="判讀、分診、濃縮教訓、議會這類只要一段文字回答的工作，可以交給別家的 API：OpenAI，或講 OpenAI 相容 API 的（Gemini、DeepSeek、OpenRouter、這台電腦上的 Ollama）。寫程式、審查、解衝突、寫測試要用工具，只能用 AI 工具。"
+          sub="判讀、分診、白話指令、濃縮教訓、議會這類只要一段文字回答的工作，可以交給別家的 API：OpenAI，或講 OpenAI 相容 API 的（Gemini、DeepSeek、OpenRouter、這台電腦上的 Ollama）。寫程式、審查、解衝突、寫測試要用工具，只能用 AI 工具。"
         />
         <ProviderFields config={config} onChange={onChange} defaults={d} problems={problems} roster={roster} />
       </Panel>

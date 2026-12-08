@@ -45,10 +45,11 @@ export interface Config {
    * The agents that write a ticket, review its pull request and resolve its conflict: what is empty or null is the role's
    * default, and the reviewer's and the resolver's defaults follow the implementer. The implementer is read from the keys
    * it had before too (worker.backend and the others), and saved under agents.implementer. The judge reads a text with
-   * no tools, on an agent CLI or a provider; with no backend it runs on the reviewer's. So does the triage, which says
-   * what becomes of a ticket whose step ended with an error.
+   * no tools, on an agent CLI or a provider; with no backend it runs on the reviewer's. So do the triage, which says
+   * what becomes of a ticket whose step ended with an error, and the interpreter, which reads the person's plain words
+   * as a draft of commands.
    */
-  agents: { implementer: AgentRole; reviewer: AgentRole; resolver: AgentRole; tester: AgentRole; judge: AgentRole; triage: AgentRole };
+  agents: { implementer: AgentRole; reviewer: AgentRole; resolver: AgentRole; tester: AgentRole; judge: AgentRole; triage: AgentRole; interpreter: AgentRole };
   review: { score_threshold: number | null; merge_strategy: string; jittest: WrittenTests };
   retries: { review_attempts: number | null; worker: number | null };
   verify_minutes: number | null;
@@ -145,10 +146,10 @@ export interface GuardrailDefaults {
   readers: string[];
 }
 
-export type AgentRoleName = "implementer" | "reviewer" | "resolver" | "tester" | "judge" | "triage";
+export type AgentRoleName = "implementer" | "reviewer" | "resolver" | "tester" | "judge" | "triage" | "interpreter";
 
 /** The roles with no tools, which run on an agent CLI or a provider, and on the reviewer's tool where they name none. */
-export type HelperRoleName = "judge" | "triage";
+export type HelperRoleName = "judge" | "triage" | "interpreter";
 
 /** One of the engine's agents as the file sets it. */
 export interface AgentRole {

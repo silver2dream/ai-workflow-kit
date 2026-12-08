@@ -857,7 +857,7 @@ func TestByWords(t *testing.T) {
 		"":             "專案的主人",
 		"the owner":    "專案的主人",
 		ByWorkbench:    "工作台",
-		ByWords:        "工作台（照你說的話翻成的指令）",
+		ByWords:        "工作台（照你說的話）",
 		"awkit lane":   "終端機（`awkit lane`）",
 		"silver2dream": "`silver2dream`",
 	} {

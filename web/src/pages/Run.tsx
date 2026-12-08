@@ -18,6 +18,7 @@ import { headline } from "@/pages/plans/status";
 import { titleOf } from "@/lib/tickets";
 import { Lanes } from "@/pages/run/Lanes";
 import { Shadow } from "@/pages/run/Shadow";
+import { Words } from "@/pages/run/Words";
 import { RunUsage } from "@/app/usage";
 
 /** How a run of the Principal's workflow ended, in words, by the reason its session ended with. */
@@ -468,6 +469,7 @@ export function RunPage({ preset }: { preset?: number }) {
               </div>
             )}
           </Panel>
+          <Words />
           <Lanes />
           <Output going={going} target={target} prefer={neverStarted ? "run" : undefined} />
         </div>
