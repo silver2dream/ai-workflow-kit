@@ -306,6 +306,16 @@ func New(opts Options) (*Engine, error) {
 	// The triage of a step's error (design.md §11, 5.3): an agent with no
 	// tools, on this computer in container mode too.
 	e.Triage = &Triage{Runner: runner, Profile: agents.Triage, Max: cfg.Engine.Triage.Limit(), Spent: e.spend}
+	if e.Triage.Max > 0 {
+		model := agents.Triage.Model
+		if model == "" {
+			model = "its own model"
+		}
+		e.logf("a step that ends with an error the engine has no move for is triaged (%s, %s), with no tools: its ticket alone is done again, sent back, or left to you, %d time(s) a ticket at most (engine.triage.max)",
+			agents.Triage.Backend, model, e.Triage.Max)
+	} else {
+		e.logf("engine.triage.max is 0: a ticket whose step ends with an error the engine has no move for waits for you, and no triage is asked")
+	}
 	if review.Written.Enabled {
 		// A review runs the tester first: it is a step of its backend too.
 		e.Backends.Tester = agents.Tester.Backend

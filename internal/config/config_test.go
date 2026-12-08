@@ -594,6 +594,18 @@ func TestValidate(t *testing.T) {
 			"agents.judge.backend: invalid value: cheap (expected: claude-code, codex, agy, or the name of one of providers)"},
 		{"a distiller on a provider there is none of", func(c *Config) { c.Lessons.Distiller.Provider = "cheap" },
 			"lessons.distiller.provider: invalid value: cheap (expected: claude (the Claude CLI), agy (the agy CLI), or the name of one of providers)"},
+		{"a triage on a provider there is none of", func(c *Config) { c.Agents.Triage.Backend = "cheap" },
+			"agents.triage.backend: invalid value: cheap (expected: claude-code, codex, agy, or the name of one of providers)"},
+		{"a triage on a provider with no model", func(c *Config) {
+			p := goodProvider()
+			p.Model = " "
+			c.Providers = map[string]Provider{"cheap": p}
+			c.Agents.Triage = AgentRole{Backend: "cheap"}
+		}, "agents.triage.model: no model: the provider cheap names none either (expected: a model of cheap here, or providers.cheap.model)"},
+		{"triages below none", func(c *Config) { n := -1; c.Engine.Triage.Max = &n },
+			"engine.triage.max: invalid value: -1 (expected: 0 (no triage: a step's error waits for you) to 10)"},
+		{"more triages than a ticket may have", func(c *Config) { n := 11; c.Engine.Triage.Max = &n },
+			"engine.triage.max: invalid value: 11 (expected: 0 (no triage: a step's error waits for you) to 10)"},
 		{"a judge on a provider with no model", func(c *Config) {
 			p := goodProvider()
 			p.Model = " "
@@ -1041,5 +1053,30 @@ func TestValidate_Agy(t *testing.T) {
 		if err != nil || loaded.Lessons.Distiller.Model != model {
 			t.Errorf("a distiller on %q asks on %q (%v), want %q", provider, loaded.Lessons.Distiller.Model, err, model)
 		}
+	}
+}
+
+// How often a ticket's errors are triaged: three times where the file does
+// not say, as often as it says, and none at 0. The least and the most a file
+// may say are valid.
+func TestTriage_Limit(t *testing.T) {
+	if got := (Triage{}).Limit(); got != DefaultTriages || DefaultTriages != 3 {
+		t.Errorf("no key: %d", got)
+	}
+	for _, n := range []int{0, 1, MaxTriages} {
+		c := Default()
+		c.Engine.Triage.Max = &n
+		if got := c.Engine.Triage.Limit(); got != n {
+			t.Errorf("max %d: %d", n, got)
+		}
+		for _, e := range c.Validate() {
+			if strings.HasPrefix(e.Field, "engine.triage") {
+				t.Errorf("max %d is refused: %s", n, e.Error())
+			}
+		}
+	}
+	loaded, err := Parse("config.yaml", []byte("project: {name: p, type: monorepo}\nrepos: [{name: root, path: ./, language: go}]\nengine: {triage: {max: 0}}\nagents: {triage: {backend: codex, effort: low}}\n"))
+	if err != nil || loaded.Engine.Triage.Limit() != 0 || loaded.Agents.Triage != (AgentRole{Backend: "codex", Effort: "low"}) {
+		t.Errorf("read from a file: %+v, %+v, %v", loaded.Engine.Triage, loaded.Agents.Triage, err)
 	}
 }

@@ -87,6 +87,18 @@ func TestCmdProvider_List(t *testing.T) {
 	if code := runProvider(nil, &out, &errOut); code != 0 || !strings.Contains(out.String(), "the judge asks agy; the distiller asks agy.") {
 		t.Errorf("on agy: %d\n%s%s", code, out.String(), errOut.String())
 	}
+	// The triage is a role that may ask one.
+	triaged := strings.Replace(string(data), "judge: {backend: cheap}", "judge: {backend: cheap}, triage: {backend: cheap}", 1)
+	if triaged == string(data) {
+		t.Fatal("the project's file names its judge another way")
+	}
+	if err := os.WriteFile(filepath.Join(".ai", "config.yaml"), []byte(triaged), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := runProvider(nil, &out, &errOut); code != 0 || !strings.Contains(out.String(), "the judge asks cheap; the triage asks cheap; the distiller asks cheap.") {
+		t.Errorf("a triage on a provider: %d\n%s%s", code, out.String(), errOut.String())
+	}
 }
 
 // Try asks the provider named a fixed question, or the one given, and says

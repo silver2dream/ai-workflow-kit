@@ -52,6 +52,9 @@ func TestCheckAgyCLI(t *testing.T) {
 	if r := check(agyProject(t, "agents:\n  judge: {backend: agy}\n", "")); !r.Passed || r.Message != "agy installed (used by the judge); a run that is not signed in says so" {
 		t.Errorf("the judge alone, in containers: %+v", r)
 	}
+	if r := check(agyProject(t, "agents:\n  triage: {backend: agy}\n", "")); !r.Passed || r.Message != "agy installed (used by the triage); a run that is not signed in says so" {
+		t.Errorf("the triage alone, in containers: %+v", r)
+	}
 
 	agyLookPath = func(string) (string, error) { return "", errors.New("not found") }
 	if r := check(root); r.Passed || r.Message != "agy is not on the PATH (used by the implementer, the resolver, the judge, the distiller, the council): install it (https://antigravity.google/download), and run agy once to sign in" {

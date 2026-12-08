@@ -1081,3 +1081,49 @@ func TestTriage_TextForAnIssue(t *testing.T) {
 		t.Errorf("oneLine: %q", got)
 	}
 }
+
+// The engine of a project asks the triage its configuration sets up: on the
+// reviewer's backend, as often as engine.triage.max says, through the runner
+// of its agents. It says at its start how it triages.
+func TestNew_TheTriage(t *testing.T) {
+	start := func(extra string) (*Engine, string, error) {
+		t.Helper()
+		root := t.TempDir()
+		writeFile(t, root+"/.ai/config.yaml", hostConfig+extra)
+		var log bytes.Buffer
+		e, err := New(Options{Root: root, Log: &log})
+		if e != nil {
+			t.Cleanup(func() { e.Close() })
+		}
+		return e, log.String(), err
+	}
+
+	e, log, err := start("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := e.Triage
+	if tr == nil || tr.Profile.Role != agent.Triage || tr.Profile.Backend != agent.ClaudeCode || tr.Profile.Model != "haiku" || tr.Profile.Tools != agent.NoTools || tr.Max != 3 || tr.Runner == nil || tr.Spent == nil || e.tail == nil {
+		t.Fatalf("the triage: %+v", tr)
+	}
+	if !strings.Contains(log, "is triaged (claude-code, haiku), with no tools") || !strings.Contains(log, "3 time(s) a ticket at most (engine.triage.max)") {
+		t.Errorf("the start does not say how it triages:\n%s", log)
+	}
+	// The engine's log is where the tail of a lane's step is taken from.
+	e.logf("#12: a line of its step")
+	if got := e.tail.of(12); got != "[engine] #12: a line of its step" {
+		t.Errorf("the tail: %q", got)
+	}
+
+	e, log, err = start("engine: {triage: {max: 0}}\nagents: {triage: {backend: codex}}\n")
+	if err != nil || e.Triage.Max != 0 || e.Triage.Profile.Backend != agent.Codex || e.Triage.Profile.Model != "" {
+		t.Fatalf("no triage: %+v, %v", e.Triage, err)
+	}
+	if !strings.Contains(log, "engine.triage.max is 0: a ticket whose step ends with an error the engine has no move for waits for you, and no triage is asked") || strings.Contains(log, "is triaged (") {
+		t.Errorf("the start does not say that it asks none:\n%s", log)
+	}
+
+	if _, _, err := start("agents: {triage: {minutes: 99}}\n"); err == nil || !strings.Contains(err.Error(), "agents.triage: the triage's time limit is 99 minutes") {
+		t.Errorf("a triage past its limits: %v", err)
+	}
+}

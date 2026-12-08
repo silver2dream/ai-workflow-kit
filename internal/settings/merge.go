@@ -160,6 +160,7 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 		Resolver:    pickRole(was.Agents.Resolver, mine.Agents.Resolver, theirs.Agents.Resolver),
 		Tester:      pickRole(was.Agents.Tester, mine.Agents.Tester, theirs.Agents.Tester),
 		Judge:       pickRole(was.Agents.Judge, mine.Agents.Judge, theirs.Agents.Judge),
+		Triage:      pickRole(was.Agents.Triage, mine.Agents.Triage, theirs.Agents.Triage),
 	}
 	merged.Review = Review{
 		ScoreThreshold: pickInt(was.Review.ScoreThreshold, mine.Review.ScoreThreshold, theirs.Review.ScoreThreshold),
@@ -192,6 +193,7 @@ func mergeConfig(was, mine, theirs *Config) (*Config, error) {
 			Spike:    pickSet(wa.Spike, ma.Spike, ta.Spike),
 			Repeated: pickSet(wa.Repeated, ma.Repeated, ta.Repeated),
 		},
+		Triages: pickSet(was.Engine.Triages, mine.Engine.Triages, theirs.Engine.Triages),
 	}
 	merged.HighRisk = HighRisk{
 		Paths:           pickList(was.HighRisk.Paths, mine.HighRisk.Paths, theirs.HighRisk.Paths),

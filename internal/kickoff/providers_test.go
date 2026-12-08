@@ -69,6 +69,10 @@ func TestCheckProviders(t *testing.T) {
 	if len(*asked) != 2 {
 		t.Errorf("asked %v", *asked)
 	}
+	// The triage is a role that may use one.
+	if r := check(providerProject(t, "agents: {triage: {backend: local}, judge: {backend: cheap}}\n", "")); !r.Passed || r.Message != "cheap answers with CHEAP_KEY (used by the judge); local answers with LOCAL_KEY (used by the triage)" {
+		t.Errorf("the triage's: %+v", r)
+	}
 
 	// One a role uses does not answer: the check fails, naming who.
 	reaching(t, map[string]error{"cheap": errors.New("it refused the key in CHEAP_KEY (401)")})

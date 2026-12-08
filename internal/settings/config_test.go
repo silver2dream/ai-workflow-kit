@@ -428,11 +428,14 @@ func TestApplyConfig_RefusesAgentsTheEngineWouldNot(t *testing.T) {
 // their limits and codex's efforts, from the roles themselves.
 func TestDefaultsOfConfig_TheAgents(t *testing.T) {
 	a := DefaultsOfConfig().Agents
-	if a.Minutes["tester"] != 15 || a.MaxMinutes["tester"] != 60 || len(a.Minutes) != 5 {
+	if a.Minutes["tester"] != 15 || a.MaxMinutes["tester"] != 60 || len(a.Minutes) != 6 {
 		t.Errorf("the tester's minutes = %v, max %v", a.Minutes, a.MaxMinutes)
 	}
 	if a.Minutes["judge"] != 2 || a.MaxMinutes["judge"] != 15 {
 		t.Errorf("the judge's minutes = %v, max %v", a.Minutes, a.MaxMinutes)
+	}
+	if a.Minutes["triage"] != 2 || a.MaxMinutes["triage"] != 15 {
+		t.Errorf("the triage's minutes = %v, max %v", a.Minutes, a.MaxMinutes)
 	}
 	if a.Minutes["implementer"] != 30 || a.MaxMinutes["implementer"] != 240 || a.Minutes["reviewer"] != 20 || a.Minutes["resolver"] != 20 || a.MaxMinutes["reviewer"] != 120 || a.MaxMinutes["resolver"] != 120 {
 		t.Errorf("minutes = %v, max %v", a.Minutes, a.MaxMinutes)
@@ -925,5 +928,98 @@ func TestDefaultsOfConfig_TheWrittenTests(t *testing.T) {
 	w := DefaultsOfConfig().Written
 	if w.FailurePolicy != "warn" || w.MaxRedo != 1 || w.MaxRedoLimit != 5 || len(w.Policies) != 2 || w.Policies[0] != "warn" || w.Policies[1] != "block" {
 		t.Errorf("the written tests' defaults = %+v", w)
+	}
+}
+
+// The triage: how often a ticket's errors are triaged (engine.triage.max)
+// and the agent that is asked (agents.triage), written beside what else is
+// there. 0 asks no model, and is kept; left empty it is the default, and
+// taken out. What a run would refuse is refused.
+func TestApplyConfig_TheTriage(t *testing.T) {
+	cfg := readConfig(t, configFile)
+	if cfg.Engine.Triages != nil || cfg.Agents.Triage != (AgentRole{}) {
+		t.Errorf("a file without them: %+v, %+v", cfg.Engine, cfg.Agents.Triage)
+	}
+	if d := DefaultsOfConfig(); d.Triages != 3 || d.MaxTriages != 10 {
+		t.Errorf("the defaults: %d, at most %d", d.Triages, d.MaxTriages)
+	}
+	two, minutes := 2, 3
+	cfg.Engine.Triages = &two
+	cfg.Agents.Triage = AgentRole{Backend: "codex", Effort: "low", Minutes: &minutes}
+	out, err := ApplyConfig([]byte(configFile), *cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"engine:\n  triage:\n    max: 2\n", "  triage:\n    backend: codex\n    effort: low\n    minutes: 3\n"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("the file has no %q:\n%s", want, out)
+		}
+	}
+	loaded, err := config.Parse("config.yaml", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Engine.Triage.Limit() != 2 || loaded.Agents.Triage != (config.AgentRole{Backend: "codex", Effort: "low", Minutes: 3}) {
+		t.Errorf("as a run reads it: %+v, %+v", loaded.Engine.Triage, loaded.Agents.Triage)
+	}
+	back := readConfig(t, string(out))
+	if back.Engine.Triages == nil || *back.Engine.Triages != 2 || back.Agents.Triage.Backend != "codex" || back.Agents.Triage.Effort != "low" || *back.Agents.Triage.Minutes != 3 {
+		t.Errorf("read back %+v, %+v", back.Engine, back.Agents.Triage)
+	}
+
+	// None asked: 0 is written, not taken for the default.
+	off := 0
+	back.Engine.Triages = &off
+	if out, err = ApplyConfig(out, *back); err != nil {
+		t.Fatal(err)
+	}
+	if loaded, err = config.Parse("config.yaml", out); err != nil || !strings.Contains(string(out), "  triage:\n    max: 0\n") || loaded.Engine.Triage.Limit() != 0 {
+		t.Errorf("none asked: %v\n%s", err, out)
+	}
+	// Back to the defaults: both go.
+	back = readConfig(t, string(out))
+	back.Engine.Triages, back.Agents.Triage = nil, AgentRole{}
+	if out, err = ApplyConfig(out, *back); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "triage") {
+		t.Errorf("defaults are written down:\n%s", out)
+	}
+
+	// More than a ticket may be triaged, and a triage on a provider there
+	// is none of.
+	eleven := 11
+	cfg = readConfig(t, configFile)
+	cfg.Engine.Triages = &eleven
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "engine.triage.max: invalid value: 11") {
+		t.Errorf("11 triages: %v", err)
+	}
+	cfg = readConfig(t, configFile)
+	cfg.Agents.Triage.Backend = "nowhere"
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "agents.triage") {
+		t.Errorf("a triage on no provider: %v", err)
+	}
+}
+
+// What the person changed of the triage is kept over what the branch has,
+// and what they left is the branch's.
+func TestMergeConfig_TheTriage(t *testing.T) {
+	two, five := 2, 5
+	was := readConfig(t, configFile)
+	mine := readConfig(t, configFile)
+	mine.Engine.Triages = &five
+	theirs := readConfig(t, configFile)
+	theirs.Agents.Triage = AgentRole{Backend: "codex"}
+	merged, err := mergeConfig(was, mine, theirs)
+	if err != nil || merged.Engine.Triages == nil || *merged.Engine.Triages != 5 || merged.Agents.Triage.Backend != "codex" {
+		t.Errorf("merged %+v, %+v, %v", merged.Engine, merged.Agents.Triage, err)
+	}
+	// Mine set the count back to the default, and the role to another
+	// backend: nil, not the branch's count; mine, not the branch's role.
+	was.Engine.Triages, theirs.Engine.Triages, mine.Engine.Triages = &two, &two, nil
+	was.Agents.Triage, theirs.Agents.Triage, mine.Agents.Triage = AgentRole{Backend: "codex"}, AgentRole{Backend: "codex"}, AgentRole{Backend: "agy"}
+	merged, err = mergeConfig(was, mine, theirs)
+	if err != nil || merged.Engine.Triages != nil || merged.Agents.Triage.Backend != "agy" {
+		t.Errorf("set back: %+v, %+v, %v", merged.Engine.Triages, merged.Agents.Triage, err)
 	}
 }

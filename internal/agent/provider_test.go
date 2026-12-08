@@ -192,3 +192,46 @@ func TestProvidersOfTheConfiguration(t *testing.T) {
 		t.Errorf("an API awkit does not speak: %v", err)
 	}
 }
+
+// The triage's settings are agents.triage's, on the reviewer's backend where
+// that names none: a small model with no tools, which may be asked through a
+// provider. Settings past its limits, and a provider there is none of, are
+// refused by its key.
+func TestTriageOfTheConfiguration(t *testing.T) {
+	cfg := config.Default()
+	a, err := FromConfig(cfg)
+	if err != nil || a.Triage.Role != Triage || a.Triage.Backend != a.Reviewer.Backend || a.Triage.Backend != ClaudeCode || a.Triage.Model != "haiku" ||
+		a.Triage.Tools != NoTools || a.Triage.Minutes != 2 || a.Triage.SchemaRetries != 1 || a.Triage.USD != 0 {
+		t.Fatalf("the triage with no agents.triage: %+v, %v", a.Triage, err)
+	}
+	// A reviewer on another CLI: the triage follows it, on that CLI's own
+	// model.
+	cfg.Agents.Reviewer = config.AgentRole{Backend: Codex}
+	if a, err := FromConfig(cfg); err != nil || a.Triage.Backend != Codex || a.Triage.Model != "" || a.Triage.Tools != NoTools {
+		t.Errorf("the triage of a project on codex: %+v, %v", a.Triage, err)
+	}
+	// Its own settings are its own.
+	cfg.Agents.Triage = config.AgentRole{Backend: ClaudeCode, Model: "sonnet", Effort: "low", Minutes: 5, USD: 0.2}
+	if a, err := FromConfig(cfg); err != nil || a.Triage != (Profile{Role: Triage, Backend: ClaudeCode, Model: "sonnet", Effort: "low", Tools: NoTools, Minutes: 5, USD: 0.2, SchemaRetries: 1}) {
+		t.Errorf("the triage as agents.triage sets it: %+v, %v", a.Triage, err)
+	}
+	cfg.Providers = map[string]config.Provider{"cheap": {API: config.ProviderOpenAI, BaseURL: "https://api.example.com/v1", KeyEnv: "CHEAP_KEY", Model: "gpt-small"}}
+	cfg.Agents.Triage = config.AgentRole{Backend: "cheap"}
+	if a, err := FromConfig(cfg); err != nil || a.Triage.Backend != "cheap" || a.Triage.Model != "" || a.Triage.Minutes != 2 {
+		t.Errorf("the triage on a provider: %+v, %v", a.Triage, err)
+	}
+	cfg.Agents.Triage = config.AgentRole{Backend: "other"}
+	if _, err := FromConfig(cfg); err == nil || !strings.Contains(err.Error(), `agents.triage: no provider "other"`) {
+		t.Errorf("a provider there is none of: %v", err)
+	}
+	cfg.Agents.Triage = config.AgentRole{Minutes: 16}
+	if _, err := FromConfig(cfg); err == nil || !strings.Contains(err.Error(), "agents.triage: the triage's time limit is 16 minutes: it must be 1 to 15") {
+		t.Errorf("past its time: %v", err)
+	}
+	// It is the reviewer's backend that it follows, not the judge's.
+	cfg.Agents.Triage = config.AgentRole{}
+	cfg.Agents.Judge = config.AgentRole{Backend: "cheap"}
+	if a, err := FromConfig(cfg); err != nil || a.Triage.Backend != Codex {
+		t.Errorf("with a judge on a provider: %+v, %v", a.Triage, err)
+	}
+}

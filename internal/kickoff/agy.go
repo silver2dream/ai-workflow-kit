@@ -56,6 +56,7 @@ func agyUsers(cfg *config.Config, root string) []string {
 		}{
 			{"the implementer", agents.Implementer.Backend}, {"the reviewer", agents.Reviewer.Backend},
 			{"the resolver", agents.Resolver.Backend}, {"the tester", agents.Tester.Backend}, {"the judge", agents.Judge.Backend},
+			{"the triage", agents.Triage.Backend},
 		} {
 			if r.backend == agent.Agy {
 				users = append(users, r.name)
