@@ -9,6 +9,7 @@ import {
   editableConfig,
   ENV_NAME,
   freeProviderName,
+  helperOf,
   judgeOf,
   newProvider,
   NO_ROLE,
@@ -50,7 +51,7 @@ const config = (set: Partial<Config> = {}): Config => ({
   integration_branch: "develop",
   release_branch: "main",
   repos: [],
-  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role(), judge: role() },
+  agents: { implementer: role({ backend: "codex" }), reviewer: role(), resolver: role(), tester: role(), judge: role(), triage: role() },
   review: { score_threshold: null, merge_strategy: "", jittest: { enabled: false, max_tests: null, failure_policy: "", max_redo: null } },
   retries: { review_attempts: null, worker: null },
   verify_minutes: null,
@@ -63,8 +64,8 @@ const defaults = {
   backends: ["codex", "claude-code"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
   agents: {
-    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15, judge: 2 },
-    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60, judge: 15 },
+    minutes: { implementer: 30, reviewer: 20, resolver: 20, tester: 15, judge: 2, triage: 2 },
+    max_minutes: { implementer: 240, reviewer: 120, resolver: 120, tester: 60, judge: 15, triage: 15 },
     codex_efforts: ["minimal", "low", "medium", "high", "xhigh"],
   },
   backend: "codex",
@@ -198,6 +199,65 @@ describe("the judge and the distiller on a provider", () => {
     const c = config();
     c.agents.judge = role({ minutes: 16, usd: -1 });
     expect(configProblems(c, defaults).fields).toEqual({ "judge.minutes": "是 1 到 15 分鐘。", "judge.usd": "不能是負的；不限就空著。" });
+  });
+});
+
+describe("the triage", () => {
+  it("runs on the reviewer's tool, haiku on Claude Code, and a provider's own model, whatever the judge runs on", () => {
+    expect(helperOf("triage", config(), defaults)).toEqual({ backend: "claude-code", model: "haiku", effort: "", minutes: 2, usd: 0 });
+    const onCodex = config({ agents: { ...config().agents, reviewer: role({ backend: "codex" }), judge: role({ backend: "claude-code" }) } });
+    expect(helperOf("triage", onCodex, defaults)).toEqual({ backend: "codex", model: "", effort: "", minutes: 2, usd: 0 });
+    const onProvider = config({ providers: [provider()], agents: { ...config().agents, triage: role({ backend: " cheap ", model: " gpt-mini ", minutes: 4, usd: 0.2 }) } });
+    expect(helperOf("triage", onProvider, defaults)).toEqual({ backend: "cheap", model: "gpt-mini", effort: "", minutes: 4, usd: 0.2 });
+    expect(judgeOf(onProvider, defaults).backend).toBe("claude-code");
+    // A file an earlier awkit wrote has no triage: the role's defaults.
+    const earlier = config();
+    delete (earlier.agents as Partial<typeof earlier.agents>).triage;
+    expect(helperOf("triage", earlier, defaults).model).toBe("haiku");
+    expect(configProblems(earlier, defaults).count).toBe(0);
+  });
+
+  it("names one of the providers, a model when it names none, and keeps to its limits", () => {
+    const c = config({ providers: [provider({ model: "" })] });
+    c.agents.triage = role({ backend: "cheap" });
+    expect(configProblems(c, defaults).fields).toEqual({ "triage.model": "cheap 沒有設預設模型，這裡要填模型。" });
+    c.agents.triage.model = "gpt-mini";
+    expect(configProblems(c, defaults).count).toBe(0);
+    c.agents.triage.backend = "nowhere";
+    expect(configProblems(c, defaults).fields).toEqual({ "triage.backend": "其他廠商裡沒有叫 nowhere 的，請改選一個。" });
+    c.agents.triage = role({ backend: "codex", minutes: 16, usd: -1 });
+    expect(configProblems(c, defaults).fields).toEqual({ "triage.minutes": "是 1 到 15 分鐘。", "triage.usd": "不能是負的；不限就空著。" });
+    c.agents.triage = role({ minutes: 15, usd: 0 });
+    expect(configProblems(c, defaults).count).toBe(0);
+  });
+
+  it("is asked as often as the page says, from none to the most a ticket may be", () => {
+    const c = config();
+    expect(configProblems(c, defaults).count).toBe(0);
+    for (const ok of [null, 0, 1, 10]) {
+      c.engine = { ...c.engine, triages: ok };
+      expect(configProblems(c, defaults).fields, `${ok}`).toEqual({});
+    }
+    for (const bad of [-1, 11, 1.5]) {
+      c.engine = { ...c.engine, triages: bad };
+      expect(configProblems(c, defaults).fields, `${bad}`).toEqual({ "engine.triages": "是 0 到 10 次；0 是不問分診，用預設就空著。" });
+    }
+    // The most is the server's.
+    c.engine = { ...c.engine, triages: 5 };
+    expect(configProblems(c, { ...defaults, max_triages: 4 }).fields).toEqual({ "engine.triages": "是 0 到 4 次；0 是不問分診，用預設就空著。" });
+  });
+
+  it("goes along with a provider that is renamed", () => {
+    const c = editableConfig(config({ providers: [provider(), provider({ name: "other" })] }));
+    c.agents.judge = role({ backend: "other" });
+    c.agents.triage = role({ backend: "cheap", model: "x" });
+    const renamed = renameProvider(c, 0, "cheaper");
+    expect(renamed.agents.triage).toEqual(role({ backend: "cheaper", model: "x" }));
+    expect(renamed.agents.judge.backend).toBe("other");
+    // Both on the one that is renamed: both go along.
+    c.agents.judge = role({ backend: "cheap" });
+    const both = renameProvider(c, 0, "cheaper");
+    expect([both.agents.judge.backend, both.agents.triage.backend]).toEqual(["cheaper", "cheaper"]);
   });
 });
 

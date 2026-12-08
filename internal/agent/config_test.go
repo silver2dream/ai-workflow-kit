@@ -23,11 +23,13 @@ type defaultsCase struct {
 	ResolverSet    *shown `json:"resolver_set"`
 	TesterSet      *shown `json:"tester_set"`
 	JudgeSet       *shown `json:"judge_set"`
+	TriageSet      *shown `json:"triage_set"`
 	Implementer    shown  `json:"implementer"`
 	Reviewer       shown  `json:"reviewer"`
 	Resolver       shown  `json:"resolver"`
 	Tester         shown  `json:"tester"`
 	Judge          shown  `json:"judge"`
+	Triage         shown  `json:"triage"`
 	// Providers are the names of the providers the file has (design.md
 	// §5.5, 5.1), which the judge may run on.
 	Providers []string `json:"providers"`
@@ -77,6 +79,9 @@ func configOf(t *testing.T, c defaultsCase) *config.Config {
 	if c.JudgeSet != nil {
 		cfg.Agents.Judge = c.JudgeSet.role()
 	}
+	if c.TriageSet != nil {
+		cfg.Agents.Triage = c.TriageSet.role()
+	}
 	return cfg
 }
 
@@ -104,7 +109,7 @@ func TestFromConfig_TheDefaultsCases(t *testing.T) {
 			role string
 			p    Profile
 			want shown
-		}{{"implementer", a.Implementer, c.Implementer}, {"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}, {"tester", a.Tester, c.Tester}, {"judge", a.Judge, c.Judge}} {
+		}{{"implementer", a.Implementer, c.Implementer}, {"reviewer", a.Reviewer, c.Reviewer}, {"resolver", a.Resolver, c.Resolver}, {"tester", a.Tester, c.Tester}, {"judge", a.Judge, c.Judge}, {"triage", a.Triage, c.Triage}} {
 			if have := (shown{got.p.Backend, got.p.Model, got.p.Effort, got.p.Minutes, got.p.USD}); have != got.want {
 				t.Errorf("%s, the %s: %+v, want %+v", c.Name, got.role, have, got.want)
 			}

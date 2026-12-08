@@ -293,8 +293,11 @@ type TriageEvent struct {
 	Action string `json:"action,omitempty"`
 	Reason string `json:"reason,omitempty"`
 	Note   string `json:"note,omitempty"`
-	// Untaken says why the triage was not asked, or its answer not taken.
+	// Untaken says why the triage was not asked, or its answer not taken;
+	// Said says it as the ticket's issue is told, for whoever shows the
+	// event to the person.
 	Untaken string `json:"untaken,omitempty"`
+	Said    string `json:"said,omitempty"`
 	// Did is what the engine did with the lane: one of the actions, or
 	// TriageStopped.
 	Did string `json:"did"`
@@ -344,7 +347,7 @@ func (e *Engine) failed(ctx context.Context, lane Lane, step string, cause error
 		ev.Action, ev.Reason, ev.Note = answer.Action, clipRunes(answer.Reason, maxTriageReason), clipRunes(answer.Note, maxTriageNote)
 	}
 	if why != nil {
-		ev.Untaken, ev.Did = why.Note, TriageNeedsYou
+		ev.Untaken, ev.Said, ev.Did = why.Note, why.Said, TriageNeedsYou
 		e.triaged(ev, trace.LevelWarn)
 		note := fmt.Sprintf("its %s ended with an error: %s. %s", step, oneLine(errText, 300), why.Note)
 		said := stepErrorComment(*l, step, errText, "沒有照分診做："+why.Said+"。", e.Names)
@@ -381,7 +384,7 @@ func (e *Engine) failed(ctx context.Context, lane Lane, step string, cause error
 		e.logf("#%d: the triage has its %s done again (%s); it waits %s first", l.Issue, step, oneLine(answer.Reason, 200), wait)
 		if err := e.sleep(ctx, wait); err != nil {
 			// A person stopped the step, or the run: the lane is theirs.
-			ev.Did, ev.Untaken = TriageStopped, "the step was stopped while it waited to be done again"
+			ev.Did, ev.Untaken, ev.Said = TriageStopped, "the step was stopped while it waited to be done again", "這一步在等著重做的時候被停下了"
 			e.triaged(ev, trace.LevelInfo)
 			return cause
 		}

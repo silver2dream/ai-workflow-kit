@@ -1127,3 +1127,52 @@ func TestNew_TheTriage(t *testing.T) {
 		t.Errorf("a triage past its limits: %v", err)
 	}
 }
+
+// The view of the engine gives a lane that waits over a step's error its
+// last triage: what the workbench shows the person. A lane that waits for
+// another reason, or that went on, is given none.
+func TestLook_TheTriageALaneWaitsOver(t *testing.T) {
+	f := newTriageFixture(t, 1, task(12), task(13), task(14))
+	// #12: done again once, then its error stays: the last triage is why it
+	// waits.
+	lane := f.at(12, StepReview)
+	f.agents.replies = []agent.Result{triageSays(TriageRetry, "再試一次。", "")}
+	if err := f.e.failed(context.Background(), lane, StepReview, errFetch); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.failed(context.Background(), f.lane(12), StepReview, errors.New("git fetch: still no host")); err != nil {
+		t.Fatal(err)
+	}
+	// #13 waits for another reason; #14 was triaged, and went on.
+	f.at(13, StepReview)
+	f.put(13, Transition{To: NeedsYou, Cause: CauseEscalated, Why: WhyMergeBlocked, Note: "protected"})
+	lane = f.at(14, StepMerge)
+	f.agents.replies = []agent.Result{triageSays(TriageRework, "退回執行者。", "Rebase it.")}
+	if err := f.e.failed(context.Background(), lane, StepMerge, errFetch); err != nil {
+		t.Fatal(err)
+	}
+
+	v := Look(f.e.Root, nil, f.e.clock())
+	if len(v.Problems) != 0 {
+		t.Fatalf("problems: %v", v.Problems)
+	}
+	shown := map[int]*TriageEvent{}
+	for _, l := range v.Lanes {
+		shown[l.Issue] = l.Triage
+	}
+	got := shown[12]
+	if got == nil || got.Step != StepReview || got.Error != "git fetch: still no host" || got.Did != TriageNeedsYou || got.Triaged != 1 ||
+		got.Untaken != "it was triaged 1 time(s) already, as often as it may be (engine.triage.max)" || got.Said != "這張工單已經分診 1 次，到上限了（`engine.triage.max`）" {
+		t.Errorf("#12 is shown %+v", got)
+	}
+	if shown[13] != nil || shown[14] != nil {
+		t.Errorf("#13 is shown %+v, #14 %+v", shown[13], shown[14])
+	}
+	// Shown as the page reads it.
+	data, _ := json.Marshal(v.Lanes)
+	for _, part := range []string{`"triage":{"issue":12,"step":"review","error":"git fetch: still no host"`, `"did":"needs_you"`, `"triages":1`, `"resume":"reviewing"`, `"why":"step_error"`} {
+		if !strings.Contains(string(data), part) {
+			t.Errorf("the view has no %s:\n%s", part, data)
+		}
+	}
+}

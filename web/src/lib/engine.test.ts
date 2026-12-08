@@ -26,9 +26,15 @@ import {
   live,
   notTakenUp,
   personWords,
+  ROLES,
   runEndWords,
   startable,
+  stepErrored,
+  stepErrorWords,
   stepWords,
+  TRIAGE_ACTIONS,
+  TRIAGE_STEPS,
+  triageSaid,
   WHY,
   whyWords,
   workingSteps,
@@ -132,6 +138,33 @@ describe("engine words", () => {
     }
     expect(whyWords("something_new")).toBe("something_new");
     expect(whyWords(undefined)).toBe("");
+  });
+
+  it("says a step's error, what the triage made of it, and what the person can do", () => {
+    for (const why of ["step_error", "triage_skip"]) {
+      expect(WHY[why], why).toBeTruthy();
+      expect(stepErrored({ state: "needs_you", why })).toBe(true);
+      // Only while it waits for the person over it.
+      expect(stepErrored({ state: "paused", why })).toBe(false);
+      expect(stepErrored({ state: "reviewing", why })).toBe(false);
+    }
+    expect(stepErrored({ state: "needs_you", why: "merge_blocked" })).toBe(false);
+    expect(stepErrored({ state: "needs_you" })).toBe(false);
+    // Every step and every outcome the engine has (internal/engine/triage.go).
+    for (const step of ["implement", "check", "review", "resolve", "merge"]) expect(TRIAGE_STEPS[step], step).toBeTruthy();
+    for (const did of ["retry", "retry_with_note", "rework", "needs_you", "skip", "stopped"]) expect(TRIAGE_ACTIONS[did], did).toBeTruthy();
+    expect(CAUSES.triaged).toBeTruthy();
+    expect(ROLES.triage).toBe("分診");
+    expect(triageSaid({ reason: "網路一時連不上。" })).toBe("分診的判斷：網路一時連不上。");
+    // What kept the triage from being followed is said in its place, whatever it had answered.
+    expect(triageSaid({ reason: "再試一次。", said: "這張工單已經分診 3 次，到上限了" })).toBe("沒有照分診做：這張工單已經分診 3 次，到上限了。");
+    expect(triageSaid({})).toBe("");
+    // A skip is the person's: agreeing cancels the ticket, and nothing is cancelled for them.
+    expect(stepErrorWords({ why: "triage_skip" })).toContain("「不做這張」");
+    expect(stepErrorWords({ why: "triage_skip" })).toContain("AWK 不會自己取消工單");
+    expect(stepErrorWords({ why: "triage_skip" })).toContain("從出錯的那一步重做");
+    expect(stepErrorWords({ why: "step_error" })).toContain("從出錯的那一步重做");
+    expect(stepErrorWords({ why: "step_error" })).not.toContain("不做這張");
   });
 
   it("says what the engine does in a step, with the ticket's title beside its number", () => {

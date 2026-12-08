@@ -65,6 +65,11 @@ type LaneView struct {
 	// Spent is what its ticket's agents used, over its life; nil when none
 	// ran.
 	Spent *Spent `json:"spent,omitempty"`
+	// Triage is the triage the lane waits for a person over (triage.go):
+	// the step that ended with an error, the error, and what the triage
+	// said of it, or why it was not acted on. nil for a lane that waits for
+	// another reason, or not at all.
+	Triage *TriageEvent `json:"triage,omitempty"`
 }
 
 // LaneVerdict is a guardrail verdict, and when it was made.
@@ -205,6 +210,10 @@ func Look(root string, cfg *config.Config, now time.Time) View {
 		}
 	}
 
+	if err := lastTriages(root, v.Lanes); err != nil {
+		v.Problems = append(v.Problems, "the triages of the steps' errors cannot be read: "+err.Error())
+	}
+
 	if shadow, ok, err := LastShadow(root); err != nil {
 		v.Problems = append(v.Problems, "how the last run compared with the Principal's workflow cannot be read: "+err.Error())
 	} else if ok {
@@ -222,6 +231,35 @@ func Look(root string, cfg *config.Config, now time.Time) View {
 		v.Replies = replies
 	}
 	return v
+}
+
+// lastTriages gives each lane that waits for a person over a step's error
+// the last triage of its ticket: the one that left it there. The engine's
+// events are read only when a lane waits so.
+func lastTriages(root string, lanes []LaneView) error {
+	at := map[int]int{}
+	for i, l := range lanes {
+		if l.State == NeedsYou && stepErrored(l.Why) {
+			at[l.Issue] = i
+		}
+	}
+	if len(at) == 0 {
+		return nil
+	}
+	path := filepath.Join(root, filepath.FromSlash(layout.StateDir), "events", Session+".jsonl")
+	return scanEvents(path, [][]byte{[]byte(TypeTriage)}, func(ev trace.Event) {
+		i, ok := at[ev.IssueID]
+		if !ok || ev.Type != TypeTriage {
+			return
+		}
+		var t TriageEvent
+		if decode(ev.Data, &t) != nil || t.Step == "" {
+			return
+		}
+		// The events are in the order they were written: the last is the
+		// latest.
+		lanes[i].Triage = &t
+	})
 }
 
 // latestVerdicts gives each lane the latest verdict on its ticket since the

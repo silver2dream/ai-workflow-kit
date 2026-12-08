@@ -1,4 +1,4 @@
-import type { AgentRole, AgentRoleName, Config, Defaults, GuardrailSettings, ProviderSettings, Role, Roster } from "@/lib/settings";
+import type { AgentRole, AgentRoleName, Config, Defaults, GuardrailSettings, HelperRoleName, ProviderSettings, Role, Roster } from "@/lib/settings";
 
 /** A role's id, as the council takes it. */
 export const ROLE_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -172,8 +172,11 @@ export function agentProfile(role: AgentRoleName, set: AgentRole, implementer: A
 /** NO_ROLE is a role the file sets nothing of. */
 export const NO_ROLE: AgentRole = { backend: "", model: "", effort: "", minutes: null, usd: null };
 
-/** LIMITED_ROLES are the roles whose time and spend limits the page holds to theirs: the ones it sets, and the judge. */
-export const LIMITED_ROLES: AgentRoleName[] = [...AGENT_ROLES, "judge"];
+/** HELPER_ROLES are the roles with no tools the page sets: the judge and the triage. */
+export const HELPER_ROLES: HelperRoleName[] = ["judge", "triage"];
+
+/** LIMITED_ROLES are the roles whose time and spend limits the page holds to theirs: the ones it sets, the judge and the triage. */
+export const LIMITED_ROLES: AgentRoleName[] = [...AGENT_ROLES, ...HELPER_ROLES];
 
 /**
  * judgeProfile is what the judge runs with, by the rules of agent.FromConfig: on the reviewer's backend where it names
@@ -181,22 +184,34 @@ export const LIMITED_ROLES: AgentRoleName[] = [...AGENT_ROLES, "judge"];
  * its settings name, which providerNamed finds). internal/agent/testdata/defaults.json holds the cases both read.
  */
 export function judgeProfile(judge: AgentRole, reviewer: AgentRole, implementer: AgentRole, d: Defaults["config"]): AgentProfile {
-  const p: AgentProfile = { backend: "claude-code", model: "haiku", effort: "", minutes: d.agents.minutes.judge ?? 2, usd: 0 };
-  const backend = judge.backend.trim() || agentProfile("reviewer", reviewer, implementer, d).backend;
+  return helperProfile("judge", judge, reviewer, implementer, d);
+}
+
+/**
+ * helperProfile is what a role with no tools runs with: the judge, and the triage, which follows the same rules
+ * (agent.TriageOverride). The cases of defaults.json hold both.
+ */
+export function helperProfile(role: HelperRoleName, set: AgentRole, reviewer: AgentRole, implementer: AgentRole, d: Defaults["config"]): AgentProfile {
+  const p: AgentProfile = { backend: "claude-code", model: "haiku", effort: "", minutes: d.agents.minutes[role] ?? 2, usd: 0 };
+  const backend = set.backend.trim() || agentProfile("reviewer", reviewer, implementer, d).backend;
   if (backend !== p.backend) {
     p.backend = backend;
     p.model = "";
     p.effort = "";
   }
-  if (judge.model.trim()) p.model = judge.model.trim();
-  if (judge.effort.trim()) p.effort = judge.effort.trim();
-  if (judge.minutes) p.minutes = judge.minutes;
-  if (judge.usd) p.usd = judge.usd;
+  if (set.model.trim()) p.model = set.model.trim();
+  if (set.effort.trim()) p.effort = set.effort.trim();
+  if (set.minutes) p.minutes = set.minutes;
+  if (set.usd) p.usd = set.usd;
   return p;
 }
 
+/** helperOf is what a role with no tools runs with in a configuration, as the form has it. */
+export const helperOf = (role: HelperRoleName, config: Config, d: Defaults["config"]): AgentProfile =>
+  helperProfile(role, config.agents[role] ?? NO_ROLE, config.agents.reviewer, config.agents.implementer, d);
+
 /** judgeOf is what the judge of a configuration runs with, as the form has it. */
-export const judgeOf = (config: Config, d: Defaults["config"]): AgentProfile => judgeProfile(config.agents.judge ?? NO_ROLE, config.agents.reviewer, config.agents.implementer, d);
+export const judgeOf = (config: Config, d: Defaults["config"]): AgentProfile => helperOf("judge", config, d);
 
 /** A provider's name (config.ProviderNamed, with the names of the agent CLIs refused apart). */
 export const PROVIDER_NAME = /^[a-z][a-z0-9-]{0,31}$/;
@@ -261,15 +276,17 @@ export function newProvider(providers: ProviderSettings[]): ProviderSettings {
   };
 }
 
-/** renameProvider gives a provider another name, and the judge and the distiller that named it the new one. */
+/** renameProvider gives a provider another name, and the judge, the triage and the distiller that named it the new one. */
 export function renameProvider(config: Config, i: number, name: string): Config {
   const providers = providersOf(config);
   const old = providers[i].name.trim();
   const next: Config = { ...config, providers: providers.map((p, j) => (j === i ? { ...p, name } : p)) };
   // Another provider by the old name is the one the roles name still.
   if (old && !providers.some((p, j) => j !== i && p.name.trim() === old)) {
-    const judge = config.agents.judge ?? NO_ROLE;
-    if (judge.backend.trim() === old) next.agents = { ...config.agents, judge: { ...judge, backend: name.trim() } };
+    for (const role of HELPER_ROLES) {
+      const set = config.agents[role] ?? NO_ROLE;
+      if (set.backend.trim() === old) next.agents = { ...next.agents, [role]: { ...set, backend: name.trim() } };
+    }
     const distiller = distillerOf(config);
     if (distiller.provider.trim() === old) next.distiller = { ...distiller, provider: name.trim() };
   }
@@ -503,14 +520,16 @@ export function configProblems(config: Config, d?: Defaults["config"], roster?: 
   const fields: Record<string, string> = {};
   const providers = providersOf(config);
   Object.assign(fields, providerProblems(providers, d));
-  // The judge runs on an agent CLI or a provider; the distiller on the Claude CLI or a provider. Either on a provider
-  // asks on its own model, or the provider's.
-  const judge = config.agents.judge ?? NO_ROLE;
+  // The judge and the triage run on an agent CLI or a provider; the distiller on the Claude CLI or a provider. Each on
+  // a provider asks on its own model, or the provider's.
   const backends = d?.backends ?? Object.keys(BACKENDS);
-  const judgeOn = judge.backend.trim();
-  const judgeProvider = providerNamed(providers, judgeOn);
-  if (judgeOn && !backends.includes(judgeOn) && !judgeProvider) fields["judge.backend"] = `其他廠商裡沒有叫 ${judgeOn} 的，請改選一個。`;
-  if (judgeProvider && !judge.model.trim() && !judgeProvider.model.trim()) fields["judge.model"] = `${judgeOn} 沒有設預設模型，這裡要填模型。`;
+  for (const role of HELPER_ROLES) {
+    const set = config.agents[role] ?? NO_ROLE;
+    const on = set.backend.trim();
+    const provider = providerNamed(providers, on);
+    if (on && !backends.includes(on) && !provider) fields[`${role}.backend`] = `其他廠商裡沒有叫 ${on} 的，請改選一個。`;
+    if (provider && !set.model.trim() && !provider.model.trim()) fields[`${role}.model`] = `${on} 沒有設預設模型，這裡要填模型。`;
+  }
   const distiller = distillerOf(config);
   const distillerProvider = providerNamed(providers, distiller.provider);
   if (!onCLI(distiller.provider) && !distillerProvider) fields["distiller.provider"] = `其他廠商裡沒有叫 ${distiller.provider.trim()} 的，請改選一個。`;
@@ -569,6 +588,11 @@ export function configProblems(config: Config, d?: Defaults["config"], roster?: 
   }
   const spike = anomalies?.spike;
   if (spike !== null && spike !== undefined && (spike < 0 || (spike > 0 && spike < 1))) fields["anomalies.spike"] = "0 是不檢查；要檢查的話至少是 1 倍。";
+  // How often a ticket's errors are triaged: 0 asks no triage, and each one that has a step done again runs its AI again.
+  const triages = config.engine?.triages;
+  const mostTriages = d?.max_triages ?? 10;
+  if (triages !== null && triages !== undefined && (triages < 0 || triages > mostTriages || !Number.isInteger(triages)))
+    fields["engine.triages"] = `是 0 到 ${mostTriages} 次；0 是不問分診，用預設就空著。`;
   const threshold = config.high_risk?.delete_threshold;
   if (threshold !== null && threshold !== undefined && threshold < 1) fields["high_risk.delete_threshold"] = "至少是 1；用預設就空著。";
   Object.assign(fields, guardrailProblems(guardrailsOf(config), d?.guardrails));

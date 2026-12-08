@@ -45,14 +45,22 @@ export interface Config {
    * The agents that write a ticket, review its pull request and resolve its conflict: what is empty or null is the role's
    * default, and the reviewer's and the resolver's defaults follow the implementer. The implementer is read from the keys
    * it had before too (worker.backend and the others), and saved under agents.implementer. The judge reads a text with
-   * no tools, on an agent CLI or a provider; with no backend it runs on the reviewer's.
+   * no tools, on an agent CLI or a provider; with no backend it runs on the reviewer's. So does the triage, which says
+   * what becomes of a ticket whose step ended with an error.
    */
-  agents: { implementer: AgentRole; reviewer: AgentRole; resolver: AgentRole; tester: AgentRole; judge: AgentRole };
+  agents: { implementer: AgentRole; reviewer: AgentRole; resolver: AgentRole; tester: AgentRole; judge: AgentRole; triage: AgentRole };
   review: { score_threshold: number | null; merge_strategy: string; jittest: WrittenTests };
   retries: { review_attempts: number | null; worker: number | null };
   verify_minutes: number | null;
   /** How much the engine does at once: null is one step at a time; a backend left out has no limit of its own. And what its agents may spend, and the anomaly rules. */
-  engine: { max_parallel: number | null; max_per_backend: Record<string, number>; budget?: BudgetSettings; anomalies?: AnomalySettings };
+  engine: {
+    max_parallel: number | null;
+    max_per_backend: Record<string, number>;
+    budget?: BudgetSettings;
+    anomalies?: AnomalySettings;
+    /** How often one ticket's steps' errors are triaged (engine.triage.max): null is the default, 0 asks no model. */
+    triages?: number | null;
+  };
   /** What the project adds to the built-in high-risk rules: paths (globs, as a ticket's), and how many deleted files make a change high risk (null is the default). */
   high_risk: HighRisk;
   /** The rest of the guardrails (design.md §9.8, 4.5): "" and null are the defaults. */
@@ -137,7 +145,10 @@ export interface GuardrailDefaults {
   readers: string[];
 }
 
-export type AgentRoleName = "implementer" | "reviewer" | "resolver" | "tester" | "judge";
+export type AgentRoleName = "implementer" | "reviewer" | "resolver" | "tester" | "judge" | "triage";
+
+/** The roles with no tools, which run on an agent CLI or a provider, and on the reviewer's tool where they name none. */
+export type HelperRoleName = "judge" | "triage";
 
 /** One of the engine's agents as the file sets it. */
 export interface AgentRole {
@@ -172,6 +183,9 @@ export interface Defaults {
     delete_threshold: number;
     /** The anomaly rules' thresholds when the file sets none. */
     anomalies: { rounds: number; spike: number; repeated: number };
+    /** How often a ticket's errors are triaged when the file does not say, and the most it may say. */
+    triages?: number;
+    max_triages?: number;
     backends: string[];
     strategies: string[];
     efforts: string[];

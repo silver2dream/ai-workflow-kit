@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { GitBranch, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHead, Tag } from "@/components/bits";
-import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults, GuardrailSettings, ProviderSettings, WrittenTests } from "@/lib/settings";
+import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults, GuardrailSettings, HelperRoleName, ProviderSettings, WrittenTests } from "@/lib/settings";
 import { DecimalField, EffortSelect, LinesField, ModelSelect, MoneyField, NumberField, SelectField, TextAreaField, TextField } from "./fields";
 import {
   ACTIONS,
@@ -17,7 +17,7 @@ import {
   effortsOf,
   FOLLOWING_ROLES,
   guardrailsOf,
-  judgeOf,
+  helperOf,
   modelLabel,
   newProvider,
   NO_ROLE,
@@ -55,6 +55,16 @@ const AGENT_WORDS: Record<AgentRoleName, { title: string; sub: string }> = {
   resolver: { title: "解衝突者", sub: "PR 和整合分支衝突時，只改衝突的檔案；engine 檢查過才推上去。" },
   tester: { title: "測試者", sub: "寫這批測試的 AI。它能讀、能寫、能跑指令，但只能新增測試檔；改了別的檔，它的測試就一個都不算。" },
   judge: { title: "判讀者", sub: "判讀要給 AI 讀的內容、審核產品的內容、找寫到 GitHub 的個資。每次只讀一小段，小模型就夠。" },
+  triage: {
+    title: "分診",
+    sub: "工單的某一步出了沒有固定處置的錯（例如連不上 GitHub、PR 讀不到）時，讀錯誤訊息，決定那張工單再做一次、交回執行者，還是交給你。它沒有工具，小模型就夠。",
+  },
+};
+
+/** What a helper's run that takes too long comes to, in the page's words. */
+const HELPER_TIMEOUT: Record<HelperRoleName, string> = {
+  judge: "超過就算這一段沒判讀成。",
+  triage: "超過就算分診沒答成，那張工單交給你。",
 };
 
 interface AgentProps {
@@ -643,31 +653,48 @@ function ProviderModel({
 }
 
 /**
- * JudgeFields edit the judge (agents.judge): the small model that reads a text with no tools, on an agent CLI or a
- * provider. Empty is the default: the reviewer's tool.
+ * HelperFields edit a role with no tools: the judge (agents.judge), the small model that reads a text, and the triage
+ * (agents.triage), which says what becomes of a ticket whose step ended with an error. Each runs on an agent CLI or a
+ * provider; empty is the default: the reviewer's tool. The triage's card also says how often a ticket's errors are
+ * triaged (engine.triage.max).
  */
-function JudgeFields({ config, onChange, defaults, problems }: FormProps) {
-  const set = config.agents.judge ?? NO_ROLE;
-  const update = (change: Partial<AgentRole>) => onChange({ ...config, agents: { ...config.agents, judge: { ...set, ...change } } });
+function HelperFields({ role, config, onChange, defaults, problems }: FormProps & { role: HelperRoleName }) {
+  const set = config.agents[role] ?? NO_ROLE;
+  const update = (change: Partial<AgentRole>) => onChange({ ...config, agents: { ...config.agents, [role]: { ...set, ...change } } });
   const providers = providersOf(config);
   const reviewer = agentProfile("reviewer", config.agents.reviewer, config.agents.implementer, defaults).backend;
-  const runs = judgeOf(config, defaults);
-  const base = judgeOf({ ...config, agents: { ...config.agents, judge: { ...set, model: "", effort: "" } } }, defaults);
+  const runs = helperOf(role, config, defaults);
+  const base = helperOf(role, { ...config, agents: { ...config.agents, [role]: { ...set, model: "", effort: "" } } }, defaults);
   const backend = runs.backend;
   const provider = providerNamed(providers, backend);
   const cli = defaults.backends.includes(backend);
   const tool = BACKENDS[backend]?.name ?? backend;
-  const max = defaults.agents.max_minutes.judge;
+  const max = defaults.agents.max_minutes[role] ?? 15;
+  const engine = config.engine ?? { max_parallel: null, max_per_backend: {} };
+  const mostTriages = defaults.max_triages ?? 10;
   return (
-    <div className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-background p-4" data-agent="judge">
+    <div className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-background p-4" data-agent={role}>
       <div>
-        <div className="text-[15px] font-extrabold">{AGENT_WORDS.judge.title}</div>
-        <p className="text-[13px] text-muted-foreground">{AGENT_WORDS.judge.sub}</p>
+        <div className="text-[15px] font-extrabold">{AGENT_WORDS[role].title}</div>
+        <p className="text-[13px] text-muted-foreground">{AGENT_WORDS[role].sub}</p>
       </div>
+      {role === "triage" && (
+        <NumberField
+          label="一張工單最多問它幾次"
+          hint={`問到這麼多次之後，那張工單再出錯就直接交給你；你放行之後重新算。0 是不問：步驟一出錯就交給你。最多 ${mostTriages} 次。`}
+          unit="次"
+          min={0}
+          max={mostTriages}
+          value={engine.triages ?? null}
+          fallback={defaults.triages ?? 3}
+          error={problems["engine.triages"]}
+          onChange={(triages) => onChange({ ...config, engine: { ...engine, triages } })}
+        />
+      )}
       <SelectField
         label="用哪一個"
         value={set.backend}
-        error={problems["judge.backend"]}
+        error={problems[`${role}.backend`]}
         options={[
           { value: "", label: `預設（跟審查者一樣：${BACKENDS[reviewer]?.label ?? reviewer}）` },
           ...defaults.backends.map((id) => ({ value: id, label: BACKENDS[id]?.label ?? id })),
@@ -692,16 +719,16 @@ function JudgeFields({ config, onChange, defaults, problems }: FormProps) {
         {cli && (
           <EffortSelect label="想多深" value={set.effort} inherit={`預設（${tool} 自己決定）`} efforts={effortsOf(backend, defaults)} onChange={(effort) => update({ effort })} />
         )}
-        {!cli && <ProviderModel provider={provider} model={set.model} effort={set.effort} problems={problems} at="judge" onChange={update} />}
+        {!cli && <ProviderModel provider={provider} model={set.model} effort={set.effort} problems={problems} at={role} onChange={update} />}
         <NumberField
           label="一次最多跑多久"
-          hint={`最多 ${max} 分鐘；超過就算這一段沒判讀成。`}
+          hint={`最多 ${max} 分鐘；${HELPER_TIMEOUT[role]}`}
           unit="分鐘"
           min={1}
           max={max}
           value={set.minutes}
           fallback={base.minutes}
-          error={problems["judge.minutes"]}
+          error={problems[`${role}.minutes`]}
           onChange={(minutes) => update({ minutes })}
         />
         <MoneyField
@@ -714,7 +741,7 @@ function JudgeFields({ config, onChange, defaults, problems }: FormProps) {
                 : "空著就是不限。這家有填價錢才算得出金額；沒填就只受時間限制。"
           }
           value={set.usd}
-          error={problems["judge.usd"]}
+          error={problems[`${role}.usd`]}
           onChange={(usd) => update({ usd })}
         />
       </div>
@@ -772,7 +799,7 @@ const PRICES: { key: "input_usd" | "output_usd" | "cached_usd"; label: string; e
 /**
  * ProviderFields edit the APIs of other vendors (providers, design.md §5.5, 5.1): their names, addresses, the
  * environment variable their key is in, their model and prices. The key itself is never on the page. Each says what uses
- * it: a renamed one takes the judge and the distiller that named it along.
+ * it: a renamed one takes the judge, the triage and the distiller that named it along.
  */
 function ProviderFields({ config, onChange, defaults, problems, roster }: FormProps & { roster?: { provider: string } | null }) {
   const providers = providersOf(config);
@@ -786,6 +813,7 @@ function ProviderFields({ config, onChange, defaults, problems, roster }: FormPr
   const setProvider = (i: number, change: Partial<ProviderSettings>) => onChange({ ...config, providers: providers.map((p, j) => (j === i ? { ...p, ...change } : p)) });
   const apis = defaults.providers?.apis ?? Object.keys(APIS);
   const judge = (config.agents.judge ?? NO_ROLE).backend.trim();
+  const triage = (config.agents.triage ?? NO_ROLE).backend.trim();
   const distiller = distillerOf(config).provider.trim();
   return (
     <div className="grid gap-3 px-5 pb-5">
@@ -794,12 +822,17 @@ function ProviderFields({ config, onChange, defaults, problems, roster }: FormPr
           {problems["providers.roster"]}
         </p>
       )}
-      {providers.length === 0 && <p className="text-[14px] text-muted-foreground">還沒有。沒有設定的話，判讀、濃縮教訓、議會都用 AI 工具。</p>}
+      {providers.length === 0 && <p className="text-[14px] text-muted-foreground">還沒有。沒有設定的話，判讀、分診、濃縮教訓、議會都用 AI 工具。</p>}
       <ol className="grid grid-cols-[minmax(0,1fr)] gap-3">
         {providers.map((p, i) => {
           const name = p.name.trim();
           const at = `providers.${i}`;
-          const users = [name && judge === name && "判讀者", name && distiller === name && "濃縮教訓", name && roster?.provider.trim() === name && "議會"].filter(Boolean);
+          const users = [
+            name && judge === name && "判讀者",
+            name && triage === name && "分診",
+            name && distiller === name && "濃縮教訓",
+            name && roster?.provider.trim() === name && "議會",
+          ].filter(Boolean);
           return (
             // The fields are the provider's: the place is its key while the page has it.
             <li key={i} data-provider={i} className="min-w-0 rounded-lg border border-border bg-background p-4">
@@ -1050,11 +1083,12 @@ export function ConfigForm({
 
       <Panel data-settings="judge">
         <PanelHead
-          title="判讀與濃縮"
+          title="判讀、分診與濃縮"
           sub="不用工具、讀一段文字就回答的工作。可以用 AI 工具，也可以用下面「其他廠商的模型」。空著就用預設。"
         />
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 px-5 pb-5 xl:grid-cols-2">
-          <JudgeFields config={config} onChange={onChange} defaults={d} problems={problems} />
+          <HelperFields role="judge" config={config} onChange={onChange} defaults={d} problems={problems} />
+          <HelperFields role="triage" config={config} onChange={onChange} defaults={d} problems={problems} />
           <DistillerFields config={config} onChange={onChange} defaults={d} problems={problems} />
         </div>
       </Panel>
@@ -1062,7 +1096,7 @@ export function ConfigForm({
       <Panel data-settings="providers">
         <PanelHead
           title="其他廠商的模型"
-          sub="判讀、濃縮教訓、議會這類只要一段文字回答的工作，可以交給別家的 API：OpenAI，或講 OpenAI 相容 API 的（Gemini、DeepSeek、OpenRouter、這台電腦上的 Ollama）。寫程式、審查、解衝突、寫測試要用工具，只能用 AI 工具。"
+          sub="判讀、分診、濃縮教訓、議會這類只要一段文字回答的工作，可以交給別家的 API：OpenAI，或講 OpenAI 相容 API 的（Gemini、DeepSeek、OpenRouter、這台電腦上的 Ollama）。寫程式、審查、解衝突、寫測試要用工具，只能用 AI 工具。"
         />
         <ProviderFields config={config} onChange={onChange} defaults={d} problems={problems} roster={roster} />
       </Panel>
