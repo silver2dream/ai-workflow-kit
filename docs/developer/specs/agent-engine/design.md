@@ -3612,6 +3612,57 @@ guardrails:
 | P3 | 預設 `isolation: container`；沒有 Docker 時 `awkit doctor` 報錯，可以明確改成 `host` | — |
 | P4 | 設定的舊鍵遷移（§12） | 兩個版本後 |
 
+設計（5.5 移除主控路徑；2026-12-08，盤點過還掛在主控那條路上的程式之後寫，動工前）：
+
+**要解決的事：** `awkit run` 從 1.7b 起預設由 engine 跑。原本的主控（一個 Claude Code session 照 skill 的迴圈呼叫 awkit 的指令）一直留著當退路。它沒有後來做的任何東西：容器、分類器、合併佇列、人的指令、預算、分診都只在 engine 上。留著它，程式裡有一大塊只給它用，文件也得一直寫兩種跑法。R1 要的是只有一個確定性的 engine。
+
+**現況查到的：**
+
+- 主控的入口有三種：
+  - `AWKIT_ENGINE=principal awkit run`：啟動主控的 session、它的監看與重啟迴圈、它專用的 hook 設定。
+  - kit 裝進專案的檔案：`principal-workflow` skill，subagent `pr-reviewer`、`conflict-resolver`。
+  - `awkit help --all` 裡「流程自己跑的」那一組十個指令：`analyze-next`、`dispatch-worker`、`check-result`、`run-issue`、`prepare-review`、`submit-review`、`jittest`、`stop-workflow`、`reconcile`、`context-snapshot`。engine 不呼叫這些指令，它用的是其中一部分背後的函式。
+- 影子模式（`AWKIT_ENGINE=shadow`）拿 engine 的每個決定和主控的決定邏輯（`analyzer.Decide`）比。主控拿掉之後沒有東西可比。
+- engine 引用 `analyzer`、`worker`、`reviewer`、`kickoff` 這幾個套件裡的一部分（設定、原因代碼、交出改動前的檢查、送出審查、開工前檢查）。所以不能整個套件刪掉。
+- 工單的格式（`references/ticket.md`）放在 `principal-workflow` skill 底下，但讀它的是人與 `post-mortem`、`release-checklist` 兩個 skill。
+- 發版：engine 成為預設之後還沒有發過版（最新的版本是 v0.14.6，`main` 上沒有 engine）。§14 的表寫的是「主控路徑保留一個版本」。照 tasks.md 的順序現在做 5.5；要不要先發一版留著退路，由擁有者決定，在這一項合併之前都來得及（從合併前的 commit 發）。
+
+**做法：**
+
+1. **拿掉入口。**
+   - `awkit run` 只有 engine。主控的 session、監看、重啟迴圈、hook 設定都刪。
+   - 上面那十個指令刪掉。
+   - 影子模式刪掉：`AWKIT_ENGINE=shadow`、`engine_shadow` 的比對、`awkit status` 與工作台顯示它的那一塊。
+2. **從入口往下清。** 只被這些入口用到的函式、型別、設定欄位和它們的測試一起刪。engine 還在用的留在原地：這一項只刪，不搬家、不改名。
+3. **用到被拿掉的東西時，說清楚：**
+   - `AWKIT_ENGINE=principal`：`awkit run` 不啟動，說主控流程已經移除、把這個變數拿掉再跑。不改由 engine 跑：人明講要另一種跑法，默默換成 engine 會在他沒預期的時候開始派工。
+   - `AWKIT_ENGINE=shadow`：提醒一句影子比對已經移除，照常由 engine 跑（影子本來就是 engine 在跑）。
+   - 被拿掉的指令：說它是主控流程的一部分、已經移除，現在用什麼（`awkit run`、`awkit status`、`awkit stop`、`awkit lane`）。結束碼 2。舊專案裡還留著的 skill 叫到它時，看得懂發生什麼事。
+4. **kit 的檔案：**
+   - 刪掉 `principal-workflow` skill 與兩個 subagent。`awkit upgrade` 把專案裡的這幾個檔案拿掉；`.claude/agents/` 裡專案自己的 agent 不碰。
+   - 工單的格式搬到自己的 skill：`.claude/skills/ticket/SKILL.md`。人在專案裡請 Claude Code 補一張工單時用它；其他地方指到新的位置。
+   - `CLAUDE.md` 的範本拿掉主控、subagent 與「指令在跑的時候」那幾段。
+   - `.claude/settings.local.json` 不再寫 `Skill(principal-workflow)` 這條權限，以前寫的拿掉。
+5. **設定：** 只有主控那條路讀的鍵從 `Config` 拿掉。
+   - `awkit validate` 本來就會列出「沒有東西讀」的鍵，所以舊設定檔留著它們時會說。
+   - `awkit upgrade` 把它們從設定檔拿掉（設定檔版本加一）。
+   - 是哪幾個鍵，清到那裡才知道，列在「實作」。
+6. **工作台：** 拿掉影子比對那一塊、主控的輸出分頁，以及「主控在看下一步」這類只在主控的 run 才出現的字。以前主控跑的 run 留下的事件，活動紀錄照樣讀得出來。
+7. **不改的：**
+   - 一輪 run 的 session 在事件與檔名裡叫 `principal`（`principal-*.jsonl`、component `principal`）。engine 的 run 也用它，舊紀錄和工作台都靠這個名字讀。這次不改名。
+   - `deprecated_path` 這種事件留著：別的舊寫法（沒有 `awk-ticket` 區塊的工單、舊的設定鍵）還在用它。
+   - `awkit dispatch-worker` 這類指令沒有改成「給人用的版本」：要對一張工單做事，用 `awkit run --issue N` 與 `awkit lane`。
+8. **文件：** 使用者文件、README、架構文件都改成只有 engine。
+
+**驗證（做的時候）：**
+
+- Go 全套（Windows 與 Linux）、網頁的測試。
+- `staticcheck` 的「沒人用」檢查，加上對匯出的函式數引用：清完之後不該有因為這次才變成沒人用的程式。
+- 用替身（假的 `gh`、假的 agent）從頭跑一輪 `awkit run` 到合併，確認 engine 那條路沒有被刪壞。
+- 在一個還留著主控檔案與舊設定鍵的專案上跑 `awkit upgrade`：檔案拿掉、設定搬好、`awkit validate` 通過、專案自己的 agent 還在。
+- 被拿掉的指令與 `AWKIT_ENGINE` 的兩個舊值各自說什麼。
+- 工作台在真的 `awkit ui` 上點過執行頁、活動紀錄，兩種寬度。
+
 ## 15. 測試策略
 
 - **單元**：狀態機的每個轉換、排程器的排序與避撞、合併佇列、每項 guardrail（含中英文、簡繁的注入樣本）、hook 的指令解析（含組合指令）、轉接器的參數展開。

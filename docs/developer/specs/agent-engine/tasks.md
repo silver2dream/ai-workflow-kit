@@ -522,3 +522,4 @@
   - 相依：1.7（切換後的下一個版本）
   - 刪除 `principal-workflow` skill、`analyze-next`、`check-result`、`stop-workflow` 與相關文件；遷移設定的舊鍵
   - 需求：R1
+  - 設計在 `design.md` §14 的「設計（5.5 移除主控路徑）」（2026-12-08，盤點過之後寫，動工前）：`awkit run` 只剩 engine；主控的 session、`principal-workflow` skill、兩個 subagent、「流程自己跑的」十個指令、影子模式都刪，只被它們用到的程式與設定鍵一起清；`AWKIT_ENGINE=principal` 與被拿掉的指令會說已經移除；工單的格式搬到 `ticket` skill；`awkit upgrade` 清掉專案裡的舊檔與舊鍵。engine 成為預設之後還沒發過版，要不要先發一版留退路由擁有者決定
