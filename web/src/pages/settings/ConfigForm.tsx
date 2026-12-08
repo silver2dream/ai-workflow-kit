@@ -870,7 +870,7 @@ function ProviderFields({ config, onChange, defaults, problems, roster }: FormPr
                 </Button>
               </div>
               <p className="mt-1 text-[12.5px] text-muted-foreground" data-provider-users>
-                {users.length > 0 ? `用到它的：${users.join("、")}。` : "還沒有用到它：在上面的「判讀與濃縮」或「議會名單」選它。"}
+                {users.length > 0 ? `用到它的：${users.join("、")}。` : "還沒有用到它：在上面的「判讀、分診、白話指令與濃縮」或「議會名單」選它。"}
               </p>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <SelectField

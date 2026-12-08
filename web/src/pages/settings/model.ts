@@ -410,7 +410,7 @@ export const guardrailsOf = (config: Config): GuardrailSettings => config.guardr
 export const CLASSIFIERS: Record<string, { label: string; sub: string }> = {
   judge: {
     label: "用小模型判讀（judge）",
-    sub: "注入規則沒擋下的內容，再交給判讀者判斷它是不是想對 AI 下指令。判讀者在下面的「判讀與濃縮」設定，預設用審查者的工具；每讀一段是一次很短的 AI 執行，算在那張工單的用量裡。",
+    sub: "注入規則沒擋下的內容，再交給判讀者判斷它是不是想對 AI 下指令。判讀者在下面的「判讀、分診、白話指令與濃縮」設定，預設用審查者的工具；每讀一段是一次很短的 AI 執行，算在那張工單的用量裡。",
   },
   off: { label: "不判讀，只用注入規則（off）", sub: "只剩注入規則：寫法明顯的才擋得下，換個說法就擋不到。不花錢。" },
 };

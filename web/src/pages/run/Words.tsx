@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, CircleAlert, ExternalLink, Loader2, MessageSquareText, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -50,6 +50,13 @@ export function Words() {
   const [shown, setShown] = useState(false);
   const [sending, setSending] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  // Words that made no draft are to be said another way: the box takes the keyboard back once it can be typed in again.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (reading || !refocus.current) return;
+    refocus.current = false;
+    box.current?.focus();
+  }, [reading]);
 
   // Nothing to say a command of: a project with no ticket open or in the engine's hands.
   const inHand = (engine.data?.lanes ?? []).some((l) => live(l));
@@ -68,9 +75,9 @@ export function Words() {
       setDraft({ said, view, rows: draftRows(view) });
       setShown(true);
     } catch (e) {
-      setProblem(noDraftWords(e));
       // The words stay, to be said another way.
-      window.setTimeout(() => box.current?.focus(), 0);
+      setProblem(noDraftWords(e));
+      refocus.current = true;
     } finally {
       setReading(false);
     }
