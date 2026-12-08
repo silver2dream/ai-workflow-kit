@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FolderPlus, FolderX, TriangleAlert } from "lucide-react";
+import { FolderPlus, FolderX, Sparkles, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,12 +46,24 @@ export function ProjectsPage({ session, onChanged }: { session: Session; onChang
 
   return (
     <>
-      <PageHead title="你的專案" sub="工作台在這台電腦上跑，只聽這台電腦。專案就是你電腦上用過 awkit init 的資料夾。" />
+      <PageHead
+        title="你的專案"
+        sub="工作台在這台電腦上跑，只聽這台電腦。專案是你電腦上設定過 AWK 的資料夾。"
+        right={
+          <Button asChild variant={session.projects.length === 0 ? "default" : "outline"} size={session.projects.length === 0 ? "lg" : "default"}>
+            <a href="#/new" data-new-project>
+              <Sparkles aria-hidden /> 新專案
+            </a>
+          </Button>
+        }
+      />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Panel>
           <PanelHead title="在工作台裡的專案" />
           {session.projects.length === 0 ? (
-            <Empty icon={FolderPlus} title="還沒有專案">在右邊貼上專案資料夾的路徑。也可以在專案資料夾裡執行 awkit ui，它會自己加進來。</Empty>
+            <Empty icon={FolderPlus} title="還沒有專案">
+              按「新專案」從一個資料夾開始設定；已經設定過 AWK 的資料夾，在右邊貼上路徑加進來。
+            </Empty>
           ) : (
             <ul>
               {session.projects.map((p) => (
@@ -81,7 +93,7 @@ export function ProjectsPage({ session, onChanged }: { session: Session; onChang
           )}
         </Panel>
         <Panel>
-          <PanelHead title="加入專案" sub="貼上資料夾的完整路徑" />
+          <PanelHead title="加入設定好的專案" sub="貼上資料夾的完整路徑" />
           <form onSubmit={add} className="grid gap-3 px-5 pb-5">
             <Label htmlFor="project-path">資料夾</Label>
             <Input id="project-path" value={path} onChange={(e) => setPath(e.target.value)} placeholder="例如 D:\games\rally" className="font-mono" autoComplete="off" />
@@ -93,7 +105,13 @@ export function ProjectsPage({ session, onChanged }: { session: Session; onChang
             <Button type="submit" disabled={busy || !path.trim()}>
               <FolderPlus aria-hidden /> 加入
             </Button>
-            <p className="text-[13px] text-muted-foreground">還沒設定過 AWK 的資料夾，要先在那裡執行 awkit init。新專案精靈會在之後的版本加上。</p>
+            <p className="text-[13px] text-muted-foreground">
+              還沒設定過 AWK 的資料夾，用{" "}
+              <a href="#/new" className="font-bold text-ring underline-offset-4 hover:underline">
+                新專案
+              </a>{" "}
+              設定（也可以在那裡的終端機執行 awkit init）。
+            </p>
           </form>
         </Panel>
       </div>

@@ -23,6 +23,8 @@ export interface ProjectData {
   meetingMoved: number;
   /** Counts the times a change of the settings moved. */
   settingsMoved: number;
+  /** Counts the times putting the project on GitHub (awkit connect) moved. */
+  connectMoved: number;
 }
 
 const Context = createContext<ProjectData | null>(null);
@@ -41,6 +43,7 @@ export function ProjectProvider({ project, children }: { project: ProjectView; c
   const plans = useResource(() => api.plans(project.id), [project.id]);
   const [meetingMoved, setMeetingMoved] = useState(0);
   const [settingsMoved, setSettingsMoved] = useState(0);
+  const [connectMoved, setConnectMoved] = useState(0);
   const roster = useResource(() => council.roster(project.id), [project.id]);
   const lessons = useResource(() => api.lessons(project.id), [project.id]);
 
@@ -55,6 +58,7 @@ export function ProjectProvider({ project, children }: { project: ProjectView; c
       // A project's first plan writes its roster.
       if (roster.data?.missing) roster.reload();
     }
+    if (areas.includes("connect")) setConnectMoved((n) => n + 1);
     if (areas.includes("settings")) {
       setSettingsMoved((n) => n + 1);
       // A change of the roster reaches the project folder at its end.
@@ -72,8 +76,8 @@ export function ProjectProvider({ project, children }: { project: ProjectView; c
   }, [reloadTickets]);
 
   const value = useMemo<ProjectData>(
-    () => ({ project, status, engine, tickets, events, plans, roster, lessons, online, refreshTickets, meetingMoved, settingsMoved }),
-    [project, status, engine, tickets, events, plans, roster, lessons, online, refreshTickets, meetingMoved, settingsMoved],
+    () => ({ project, status, engine, tickets, events, plans, roster, lessons, online, refreshTickets, meetingMoved, settingsMoved, connectMoved }),
+    [project, status, engine, tickets, events, plans, roster, lessons, online, refreshTickets, meetingMoved, settingsMoved, connectMoved],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

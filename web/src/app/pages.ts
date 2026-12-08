@@ -22,4 +22,7 @@ export const PAGES: PageInfo[] = [
   { page: "health", title: "健康檢查", icon: HeartPulse, group: "這台電腦" },
 ];
 
-export const pageTitle = (page: string) => PAGES.find((p) => p.page === page)?.title ?? "總覽";
+/** Pages of a project the side bar does not list: they are reached from others. */
+const UNLISTED: Record<string, string> = { connect: "連上 GitHub" };
+
+export const pageTitle = (page: string) => PAGES.find((p) => p.page === page)?.title ?? UNLISTED[page] ?? "總覽";

@@ -1,4 +1,4 @@
-import { Activity, ArrowRight, CloudOff, Hand, History, RefreshCw, TriangleAlert } from "lucide-react";
+import { Activity, ArrowRight, CloudOff, CloudUpload, Hand, History, RefreshCw, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Empty, Panel, PanelHead, Problem, Tag, Term } from "@/components/bits";
@@ -11,6 +11,8 @@ import { describe, eventKey, STAGES, when } from "@/lib/words";
 import type { Stage, Ticket, TicketsView } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { TONE } from "@/components/bits";
+import { newProject } from "@/lib/newproject";
+import { useResource } from "@/lib/resource";
 
 const MAX_TOKENS = 8;
 
@@ -420,6 +422,30 @@ function Milestones() {
   );
 }
 
+/** ConnectCard asks for the project to be put on GitHub, while it has no origin: nothing runs before. */
+function ConnectCard() {
+  const { project, connectMoved } = useProject();
+  const view = useResource(() => newProject.connectView(project.id), [project.id, connectMoved]);
+  if (!view.data || view.data.origin) return null;
+  const working = view.data.record?.state === "working";
+  return (
+    <a
+      href={href({ project: project.id, page: "connect", rest: [] })}
+      data-connect-card
+      className="mb-5 flex items-center gap-3 rounded-xl border-l-[6px] border-signal bg-card px-5 py-4 ring-1 ring-inset ring-border transition-colors hover:ring-muted-foreground"
+    >
+      <CloudUpload className="size-5 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15.5px] font-extrabold">{working ? "正在連上 GitHub…" : "這個專案還沒連上 GitHub"}</span>
+        <span className="block text-[14px] text-ink2">工單是 GitHub 的 issue，程式透過 pull request 合併：連上之後才能開始規劃與工作。</span>
+      </span>
+      <span className="hidden shrink-0 items-center gap-1 text-[14px] font-bold sm:flex">
+        連上 GitHub <ArrowRight className="size-4" aria-hidden />
+      </span>
+    </a>
+  );
+}
+
 export function Overview() {
   const { project, tickets, status, refreshTickets, engine } = useProject();
   const open = tickets.data?.tickets?.open ?? [];
@@ -431,6 +457,7 @@ export function Overview() {
   return (
     <>
       <AttentionStrip needs={needs} />
+      <ConnectCard />
       <div className="mb-5 flex flex-wrap items-end gap-4">
         <div className="min-w-0">
           <h1 className="text-[34px] font-black leading-none tracking-tight">{project.name}</h1>

@@ -45,12 +45,16 @@ awkit init --dry-run                      # 只看會寫哪些檔
 
 改過設定檔之後執行 `awkit generate`，`CLAUDE.md`、`AGENTS.md` 與 CI workflow 會跟著更新；`awkit validate` 檢查設定檔。每個鍵的說明在[設定檔](configuration.md)。
 
-然後把這些檔案 commit 並推上去。run 從乾淨的工作目錄開始，而且 integration branch 必須在 `origin` 上：
+然後把這些檔案 commit，再連上 GitHub。run 從乾淨的工作目錄開始，而且 integration branch 必須在 `origin` 上：
 
 ```bash
-git add -A && git commit -m "[chore] set up awkit"
-git push          # 分支還沒有 upstream 時：git push -u origin <分支>
+git add -A && git commit -m "[chore] set up AWK"
+awkit connect --create <你的帳號>/<repo 名稱>
 ```
+
+`awkit connect --create` 用這台電腦的 gh 建一個私人 repo、接成 `origin`，再推上發版分支與整合分支（整合分支還沒有就從發版分支建出來）。已經有 repo 的用 `awkit connect --remote <網址>`；已經有 `origin` 的直接 `awkit connect`，只推 `origin` 上還沒有的分支。它不會 force push，GitHub 上已經有、內容不一樣的分支不動它，只會說出來。
+
+不想用終端機：`awkit ui` 打開工作台，在「你的專案」按「新專案」，從一個資料夾做完這整段，見[工作台](workbench.md#新專案)。
 
 ## 3. 建映像、檢查
 

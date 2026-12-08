@@ -7,12 +7,16 @@ import { useProject } from "@/app/project";
 import { useOnboarding } from "@/onboarding/state";
 import { api, type Check } from "@/lib/api";
 import { useResource } from "@/lib/resource";
+import { href } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 const ORDER: Record<string, number> = { error: 0, warning: 1, ok: 2 };
 const worstFirst = (checks: Check[]) => [...checks].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3));
 
-export function Checks({ checks, loading }: { checks?: Check[]; loading: boolean }) {
+/** The checks that putting the project on GitHub (the connect page) puts right. */
+const CONNECT_FIXES = ["Git Remote", "Integration Branch"];
+
+export function Checks({ checks, loading, fix }: { checks?: Check[]; loading: boolean; fix?: (c: Check) => React.ReactNode }) {
   if (loading && !checks) {
     return (
       <div className="grid gap-3 px-5 pb-5">
@@ -38,6 +42,7 @@ export function Checks({ checks, loading }: { checks?: Check[]; loading: boolean
           <div className="min-w-0 flex-1">
             <div className="text-[15px] font-bold">{c.name}</div>
             <p className="break-words text-[14px] text-ink2">{c.message}</p>
+            {c.status !== "ok" && fix?.(c)}
           </div>
         </li>
       ))}
@@ -94,7 +99,17 @@ export function HealthPage() {
       <div className="grid gap-5" data-tour="health">
         <Panel>
           <PanelHead title="工作需要的" sub="工具、設定、GitHub 上的 repository 與分支" />
-          <Checks checks={health.data?.setup} loading={health.loading} />
+          <Checks
+            checks={health.data?.setup}
+            loading={health.loading}
+            fix={(c) =>
+              CONNECT_FIXES.includes(c.name) && (
+                <a href={href({ project: project.id, page: "connect", rest: [] })} className="mt-1 inline-block text-[14px] font-bold text-ring underline-offset-4 hover:underline" data-fix="connect">
+                  連上 GitHub
+                </a>
+              )
+            }
+          />
         </Panel>
         <Panel>
           <PanelHead title="之前的工作留下的" sub="上一輪沒收拾的東西" />

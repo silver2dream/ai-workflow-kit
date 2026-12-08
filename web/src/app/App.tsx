@@ -21,6 +21,8 @@ import { PlansList } from "@/pages/plans/PlansList";
 import { ProjectsPage } from "@/pages/Projects";
 import { RunPage } from "@/pages/Run";
 import { SettingsPage } from "@/pages/settings/SettingsPage";
+import { ConnectPage } from "@/pages/newproject/ConnectPage";
+import { NewProjectPage } from "@/pages/newproject/NewProjectPage";
 import { api, ApiError, LOCKED_EVENT, type Session } from "@/lib/api";
 import { href, redirect, useRoute, type Route } from "@/lib/router";
 import { useResource } from "@/lib/resource";
@@ -102,12 +104,14 @@ function ProjectPage({ route }: { route: Route }) {
       return <HealthPage />;
     case "settings":
       return <SettingsPage />;
+    case "connect":
+      return <ConnectPage />;
     default:
       return null;
   }
 }
 
-const KNOWN = ["overview", "inbox", "plans", "board", "run", "activity", "lessons", "guard", "settings", "health"];
+const KNOWN = ["overview", "inbox", "plans", "board", "run", "activity", "lessons", "guard", "settings", "health", "connect"];
 
 function Routes({ session, reload }: { session: Session; reload: () => void }) {
   const route = useRoute();
@@ -117,7 +121,7 @@ function Routes({ session, reload }: { session: Session; reload: () => void }) {
   // An address that names no page goes to the first project, or to the list
   // of projects when there is none to open.
   useEffect(() => {
-    if (!route.project && route.page !== "projects") {
+    if (!route.project && route.page !== "projects" && route.page !== "new") {
       redirect(first ? href({ project: first.id, page: "overview", rest: [] }) : "#/projects");
     } else if (project && !project.problem && !KNOWN.includes(route.page)) {
       redirect(href({ project: project.id, page: "overview", rest: [] }));
@@ -135,6 +139,14 @@ function Routes({ session, reload }: { session: Session; reload: () => void }) {
           <Tour />
         </TicketSheetProvider>
       </ProjectProvider>
+    );
+  }
+
+  if (!route.project && route.page === "new") {
+    return (
+      <PlainShell projects={session.projects} crumbs={["你的專案", "新專案"]}>
+        <NewProjectPage onChanged={reload} />
+      </PlainShell>
     );
   }
 

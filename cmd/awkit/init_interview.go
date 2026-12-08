@@ -2,11 +2,11 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/install"
@@ -49,27 +49,13 @@ var (
 // defaultWorker is the implementer a new project gets when nobody chooses:
 // codex, unless only claude is installed here.
 func defaultWorker() string {
-	if _, err := initLookPath("codex"); err == nil {
-		return install.WorkerCodex
-	}
-	if _, err := initLookPath("claude"); err == nil {
-		return install.WorkerClaudeCode
-	}
-	return install.WorkerCodex
+	return install.DefaultWorker(initLookPath)
 }
 
 // skeletonFits reports whether a preset's skeleton has room in the project:
 // the preset has one, and none of its repos' directories is there yet.
 func skeletonFits(targetDir, preset string) bool {
-	if !install.HasScaffold(preset) {
-		return false
-	}
-	for _, repo := range install.PresetRepos(preset) {
-		if _, err := os.Stat(filepath.Join(targetDir, filepath.FromSlash(repo.Path))); err == nil {
-			return false
-		}
-	}
-	return true
+	return install.SkeletonFits(targetDir, preset)
 }
 
 // interview asks a person what no flag decided.
@@ -278,15 +264,9 @@ func (d decidedFlag) Set(value string) error {
 
 // checkDecided reports a --decided for a repo the preset does not have.
 func checkDecided(preset string, decided map[string]string) error {
-	repos := install.PresetRepos(preset)
-	for name := range decided {
-		known := false
-		for _, repo := range repos {
-			known = known || repo.Name == name
-		}
-		if !known {
-			return fmt.Errorf("--decided %s=...: the preset %s has no repo of that name (it has %s)", name, preset, repoNames(repos, ", "))
-		}
+	err := install.CheckDecided(preset, decided)
+	if unknown, ok := errors.AsType[*install.UnknownRepoError](err); ok {
+		return fmt.Errorf("--decided %s=...: the preset %s has no repo of that name (it has %s)", unknown.Repo, unknown.Preset, strings.Join(unknown.Has, ", "))
 	}
-	return nil
+	return err
 }

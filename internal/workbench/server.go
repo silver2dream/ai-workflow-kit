@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"os/exec"
 	"path"
 	"strconv"
 	"strings"
@@ -77,6 +78,14 @@ type Options struct {
 	// project (design.md §11, 5.4); the agent runtime's interpreter, as the
 	// project's configuration sets it up, when nil.
 	Interpreter func(root string) (*interpret.Interpreter, error)
+	// Kit is what AWK installs into a project (the kit's rules and skills):
+	// a new project is set up with it. Without it, none is.
+	Kit fs.FS
+	// LookPath finds a program on this computer; exec.LookPath when nil.
+	LookPath func(string) (string, error)
+	// GitHubUser asks the gh of this computer who it is logged in as; `gh
+	// api user` when nil.
+	GitHubUser func(ctx context.Context) (string, error)
 }
 
 // Server is the workbench of one awkit process.
@@ -96,6 +105,8 @@ type Server struct {
 	// one at a time each.
 	interpretMu  sync.Mutex
 	interpreting map[string]bool
+	// newMu has new projects set up one at a time.
+	newMu sync.Mutex
 }
 
 // New makes a workbench server with a new token.
@@ -129,6 +140,12 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.AskPR == nil {
 		opts.AskPR = askPRWithGhIn
+	}
+	if opts.LookPath == nil {
+		opts.LookPath = exec.LookPath
+	}
+	if opts.GitHubUser == nil {
+		opts.GitHubUser = githubUserWithGh
 	}
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
