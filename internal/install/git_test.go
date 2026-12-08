@@ -228,6 +228,21 @@ func TestSetUpGit_TheIntegrationBranchOfOrigin(t *testing.T) {
 	}
 }
 
+// A branch name git would read as an option is refused before git runs.
+func TestSetUpGit_ABranchNameGitDoesNotTake(t *testing.T) {
+	gitEnv(t)
+	dir := t.TempDir()
+	withAWKFiles(t, dir)
+	for _, b := range []Branches{{Integration: "-D", Release: "main"}, {Integration: "develop", Release: "--orphan"}} {
+		if _, err := SetUpGit(dir, b, awkFiles); err == nil {
+			t.Errorf("%+v was taken", b)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		t.Error("git ran")
+	}
+}
+
 // A commit git cannot make for want of a name is said as what to do.
 func TestSetUpGit_NoIdentity(t *testing.T) {
 	gitEnv(t)

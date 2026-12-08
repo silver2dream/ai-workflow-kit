@@ -471,9 +471,9 @@ func (s *Server) handleNewProject(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			preset, branches = req.Preset, install.Branches{Integration: req.Integration, Release: req.Release}
+			preset = req.Preset
 			installed, err := install.Install(s.opts.Kit, root, install.Options{
-				Preset: req.Preset, ProjectName: req.Name, Branches: branches, Worker: req.Implementer,
+				Preset: req.Preset, ProjectName: req.Name, Branches: install.Branches{Integration: req.Integration, Release: req.Release}, Worker: req.Implementer,
 				Answers: install.Answers{Contract: req.Contract, Decided: req.Decided},
 				CI:      generate.CISync, Scaffold: req.Skeleton,
 			})
@@ -482,6 +482,14 @@ func (s *Server) handleNewProject(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			result.Wrote = true
+			// git is set up for the branches the configuration names, as
+			// it was written: what a run will work from.
+			written, err := config.Load(root)
+			if err != nil {
+				errorWithCode(w, http.StatusInternalServerError, "install", "the configuration just written cannot be read: "+err.Error())
+				return
+			}
+			branches = install.Branches{Integration: written.Git.IntegrationBranch, Release: written.Git.ReleaseBranch}
 			if sr := installed.ScaffoldResult; sr != nil {
 				extra = sr.Created
 				for i, file := range sr.Failed {

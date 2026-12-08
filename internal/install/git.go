@@ -52,6 +52,13 @@ var ErrGitIdentity = errors.New("git does not know who you are: set it once with
 //     origin has one, and from the release branch otherwise.
 func SetUpGit(dir string, branches Branches, paths []string) (*GitSetup, error) {
 	branches = branches.orDefault()
+	// A branch's name goes to git as an argument of its own: one git would
+	// read as an option (a configuration edited by hand) is refused here.
+	for _, b := range []string{branches.Release, branches.Integration} {
+		if err := CheckBranch(b); err != nil {
+			return nil, err
+		}
+	}
 	done := &GitSetup{}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
