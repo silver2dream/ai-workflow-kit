@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"syscall"
 
+	awkit "github.com/silver2dream/ai-workflow-kit"
 	"github.com/silver2dream/ai-workflow-kit/internal/buildinfo"
 	"github.com/silver2dream/ai-workflow-kit/internal/workbench"
 )
@@ -91,7 +92,7 @@ func cmdUI(args []string) int {
 		errorf("%v\n", err)
 		return 1
 	}
-	server, err := workbench.New(workbench.Options{Store: workbench.NewStore(settings), Assets: workbench.Assets(), Version: buildinfo.Version})
+	server, err := workbench.New(workbench.Options{Store: workbench.NewStore(settings), Assets: workbench.Assets(), Version: buildinfo.Version, Kit: awkit.KitFS})
 	if err != nil {
 		errorf("%v\n", err)
 		return 1

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -37,6 +38,9 @@ type initSummary struct {
 
 	Warnings []string // what went wrong and did not stop the init
 	InRepo   bool     // the project is a git repository
+	// HasOrigin says the repository has an origin: without one, the
+	// summary says how awkit connect makes one.
+	HasOrigin bool
 }
 
 // collectInitSummary reads what an install left in targetDir, the project as
@@ -100,6 +104,10 @@ func collectInitSummary(targetDir, preset string, result *install.InstallResult)
 
 	_, err := os.Stat(filepath.Join(targetDir, ".git"))
 	s.InRepo = err == nil
+	if s.InRepo {
+		out, err := exec.Command("git", "-C", targetDir, "config", "--get", "remote.origin.url").Output()
+		s.HasOrigin = err == nil && strings.TrimSpace(string(out)) != ""
+	}
 	return s
 }
 
@@ -201,10 +209,21 @@ func printInitSummary(w io.Writer, s initSummary) {
 	} else {
 		next("Look over "+layout.ConfigFile, "the build and test commands of each repo, and where pull requests go")
 	}
+	release := s.Release
+	if release == "" {
+		release = "main"
+	}
 	if s.InRepo {
-		next(`git add -A && git commit -m "[chore] set up awkit"`, "a run starts from a clean working tree")
+		next(`git add -A && git commit -m "`+install.SetUpCommitMessage+`"`, "a run starts from a clean working tree")
 	} else {
-		next(`git init && git add -A && git commit -m "[chore] set up awkit"`, "the project is not a git repository yet; it also needs a GitHub remote")
+		next(`git init -b `+release+` && git add -A && git commit -m "`+install.SetUpCommitMessage+`"`, "the project is not a git repository yet")
+	}
+	if !s.HasOrigin {
+		pushed := release
+		if s.Integration != "" && s.Integration != release {
+			pushed = release + " and " + s.Integration
+		}
+		next("awkit connect --create <owner>/<name>", "makes a private repository on GitHub with gh, takes it as origin and pushes "+pushed+" there (--remote <url> takes a repository you have)")
 	}
 	next("awkit image build", "builds the image the agents run in (Docker must be running); without Docker, `isolation: host` in "+layout.ConfigFile+" runs them on this computer, with no isolation")
 	next("awkit doctor", "checks the tools, the remote, the configuration and the image, and says how to fix what is missing")

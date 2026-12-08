@@ -593,7 +593,9 @@ func TestUsage_ListsWhatAPersonRuns(t *testing.T) {
 			t.Errorf("the usage lacks %q", step)
 		}
 	}
-	if lines := strings.Count(output, "\n"); lines > 42 {
+	// One line more than before for awkit connect, the step from a commit
+	// to a remote.
+	if lines := strings.Count(output, "\n"); lines > 43 {
 		t.Errorf("the usage is %d lines", lines)
 	}
 }

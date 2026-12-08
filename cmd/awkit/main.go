@@ -158,6 +158,8 @@ func run() int {
 		return cmdGenerate(os.Args[2:])
 	case "settings":
 		return cmdSettings(os.Args[2:])
+	case "connect":
+		return cmdConnect(os.Args[2:])
 	case "list-presets":
 		return cmdListPresets()
 	case "completion":
@@ -215,14 +217,14 @@ Usage:
   awkit <command> [options]
 
 Set up:
-  init         Set a project up for AWK (--preset godot-go for a Go backend
-               and a Godot C# frontend)
+  init         Set a project up for AWK (--preset godot-go: Go and Godot C#)
+  connect      Put the project on GitHub: a private repository, its branches
   doctor       Check everything a run needs, and say how to fix what is missing
   generate     Write the guides and the CI workflows again from the configuration
   validate     Check the configuration, and name the keys in it nothing reads
 
 Work:
-  ui           Open the workbench: follow the work in a browser
+  ui           Open the workbench: set up and follow the work in a browser
   plan         Plan with the council: a brief becomes documents, decisions
                and a list of tickets for you to approve
   create-task  Add one ticket by hand
@@ -239,9 +241,10 @@ Keep up:
   reset        Clear what earlier runs left behind
   uninstall    Take AWK out of a project
 
-The first time:
+The first time (or in the workbench: awkit ui):
   awkit init
-  git add -A && git commit -m "[chore] set up awkit"
+  git add -A && git commit -m "[chore] set up AWK"
+  awkit connect --create <owner>/<name>
   awkit image build && awkit doctor
   awkit plan "a daily login reward that grows over seven days"
   awkit run
@@ -261,6 +264,8 @@ Usage:
 
 Set up a project:
   init          Set a project up for AWK
+  connect       Put the project on GitHub: make a private repository (or take
+                yours) and push the release and integration branches there
   doctor        Check everything a run needs, and what earlier runs left behind
   upgrade       Bring a project's kit files up to this version of awkit
   uninstall     Take AWK out of a project
@@ -389,6 +394,8 @@ func cmdHelp(command string) int {
 		usageGenerate()
 	case "settings":
 		usageSettings()
+	case "connect":
+		usageConnect()
 	case "list-presets":
 		fmt.Println("Show available project presets with descriptions.")
 		fmt.Println("\nUsage: awkit list-presets")
@@ -732,7 +739,6 @@ func cmdInit(args []string) int {
 			fmt.Println("  " + layout.RulesDir + "/" + rule + ".md (a rule the project starts with; its own from then on)")
 		}
 		fmt.Println("  " + layout.SkillsDir + "/")
-		fmt.Println("  " + layout.AgentsDir + "/")
 		fmt.Println("  " + layout.StateDir + "/ (what a run leaves behind, gitignored)")
 		fmt.Println("  .worktrees/ (gitignored)")
 		fmt.Println("  .github/workflows/ (a CI workflow per repo that has build or test commands)")
@@ -953,7 +959,6 @@ func cmdUpgrade(args []string) int {
 		fmt.Println("Would update:")
 		fmt.Println("  " + layout.KitRulesDir + "/")
 		fmt.Println("  " + layout.SkillsDir + "/ (the kit's skills)")
-		fmt.Println("  " + layout.AgentsDir + "/ (the kit's subagents)")
 		fmt.Println("  .github/workflows/ (the workflows awkit generated; an old ci.yml loses the awk job)")
 		fmt.Println("")
 		if *forceConfig {
@@ -1374,7 +1379,7 @@ _awkit() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     
-    commands="init install upgrade uninstall ui plan gamedata run stop lane validate status next create-task doctor reset generate list-presets hooks events feedback-stats evaluate lessons settings check-update completion version help"
+    commands="init install upgrade uninstall ui plan gamedata run stop lane validate status next create-task doctor reset generate list-presets hooks events feedback-stats evaluate lessons settings connect check-update completion version help"
     
     case "${prev}" in
         awkit)
@@ -1404,6 +1409,11 @@ _awkit() {
         uninstall)
             local opts="--dry-run --keep-config --help"
             COMPREPLY=( $(compgen -W "${opts}" -- ${cur}) $(compgen -d -- ${cur}) )
+            return 0
+            ;;
+        connect)
+            local opts="--create --remote --state-root --help"
+            COMPREPLY=( $(compgen -W "${opts}" -- ${cur}) )
             return 0
             ;;
         --preset)
@@ -1436,6 +1446,7 @@ _awkit() {
         'gamedata:Check the game data and show it for review'
         'ui:Open the workbench in your browser'
         'settings:Change the roster or the configuration through a pull request'
+        'connect:Put the project on GitHub and push its branches'
         'run:Start the workflow: work through the open tickets'
         'validate:Validate workflow configuration'
         'status:Show offline workflow status'
@@ -1499,6 +1510,12 @@ _awkit() {
                         '--keep-config[Keep the configuration and the roster]' \
                         '*:directory:_files -/'
                     ;;
+                connect)
+                    _arguments \
+                        '--create[Make a private repository on GitHub]:owner/name:' \
+                        '--remote[Take a repository you have as origin]:url:' \
+                        '--state-root[The project]:directory:_files -/'
+                    ;;
                 completion)
                     _arguments '1:shell:(bash zsh fish)'
                     ;;
@@ -1525,6 +1542,7 @@ complete -c awkit -n __fish_use_subcommand -a plan -d 'Plan work with the counci
 complete -c awkit -n __fish_use_subcommand -a gamedata -d 'Check the game data and show it for review'
 complete -c awkit -n __fish_use_subcommand -a ui -d 'Open the workbench in your browser'
 complete -c awkit -n __fish_use_subcommand -a settings -d 'Change the roster or the configuration through a pull request'
+complete -c awkit -n __fish_use_subcommand -a connect -d 'Put the project on GitHub and push its branches'
 complete -c awkit -n __fish_use_subcommand -a run -d 'Start the workflow: work through the open tickets'
 complete -c awkit -n __fish_use_subcommand -a validate -d 'Validate workflow configuration'
 complete -c awkit -n __fish_use_subcommand -a status -d 'Show offline workflow status'
@@ -1567,6 +1585,11 @@ complete -c awkit -n '__fish_seen_subcommand_from upgrade' -l no-commit -d 'Skip
 # uninstall options
 complete -c awkit -n '__fish_seen_subcommand_from uninstall' -l dry-run -d 'Show what would be removed'
 complete -c awkit -n '__fish_seen_subcommand_from uninstall' -l keep-config -d 'Keep the configuration and the roster'
+
+# connect options
+complete -c awkit -n '__fish_seen_subcommand_from connect' -l create -d 'Make a private repository on GitHub (owner/name)' -x
+complete -c awkit -n '__fish_seen_subcommand_from connect' -l remote -d 'Take a repository you have as origin' -x
+complete -c awkit -n '__fish_seen_subcommand_from connect' -l state-root -d 'The project' -xa '(__fish_complete_directories)'
 
 # completion shells
 complete -c awkit -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'

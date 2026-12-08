@@ -39,7 +39,7 @@ func TestPrintInitSummary(t *testing.T) {
 		Skills: 3, Rules: 4, OwnRules: 3,
 		Workflows:    []string{"ci-backend.yml", "ci-frontend.yml"},
 		SkeletonDirs: []string{"backend/", "frontend/"}, SkeletonFiles: 15,
-		InRepo: true,
+		InRepo: true, HasOrigin: true,
 	})
 	for _, want := range []string{
 		"✓ AWK is set up in this directory (preset godot-go)\n",
@@ -50,7 +50,7 @@ func TestPrintInitSummary(t *testing.T) {
 		".github/workflows/ ci-backend.yml, ci-frontend.yml\n",
 		"backend/, frontend/ the project skeleton, 15 files\n",
 		"  1. Look over .ai/config.yaml\n",
-		"  2. git add -A && git commit -m \"[chore] set up awkit\"\n     a run starts from a clean working tree\n",
+		"  2. git add -A && git commit -m \"[chore] set up AWK\"\n     a run starts from a clean working tree\n",
 		"  3. awkit image build\n     builds the image the agents run in (Docker must be running); without Docker, `isolation: host` in .ai/config.yaml runs them on this computer, with no isolation\n",
 		"  4. awkit doctor\n",
 		"  5. awkit plan \"<what you want built>\"\n",
@@ -60,7 +60,7 @@ func TestPrintInitSummary(t *testing.T) {
 			t.Errorf("the summary lacks %q:\n%s", want, out)
 		}
 	}
-	for _, gone := range []string{"awkit generate", "[generate]", "cd ", "preset was not applied", "⚠"} {
+	for _, gone := range []string{"awkit generate", "[generate]", "cd ", "preset was not applied", "⚠", "awkit connect"} {
 		if strings.Contains(out, gone) {
 			t.Errorf("the summary says %q:\n%s", gone, out)
 		}
@@ -75,8 +75,8 @@ func TestPrintInitSummary_Variations(t *testing.T) {
 	for _, want := range []string{
 		"the configuration: pull requests go to main\n",
 		"what agents read: 1 skill, 1 rule file\n",
-		"git init && git add -A && git commit",
-		"not a git repository yet",
+		"  2. git init -b main && git add -A && git commit -m \"[chore] set up AWK\"\n     the project is not a git repository yet\n",
+		"  3. awkit connect --create <owner>/<name>\n     makes a private repository on GitHub with gh, takes it as origin and pushes main there (--remote <url> takes a repository you have)\n",
 	} {
 		if !strings.Contains(oneTrunk, want) {
 			t.Errorf("the summary lacks %q:\n%s", want, oneTrunk)
@@ -86,6 +86,11 @@ func TestPrintInitSummary_Variations(t *testing.T) {
 		if strings.Contains(oneTrunk, gone) {
 			t.Errorf("the summary of a project with one trunk, no workflow and no skeleton says %q:\n%s", gone, oneTrunk)
 		}
+	}
+
+	twoBranches := summaryText(initSummary{Target: "demo", Preset: "generic", Integration: "develop", Release: "main", InRepo: true})
+	if !strings.Contains(twoBranches, "pushes main and develop there") {
+		t.Errorf("a repository without origin is not told what awkit connect pushes:\n%s", twoBranches)
 	}
 
 	noCommands := summaryText(initSummary{Target: "demo", Preset: "generic", NoCommands: []string{"root"}, InRepo: true})
@@ -201,7 +206,8 @@ func TestCmdInit_SaysWhatItDidOnce(t *testing.T) {
 	if strings.Contains(out, "[generate]") || strings.Contains(out, dir) || strings.Contains(out, "Initializing") {
 		t.Errorf("init still prints its progress, or the project's full path:\n%s", out)
 	}
-	if lines := strings.Count(out, "\n"); lines > 25 {
+	// A step to the remote (awkit connect) is two lines of them.
+	if lines := strings.Count(out, "\n"); lines > 27 {
 		t.Errorf("init prints %d lines", lines)
 	}
 
