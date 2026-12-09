@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"slices"
 	"strings"
 
@@ -146,6 +147,8 @@ func (r *Reader) Find(ctx context.Context, text string) ([]guard.Finding, error)
 		return nil, err
 	}
 	scope := guard.ScopeOf(ctx)
+	// The check is the reader's kind: moderation, personal-data.
+	ctx = calls.Default(ctx, calls.For{Source: calls.SourceGuard, Check: strings.SplitN(r.Version, "/", 2)[0]})
 	res := r.Runner.Run(ctx, agent.Envelope{Profile: r.Profile, Prompt: c.Prompt, Schema: schema, StateRoot: scope.StateRoot, Issue: scope.Issue})
 	if r.Spent != nil {
 		r.Spent(scope.Issue, r.Profile, res.Usage)

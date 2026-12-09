@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"os"
 	"path/filepath"
 	"sync"
@@ -185,7 +186,10 @@ func Serve(ctx context.Context, e *Engine, o ServeOptions) (string, error) {
 		}
 	}()
 
-	reason, err := e.Run(ctx)
+	// The run's model calls say which run they are of (package calls). A
+	// context of its own: the loop above reads ctx while the run goes.
+	runCtx := calls.With(ctx, calls.For{Source: calls.SourceEngine, Run: started.UTC().Format("20060102T150405Z")})
+	reason, err := e.Run(runCtx)
 	close(done)
 	wg.Wait()
 	// A command given as the run ended is answered all the same: no step

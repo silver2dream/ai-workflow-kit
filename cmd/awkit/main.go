@@ -168,6 +168,8 @@ func run() int {
 		return cmdHooks(os.Args[2:])
 	case "events":
 		return cmdEvents(os.Args[2:])
+	case "calls":
+		return cmdCalls(os.Args[2:])
 	case "feedback-stats":
 		return cmdFeedbackStats(os.Args[2:])
 	case "evaluate":
@@ -234,6 +236,7 @@ Work:
 
 Look into what happened:
   events       What a run did, step by step
+  calls        Every call to an AI model: what for, the time, tokens and cost
   lessons      What the reviews taught the implementer
 
 Keep up:
@@ -299,6 +302,8 @@ Run the workflow:
 
 Look into what happened:
   events          What a run did, step by step
+  calls           Every call to an AI model: for what, the model, the time,
+                  the tokens and the cost (list, show, stats)
   verdicts        What the guardrails found, of every run; let a piece through
   feedback-stats  How often reviews turned work back, and for what
   lessons         What the reviews taught the implementer (list/stats/add/distill/promote)
@@ -407,6 +412,8 @@ func cmdHelp(command string) int {
 		usageHooks()
 	case "events":
 		usageEvents()
+	case "calls":
+		usageCalls()
 	case "feedback-stats":
 		usageFeedbackStats()
 	case "gamedata":
@@ -1379,7 +1386,7 @@ _awkit() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     
-    commands="init install upgrade uninstall ui plan gamedata run stop lane validate status next create-task doctor reset generate list-presets hooks events feedback-stats evaluate lessons settings connect check-update completion version help"
+    commands="init install upgrade uninstall ui plan gamedata run stop lane validate status next create-task doctor reset generate list-presets hooks events calls feedback-stats evaluate lessons settings connect check-update completion version help"
     
     case "${prev}" in
         awkit)
@@ -1460,6 +1467,7 @@ _awkit() {
         'list-presets:Show available presets'
         'hooks:Manage lifecycle hooks'
         'events:Query unified event stream'
+        'calls:Every call to an AI model: list, show, stats'
         'feedback-stats:Show review feedback statistics'
         'evaluate:Run evaluation gates'
         'lessons:Manage the learning loop'
@@ -1556,6 +1564,7 @@ complete -c awkit -n __fish_use_subcommand -a generate -d 'Generate helper docs 
 complete -c awkit -n __fish_use_subcommand -a list-presets -d 'Show available presets'
 complete -c awkit -n __fish_use_subcommand -a hooks -d 'Manage lifecycle hooks'
 complete -c awkit -n __fish_use_subcommand -a events -d 'Query unified event stream'
+complete -c awkit -n __fish_use_subcommand -a calls -d 'Every call to an AI model: list, show, stats'
 complete -c awkit -n __fish_use_subcommand -a feedback-stats -d 'Show review feedback statistics'
 complete -c awkit -n __fish_use_subcommand -a evaluate -d 'Run evaluation gates'
 complete -c awkit -n __fish_use_subcommand -a lessons -d 'Manage the learning loop'

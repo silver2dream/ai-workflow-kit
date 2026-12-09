@@ -1,17 +1,16 @@
 package reviewer
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
-	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
+	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 )
 
 // SecondaryReviewResult holds the output of a secondary reviewer.
@@ -26,10 +25,11 @@ type SecondaryReviewResult struct {
 // Replaced in tests to avoid real LLM calls.
 var claudeRunnerFunc = runClaudeCLI
 
-// RunSecondaryReview invokes a secondary AI reviewer on the given diff.
-// It follows the jittest pattern: call `claude --print --model <model> --max-turns 1`
-// with a review-focused prompt, then parse the output for a score and findings.
-func RunSecondaryReview(cfg analyzer.SecondaryReviewerConfig, diff string, timeout time.Duration) (score int, findings string, err error) {
+// RunSecondaryReview invokes a secondary AI reviewer on the given diff: one
+// question to the Claude CLI with a review-focused prompt, recorded as every
+// model call is (package calls), then the output parsed for a score and
+// findings.
+func RunSecondaryReview(ctx context.Context, cfg analyzer.SecondaryReviewerConfig, diff string, timeout time.Duration) (score int, findings string, err error) {
 	if diff == "" {
 		return 0, "", fmt.Errorf("empty diff, nothing to review")
 	}
@@ -39,7 +39,7 @@ func RunSecondaryReview(cfg analyzer.SecondaryReviewerConfig, diff string, timeo
 
 	prompt := buildSecondaryReviewPrompt(cfg.FocusArea, diff)
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	output, err := claudeRunnerFunc(ctx, prompt, cfg.Model)
@@ -112,27 +112,12 @@ func HasErrorFindings(findings string) bool {
 	return strings.Contains(findings, "[ERROR]")
 }
 
-// runClaudeCLI invokes `claude --print --model <model> --max-turns 1` with the prompt via stdin.
+// runClaudeCLI asks the Claude CLI one question on a model, through its
+// provider, and records the call.
 func runClaudeCLI(ctx context.Context, prompt, model string) (string, error) {
-	if _, err := exec.LookPath("claude"); err != nil {
-		return "", fmt.Errorf("claude CLI not found in PATH")
+	ans, err := calls.Ask(ctx, provider.Claude{}, provider.Request{Model: model, Prompt: prompt})
+	if err != nil {
+		return "", err
 	}
-
-	args := claudecli.OneShotArgs(model)
-
-	cmd := exec.CommandContext(ctx, "claude", args...)
-	cmd.Stdin = strings.NewReader(prompt)
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return "", fmt.Errorf("claude CLI timed out")
-		}
-		return "", fmt.Errorf("claude exited with error: %w (stderr: %s)", err, stderr.String())
-	}
-
-	return stdout.String(), nil
+	return ans.Text, nil
 }

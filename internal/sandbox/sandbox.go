@@ -153,7 +153,7 @@ func New(ctx context.Context, o Options) (*Sandbox, error) {
 			Presenter: &egress.CodexPresenter{CA: ca, CertPath: s.certPath, Settings: agent.CodexLoginSettings},
 			// agy's login is in the system's credential store: agy shows
 			// it itself (design.md §5.5, 5.2b).
-			Agy: &egress.AgyPresenter{CA: ca, CertPath: s.certPath},
+			Agy: &egress.AgyPresenter{CA: ca, CertPath: s.certPath, Root: s.root},
 		}
 	}
 	if s.logins.OnAgyPresent == nil {

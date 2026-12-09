@@ -91,10 +91,31 @@ Windows、Linux、macOS。Windows 上要有 Git for Windows（Claude Code 需要
 | 要看什麼 | 指令或位置 |
 |---|---|
 | 一張票的完整經過 | `awkit events --issue 42` |
+| 每一次呼叫 AI：為了什麼、哪個模型、花多久、多少 token 與錢 | `awkit calls`、`awkit calls --issue 42`、`awkit calls stats` |
 | 一張票現在在哪一步 | `awkit status` |
 | 執行者拿到的內容與它的答案 | `.ai/state/engine/runs/42/` |
 | 派工的 log | 跑 `awkit run` 的那個終端機；從工作台開始的在 `.ai/state/logs/workbench-run.log` |
 | 流程在 GitHub 上說了什麼 | `gh issue view 42 --comments` |
+
+### AI 花了多少？每一次呼叫 AI 在哪裡看？
+
+awkit 每一次呼叫 AI 模型都記一筆，在 `.ai/state/calls/`（只在這台電腦，不進 git）：
+- 規劃的議會：哪場會的哪一題、哪一步、哪個角色。
+- 開工：哪張工單、哪個角色、第幾次。
+- 防護的判讀者、白話指令、教訓提煉、多模型審查。
+
+每一筆記下用的模型、開始與結束的時間、結果（成功、出錯、逾時、被停下、花到上限）、輸入與輸出的 token、花費。Codex 不回報花費，那幾筆的花費是「不知道」，不算成 0。
+
+```bash
+awkit calls                          # 最近 50 次（--all 看全部）
+awkit calls --plan 20261209-tennis   # 一場會的每一次
+awkit calls --issue 42 --status error
+awkit calls stats --by role          # 依角色加總：次數、token、花費、時間
+awkit calls show <id>                # 一次的全部欄位，與提示詞、回答存在哪個檔
+awkit calls --json > calls.jsonl     # 整批匯出，給試算表或 jq 分析
+```
+
+提示詞與回答不放進紀錄本身（裡面可能有專案的程式碼與資料），存成檔案，`show` 會說在哪裡。開始了、還沒結束的呼叫，程序還在就是 `running`，程序沒了（被停下或電腦重開）就是 `lost`。紀錄不會自己刪，`awkit calls prune --before 2026-11-01` 刪掉那天以前的。
 
 ### 怎麼更新？
 

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"io"
 	"net"
 	"net/http"
@@ -117,6 +118,9 @@ type AgyPresenter struct {
 	CertPath string
 	// Program is the agy that is run; "" is agycli.Program.
 	Program string
+	// Root is the project the word agy is asked is recorded in, as a model
+	// call (package calls); "" records it where the context says.
+	Root string
 	// Wait is how long agy has to show its login; 0 is presentWait.
 	Wait time.Duration
 	// Environ is the environment before agy's own variables; nil is
@@ -136,7 +140,7 @@ var notForAgyPresenting = []string{
 
 // Present runs agy so that it shows its login to a proxy of this call's own,
 // and stops it as soon as it has.
-func (p *AgyPresenter) Present(ctx context.Context) (string, error) {
+func (p *AgyPresenter) Present(ctx context.Context) (token string, err error) {
 	if p.CA == nil || p.CertPath == "" {
 		return "", errors.New("agy cannot be asked to show its login: no authority to show it")
 	}
@@ -182,10 +186,23 @@ func (p *AgyPresenter) Present(ctx context.Context) (string, error) {
 	}
 	run, stop := context.WithCancel(ctx)
 	defer stop()
+	// It is a model call, recorded as every one is (package calls): agy is
+	// asked a word, to show its login on the way.
+	asked := "Reply with the word OK and nothing else."
+	callCtx := ctx
+	if p.Root != "" && calls.RootOf(callCtx) == "" {
+		callCtx = calls.In(callCtx, p.Root)
+	}
+	call := calls.Begin(calls.Default(callCtx, calls.For{Source: calls.SourceLogin, Step: "agy shows its login"}), "agy", calls.ModeQuestion, "", "")
+	call.Asked(asked)
+	defer func() {
+		status, message := calls.StatusOf(ctx, err)
+		call.End(calls.Ended{Status: status, Error: message})
+	}()
 	cmd := exec.CommandContext(run, program, "--gemini_dir", folder, "--input-format", "stream-json", "--output-format", "stream-json")
 	cmd.Dir = work
 	cmd.Env = p.env(fmt.Sprintf("http://%s:%s@%s", c.user, c.pass, ln.Addr().String()))
-	cmd.Stdin = bytes.NewReader(agycli.Message("Reply with the word OK and nothing else."))
+	cmd.Stdin = bytes.NewReader(agycli.Message(asked))
 	var said bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &said, &said
 	cmd.WaitDelay = 5 * time.Second

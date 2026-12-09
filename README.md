@@ -195,6 +195,7 @@ A CI workflow follows the configuration until you delete the comment at its top;
 | `awkit ui` | set projects up, follow the work and make plans in a browser |
 | `awkit stop` | ask the run to stop |
 | `awkit events`, `awkit lessons` | what a run did; what the reviews taught |
+| `awkit calls` | every call to an AI model, by the engine, the council or anything else: what for, the model, the time, the tokens and the cost (`show`, `stats`, `--json`) |
 | `awkit verdicts` | what the guardrails found, of every run; `allow` lets a piece they stopped through |
 | `awkit upgrade` | bring a project's kit files up to the installed version |
 | `awkit reset` | clear what earlier runs left behind |

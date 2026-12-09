@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"io"
 	"os"
 	"os/signal"
@@ -32,7 +33,8 @@ Options of try:
 
 A provider is named as the configuration names it; claude is the Claude CLI,
 agy the agy CLI (on agy's own model unless --model says another).
-What try asks costs what one short question costs; it writes no event.
+What try asks costs what one short question costs. It writes no event; the
+call is on the record of model calls, as every one is (awkit calls).
 `)
 }
 
@@ -148,8 +150,9 @@ func tryProvider(cfg *config.Config, name, model, prompt string, stdout, stderr 
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	ctx = commandCalls(ctx, calls.SourceTry)
 	started := providerNow()
-	ans, err := p.Ask(ctx, provider.Request{Model: model, Prompt: prompt})
+	ans, err := calls.Ask(ctx, p, provider.Request{Model: model, Prompt: prompt})
 	took := providerNow().Sub(started).Round(100 * time.Millisecond)
 	if err != nil {
 		fmt.Fprintf(stderr, "awkit provider try: %v\n", err)
@@ -181,4 +184,14 @@ func tryProvider(cfg *config.Config, name, model, prompt string, stdout, stderr 
 	fmt.Fprintf(stdout, "%s answered on %s, in %s:\n\n%s\n\n%d tokens in (%d from its cache), %d out; %s\n",
 		name, asked, took, text, ans.Usage.InputTokens+ans.Usage.CachedTokens, ans.Usage.CachedTokens, ans.Usage.OutputTokens, cost)
 	return 0
+}
+
+// commandCalls says the model calls a command makes are of the project it
+// runs in, and what for: they are recorded there as every call is (package
+// calls).
+func commandCalls(ctx context.Context, source string) context.Context {
+	if root, err := resolveGitRoot(); err == nil {
+		ctx = calls.In(ctx, root)
+	}
+	return calls.With(ctx, calls.For{Source: source})
 }
