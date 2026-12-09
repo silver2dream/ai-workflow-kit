@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"io"
 	"slices"
 	"sort"
@@ -197,6 +198,12 @@ func (e *Engine) stepsChanged() {
 // reason then says how it is reported. A run that is to end lets the steps
 // that run end first: what they did is written.
 func (e *Engine) Run(ctx context.Context) (string, error) {
+	// Every model call of the run is recorded in the project (package
+	// calls).
+	if calls.RootOf(ctx) == "" {
+		ctx = calls.In(ctx, e.Root)
+	}
+	ctx = calls.Default(ctx, calls.For{Source: calls.SourceEngine})
 	ended := make(chan stepEnd)
 	e.running = map[int]step{}
 	defer func() { e.running = nil }()

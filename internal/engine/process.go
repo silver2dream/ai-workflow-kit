@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"os"
 	"path/filepath"
 	"sync"
@@ -185,6 +186,8 @@ func Serve(ctx context.Context, e *Engine, o ServeOptions) (string, error) {
 		}
 	}()
 
+	// The run's model calls say which run they are of (package calls).
+	ctx = calls.With(ctx, calls.For{Source: calls.SourceEngine, Run: started.UTC().Format("20060102T150405Z")})
 	reason, err := e.Run(ctx)
 	close(done)
 	wg.Wait()

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"os"
 	"path/filepath"
 	"slices"
@@ -238,6 +239,7 @@ func (t *Triage) Ask(ctx context.Context, issue int, step string, earlier []Tria
 	if err != nil {
 		return TriageAnswer{}, &untaken{Note: "the triage could not be asked: " + err.Error(), Said: "分診問不成（engine 自己的問題，細節在 `awkit events`）"}
 	}
+	ctx = calls.With(ctx, calls.For{Step: "triage " + step})
 	res := t.Runner.Run(ctx, agent.Envelope{Profile: t.Profile, Prompt: c.Prompt, Schema: schema, StateRoot: scope.StateRoot, Issue: issue})
 	if t.Spent != nil {
 		t.Spent(SpendOf(issue, SpendTriage, t.Profile, res.Usage))

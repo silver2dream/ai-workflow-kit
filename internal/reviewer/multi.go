@@ -3,6 +3,7 @@ package reviewer
 import (
 	"context"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"os"
 	"strconv"
 	"strings"
@@ -37,7 +38,7 @@ type MultiReviewOrchestrator struct {
 // Each backend has an independent timeout via context.WithTimeout.
 // A single backend failure does NOT block others; errors are collected
 // in the corresponding ReviewResult.
-func (o *MultiReviewOrchestrator) RunAll(diff string) []ReviewResult {
+func (o *MultiReviewOrchestrator) RunAll(ctx context.Context, diff string) []ReviewResult {
 	if len(o.Configs) == 0 {
 		return nil
 	}
@@ -56,13 +57,8 @@ func (o *MultiReviewOrchestrator) RunAll(diff string) []ReviewResult {
 			defer wg.Done()
 
 			start := time.Now()
-			ctx, cancel := context.WithTimeout(context.Background(), timeout)
-			defer cancel()
-
-			// Use the existing RunSecondaryReview with a context-aware timeout.
-			// RunSecondaryReview already accepts a timeout duration.
-			_ = ctx // context used for deadline tracking
-			score, findings, err := RunSecondaryReview(c, diff, timeout)
+			asked := calls.With(ctx, calls.For{Role: "secondary-reviewer", Step: c.FocusArea})
+			score, findings, err := RunSecondaryReview(asked, c, diff, timeout)
 
 			results[idx] = ReviewResult{
 				Backend:   fmt.Sprintf("%s/%s", c.Backend, c.Model),
@@ -229,7 +225,7 @@ func ApplyMultiModelConsensus(ctx context.Context, prNumber, primaryScore int, p
 		Configs:         settings.Reviewers,
 		Timeout:         settings.Timeout,
 	}
-	results := orch.RunAll(diff)
+	results := orch.RunAll(calls.With(ctx, calls.For{Source: calls.SourceReview, PR: prNumber}), diff)
 	finalScore, section = orch.BuildConsensusReport(results)
 	return finalScore, section, true
 }

@@ -195,7 +195,7 @@ func TestMultiReviewOrchestrator_RunAll_Parallel(t *testing.T) {
 		Timeout: 30 * time.Second,
 	}
 
-	results := o.RunAll("diff --git a/main.go\n+added line")
+	results := o.RunAll(context.Background(), "diff --git a/main.go\n+added line")
 
 	if len(results) != 2 {
 		t.Fatalf("expected 2 results, got %d", len(results))
@@ -234,7 +234,7 @@ func TestMultiReviewOrchestrator_RunAll_SingleFailure(t *testing.T) {
 		Timeout: 30 * time.Second,
 	}
 
-	results := o.RunAll("diff content")
+	results := o.RunAll(context.Background(), "diff content")
 
 	if len(results) != 2 {
 		t.Fatalf("expected 2 results, got %d", len(results))
@@ -260,7 +260,7 @@ func TestMultiReviewOrchestrator_RunAll_EmptyConfigs(t *testing.T) {
 		Configs:      nil,
 	}
 
-	results := o.RunAll("diff content")
+	results := o.RunAll(context.Background(), "diff content")
 	if results != nil {
 		t.Errorf("expected nil results for empty configs, got %v", results)
 	}
@@ -282,7 +282,7 @@ func TestMultiReviewOrchestrator_RunAll_ErrorFindings(t *testing.T) {
 		Timeout: 30 * time.Second,
 	}
 
-	results := o.RunAll("diff content")
+	results := o.RunAll(context.Background(), "diff content")
 	if len(results) != 1 {
 		t.Fatalf("expected 1 result, got %d", len(results))
 	}

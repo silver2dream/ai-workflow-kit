@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	modelcalls "github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/confined"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
@@ -117,6 +118,9 @@ type Result struct {
 	// run's folder, and why: the record lacks them. The answer was read
 	// before.
 	Unkept string `json:"unkept,omitempty"`
+	// Calls are the run's calls in the record of model calls (package
+	// calls), one a try.
+	Calls []string `json:"calls,omitempty"`
 }
 
 // invocation is a run of a CLI.
@@ -355,6 +359,9 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 			inv = started(inv, container)
 		}
 
+		call := modelcalls.Begin(callContext(ctx, env, try), p.Backend, modelcalls.ModeAgent, p.Model, p.Effort)
+		res.Calls = append(res.Calls, call.ID())
+		call.Asked(prompt)
 		started := r.now()
 		stdout, stderr, runErr := r.exec(ctx, env.Dir, inv)
 		if container != "" {
@@ -376,33 +383,48 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 		res.Usage.add(ans.usage)
 		res.Denials += ans.denials
 		res.Text = ans.text
+		answer := ans.text
+		if answer == "" && len(ans.output) > 0 {
+			answer = string(ans.output)
+		}
+		ended := func(status string) {
+			call.End(modelcalls.Ended{Status: status, Error: res.Error, Answer: answer, Usage: callUsage(ans.usage), Tools: &modelcalls.Tools{Denied: ans.denials}})
+		}
 
 		switch {
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
 			res.Status, res.Error = StatusTimeout, fmt.Sprintf("the %s ran past its %d minutes", p.Role, p.Minutes)
+			ended(modelcalls.StatusTimeout)
 			return res
 		case ctx.Err() != nil:
 			res.Status, res.Error = StatusFailed, "the run was stopped"
+			ended(modelcalls.StatusStopped)
 			return res
 		case ans.budget:
 			res.Status, res.Error = StatusBudget, fmt.Sprintf("the %s spent its $%.2f", p.Role, p.USD)
+			ended(modelcalls.StatusBudget)
 			return res
 		case ans.failed != "":
 			res.Status, res.Error = StatusFailed, ans.failed
+			ended(modelcalls.StatusError)
 			return res
 		case runErr != nil:
 			res.Status, res.Error = StatusFailed, failure(runErr, stdout, stderr)
+			ended(modelcalls.StatusError)
 			return res
 		case parseErr != nil:
 			res.Status, res.Error = StatusFailed, parseErr.Error()
+			ended(modelcalls.StatusError)
 			return res
 		}
 		if p.USD > 0 && res.Usage.CostUSD > p.USD {
 			res.Status, res.Error = StatusBudget, fmt.Sprintf("the %s spent $%.2f of its $%.2f", p.Role, res.Usage.CostUSD, p.USD)
+			ended(modelcalls.StatusBudget)
 			return res
 		}
 		if sch == nil {
 			res.Status = StatusOK
+			ended(modelcalls.StatusOK)
 			return res
 		}
 
@@ -412,14 +434,46 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 		}
 		if err := validate(env.Schema, out); err != nil {
 			res.Status, res.Error = StatusSchema, err.Error()
+			ended(modelcalls.StatusError)
 			// Asked again, in a new process, with what was wrong.
 			prompt = env.Prompt + "\n\nYour last answer did not match the required JSON schema: " + err.Error() + ". Answer again with only a JSON value that matches it."
 			continue
 		}
 		res.Status, res.Error, res.Output = StatusOK, "", compact(out)
+		ended(modelcalls.StatusOK)
 		return res
 	}
 	return res
+}
+
+// callContext is what the record of model calls is told of a try of a run:
+// the project, the role and the ticket, and the try. What the caller said
+// stands; a role says what part of awkit it is of when the caller did not.
+func callContext(ctx context.Context, env Envelope, try int) context.Context {
+	if modelcalls.RootOf(ctx) == "" && env.StateRoot != "" {
+		ctx = modelcalls.In(ctx, env.StateRoot)
+	}
+	ctx = modelcalls.Default(ctx, modelcalls.For{Source: sourceOf(env.Profile.Role), Role: string(env.Profile.Role), Issue: env.Issue})
+	return modelcalls.With(ctx, modelcalls.For{Try: try + 1})
+}
+
+// sourceOf is the part of awkit a role is of.
+func sourceOf(role Role) string {
+	switch role {
+	case Judge:
+		return modelcalls.SourceGuard
+	case Interpreter:
+		return modelcalls.SourceInterpret
+	case Distiller:
+		return modelcalls.SourceLessons
+	default:
+		return modelcalls.SourceEngine
+	}
+}
+
+// callUsage is a try's usage as the record of model calls has it.
+func callUsage(u Usage) modelcalls.Usage {
+	return modelcalls.Usage{Input: u.InputTokens, Cached: u.CachedTokens, Output: u.OutputTokens, Turns: u.Turns, USD: u.CostUSD}
 }
 
 // runProvider asks a provider for a role with no tools: no CLI is run, and
@@ -446,39 +500,57 @@ func (r *Runner) runProvider(ctx context.Context, env Envelope, prov provider.Pr
 	prompt := env.Prompt
 	for try := 0; try <= p.SchemaRetries; try++ {
 		res.Tries = try + 1
+		call := modelcalls.Begin(callContext(ctx, env, try), prov.Name(), modelcalls.ModeQuestion, p.Model, p.Effort)
+		res.Calls = append(res.Calls, call.ID())
+		call.Asked(prompt)
 		started := r.now()
 		ans, err := prov.Ask(ctx, provider.Request{Model: p.Model, Effort: p.Effort, Prompt: prompt, Schema: env.Schema})
-		res.Usage.add(Usage{
+		used := Usage{
 			Turns: 1, InputTokens: ans.Usage.InputTokens, CachedTokens: ans.Usage.CachedTokens, OutputTokens: ans.Usage.OutputTokens,
 			CostUSD: ans.Usage.USD, DurationMS: r.now().Sub(started).Milliseconds(),
-		})
+		}
+		res.Usage.add(used)
 		res.Text = ans.Text
+		ended := func(status string) {
+			e := modelcalls.Ended{Status: status, Error: res.Error, Answer: ans.Text, Usage: callUsage(used)}
+			if ans.Model != "" && ans.Model != p.Model {
+				e.AnsweredBy = ans.Model
+			}
+			call.End(e)
+		}
 		switch {
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
 			res.Status, res.Error = StatusTimeout, fmt.Sprintf("the %s ran past its %d minutes", p.Role, p.Minutes)
+			ended(modelcalls.StatusTimeout)
 			return res
 		case ctx.Err() != nil:
 			res.Status, res.Error = StatusFailed, "the run was stopped"
+			ended(modelcalls.StatusStopped)
 			return res
 		case err != nil:
 			res.Status, res.Error = StatusFailed, err.Error()
+			ended(modelcalls.StatusError)
 			return res
 		}
 		if p.USD > 0 && res.Usage.CostUSD > p.USD {
 			res.Status, res.Error = StatusBudget, fmt.Sprintf("the %s spent $%.2f of its $%.2f", p.Role, res.Usage.CostUSD, p.USD)
+			ended(modelcalls.StatusBudget)
 			return res
 		}
 		if env.Schema == nil {
 			res.Status = StatusOK
+			ended(modelcalls.StatusOK)
 			return res
 		}
 		out := json.RawMessage(strings.TrimSpace(stripFence(ans.Text)))
 		if err := validate(env.Schema, out); err != nil {
 			res.Status, res.Error = StatusSchema, err.Error()
+			ended(modelcalls.StatusError)
 			prompt = env.Prompt + "\n\nYour last answer did not match the required JSON schema: " + err.Error() + ". Answer again with only a JSON value that matches it."
 			continue
 		}
 		res.Status, res.Error, res.Output = StatusOK, "", compact(out)
+		ended(modelcalls.StatusOK)
 		return res
 	}
 	return res
@@ -605,6 +677,8 @@ type runEvent struct {
 	Usage    Usage    `json:"usage"`
 	Expanded Expanded `json:"expanded"`
 	Unkept   string   `json:"unkept,omitempty"`
+	// Calls are the run's calls in the record of model calls.
+	Calls []string `json:"calls,omitempty"`
 }
 
 func (r *Runner) record(env Envelope, res Result) {
@@ -631,6 +705,7 @@ func (r *Runner) record(env Envelope, res Result) {
 	opts := []trace.EventOption{trace.WithData(runEvent{
 		Role: p.Role, Backend: p.Backend, Model: p.Model, Effort: p.Effort, Tools: p.Tools, Minutes: p.Minutes, USD: p.USD,
 		Status: res.Status, Error: res.Error, Tries: res.Tries, Denials: res.Denials, Usage: res.Usage, Expanded: res.Expanded, Unkept: res.Unkept,
+		Calls: res.Calls,
 	})}
 	if env.Issue > 0 {
 		opts = append(opts, trace.WithIssue(env.Issue))

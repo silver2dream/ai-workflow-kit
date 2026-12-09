@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"github.com/silver2dream/ai-workflow-kit/internal/gamedata"
 	"github.com/silver2dream/ai-workflow-kit/internal/rules"
 )
@@ -509,6 +510,13 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	session.roles = map[string]bool{"moderator": true}
+	for _, role := range opts.Roster.Roles {
+		session.roles[role.ID] = true
+	}
+	// Every model call of the meeting is recorded in the project, as the
+	// plan's (package calls).
+	ctx = calls.With(calls.In(ctx, opts.Root), calls.For{Source: calls.SourceCouncil, Plan: plan.ID})
 	p := &planner{root: opts.Root, planID: plan.ID, brief: plan.Brief, roster: opts.Roster, repos: opts.Repos, rules: opts.Rules,
 		maxTickets: opts.MaxTickets, now: opts.Now, session: session, ask: opts.Ask, taken: map[string]bool{}, plan: plan,
 		live: newLiveWriter(stateDir, opts.Roster.Limits.Calls, opts.Now), transcript: newTranscript(stateDir, opts.Now)}

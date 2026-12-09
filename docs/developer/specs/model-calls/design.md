@@ -6,7 +6,7 @@
 
 | 呼叫 AI 的地方 | 怎麼呼叫 | 現在記了什麼 |
 |---|---|---|
-| 執行者、審查、測試者、解衝突（engine） | `agent.Runner`，agent 模式：claude、codex、agy 的 CLI，在容器或這台電腦上 | 事件 `agent_run`：角色、後端、模型、effort、狀態、token、花費（claude、agy 有回報；codex 沒有）、時間、被擋下的工具次數。提示詞與回答存在每一輪的資料夾。用了哪些工具：沒有 |
+| 執行者、審查、測試者、解衝突（engine） | `agent.Runner`，agent 模式：claude、codex、agy 的 CLI，在容器或這台電腦上 | 事件 `agent_run`：角色、後端、模型、effort、狀態、token、花費（claude、agy 有回報；codex 沒有）、時間、被擋下的工具次數。每一輪的資料夾只留 CLI 的回答（`answer.json`、codex 的 `events.jsonl`），提示詞沒有存。用了哪些工具：沒有 |
 | 分診、注入的判讀者、內容審核與個資的讀者、白話指令 | `agent.Runner` 的單問模式（`provider`） | 同上的 `agent_run` 事件 |
 | 議會：主持人、各角色、裁定、寫文件、照規則檢查與修正 | `council.Asking` → `provider`（預設 claude CLI） | 呼叫次數；每一步的時間寫在 `meeting.log`；提示詞與回答在會議的 `calls/`。token 與花費：`provider` 有回報，議會沒有留下 |
 | 教訓提煉（`awkit lessons distill`） | `provider` | 沒有 |
@@ -79,9 +79,8 @@
 
 紀錄只放大小、雜湊與檔案位置，不放內容：提示詞裡可能有專案的程式碼與資料，回答也是。內容存成檔案，和現在一樣只在這台電腦上：
 
-- 引擎的每一輪：照舊在那一輪的資料夾（`prompt`、`answer.json`、codex 的 `events.jsonl`）。
-- 議會：照舊在會議的 `calls/NNN-….md`。
-- 其他現在沒存的（判讀者、讀者、分診、白話指令、提煉、多模型審查、try）：存到 `.ai/state/calls/bodies/<日期>/<id>/`。
+- 議會：照舊在會議的 `calls/NNN-….md`，紀錄指向它。
+- 其他的（引擎各角色、判讀者、讀者、分診、白話指令、提煉、多模型審查、try）：存到 `.ai/state/calls/bodies/<日期>/<id>/`（`prompt.md`、`answer.txt`）。引擎每一輪的資料夾只有 CLI 的回答，沒有提示詞，所以也存在這裡。
 
 不自動刪除。`awkit calls stats` 說紀錄與內容各佔多少空間；`awkit calls prune --before <日期>` 刪掉那天以前的。
 
@@ -133,6 +132,30 @@
   - 顯示現在在做哪一步，從最新一筆 `start` 來；寫文件、照規則檢查、修正時也會動，不再停在「寫文件」。
   - 列出每一步花了多少。
 - 執行頁與工單側欄的用量，連到這一頁，篩選帶好。
+
+### 實作（M1，2026-12-09）
+
+照設計做，以下是和設計不同、或設計沒寫到的地方。
+
+- **引擎的提示詞原本沒有存**：設計寫錯了，以為每一輪的資料夾有提示詞（上面已改正）。現在引擎各角色的提示詞與回答也存到 `bodies/`。
+- **一次 try 一筆**：`agent.Runner` 的回答不合格式、再問一次時，每一次都是一筆，`for.try` 從 1 數起，不合格的那筆 `status` 是 `error`，原因寫在 `error`。`agent_run` 事件多一個 `calls`，列出那一輪的每一筆。
+- **角色說自己是哪一部分**：呼叫的一方沒說 `source` 時，`agent.Runner` 依角色補上：judge 是 `guard`、interpreter 是 `interpret`、distiller 是 `lessons`，其餘是 `engine`。函式庫用 `calls.Default` 補它知道的，呼叫的一方用 `calls.With` 說的優先，所以 `awkit classifier eval` 經過判讀者，記成 `eval` 而不是 `guard`。
+- **盤點漏掉的兩處，也接上了**：
+  - `egress` 為了讓 agy 經過 proxy 出示登入，會問 agy 一個字。記成 `source: login`，專案由 sandbox 告訴它。
+  - `awkit classifier try|eval`、`awkit moderation try|eval` 原本只有專案的事件，現在都記到所在的專案（`try`、`eval`）。
+- **多模型審查**改走 `provider.Claude`：它拿的是 CLI 的 JSON 結果，答案的文字一樣，多了用量與花費。
+- **議會的步驟**：`for.step` 是議會自己的步驟名稱（`topic scope-and-audience documents skeptic`），`topic` 與 `role` 從裡面讀出來：`topic` 是 `topic` 後面那個字，`role` 是第一個符合名冊角色（或 moderator）的字。
+- **接著開會時的次數**：議會的呼叫次數每一輪從 0 算，紀錄裡是全部的，`awkit calls --plan <id>` 看得到整場。
+- **`awkit calls`**：選項可以放在 id 後面（`awkit calls show <id> --json`）；`list` 沒說的時候只列最後 50 筆。
+- **還沒做的**在 M2、M3：工具的紀錄、工作台的頁面與會議頁的花費。`tools` 現在只有 `denied`（Claude 回報的被擋下次數）。
+
+驗證：
+
+- `internal/calls`：開始與結束、一天一個資料夾、內容存在 bodies 或指向別處、沒有專案時不寫、`With` 與 `Default`、錯誤訊息遮掉金鑰、Claude 的 0 元算已知、codex 的未知、還在跑與不見了、`Ask` 的成功／出錯／被停下／逾時、篩選與加總、`Find` 用開頭找、`prune` 與 `size`、40 個同時寫、被截斷的一行。
+- 掃 repo：在入口以外啟動模型的 CLI 或直接問 provider 就失敗；名單上的地方不見了也失敗。
+- `agent.Runner`：兩次 try 兩筆（第一筆是格式不對）、呼叫的一方說的 `source` 留著、角色補上的 `source`、各種結束方式（出錯、花到上限、超過上限、不是 JSON）、provider 的呼叫與回答的模型。
+- 議會：一次呼叫記下 plan、topic、step、role、用量，指向會議自己的檔，不另存一份；主持人的步驟。
+- `awkit calls` 的 list（文字、`--json`、篩選、`running`／`lost`、最後 50 筆）、show（文字、`--json`、找不到、沒給 id）、stats（依角色、`--json` 的總計與空間、不認得的 key）、prune、用法錯誤、`--since` 的各種寫法。
 
 ## 不做的
 

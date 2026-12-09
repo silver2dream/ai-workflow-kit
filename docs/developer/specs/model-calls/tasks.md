@@ -8,7 +8,7 @@
 
 ---
 
-- [ ] M1 呼叫紀錄與 `awkit calls`
+- [x] M1 呼叫紀錄與 `awkit calls`
   - `internal/calls`：`start`、`call` 紀錄，`For` 放在 `context` 裡，一個程序一個檔，遮罩。
   - 兩個入口：`agent.Runner.Run` 寫紀錄，`calls.Ask` 包住 `provider.Ask`。
   - 每一個呼叫的地方都經過入口：
@@ -19,6 +19,7 @@
   - 掃 repo 的測試：入口以外不能呼叫 AI。
   - `awkit calls list|show|stats|prune`，都有 `--json`。
   - 文件：使用說明、架構圖。
+  - 做完了（2026-12-09），`design.md` 的「實作（M1）」寫了和設計不同的地方。
 - [ ] M2 工具使用
   - claude 改用 stream-json，讀出每個工具；codex 的 events、agy 的 checked 紀錄也轉成 `tool` 紀錄。
   - `awkit calls show` 列出工具，`stats --by tool`。
