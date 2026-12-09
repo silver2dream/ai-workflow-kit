@@ -20,6 +20,7 @@
   - `awkit calls list|show|stats|prune`，都有 `--json`。
   - 文件：使用說明、架構圖。
   - 做完了（2026-12-09），`design.md` 的「實作（M1）」寫了和設計不同的地方。
+  - 完成：#342
 - [ ] M2 工具使用
   - claude 改用 stream-json，讀出每個工具；codex 的 events、agy 的 checked 紀錄也轉成 `tool` 紀錄。
   - `awkit calls show` 列出工具，`stats --by tool`。
