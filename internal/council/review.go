@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
@@ -202,7 +203,10 @@ func (p *planner) review(ctx context.Context, plan *Plan, words []OwnerWord, at 
 		l.State, l.Phase, l.Words, l.Step, l.Speaker, l.Topic = LiveMeeting, PhaseOwner, ids, step, decider.ID, p.topic
 		l.Calls = p.session.callsMade()
 	})
-	got, err := settleJSON(ctx, p.session, step, decider.Voice(), p.reviewPrompt(decider, plan, words, decisions, assumptions), func(got *answer) error {
+	// The step names the owner's words, not the role: the record of model
+	// calls is told it is the deciding role's.
+	asked := calls.With(ctx, calls.For{Role: decider.ID})
+	got, err := settleJSON(asked, p.session, step, decider.Voice(), p.reviewPrompt(decider, plan, words, decisions, assumptions), func(got *answer) error {
 		seen := map[string]bool{}
 		for _, item := range got.Replace {
 			id := strings.TrimSpace(item.ID)

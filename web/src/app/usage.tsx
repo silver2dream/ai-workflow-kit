@@ -52,7 +52,15 @@ export function RunUsage({ view, going }: { view?: EngineView; going: boolean })
   const uses = budgetUse(spent, budget?.run_usd ?? 0, budget?.run_minutes ?? 0);
   return (
     <Panel data-usage="run">
-      <PanelHead title="AI 用量" sub={`${which}的執行者、審查與解衝突加起來。`} />
+      <PanelHead
+        title="AI 用量"
+        sub={`${which}的執行者、審查與解衝突加起來。`}
+        right={
+          <a href={href({ project: project.id, page: "calls", rest: [] })} className="text-[13px] font-bold text-ring underline-offset-4 hover:underline">
+            每一次 AI 呼叫
+          </a>
+        }
+      />
       <div className="grid gap-3 px-5 pb-5 text-[14px] leading-relaxed">
         {spent && spent.runs > 0 ? (
           <p>
@@ -86,6 +94,7 @@ export function laneUsageWords(lane: Lane, view: EngineView): string {
 
 /** LaneUsage is a ticket's part of the sheet: what its agents used over its life, against each ticket's budget, and each run of them in the last run. */
 export function LaneUsage({ lane, view, history }: { lane: Lane; view?: EngineView; history: TraceEvent[] }) {
+  const { project } = useProject();
   const runs = history.filter((e) => e.type === "lane_spend");
   if (!lane.spent && runs.length === 0) return null;
   const uses = budgetUse(lane.spent, view?.budget?.lane_usd ?? 0, view?.budget?.lane_minutes ?? 0);
@@ -94,6 +103,9 @@ export function LaneUsage({ lane, view, history }: { lane: Lane; view?: EngineVi
       <div className="flex items-center gap-2 text-[15px] font-extrabold">
         <Gauge className="size-4" aria-hidden />
         AI 用量
+        <a href={href({ project: project.id, page: "calls", rest: ["issue", String(lane.issue)] })} className="ml-auto text-[13px] font-bold text-ring underline-offset-4 hover:underline">
+          這張工單的每一次 AI 呼叫
+        </a>
       </div>
       {lane.spent && <p className="text-[14px] leading-relaxed">這張工單到現在用了 {spentWords(lane.spent)}。</p>}
       {uses.length > 0 && <Bars uses={uses} />}

@@ -359,7 +359,12 @@ func (c *Call) End(e Ended) {
 	}
 	u := e.Usage
 	u.USDKnown = u.USDKnown || u.USD > 0 || CostReported(rec.Provider)
-	rec.Usage = &u
+	// A call that did not end well and said nothing of what it used (one
+	// stopped, or that timed out, before its CLI reported) used what is not
+	// known: no usage, rather than none.
+	if rec.Status == StatusOK || u.Input+u.Cached+u.Output > 0 || u.USD > 0 {
+		rec.Usage = &u
+	}
 	if e.Answer != "" || rec.Status == StatusOK {
 		rec.Answer = c.body(e.Answer, "answer.txt")
 	}

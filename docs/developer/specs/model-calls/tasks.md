@@ -25,7 +25,9 @@
   - claude 改用 stream-json，讀出每個工具；codex 的 events、agy 的 checked 紀錄也轉成 `tool` 紀錄。
   - `awkit calls show` 列出工具，`stats --by tool`。
   - 先量 stream-json 的格式（design.md「待量」）。
-- [ ] M3 工作台
+- [x] M3 工作台（先於 M2 做：擁有者要先看到）
   - 「AI 呼叫」頁：加總、清單、篩選、一次呼叫的明細。
   - 會議頁：花費、時間、現在在做哪一步、每一步花多少。
   - 執行頁與工單側欄的用量連到這一頁。
+  - 做完了（2026-12-14），`design.md` 的「實作（M3）」。
+  - 完成：#345

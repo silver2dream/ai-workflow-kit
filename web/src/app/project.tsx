@@ -27,6 +27,8 @@ export interface ProjectData {
   settingsMoved: number;
   /** Counts the times putting the project on GitHub (awkit connect) moved. */
   connectMoved: number;
+  /** Counts the times the record of model calls moved: a call began or ended. */
+  callsMoved: number;
 }
 
 const Context = createContext<ProjectData | null>(null);
@@ -46,6 +48,7 @@ export function ProjectProvider({ project, children }: { project: ProjectView; c
   const [meetingMoved, setMeetingMoved] = useState(0);
   const [settingsMoved, setSettingsMoved] = useState(0);
   const [connectMoved, setConnectMoved] = useState(0);
+  const [callsMoved, setCallsMoved] = useState(0);
   const roster = useResource(() => council.roster(project.id), [project.id]);
   const lessons = useResource(() => api.lessons(project.id), [project.id]);
   const tree = useResource(() => api.tree(project.id), [project.id]);
@@ -61,6 +64,7 @@ export function ProjectProvider({ project, children }: { project: ProjectView; c
       // A project's first plan writes its roster.
       if (roster.data?.missing) roster.reload();
     }
+    if (areas.includes("calls")) setCallsMoved((n) => n + 1);
     if (areas.includes("connect")) {
       setConnectMoved((n) => n + 1);
       tree.reload();
@@ -83,8 +87,8 @@ export function ProjectProvider({ project, children }: { project: ProjectView; c
   }, [reloadTickets]);
 
   const value = useMemo<ProjectData>(
-    () => ({ project, status, engine, tickets, events, plans, roster, lessons, tree, online, refreshTickets, meetingMoved, settingsMoved, connectMoved }),
-    [project, status, engine, tickets, events, plans, roster, lessons, tree, online, refreshTickets, meetingMoved, settingsMoved, connectMoved],
+    () => ({ project, status, engine, tickets, events, plans, roster, lessons, tree, online, refreshTickets, meetingMoved, settingsMoved, connectMoved, callsMoved }),
+    [project, status, engine, tickets, events, plans, roster, lessons, tree, online, refreshTickets, meetingMoved, settingsMoved, connectMoved, callsMoved],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

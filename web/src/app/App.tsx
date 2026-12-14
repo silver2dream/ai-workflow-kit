@@ -10,6 +10,7 @@ import { Tour } from "@/onboarding/Tour";
 import { Welcome } from "@/onboarding/Welcome";
 import { ActivityPage } from "@/pages/Activity";
 import { LessonsPage } from "@/pages/lessons/LessonsPage";
+import { CallsPage, callsQueryOf } from "@/pages/calls/CallsPage";
 import { GuardPage } from "@/pages/guard/GuardPage";
 import { Board } from "@/pages/Board";
 import { HealthPage } from "@/pages/Health";
@@ -100,6 +101,11 @@ function ProjectPage({ route }: { route: Route }) {
       const issue = Number.isInteger(n) && n > 0 ? n : undefined;
       return <GuardPage key={issue ?? 0} issue={issue} />;
     }
+    case "calls": {
+      // A plan's meeting and a ticket's sheet open the page narrowed to theirs.
+      const q = callsQueryOf(route.rest);
+      return <CallsPage key={route.rest.join("/")} initial={q} />;
+    }
     case "health":
       return <HealthPage />;
     case "settings":
@@ -111,7 +117,7 @@ function ProjectPage({ route }: { route: Route }) {
   }
 }
 
-const KNOWN = ["overview", "inbox", "plans", "board", "run", "activity", "lessons", "guard", "settings", "health", "connect"];
+const KNOWN = ["overview", "inbox", "plans", "board", "run", "activity", "lessons", "guard", "calls", "settings", "health", "connect"];
 
 function Routes({ session, reload }: { session: Session; reload: () => void }) {
   const route = useRoute();
