@@ -41,6 +41,9 @@ export function effortsOf(backend: string, d: Defaults["config"]): string[] {
   return d.efforts;
 }
 
+/** CODEX_MODELS says where codex's models are named: its own list, which changes with each account. */
+export const CODEX_MODELS = "在 codex 裡打 /model 會列出你的帳號能用的。";
+
 /** AGY_MODELS are examples of agy's models, as `agy models` lists them. */
 export const AGY_MODELS = "例如 gemini-4-neon-high、gemini-4-carbon-medium、gemini-4-hydrogen-low；agy models 列出全部。";
 
@@ -239,8 +242,11 @@ export const onClaudeCLI = (provider: string) => provider.trim() === "" || provi
 /** onAgy says whether a provider a role names is the agy CLI of this computer. */
 export const onAgy = (provider: string) => provider.trim() === "agy";
 
+/** onCodex says whether a provider a role names is the Codex CLI of this computer. */
+export const onCodex = (provider: string) => provider.trim() === "codex";
+
 /** onCLI says whether a provider a role names is an agent CLI of this computer, not one of providers (config.OnCLI). */
-export const onCLI = (provider: string) => onClaudeCLI(provider) || onAgy(provider);
+export const onCLI = (provider: string) => onClaudeCLI(provider) || onAgy(provider) || onCodex(provider);
 
 /** providerNamed finds the provider a role names, by the names as the form has them (trimmed). */
 export function providerNamed(providers: ProviderSettings[], name: string): ProviderSettings | undefined {

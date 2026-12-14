@@ -275,13 +275,14 @@ type ConfigDefaults struct {
 	DistillerModel string `json:"distiller_model"`
 }
 
-// ProviderDefaults are what a provider may be: Claude and Agy are the names
-// of the agent CLIs of this computer a provider may also be.
+// ProviderDefaults are what a provider may be: Claude, Agy and Codex are the
+// names of the agent CLIs of this computer a provider may also be.
 type ProviderDefaults struct {
 	APIs     []string `json:"apis"`
 	Reserved []string `json:"reserved"`
 	Claude   string   `json:"claude"`
 	Agy      string   `json:"agy"`
+	Codex    string   `json:"codex"`
 }
 
 // GuardrailDefaults are what the guardrails get when the file sets none, and
@@ -354,7 +355,8 @@ func DefaultsOfConfig() ConfigDefaults {
 			FailurePolicy: defaults.Review.JiTTest.FailurePolicy, MaxRedo: defaults.Review.JiTTest.Redos(),
 			MaxRedoLimit: config.MaxRedos, Policies: config.FailurePolicies,
 		},
-		Providers:      ProviderDefaults{APIs: config.ProviderAPIs, Reserved: append([]string{config.ClaudeProvider}, config.AgentBackends...), Claude: config.ClaudeProvider, Agy: config.AgyProvider},
+		Providers: ProviderDefaults{APIs: config.ProviderAPIs, Reserved: append([]string{config.ClaudeProvider}, config.AgentBackends...),
+			Claude: config.ClaudeProvider, Agy: config.AgyProvider, Codex: config.CodexProvider},
 		DistillerModel: defaults.Lessons.Distiller.Model,
 		Guardrails: GuardrailDefaults{
 			Classifier: defaults.Guardrails.Injection.Classifier, Classifiers: config.Classifiers, Removed: config.RemovedClassifiers,

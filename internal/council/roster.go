@@ -27,6 +27,7 @@ import (
 	"text/template"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
+	"github.com/silver2dream/ai-workflow-kit/internal/codexcli"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/repo"
@@ -287,12 +288,12 @@ func (r *Roster) Validate() error {
 		return fmt.Errorf("the roster has %d role(s); a discussion needs at least two", len(r.Roles))
 	}
 	if p := r.Provider; !config.OnCLI(p) && !config.ProviderNamed(p) {
-		return fmt.Errorf("provider %q: name one of the providers of %s, agy for the agy CLI, or leave it out for the Claude CLI", p, layout.ConfigFile)
+		return fmt.Errorf("provider %q: name one of the providers of %s, agy for the agy CLI, codex for the Codex CLI, or leave it out for the Claude CLI", p, layout.ConfigFile)
 	}
 	// An effort is the Claude CLI's or agy's word for it (the two take the
-	// same), or a provider's: that vendor says whether it takes it.
-	if r.onACLI() && !claudecli.ValidEffort(r.Effort) {
-		return fmt.Errorf("effort %q: use %s", r.Effort, claudecli.EffortHint)
+	// same), Codex's, or a provider's: that vendor says whether it takes it.
+	if err := r.checkEffort(r.Effort); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	var deciders, planners []string
@@ -309,8 +310,8 @@ func (r *Roster) Validate() error {
 		if strings.TrimSpace(role.Stance) == "" {
 			return fmt.Errorf("role %q has no stance: say what it stands for", role.ID)
 		}
-		if r.onACLI() && !claudecli.ValidEffort(role.Effort) {
-			return fmt.Errorf("role %q: effort %q: use %s", role.ID, role.Effort, claudecli.EffortHint)
+		if err := r.checkEffort(role.Effort); err != nil {
+			return fmt.Errorf("role %q: %w", role.ID, err)
 		}
 		if role.Decides {
 			deciders = append(deciders, role.ID)
@@ -377,8 +378,24 @@ func (r *Roster) OnClaudeCLI() bool {
 }
 
 // onACLI says whether an agent CLI of this computer answers for the roles:
-// the Claude CLI or agy (design.md §5.5, 5.2), not one of providers.
+// the Claude CLI, agy (design.md §5.5, 5.2) or Codex, not one of providers.
 func (r *Roster) onACLI() bool { return config.OnCLI(r.Provider) }
+
+// checkEffort says what is wrong with an effort the roster names for the
+// CLI it is on; a provider's vendor says whether it takes one.
+func (r *Roster) checkEffort(effort string) error {
+	switch {
+	case r.Provider == config.CodexProvider:
+		if !codexcli.ValidEffort(effort) {
+			return fmt.Errorf("effort %q: use %s", effort, codexcli.EffortHint)
+		}
+	case r.onACLI():
+		if !claudecli.ValidEffort(effort) {
+			return fmt.Errorf("effort %q: use %s", effort, claudecli.EffortHint)
+		}
+	}
+	return nil
+}
 
 // CheckProvider checks a roster that names a provider against the
 // providers of the configuration it is read with (design.md §5.5, 5.1): the

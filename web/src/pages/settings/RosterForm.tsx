@@ -9,7 +9,7 @@ import type { Defaults, ProviderSettings, RoleTemplate } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { LINE, RoleBadge } from "@/pages/plans/roles";
 import { EffortSelect, Field, ModelSelect, NumberField, SelectField, TextField } from "./fields";
-import { AGY_MODELS, BACKENDS, effortLabel, freeID, modelLabel, newKey, onAgy, onClaudeCLI, providerNamed, type DraftRole, type DraftRoster, type RosterProblems } from "./model";
+import { AGY_MODELS, BACKENDS, CODEX_MODELS, effortLabel, freeID, modelLabel, newKey, onAgy, onClaudeCLI, onCodex, providerNamed, type DraftRole, type DraftRoster, type RosterProblems } from "./model";
 import { GROUP_LABEL, inRoster, roleFromTemplate, roleWords, templateGroups } from "./roles";
 
 const LIMITS: { key: keyof DraftRoster["limits"]; label: string; hint: string; unit?: string }[] = [
@@ -184,24 +184,26 @@ export function RosterForm({
     refocus.current = `[data-role="${role.key}"] [data-move="${button}"]`;
     onChange({ ...roster, roles });
   };
-  // The models and efforts are the Claude CLI's, agy's, or a provider's: that vendor's names, typed as they are.
+  // The models and efforts are the Claude CLI's, agy's, Codex's, or a provider's: that vendor's names, typed as they are.
   const provider = (roster.provider ?? "").trim();
   const onCLI = onClaudeCLI(provider);
   const agy = onAgy(provider);
+  const codex = onCodex(provider);
   const agyEfforts = defaults.config.agents.agy_efforts ?? defaults.roster.efforts;
+  const codexEfforts = defaults.config.agents.codex_efforts;
+  // agy and Codex choose their own model and effort where none is named.
+  const own = agy ? "agy 自己決定" : codex ? "Codex 自己決定" : "";
   const theProvider = providers ? providerNamed(providers, provider) : undefined;
   const providerModel = theProvider?.model.trim() ?? "";
-  const rosterModel = onCLI ? modelLabel(roster.model || defaults.roster.model) : agy ? roster.model.trim() || "agy 自己決定" : roster.model.trim() || providerModel || "沒有";
+  const rosterModel = onCLI ? modelLabel(roster.model || defaults.roster.model) : own ? roster.model.trim() || own : roster.model.trim() || providerModel || "沒有";
   const rosterEffort = roster.effort
     ? onCLI || agy
       ? effortLabel(roster.effort)
       : roster.effort
     : onCLI
       ? "Claude CLI 自己的預設"
-      : agy
-        ? "agy 自己決定"
-        : "不指定";
-  const names = [...new Set((providers ?? []).map((p) => p.name.trim()).filter((n) => n && n !== "claude" && n !== "agy"))];
+      : own || "不指定";
+  const names = [...new Set((providers ?? []).map((p) => p.name.trim()).filter((n) => n && n !== "claude" && n !== "agy" && n !== "codex"))];
   // Another vendor's models and efforts have other names: they start from its own.
   const switchTo = (next: string) =>
     onChange({ ...roster, provider: next, model: "", effort: "", roles: roster.roles.map((r) => ({ ...r, model: "", effort: "" })) });
@@ -226,16 +228,19 @@ export function RosterForm({
               { value: "", label: "預設（Claude CLI）" },
               ...(provider === "claude" ? [{ value: roster.provider ?? "", label: "Claude CLI" }] : []),
               { value: "agy", label: BACKENDS.agy.label },
+              { value: "codex", label: BACKENDS.codex.label },
               ...names.map((n) => ({ value: n, label: `${n}（其他廠商）` })),
-              ...(provider && !onCLI && !agy && !names.includes(provider) ? [{ value: roster.provider ?? "", label: `${provider}（找不到）` }] : []),
+              ...(provider && !onCLI && !agy && !codex && !names.includes(provider) ? [{ value: roster.provider ?? "", label: `${provider}（找不到）` }] : []),
             ]}
             onChange={switchTo}
-            hint="每個角色都用它回答。agy 用你電腦上的 agy 登入；其他廠商在「專案設定」的「其他廠商的模型」加。換一家，下面的模型和想多深會清掉，因為名字是各家自己的。"
+            hint="每個角色都用它回答。agy、Codex 用你電腦上的登入；其他廠商在「專案設定」的「其他廠商的模型」加。換一家，下面的模型和想多深會清掉，因為名字是各家自己的。"
           />
           {onCLI ? (
             <ModelSelect label="模型" value={roster.model} inherit={`預設（${modelLabel(defaults.roster.model)}）`} onChange={(model) => onChange({ ...roster, model })} />
           ) : agy ? (
             <TextField label="模型" mono value={roster.model} placeholder="預設（agy 自己決定）" onChange={(model) => onChange({ ...roster, model })} hint={`agy 的模型名稱，${AGY_MODELS}`} />
+          ) : codex ? (
+            <TextField label="模型" mono value={roster.model} placeholder="預設（Codex 自己決定）" onChange={(model) => onChange({ ...roster, model })} hint={`Codex 的模型名稱，${CODEX_MODELS}`} />
           ) : (
             <TextField
               label="模型"
@@ -261,6 +266,15 @@ export function RosterForm({
               value={roster.effort}
               inherit="預設（agy 自己決定）"
               efforts={agyEfforts}
+              onChange={(effort) => onChange({ ...roster, effort })}
+              hint="越高越仔細，也越慢；有的模型只收其中幾個。"
+            />
+          ) : codex ? (
+            <EffortSelect
+              label="想多深"
+              value={roster.effort}
+              inherit="預設（Codex 自己決定）"
+              efforts={codexEfforts}
               onChange={(effort) => onChange({ ...roster, effort })}
               hint="越高越仔細，也越慢；有的模型只收其中幾個。"
             />
@@ -352,12 +366,12 @@ export function RosterForm({
                   ) : (
                     <TextField label="模型" mono value={role.model} placeholder={`跟整場一樣（${rosterModel}）`} onChange={(model) => setRole(i, (r) => ({ ...r, model }))} />
                   )}
-                  {onCLI || agy ? (
+                  {onCLI || agy || codex ? (
                     <EffortSelect
                       label="想多深"
                       value={role.effort}
                       inherit={`跟整場一樣（${rosterEffort}）`}
-                      efforts={agy ? agyEfforts : defaults.roster.efforts}
+                      efforts={agy ? agyEfforts : codex ? codexEfforts : defaults.roster.efforts}
                       onChange={(effort) => setRole(i, (r) => ({ ...r, effort }))}
                     />
                   ) : (

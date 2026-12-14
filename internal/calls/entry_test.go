@@ -15,16 +15,18 @@ import (
 // is not on the record is one nobody can trace (design.md, "呼叫的地方").
 var (
 	// startsACLI finds a model's CLI started by its name.
-	startsACLI = regexp.MustCompile(`exec\.Command(?:Context)?\([^\n]*(?:"claude"|"codex"|"agy"|agycli\.Program|codexProgram|claudeProgram)`)
+	startsACLI = regexp.MustCompile(`exec\.Command(?:Context)?\([^\n]*(?:"claude"|"codex"|"agy"|\bProgram\b|codexProgram|claudeProgram)`)
 	// asksAProvider finds a provider asked a question directly.
 	asksAProvider = regexp.MustCompile(`\.Ask\([^\n]*provider\.Request\{`)
 
 	startsACLIIn = map[string]string{
 		"internal/provider/claude.go":        "the Claude provider: asked only through Ask or agent.Runner",
 		"internal/provider/agy.go":           "the agy provider: asked only through Ask or agent.Runner",
+		"internal/provider/codex.go":         "the Codex provider: asked only through Ask",
 		"internal/claudecli/claudecli.go":    "claude --help: what this claude supports, no model",
 		"internal/claudecli/capabilities.go": "claude --version, no model",
-		"internal/agent/codex.go":            "codex --help: what this codex supports, no model",
+		"internal/codexcli/codexcli.go":      "codex --help: what this codex supports, no model",
+		"internal/agycli/agycli.go":          "agy --help: what this agy supports, no model",
 	}
 	asksAProviderIn = map[string]string{
 		"internal/agent/runtime.go": "agent.Runner, an entry point: it records each try",

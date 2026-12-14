@@ -575,7 +575,7 @@ func TestValidate(t *testing.T) {
 		{"a judge on a provider there is none of", func(c *Config) { c.Agents.Judge.Backend = "cheap" },
 			"agents.judge.backend: invalid value: cheap (expected: claude-code, codex, agy, or the name of one of providers)"},
 		{"a distiller on a provider there is none of", func(c *Config) { c.Lessons.Distiller.Provider = "cheap" },
-			"lessons.distiller.provider: invalid value: cheap (expected: claude (the Claude CLI), agy (the agy CLI), or the name of one of providers)"},
+			"lessons.distiller.provider: invalid value: cheap (expected: claude (the Claude CLI), agy (the agy CLI), codex (the Codex CLI), or the name of one of providers)"},
 		{"a triage on a provider there is none of", func(c *Config) { c.Agents.Triage.Backend = "cheap" },
 			"agents.triage.backend: invalid value: cheap (expected: claude-code, codex, agy, or the name of one of providers)"},
 		{"a triage on a provider with no model", func(c *Config) {
@@ -893,9 +893,9 @@ func TestValidate_Providers(t *testing.T) {
 	for _, e := range providerProblems(cfg) {
 		t.Errorf("refused: %v", e)
 	}
-	for _, b := range []string{"claude-code", "codex", ""} {
+	for _, b := range []string{"claude-code", "codex", "agy", ""} {
 		cfg.Agents.Judge.Backend = b
-		cfg.Lessons.Distiller.Provider = map[string]string{"claude-code": "claude", "codex": "", "": "vllm-2"}[b]
+		cfg.Lessons.Distiller.Provider = map[string]string{"claude-code": "claude", "codex": "codex", "agy": "agy", "": "vllm-2"}[b]
 		for _, e := range providerProblems(cfg) {
 			t.Errorf("%q refused: %v", b, e)
 		}

@@ -19,8 +19,8 @@ import (
 
 func usageProvider() {
 	fmt.Fprint(os.Stderr, `The providers this project may ask one-shot questions of (design.md §5.5):
-the Claude CLI and the agy CLI on this computer, and the APIs of other
-vendors in providers of .ai/config.yaml
+the Claude CLI, the agy CLI and the Codex CLI on this computer, and the
+APIs of other vendors in providers of .ai/config.yaml
 
 Usage:
   awkit provider                         The providers, and what uses each (asks no model)
@@ -32,7 +32,8 @@ Options of try:
   --prompt <text>   the question (a fixed one unless said)
 
 A provider is named as the configuration names it; claude is the Claude CLI,
-agy the agy CLI (on agy's own model unless --model says another).
+agy the agy CLI and codex the Codex CLI (each on its own model unless --model
+says another).
 What try asks costs what one short question costs. It writes no event; the
 call is on the record of model calls, as every one is (awkit calls).
 `)
@@ -86,7 +87,7 @@ func runProvider(args []string, stdout, stderr io.Writer) int {
 		return listProviders(cfg, stdout)
 	case "try":
 		if name == "" {
-			fmt.Fprintln(stderr, "awkit provider try: name the provider to ask (claude, or one of providers)")
+			fmt.Fprintln(stderr, "awkit provider try: name the provider to ask (claude, agy, codex, or one of providers)")
 			return 2
 		}
 		return tryProvider(cfg, name, *model, *prompt, stdout, stderr)
@@ -98,6 +99,7 @@ func runProvider(args []string, stdout, stderr io.Writer) int {
 func listProviders(cfg *config.Config, stdout io.Writer) int {
 	fmt.Fprintln(stdout, "claude    the Claude CLI on this computer")
 	fmt.Fprintln(stdout, "agy       the agy CLI on this computer (Google Antigravity, Gemini's models)")
+	fmt.Fprintln(stdout, "codex     the Codex CLI on this computer (OpenAI's models)")
 	names := make([]string, 0, len(cfg.Providers))
 	for n := range cfg.Providers {
 		names = append(names, n)
@@ -125,7 +127,7 @@ func listProviders(cfg *config.Config, stdout io.Writer) int {
 	if b := cfg.Agents.Interpreter.Backend; cfg.IsProvider(b) || b == config.AgyProvider {
 		used = append(used, "the interpreter asks "+b)
 	}
-	if d := cfg.Lessons.Distiller.Provider; cfg.IsProvider(d) || d == config.AgyProvider {
+	if d := cfg.Lessons.Distiller.Provider; cfg.IsProvider(d) || d == config.AgyProvider || d == config.CodexProvider {
 		used = append(used, "the distiller asks "+d)
 	}
 	if len(used) > 0 {
@@ -180,6 +182,8 @@ func tryProvider(cfg *config.Config, name, model, prompt string, stdout, stderr 
 		cost = "$0.0000"
 	case name == config.AgyProvider:
 		cost = "agy reports no cost"
+	case name == config.CodexProvider:
+		cost = "codex reports no cost"
 	}
 	fmt.Fprintf(stdout, "%s answered on %s, in %s:\n\n%s\n\n%d tokens in (%d from its cache), %d out; %s\n",
 		name, asked, took, text, ans.Usage.InputTokens+ans.Usage.CachedTokens, ans.Usage.CachedTokens, ans.Usage.OutputTokens, cost)

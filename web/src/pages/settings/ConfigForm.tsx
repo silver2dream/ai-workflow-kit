@@ -7,6 +7,7 @@ import { DecimalField, EffortSelect, LinesField, ModelSelect, MoneyField, Number
 import {
   ACTIONS,
   AGY_MODELS,
+  CODEX_MODELS,
   agentDefaults,
   agentProfile,
   APIS,
@@ -23,6 +24,7 @@ import {
   NO_ROLE,
   onAgy,
   onClaudeCLI,
+  onCodex,
   POLICIES,
   providerNamed,
   providersOf,
@@ -762,8 +764,10 @@ function DistillerFields({ config, onChange, defaults, problems }: FormProps) {
   const providers = providersOf(config);
   const claude = defaults.providers?.claude ?? "claude";
   const agy = defaults.providers?.agy ?? "agy";
+  const codex = defaults.providers?.codex ?? "codex";
   const onCLI = onClaudeCLI(distiller.provider);
   const onAgyCLI = onAgy(distiller.provider);
+  const onCodexCLI = onCodex(distiller.provider);
   return (
     <div className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-background p-4" data-agent="distiller">
       <div>
@@ -778,7 +782,8 @@ function DistillerFields({ config, onChange, defaults, problems }: FormProps) {
           { value: "", label: "預設（Claude CLI）" },
           ...(distiller.provider.trim() === claude ? [{ value: distiller.provider, label: "Claude CLI" }] : []),
           { value: agy, label: BACKENDS.agy.label },
-          ...providerChoices(providers, distiller.provider, [claude, agy]),
+          { value: codex, label: BACKENDS.codex.label },
+          ...providerChoices(providers, distiller.provider, [claude, agy, codex]),
         ]}
         onChange={(provider) => set({ provider, model: "" })}
       />
@@ -787,6 +792,8 @@ function DistillerFields({ config, onChange, defaults, problems }: FormProps) {
           <ModelSelect label="模型" value={distiller.model} inherit={`預設（${modelLabel(defaults.distiller_model ?? "sonnet")}）`} onChange={(model) => set({ model })} />
         ) : onAgyCLI ? (
           <TextField label="模型" mono value={distiller.model} placeholder="預設（agy 自己決定）" onChange={(model) => set({ model })} hint={`agy 的模型名稱，${AGY_MODELS}`} />
+        ) : onCodexCLI ? (
+          <TextField label="模型" mono value={distiller.model} placeholder="預設（Codex 自己決定）" onChange={(model) => set({ model })} hint={`Codex 的模型名稱，${CODEX_MODELS}`} />
         ) : (
           <ProviderModel provider={providerNamed(providers, distiller.provider)} model={distiller.model} problems={problems} at="distiller" onChange={(change) => set({ model: change.model ?? distiller.model })} />
         )}

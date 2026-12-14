@@ -277,6 +277,20 @@ func TestParseRoster_OnAProvider(t *testing.T) {
 	if _, err := ParseRoster([]byte("provider: agy\n" + roles)); err == nil || !strings.Contains(err.Error(), `role "b": effort "minimal"`) {
 		t.Errorf("an effort agy does not take: %v", err)
 	}
+
+	// Codex, this computer's CLI as agy is: its efforts are its own
+	// (minimal is one, max is not), sonnet is not laid on it, and it is no
+	// provider of the configuration's.
+	codex, err := ParseRoster([]byte("provider: codex\n" + roles))
+	if err != nil {
+		t.Fatalf("ParseRoster on codex: %v", err)
+	}
+	if codex.OnClaudeCLI() || codex.Model != "" || codex.Role("a").Model != "" || codex.Role("b").Effort != "minimal" || codex.CheckProvider(nil) != nil {
+		t.Errorf("on codex: %+v", codex)
+	}
+	if _, err := ParseRoster([]byte("provider: codex\neffort: max\nroles:\n  - {id: a, decides: true, stance: s}\n  - {id: b, plans: true, stance: s}\n")); err == nil || !strings.Contains(err.Error(), `effort "max": use minimal, low, medium, high or xhigh`) {
+		t.Errorf("an effort codex does not take: %v", err)
+	}
 }
 
 func TestVoice_String(t *testing.T) {

@@ -198,7 +198,7 @@ export interface Defaults {
     /** The guardrails' defaults and the values each choice may take; removed are the classifiers awkit took out, with why. */
     guardrails: GuardrailDefaults;
     /** What a provider may be: the APIs awkit speaks, the names it may not have, and the Claude CLI's name. */
-    providers?: { apis: string[]; reserved: string[]; claude: string; agy?: string };
+    providers?: { apis: string[]; reserved: string[]; claude: string; agy?: string; codex?: string };
     /** The distiller's model on the Claude CLI where the file names none. */
     distiller_model?: string;
   };

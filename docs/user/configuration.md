@@ -489,7 +489,7 @@ Linux 與 macOS 照舊把 worktree 直接掛進容器。要自己指定，設環
 | `inject_max_chars` | `800` | 教訓那一段的字元上限 |
 | `distiller.model` | `sonnet`（Claude CLI 上）；provider 上是那個 provider 的 `model` | 濃縮教訓用的模型 |
 | `distiller.timeout_seconds` | `60` | 濃縮一次的時間上限 |
-| `distiller.provider` | `claude`（這台電腦的 Claude CLI） | 濃縮教訓問哪一個：`claude`、`agy`（這台電腦的 agy，見 [agy](#agy)），或 [`providers`](#providers) 裡的一個名字。換了 provider，`distiller.model` 寫那一家的模型名稱，或空著用那個 provider 的 `model` |
+| `distiller.provider` | `claude`（這台電腦的 Claude CLI） | 濃縮教訓問哪一個：`claude`、`agy`（這台電腦的 agy，見 [agy](#agy)）、`codex`（這台電腦的 Codex CLI），或 [`providers`](#providers) 裡的一個名字。換了 provider，`distiller.model` 寫那一家的模型名稱，或空著用那個 provider 的 `model` |
 
 ## `hooks`
 
@@ -614,7 +614,7 @@ awkit guard egress try --work . -- bash -c "cd /work && go build ./..."
 language: ""           # 議會用什麼語言寫；空的時候跟需求的語言走
 model: sonnet          # 沒有自己指定模型的角色用這個
 effort: high           # 沒有自己指定的角色想得多深；不寫就用 claude CLI 的預設
-provider: ""           # 誰來回答：空的（或 claude）是這台電腦的 Claude CLI；agy 是這台電腦的 agy；或 providers 裡的一個名字
+provider: ""           # 誰來回答：空的（或 claude）是這台電腦的 Claude CLI；agy 是這台電腦的 agy；codex 是這台電腦的 Codex CLI；或 providers 裡的一個名字
 limits:
   topics: 8            # 議程最多幾個議題
   disputes: 2          # 一個議題最多辯幾個爭點；其餘直接交給決策角色
@@ -643,7 +643,7 @@ roles:
       - frontend/docs/
 ```
 
-`provider` 寫 `agy` 時，主持人與每個角色都改問這台電腦的 agy（見 [agy](#agy)）：模型照 agy 的名稱，沒寫就用 agy 自己的預設，想多深和 Claude CLI 一樣是 `low`…`max`。`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊與每個角色的模型和想多深。
+`provider` 寫 `agy` 時，主持人與每個角色都改問這台電腦的 agy（見 [agy](#agy)）：模型照 agy 的名稱，沒寫就用 agy 自己的預設，想多深和 Claude CLI 一樣是 `low`…`max`。`provider` 寫 `codex` 時，改問這台電腦的 Codex CLI，用你 `codex login` 的登入：模型照 Codex 的名稱，沒寫就用 Codex 自己的預設；想多深是 Codex 的 `minimal`、`low`、`medium`、`high`、`xhigh`。每一題都在一個空的暫存資料夾裡、唯讀沙盒、不讀你的 Codex 設定（只讀登入放在哪裡），不留對話。Codex 不回報金額，`awkit calls` 記成金額不明。`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊與每個角色的模型和想多深。
 
 | 角色的鍵 | 說明 |
 |---|---|
