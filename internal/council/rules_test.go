@@ -229,9 +229,11 @@ func TestRun_WhoThinksHowHard(t *testing.T) {
 	high, strong := Voice{Provider: "claude", Model: "sonnet", Effort: "high"}, Voice{Provider: "claude", Model: "opus", Effort: "max"}
 	want := map[string]Voice{"moderator": high, "owner": high, "designer": high, "builder": high, "skeptic": strong}
 	for role, voices := range played {
+		w := want[role]
+		w.Who = role
 		for _, voice := range voices {
-			if voice != want[role] {
-				t.Errorf("%s was played by %v, want %v", role, voice, want[role])
+			if voice != w {
+				t.Errorf("%s was played by %v, want %v", role, voice, w)
 			}
 		}
 	}

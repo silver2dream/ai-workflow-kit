@@ -39,11 +39,12 @@ roles:
 		"analyst":   {Provider: "cheap"},
 		"writer":    {Provider: "codex", Model: "gpt-5.5"},
 	} {
+		want.Who = id
 		if got := roster.Role(id).Voice(); got != want {
 			t.Errorf("%s speaks with %+v, want %+v", id, got, want)
 		}
 	}
-	if got := roster.Voice(); got != (Voice{Provider: "claude", Model: "opus", Effort: "high"}) {
+	if got := roster.Voice(); got != (Voice{Who: Moderator, Provider: "claude", Model: "opus", Effort: "high"}) {
 		t.Errorf("the moderator speaks with %+v", got)
 	}
 	if got := roster.Providers(); !reflect.DeepEqual(got, []string{"claude", "codex", "agy", "cheap"}) {
@@ -60,7 +61,7 @@ roles:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, b := onCodex.Role("a").Voice(), onCodex.Role("b").Voice(); a != (Voice{Provider: "codex", Model: "gpt-5.5"}) || b != (Voice{Provider: "claude", Model: DefaultModel}) {
+	if a, b := onCodex.Role("a").Voice(), onCodex.Role("b").Voice(); a != (Voice{Who: "a", Provider: "codex", Model: "gpt-5.5"}) || b != (Voice{Who: "b", Provider: "claude", Model: DefaultModel}) {
 		t.Errorf("on codex: a %+v, b %+v", a, b)
 	}
 	if onCodex.OnClaudeCLI() {
@@ -83,6 +84,24 @@ roles:
 	// An effort another vendor takes is that vendor's to say.
 	if _, err := ParseRoster([]byte(head + "  - {id: c, provider: cheap, effort: whatever, stance: s}\n")); err != nil {
 		t.Errorf("an effort on a provider: %v", err)
+	}
+}
+
+// The moderator and the reader sit at every table, and the record of a
+// meeting names them so: no role takes their names.
+func TestParseRoster_TheNamesOfTheModeratorAndTheReader(t *testing.T) {
+	for _, id := range []string{Moderator, Reader} {
+		text := "roles:\n  - {id: a, decides: true, stance: s}\n  - {id: " + id + ", plans: true, stance: s}\n"
+		if _, err := ParseRoster([]byte(text)); err == nil || !strings.Contains(err.Error(), `role id "`+id+`": the `+id+` sits at every table`) {
+			t.Errorf("a role named %s: %v", id, err)
+		}
+	}
+	roster := mustRoster(t, "roles:\n  - {id: a, decides: true, stance: s}\n  - {id: b, plans: true, stance: s}\n")
+	if roster.Voice().Who != Moderator || roster.ReaderVoice().Who != Reader || roster.Role("b").Voice().Who != "b" {
+		t.Errorf("who speaks: %+v, %+v, %+v", roster.Voice(), roster.ReaderVoice(), roster.Role("b").Voice())
+	}
+	if v := roster.ReaderVoice(); v.Provider != roster.Voice().Provider || v.Model != roster.Voice().Model {
+		t.Errorf("the reader speaks with the roster's voice: %+v", v)
 	}
 }
 
@@ -179,6 +198,7 @@ roles:
 		// not go to agy.
 		"writer": {Provider: "agy"},
 	} {
+		want.Who = id
 		if got := roster.Role(id).Voice(); got != want {
 			t.Errorf("%s speaks with %+v, want %+v", id, got, want)
 		}
@@ -193,15 +213,16 @@ func TestRun_EachRoleAskedThroughItsOwn(t *testing.T) {
 	text = strings.Replace(text, "    title: Designer\n", "    title: Designer\n    provider: agy\n    model: gemini-3-pro\n", 1)
 	roster := mustRoster(t, "model: opus\n"+text)
 	var mu sync.Mutex
+	// Who spoke, as the voice says it, and with what.
 	played := map[string]map[Voice]bool{}
 	base := agreeable(roster)
 	model := modelFunc(func(ctx context.Context, voice Voice, prompt string) (string, error) {
 		c := readCall(prompt)
 		mu.Lock()
-		if played[c.Role] == nil {
-			played[c.Role] = map[Voice]bool{}
+		if played[voice.Who] == nil {
+			played[voice.Who] = map[Voice]bool{}
 		}
-		played[c.Role][voice] = true
+		played[voice.Who][voice] = true
 		mu.Unlock()
 		return base(c)
 	})
@@ -211,13 +232,15 @@ func TestRun_EachRoleAskedThroughItsOwn(t *testing.T) {
 	}
 	claude := Voice{Provider: "claude", Model: "opus"}
 	want := map[string]Voice{
-		"moderator": claude, "owner": claude, "builder": claude,
+		Moderator: claude, "owner": claude, "builder": claude,
 		"skeptic":  {Provider: "codex", Effort: "high"},
 		"designer": {Provider: "agy", Model: "gemini-3-pro"},
 	}
-	for role, voices := range played {
-		if len(voices) != 1 || !voices[want[role]] {
-			t.Errorf("%s was played by %v, want %v", role, voices, want[role])
+	for who, voices := range played {
+		w, ok := want[who]
+		w.Who = who
+		if !ok || len(voices) != 1 || !voices[w] {
+			t.Errorf("%s spoke with %v, want %v", who, voices, w)
 		}
 	}
 	if len(played) != len(want) {

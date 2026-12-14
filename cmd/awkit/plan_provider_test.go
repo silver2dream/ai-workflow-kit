@@ -168,11 +168,12 @@ func TestCouncilModel_EachRoleItsOwn(t *testing.T) {
 		"business":  {Provider: "agy", Model: "gemini-3-pro"},
 		"analyst":   {Provider: "cheap", Model: "gpt-small"},
 	} {
+		want.Who = id
 		if got := r.Role(id).Voice(); got != want {
 			t.Errorf("%s speaks with %+v, want %+v", id, got, want)
 		}
 	}
-	if r.Voice() != (council.Voice{Provider: "claude", Model: "opus"}) {
+	if r.Voice() != (council.Voice{Who: council.Moderator, Provider: "claude", Model: "opus"}) {
 		t.Errorf("the moderator speaks with %+v", r.Voice())
 	}
 	if got := whoAnswers(r); got != "claude: the moderator, architect; codex: security; agy: business; cheap: analyst" {

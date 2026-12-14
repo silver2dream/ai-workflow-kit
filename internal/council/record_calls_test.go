@@ -112,6 +112,56 @@ func TestShownDocuments_OneWriter(t *testing.T) {
 // A meeting's call says on the record what its question carried, and what
 // became of its answer: the documents an answer changed, and an answer that
 // could not be used, with why.
+// whoSpoke checks who spoke on each call of a meeting's record: a role at
+// the table, the moderator, or the reader, who reads what was written
+// against the rules and the sources, whosever the documents are. It returns
+// how many times the reader did.
+func whoSpoke(t *testing.T, roster *Roster, all []modelcalls.Record) int {
+	t.Helper()
+	seated := map[string]bool{Moderator: true, Reader: true}
+	for _, id := range roster.IDs() {
+		seated[id] = true
+	}
+	read := 0
+	for _, r := range all {
+		if !seated[r.For.Role] {
+			t.Errorf("%s spoke as %q", r.For.Step, r.For.Role)
+		}
+		reader := strings.Contains(r.For.Step, " rules check ") || strings.Contains(r.For.Step, " rules recheck ") || strings.HasPrefix(r.For.Step, "sources read")
+		if reader != (r.For.Role == Reader) {
+			t.Errorf("%s spoke as %q", r.For.Step, r.For.Role)
+		}
+		if reader {
+			read++
+		}
+		if strings.HasPrefix(r.For.Step, "moderator ") && r.For.Role != Moderator {
+			t.Errorf("%s spoke as %q", r.For.Step, r.For.Role)
+		}
+	}
+	return read
+}
+
+// A meeting held to the project's rules: the reader reads each role's
+// documents against them, and the record says the reader did, not the role
+// whose documents they are.
+func TestSession_TheReaderOnRecord(t *testing.T) {
+	root := t.TempDir()
+	roster := mustRoster(t, repoRoster)
+	model := &table{answer: following(roster)}
+	plan, err := Run(context.Background(), Options{Root: root, Brief: "Add a health endpoint.", Roster: roster,
+		Model: Asking{Providers: map[string]provider.Provider{"claude": tableProvider{model}}}, Repos: testRepos, Rules: projectRules(), Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := modelcalls.Read(root, modelcalls.Query{Plan: plan.ID}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read := whoSpoke(t, roster, all); read == 0 {
+		t.Error("the reader read nothing in the meeting")
+	}
+}
+
 func TestSession_TheRecordOfACall(t *testing.T) {
 	root := t.TempDir()
 	roster := mustRoster(t, testRoster)
@@ -174,6 +224,7 @@ func TestSession_TheRecordOfACall(t *testing.T) {
 			t.Errorf("%s says nothing of what became of its answer", r.For.Step)
 		}
 	}
+	whoSpoke(t, roster, all)
 	if _, err := os.Stat(filepath.Join(root, ".ai", "state", "calls")); err != nil {
 		t.Error(err)
 	}

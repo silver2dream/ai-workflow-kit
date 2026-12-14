@@ -303,7 +303,7 @@ func (p *planner) argue(ctx context.Context, plan *Plan, r *TopicRecord, index i
 // sumUp asks the moderator where the topic stands.
 func (p *planner) sumUp(ctx context.Context, plan *Plan, r *TopicRecord) error {
 	step := r.step("moderator sums up")
-	if err := p.point(ctx, plan, step, step, "moderator"); err != nil {
+	if err := p.point(ctx, plan, step, step, Moderator); err != nil {
 		return err
 	}
 	got, err := settleJSON[Summary](ctx, p.session, step, p.roster.Voice(), p.summaryPrompt(plan, r), nil)
@@ -311,7 +311,7 @@ func (p *planner) sumUp(ctx context.Context, plan *Plan, r *TopicRecord) error {
 		return err
 	}
 	r.Summary = *got
-	p.tell(Entry{Step: step, Kind: EntrySummary, Role: "moderator", Data: got})
+	p.tell(Entry{Step: step, Kind: EntrySummary, Role: Moderator, Data: got})
 	return nil
 }
 

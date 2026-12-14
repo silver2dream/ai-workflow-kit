@@ -530,10 +530,6 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	session.roles = map[string]bool{"moderator": true}
-	for _, role := range opts.Roster.Roles {
-		session.roles[role.ID] = true
-	}
 	if err := keepRoster(opts.Root, plan.ID, opts.RosterSource); err != nil {
 		return nil, fmt.Errorf("the roster cannot be kept with the plan: %w", err)
 	}
@@ -641,7 +637,7 @@ func (p *planner) meet(ctx context.Context, plan *Plan) error {
 	}
 	p.live.set(func(l *Live) { l.Topics = len(plan.Topics) })
 	if plan.Agenda != nil && p.session.wasAsked("moderator sets the agenda") {
-		p.tell(Entry{Step: "moderator sets the agenda", Kind: EntryAgenda, Role: "moderator", Data: plan.Agenda})
+		p.tell(Entry{Step: "moderator sets the agenda", Kind: EntryAgenda, Role: Moderator, Data: plan.Agenda})
 	}
 	// An owner who asked to see the agenda first is shown it, and the
 	// meeting goes on once they let it, with the agenda as they left it.
