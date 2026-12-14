@@ -43,6 +43,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/projects/{id}/roster", s.project(s.handleRoster))
 	s.mux.HandleFunc("GET /api/projects/{id}/calls", s.project(s.handleCalls))
 	s.mux.HandleFunc("GET /api/projects/{id}/calls/stats", s.project(s.handleCallStats))
+	s.mux.HandleFunc("GET /api/projects/{id}/calls/tools", s.project(s.handleCallTools))
 	s.mux.HandleFunc("GET /api/projects/{id}/calls/{call}", s.project(s.handleCall))
 	s.mux.HandleFunc("GET /api/projects/{id}/tree", s.project(s.handleTree))
 	s.mux.HandleFunc("POST /api/projects/{id}/tree/sync", s.project(s.handleSyncTree))

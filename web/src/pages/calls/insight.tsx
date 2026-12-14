@@ -1,9 +1,11 @@
 // What the record of model calls shows of where the time and the money went: what could be done better, how a call's
 // time went, when the calls of a meeting or a ticket ran, and what a call read and what became of its answer.
-import { Lightbulb } from "lucide-react";
+import { useState } from "react";
+import { Lightbulb, Loader2 } from "lucide-react";
 import { Tag } from "@/components/bits";
 import {
   bytesWords,
+  DENIED_BY,
   durationWords,
   elapsed,
   fileOutWords,
@@ -12,10 +14,16 @@ import {
   share,
   stepWords,
   thinkingShare,
+  tookWords,
+  TOOL_STATUSES,
+  toolElapsed,
+  toolsWords,
+  toolTarget,
   WASTE,
   wasteOf,
   type CallFinding,
   type CallRecord,
+  type CallTool,
   type PhasePart,
 } from "@/lib/calls";
 import { cn } from "@/lib/utils";
@@ -43,7 +51,7 @@ export function Findings({
   if (findings.length === 0)
     return (
       <p className="px-5 pb-5 text-[13.5px] text-muted-foreground" data-findings="none">
-        這些呼叫看不出要改善的地方：沒有白做的、沒有一步大多在思考、沒有超過 15 分鐘的、沒有整份被反覆帶進題目的文件。
+        這些呼叫看不出要改善的地方：沒有白做的、沒有一步大多在思考、沒有超過 15 分鐘的、沒有整份被反覆帶進題目的文件；工具沒有跑很久的、一直失敗或被擋下的，也沒有一讀再讀的檔案。
       </p>
     );
   const shown = limit ? findings.slice(0, limit) : findings;
@@ -202,6 +210,108 @@ export function CallFacts({ call }: { call: CallRecord }) {
         </section>
       )}
     </div>
+  );
+}
+
+/** TOOLS_SHOWN is how many of a call's tools are shown before the rest is asked for. */
+export const TOOLS_SHOWN = 40;
+
+/** ToolRow is one use of a tool: its place, the tool, how it ended and what refused it, how long it took, what it was
+ * given, and what it said when it failed or was refused. */
+function ToolRow({ tool: t, now }: { tool: CallTool; now: number }) {
+  const status = TOOL_STATUSES[t.status] ?? { label: t.status, tone: "muted" as const };
+  const took = toolElapsed(t, now);
+  const target = toolTarget(t);
+  return (
+    <li className="grid gap-0.5 border-t border-border py-2 first:border-t-0" data-tool={t.seq} data-tool-status={t.status}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+        <span className="w-7 shrink-0 text-right text-[12px] text-muted-foreground tnum">{t.seq}</span>
+        <span className="font-bold">{t.tool}</span>
+        {t.native && t.native !== t.tool && <span className="font-mono text-[11.5px] text-muted-foreground">{t.native}</span>}
+        <Tag tone={status.tone}>
+          {t.status === "running" && <Loader2 className="size-3 animate-spin" aria-hidden />}
+          {status.label}
+          {t.denied_by ? `：${DENIED_BY[t.denied_by] ?? t.denied_by}` : ""}
+        </Tag>
+        {t.exit !== undefined && t.exit !== 0 && <span className="text-[12px] text-muted-foreground tnum">結束碼 {t.exit}</span>}
+        {t.parent && <span className="text-[12px] text-muted-foreground">子代理的</span>}
+        <span className="ml-auto shrink-0 text-muted-foreground tnum">
+          {new Date(t.at).toLocaleTimeString("zh-TW", { hour12: false })} · {took === null ? "時間不明" : tookWords(took)}
+        </span>
+      </div>
+      {target && <code className="block whitespace-pre-wrap break-all pl-9 font-mono text-[12px] text-ink2">{target}</code>}
+      {t.error && <p className="whitespace-pre-wrap break-words pl-9 font-mono text-[12px] text-destructive">{t.error}</p>}
+    </li>
+  );
+}
+
+/**
+ * ToolList is the tools a call used: in the order it used them, or the longest first, which shows where its time went;
+ * each with what it was given, how long it took and how it ended.
+ */
+export function ToolList({ tools, now }: { tools: CallTool[]; now: number }) {
+  const [order, setOrder] = useState<"seq" | "long">("seq");
+  const [all, setAll] = useState(false);
+  if (tools.length === 0) return null;
+  const sorted =
+    order === "long" ? [...tools].sort((a, b) => (toolElapsed(b, now) ?? -1) - (toolElapsed(a, now) ?? -1)) : tools;
+  const shown = all ? sorted : sorted.slice(0, TOOLS_SHOWN);
+  return (
+    <section className="grid gap-1.5" data-facts="tools">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[14px] font-extrabold">用了哪些工具</h3>
+        <div className="flex gap-1" role="group" aria-label="工具怎麼排">
+          {(
+            [
+              ["seq", "照順序"],
+              ["long", "最久的在前"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={order === key}
+              onClick={() => setOrder(key)}
+              className={cn(
+                "rounded-md px-2 py-0.5 text-[12.5px] font-bold",
+                order === key ? "bg-foreground text-background" : "bg-muted text-ink2 ring-1 ring-inset ring-border hover:bg-muted/70",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="text-[13px] text-muted-foreground tnum" data-tools-summary>
+        {toolsWords(tools)}
+      </p>
+      <ol className="grid">
+        {shown.map((t) => (
+          <ToolRow key={t.seq} tool={t} now={now} />
+        ))}
+      </ol>
+      {!all && tools.length > TOOLS_SHOWN && (
+        <button type="button" onClick={() => setAll(true)} className="justify-self-start text-[13px] font-bold text-ring underline-offset-4 hover:underline">
+          再顯示 {tools.length - TOOLS_SHOWN} 個
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** ToolNow says the tool a call under way is using now, what it was given, and for how long. */
+export function ToolNow({ tool, now }: { tool: CallTool; now: number }) {
+  const target = toolTarget(tool);
+  return (
+    <span className="flex min-w-0 max-w-full items-baseline gap-1.5 text-[12.5px] text-ink2" data-tool-now={tool.seq}>
+      <span className="shrink-0 font-bold text-live">正在用 {tool.tool}</span>
+      {target && (
+        <code className="min-w-0 truncate font-mono text-[12px]" title={target}>
+          {target}
+        </code>
+      )}
+      <span className="shrink-0 text-muted-foreground tnum">{tookWords(toolElapsed(tool, now) ?? 0)}</span>
+    </span>
   );
 }
 

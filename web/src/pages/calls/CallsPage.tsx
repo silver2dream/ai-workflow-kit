@@ -28,11 +28,14 @@ import {
   forWords,
   groupCost,
   groupTokens,
+  isToolBy,
   kindWords,
   SOURCES,
   STATUSES,
   stepWords,
   tokens,
+  tookWords,
+  TOOL_BY,
   usdWords,
   type BodyView,
   type CallGroup,
@@ -40,10 +43,12 @@ import {
   type CallRecord,
   type CallSpan,
   type CallStatus,
+  type CallTool,
+  type ToolGroup,
 } from "@/lib/calls";
 import { useResource } from "@/lib/resource";
 import { cn } from "@/lib/utils";
-import { CallFacts, CallSigns, Findings, PhaseBar, spanWords, thinkingTotal, Timeline } from "@/pages/calls/insight";
+import { CallFacts, CallSigns, Findings, PhaseBar, spanWords, thinkingTotal, Timeline, ToolList, ToolNow } from "@/pages/calls/insight";
 import { useSeats } from "@/pages/plans/roles";
 
 /** WHEN are the stretches of time a person narrows the calls to. */
@@ -315,14 +320,78 @@ export function GroupTable({
   );
 }
 
+/** ToolGroupTable adds the tools of the calls up by the tool, the command or the file: how often each was used, in how
+ * many calls, how often it failed or was refused, and how long it took in all and at the longest. */
+export function ToolGroupTable({ groups, by }: { groups: ToolGroup[]; by: string }) {
+  if (groups.length === 0)
+    return (
+      <p className="px-5 pb-5 text-[14px] text-muted-foreground" data-tool-groups="none">
+        {by === "tool" ? "這些呼叫沒有用到工具。" : by === "command" ? "這些呼叫沒有跑指令。" : "這些呼叫沒有用工具讀寫檔案。"}
+      </p>
+    );
+  const name = (g: ToolGroup) => (by === "tool" ? <span className="font-bold">{g.key}</span> : <code className="break-all font-mono text-[12.5px] font-bold">{g.key}</code>);
+  return (
+    <>
+      <ul className="grid px-5 pb-4 md:hidden" data-tool-groups={by}>
+        {groups.map((g) => (
+          <li key={g.key} className="grid gap-0.5 border-b border-border py-2 last:border-0" data-tool-group={g.key}>
+            <div className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1 break-words text-[13.5px]">{name(g)}</span>
+              <span className="shrink-0 text-[13.5px] font-bold tnum">{tookWords(g.ms)}</span>
+            </div>
+            <div className="flex flex-wrap gap-x-3 text-[12.5px] text-muted-foreground tnum">
+              <span>{g.uses} 次</span>
+              <span>{g.calls} 次呼叫</span>
+              <span>最久 {tookWords(g.longest)}</span>
+              {g.failed > 0 && <span className="font-bold text-destructive">失敗 {g.failed} 次</span>}
+              {g.denied > 0 && <span className="font-bold text-destructive">被擋下 {g.denied} 次</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto px-5 pb-5 md:block" data-tool-groups={by}>
+        <table className="w-full min-w-[640px] text-left text-[13.5px]">
+          <thead>
+            <tr className="border-b border-border text-[12.5px] text-muted-foreground">
+              <th className="py-2 pr-3 font-bold">{TOOL_BY[by] ?? by}</th>
+              <th className="py-2 pr-3 text-right font-bold">次數</th>
+              <th className="py-2 pr-3 text-right font-bold">呼叫</th>
+              <th className="py-2 pr-3 text-right font-bold">失敗</th>
+              <th className="py-2 pr-3 text-right font-bold">被擋下</th>
+              <th className="py-2 pr-3 text-right font-bold">時間</th>
+              <th className="py-2 text-right font-bold">最久</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((g) => (
+              <tr key={g.key} className="border-b border-border last:border-0" data-tool-group={g.key}>
+                <td className="max-w-[360px] py-2 pr-3 align-top">{name(g)}</td>
+                <td className="py-2 pr-3 text-right align-top tnum">{g.uses}</td>
+                <td className="py-2 pr-3 text-right align-top tnum">{g.calls}</td>
+                <td className={cn("py-2 pr-3 text-right align-top tnum", g.failed > 0 && "font-bold text-destructive")}>{g.failed || "—"}</td>
+                <td className={cn("py-2 pr-3 text-right align-top tnum", g.denied > 0 && "font-bold text-destructive")}>{g.denied || "—"}</td>
+                <td className="py-2 pr-3 text-right align-top tnum">{tookWords(g.ms)}</td>
+                <td className="py-2 text-right align-top tnum">{tookWords(g.longest)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 /** CallRow is one call in the list. */
 function CallRow({
   call,
+  tool,
   now,
   roleName,
   onOpen,
 }: {
   call: CallRecord;
+  /** The tool the call is using now, while it runs. */
+  tool?: CallTool;
   now: number;
   roleName: (id?: string) => string;
   onOpen: () => void;
@@ -396,6 +465,7 @@ function CallRow({
           )}
           <CallSigns call={call} />
         </span>
+        {tool && call.status === "running" && <ToolNow tool={tool} now={now} />}
         <PhaseBar call={call} small />
       </button>
     </li>
@@ -438,12 +508,18 @@ export function CallSheet({
   id: string | null;
   onClose: () => void;
 }) {
-  const { project } = useProject();
+  const { project, callsMoved } = useProject();
   const roleName = useRoleName();
   const one = useResource(
     () => (id ? callsAPI.one(project.id, id) : Promise.resolve(undefined)),
     [project.id, id],
   );
+  // A call under way moves: its tools begin and end, and it ends.
+  const reloadOne = one.reload;
+  useEffect(() => {
+    if (callsMoved === 0 || id === null) return;
+    reloadOne();
+  }, [callsMoved, id, reloadOne]);
   const call = one.data?.call;
   const now = useNow(call?.status === "running");
   const fields: [string, string][] = call
@@ -564,6 +640,7 @@ export function CallSheet({
                   ))}
               </dl>
               <CallFacts call={call} />
+              <ToolList key={call.id} tools={one.data?.tools ?? []} now={now} />
               <Body title="問與答" body={one.data?.both} />
               <Body title="問了什麼" body={one.data?.prompt} />
               <Body title="答了什麼" body={one.data?.answer} />
@@ -621,17 +698,24 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
     () => callsAPI.list(project.id, query, whole ? 2000 : 200),
     [project.id, key],
   );
+  const ofTools = isToolBy(by);
   const stats = useResource(
-    () => callsAPI.stats(project.id, query, by),
+    () => (ofTools ? Promise.resolve(undefined) : callsAPI.stats(project.id, query, by)),
+    [project.id, key, by],
+  );
+  const toolStats = useResource(
+    () => (ofTools ? callsAPI.tools(project.id, query, by) : Promise.resolve(undefined)),
     [project.id, key, by],
   );
   const reloadList = list.reload;
   const reloadStats = stats.reload;
+  const reloadToolStats = toolStats.reload;
   useEffect(() => {
     if (callsMoved === 0) return;
     reloadList();
     reloadStats();
-  }, [callsMoved, reloadList, reloadStats]);
+    reloadToolStats();
+  }, [callsMoved, reloadList, reloadStats, reloadToolStats]);
 
   const view = list.data;
   const running = (view?.calls ?? []).filter(
@@ -794,7 +878,7 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
             <Panel data-section="findings">
               <PanelHead
                 title="可以改善的地方"
-                sub="照固定的規則從這些呼叫整理出來：白做的、大多在思考的、超過 15 分鐘的、文件被整份反覆帶進題目的、要重問或補問的。"
+                sub="照固定的規則從這些呼叫整理出來：白做的、大多在思考的、超過 15 分鐘的、文件被整份反覆帶進題目的、要重問或補問的；工具跑很久的、一直失敗的、被擋下的、同一個檔案一讀再讀的。"
               />
               <Findings
                 findings={view.findings ?? []}
@@ -820,7 +904,11 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
           <Panel data-section="groups">
             <PanelHead
               title="加起來看"
-              sub="照下面選的分組，看每一組用了多少。"
+              sub={
+                ofTools
+                  ? "這些呼叫用的工具，照下面選的分組：用了幾次、失敗或被擋下幾次、花了多久，最久的在前。"
+                  : "照下面選的分組，看每一組用了多少。"
+              }
               right={
                 <select
                   aria-label="分組"
@@ -828,15 +916,32 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
                   onChange={(e) => setBy(e.target.value)}
                   className="h-8 rounded-lg border border-input bg-card px-2 text-[13.5px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
-                  {Object.entries(BY).map(([k, label]) => (
-                    <option key={k} value={k}>
-                      依{label}
-                    </option>
-                  ))}
+                  <optgroup label="呼叫">
+                    {Object.entries(BY).map(([k, label]) => (
+                      <option key={k} value={k}>
+                        依{label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="呼叫裡用的工具">
+                    {Object.entries(TOOL_BY).map(([k, label]) => (
+                      <option key={k} value={k}>
+                        依{label}
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
               }
             />
-            {stats.data ? (
+            {ofTools ? (
+              toolStats.data && toolStats.data.by === by ? (
+                <ToolGroupTable groups={toolStats.data.groups} by={by} />
+              ) : (
+                <p className="px-5 pb-5 text-[14px] text-muted-foreground">
+                  {toolStats.error ? toolStats.error.message : "讀取中…"}
+                </p>
+              )
+            ) : stats.data ? (
               <GroupTable groups={stats.data.groups} by={by} nameOf={nameOf} />
             ) : (
               <p className="px-5 pb-5 text-[14px] text-muted-foreground">
@@ -877,6 +982,7 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
                   <CallRow
                     key={c.id}
                     call={c}
+                    tool={view.now?.[c.id]}
                     now={now}
                     roleName={roleName}
                     onOpen={() => setOpen(c.id)}

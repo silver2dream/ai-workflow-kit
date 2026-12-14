@@ -104,7 +104,7 @@ awkit 每一次呼叫 AI 模型都記一筆，在 `.ai/state/calls/`（只在這
 - 開工：哪張工單、哪個角色、第幾次。
 - 防護的判讀者、白話指令、教訓提煉、多模型審查。
 
-每一筆記下用的模型、開始與結束的時間、結果（成功、出錯、逾時、被停下、花到上限）、輸入與輸出的 token、花費。Codex 不回報花費，那幾筆的花費是「不知道」，不算成 0。
+每一筆記下用的模型、開始與結束的時間、結果（成功、出錯、逾時、被停下、花到上限）、輸入與輸出的 token、花費。Codex 不回報花費，那幾筆的花費是「不知道」，不算成 0。執行者、審查者這些有工具的角色，每用一個工具也記一筆：哪個工具、跑的指令或讀寫的檔案、花了多久、成功、失敗或被擋下（被什麼擋、說了什麼），工具一開始就記，跑到一半也看得到。
 
 ```bash
 awkit calls                          # 最近 50 次（--all 看全部）
@@ -112,8 +112,9 @@ awkit calls --plan 20261209-tennis   # 一場會的每一次
 awkit calls --issue 42 --status error
 awkit calls stats --by role          # 依角色加總：次數、token、花費、時間
 awkit calls stats --by kind          # 依步驟的種類加總（議會的發言、寫文件、照你的話重讀…）
-awkit calls findings                 # 可以改善的地方：白做的、大多在思考的、太久的、反覆帶進題目的文件
-awkit calls show <id>                # 一次的全部欄位，與提示詞、回答存在哪個檔
+awkit calls stats --by command       # 呼叫裡跑的指令加總：幾次、失敗與被擋下幾次、共多久、最久一次（--by tool、--by path 依工具、依檔案）
+awkit calls findings                 # 可以改善的地方：白做的、大多在思考的、太久的、反覆帶進題目的文件；跑很久、一直失敗、被擋下的指令，一讀再讀的檔案
+awkit calls show <id>                # 一次的全部欄位、用了哪些工具，與提示詞、回答存在哪個檔
 awkit calls --json > calls.jsonl     # 整批匯出，給試算表或 jq 分析
 ```
 

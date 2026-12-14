@@ -143,6 +143,9 @@ func (agyAdapter) parse(stdout, stderr []byte, files runFiles) (answer, error) {
 			Turns: r.NumTurns, InputTokens: r.Usage.InputTokens, CachedTokens: r.Usage.CacheReadTokens, OutputTokens: r.Usage.OutputTokens,
 		},
 	}
+	if n, ok := agycli.Thinking(stdout); ok {
+		a.thinking = &n
+	}
 	if r.Status != agycli.StatusSuccess {
 		a.failed = fmt.Sprintf("agy ended with %s: %s", r.Status, r.Said())
 	}

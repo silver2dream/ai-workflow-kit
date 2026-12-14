@@ -57,7 +57,7 @@ func TestRun_Claude(t *testing.T) {
 		t.Fatalf("%d calls", len(c))
 	}
 	args := strings.Join(c[0].Args, " ")
-	for _, want := range []string{"--print --output-format json", "--model opus", "--setting-sources ", "--strict-mcp-config", "--permission-mode dontAsk", "--tools Read,Grep,Glob,LS", "--no-session-persistence", "--json-schema " + countSchema} {
+	for _, want := range []string{"--print --output-format stream-json --verbose", "--model opus", "--setting-sources ", "--strict-mcp-config", "--permission-mode dontAsk", "--tools Read,Grep,Glob,LS", "--no-session-persistence", "--json-schema " + countSchema} {
 		if !strings.Contains(args, want) {
 			t.Errorf("args lack %q:\n%s", want, args)
 		}

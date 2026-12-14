@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -221,12 +222,12 @@ func TestChecked(t *testing.T) {
 	if string(EncodeChecked(calls)) != string(data) || len(EncodeChecked(nil)) != 0 {
 		t.Error("EncodeChecked")
 	}
-	if got := ReadChecked(data); !slices.Equal(got, calls) {
+	if got := ReadChecked(data); !reflect.DeepEqual(got, calls) {
 		t.Errorf("ReadChecked = %+v", got)
 	}
 	// Lines that are no call are none; the rest are read.
 	mixed := "\nnot json\n{\"step\":3}\n" + `{"step":9,"tool":"read_file","allowed":true}` + "\r\n{\"tool\":\"\"}\n"
-	if got := ReadChecked([]byte(mixed)); !slices.Equal(got, []Checked{{Step: 9, Tool: "read_file", Allowed: true}}) {
+	if got := ReadChecked([]byte(mixed)); !reflect.DeepEqual(got, []Checked{{Step: 9, Tool: "read_file", Allowed: true}}) {
 		t.Errorf("ReadChecked of a mixed record = %+v", got)
 	}
 	if err := AppendChecked(filepath.Join(t.TempDir(), "no", "folder", CheckedFile), calls[0]); err == nil {
@@ -265,11 +266,11 @@ func TestChecked(t *testing.T) {
 		exempt  func(string) bool
 		missing []ToolStep
 	}{
-		{"all checked", []Checked{{2, "write_file", true}, {4, "run_command", false}}, aside, nil},
+		{"all checked", []Checked{{Step: 2, Tool: "write_file", Allowed: true}, {Step: 4, Tool: "run_command", Allowed: false}}, aside, nil},
 		{"none checked", nil, aside, want[:2]},
-		{"no tool is exempt", []Checked{{2, "write_file", true}, {4, "run_command", true}}, nil, want[2:]},
-		{"the same tool at another step", []Checked{{2, "write_file", true}, {5, "run_command", true}}, aside, want[1:2]},
-		{"another tool at the same step", []Checked{{2, "run_command", true}, {4, "run_command", true}}, aside, want[:1]},
+		{"no tool is exempt", []Checked{{Step: 2, Tool: "write_file", Allowed: true}, {Step: 4, Tool: "run_command", Allowed: true}}, nil, want[2:]},
+		{"the same tool at another step", []Checked{{Step: 2, Tool: "write_file", Allowed: true}, {Step: 5, Tool: "run_command", Allowed: true}}, aside, want[1:2]},
+		{"another tool at the same step", []Checked{{Step: 2, Tool: "run_command", Allowed: true}, {Step: 4, Tool: "run_command", Allowed: true}}, aside, want[:1]},
 	} {
 		if got := Unchecked(steps, c.checked, c.exempt); !slices.Equal(got, c.missing) {
 			t.Errorf("%s: %+v, want %+v", c.why, got, c.missing)

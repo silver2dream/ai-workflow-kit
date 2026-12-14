@@ -568,10 +568,16 @@ func TestRunner_AgysContainer(t *testing.T) {
 	if len(answers) != 3 || !strings.Contains(answers[0], `"allow":true`) || !strings.Contains(answers[1], `"allow":false`) || !strings.Contains(answers[1], "tool-policy/1#git-push") || !strings.Contains(answers[2], `"allow":false`) {
 		t.Fatalf("the hook's answers: %q", answers)
 	}
-	// The calls asked about, once: the two that were read.
-	want := []agycli.Checked{{Step: 2, Tool: "write_file", Allowed: true}, {Step: 4, Tool: "run_command", Allowed: false}}
-	if len(taken) != 2 || !slices.Equal(taken[0], want) || len(taken[1]) != 0 {
-		t.Errorf("the calls kept: %+v", taken)
+	// The calls asked about, once: the two that were read, with what each
+	// was given and why the refused one was.
+	if len(taken) != 2 || len(taken[0]) != 2 || len(taken[1]) != 0 {
+		t.Fatalf("the calls kept: %+v", taken)
+	}
+	if c := taken[0][0]; c.Step != 2 || c.Tool != "write_file" || !c.Allowed || c.Input["path"] == "" || c.Why != "" {
+		t.Errorf("the write kept: %+v", c)
+	}
+	if c := taken[0][1]; c.Step != 4 || c.Tool != "run_command" || c.Allowed || !strings.Contains(c.Input["command"], "git push") || c.Why == "" {
+		t.Errorf("the push kept: %+v", c)
 	}
 	verdicts, _ := os.ReadFile(filepath.Join(root, ".ai", "state", "events", "guard.jsonl"))
 	if !strings.Contains(string(verdicts), "implementer agy run_command") || !strings.Contains(string(verdicts), `"issue_id":7`) {

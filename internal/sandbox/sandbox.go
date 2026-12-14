@@ -22,6 +22,7 @@ import (
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
+	modelcalls "github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/egress"
@@ -538,7 +539,12 @@ func (s *Sandbox) hook(env agent.Envelope, calls *checked) egress.HookFunc {
 		if agy {
 			var in guard.AgyHookInput
 			if v, in = policy.AnswerAgy(input, false); in.ToolCall.Name != "" {
-				calls.add(agycli.Checked{Step: in.Step, Tool: in.ToolCall.Name, Allowed: v.Result != guard.Block})
+				input, _ := modelcalls.ToolInput(in.ToolCall.Args)
+				checked := agycli.Checked{Step: in.Step, Tool: in.ToolCall.Name, Allowed: v.Result != guard.Block, Input: input}
+				if !checked.Allowed {
+					checked.Why = v.Reason
+				}
+				calls.add(checked)
 			}
 		} else {
 			v = policy.Answer(input)

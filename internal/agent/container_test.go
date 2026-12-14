@@ -136,7 +136,7 @@ func TestRunner_InAContainer(t *testing.T) {
 	t.Cleanup(func() { dockerProgram = was })
 	t.Setenv("GO_AGENT_FAKE", "1")
 	t.Setenv("GO_AGENT_DIR", dir)
-	help := "--output-format --settings --setting-sources --tools --json-schema --strict-mcp-config --no-session-persistence dontAsk"
+	help := "--output-format --verbose --settings --setting-sources --tools --json-schema --strict-mcp-config --no-session-persistence dontAsk"
 	run := t.TempDir()
 	env := Envelope{
 		Profile: Defaults(Reviewer, Profile{}), Dir: t.TempDir(), Prompt: "count", Schema: json.RawMessage(countSchema),
@@ -261,7 +261,7 @@ func TestRunner_InAContainer_WhatCouldNotBeKept(t *testing.T) {
 	t.Cleanup(func() { dockerProgram = was })
 	t.Setenv("GO_AGENT_FAKE", "1")
 	t.Setenv("GO_AGENT_DIR", dir)
-	help := "--output-format --settings --setting-sources --tools --json-schema --strict-mcp-config --no-session-persistence dontAsk"
+	help := "--output-format --verbose --settings --setting-sources --tools --json-schema --strict-mcp-config --no-session-persistence dontAsk"
 	run := t.TempDir()
 	os.MkdirAll(filepath.Join(run, "try-1", "hook.js"), 0o755)
 	state := t.TempDir()
@@ -331,7 +331,7 @@ func inAContainer(t *testing.T) (Result, string) {
 	t.Cleanup(func() { dockerProgram = was })
 	t.Setenv("GO_AGENT_FAKE", "1")
 	t.Setenv("GO_AGENT_DIR", dir)
-	help := "--output-format --settings --setting-sources --tools --json-schema --strict-mcp-config --no-session-persistence dontAsk"
+	help := "--output-format --verbose --settings --setting-sources --tools --json-schema --strict-mcp-config --no-session-persistence dontAsk"
 	res := r.Run(t.Context(), Envelope{
 		Profile: Defaults(Reviewer, Profile{}), Dir: t.TempDir(), Prompt: "count", Schema: json.RawMessage(countSchema),
 		StateRoot: t.TempDir(), Issue: 12, RunDir: t.TempDir(),
