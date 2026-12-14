@@ -252,3 +252,52 @@
   - git 不認得人：說出設定的指令、可以再試、AWK 的檔寫好了但沒有 commit、沒有加進清單。
   - 表單、進度、失敗、連上頁在 390 都不超出畫面；沒有 console 錯誤。
 - 沒做：在真的 GitHub 上建 repo（要先問擁有者）。
+
+## 修正：設定頁的角色到不了會議（2026-12-14）
+
+### 擁有者遇到的
+
+2026-12-14，擁有者在測試專案 beta-tennis 的設定頁設了十個角色，開新規劃時「誰會參加」還是原本的四個：「設定了很多角色，但實際上開議會的時候卻沒得選，這很奇怪吧？這是明顯的 bug 吧」。同一頁的「誰來回答」也沒有 Codex：「為什麼沒有 codex 可以選？也是 bug 吧」。他在這個專案開的會，後段的「照擁有者的意見重讀文件」一次呼叫超過 600 秒被砍掉，會停在失敗。
+
+### 原因
+
+- **資料夾停在 main。** 4b 的 `SetUpGit` 在發版分支 commit、建出整合分支，但資料夾留在 main。設定頁存檔照設計走 PR 合併進 develop，再把資料夾更新到 develop：資料夾不在 develop，就「沒有跟著更新」（`record.left`），頁面叫人自己 `git pull`。開會、開工、設定頁讀的都是資料夾裡的檔案，所以開會讀到的是 main 上的四個角色。
+- **沒有 Codex。** 議會（與教訓的濃縮）能問的是 `provider` 套件：Claude CLI、agy、其他廠商的 API。Codex 只做成了引擎的執行者（`agent` 的 codex adapter），沒有做成 provider。
+- **時限只有一個。** 名冊的 `limits.timeout_seconds` 管每一次呼叫，預設 600 秒。寫文件、照意見重讀全部文件的角色會想很久，600 秒不夠。
+
+### 做法
+
+- **新專案停在整合分支。** `SetUpGit` 做完後，資料夾在發版分支、而且整合分支包含發版分支的每個 commit 時，切到整合分支（`GitSetup.Switched`）。整合分支少了發版分支的 commit（例如它是從 GitHub 上原有的建的，AWK 的 commit 只在 main 上），切過去 AWK 的檔案會從資料夾裡不見，就不切；git 因為會蓋掉人的改動而拒絕時也不切。兩種都留在原地，`GitSetup.Stayed` 說原因，完成畫面列成警告。
+- **已經停在別的分支的專案，頁面說、按一下帶過去。** `GET /api/projects/{id}/tree` 說資料夾在哪個分支、整合分支在不在（這裡或 `origin`）、少幾個 commit、多幾個 commit、哪些設定檔和整合分支上的不同；只讀 git 已經知道的，不 fetch。`POST …/tree/sync` 把資料夾帶到 `origin` 的整合分支：fetch、切換、只往前（`--ff-only`）。這些情況不做，說原因（頁面用代碼換成白話）：
+  - 有工作在跑、有會在開、有規劃在核可、設定正在套用（`busy`）。
+  - 所在的分支有整合分支沒有的 commit（`ahead`）：切過去這些檔案會從資料夾裡不見。
+  - git 拒絕切換（`switch`）：會蓋掉還沒 commit 的改動。
+  - 這裡的整合分支有 `origin` 沒有的 commit（`diverged`）；連不上 `origin`（`fetch`）；`origin` 沒有整合分支（`noorigin`）。
+  - 頁面：設定頁（套用進度下面）與「開新的規劃」頁最上面，資料夾不在整合分支、或設定檔和整合分支上的不同時，出現提示與按鈕（「切到 develop 並更新」／「更新到最新的 develop」）。套用進度「沒有跟著更新」那一格改指向這個按鈕，不再叫人 `git pull`。
+- **每場會記住它開始時的角色。** 會第一次開時，把名冊檔原樣存在 `.ai/state/council/<plan>/roster.yaml`（`council.KeptRoster`）。`awkit plan --resume`、工作台放行議程與改議程、`awkit plan approve` 用 `council.PlanRoster`：桌邊的角色照那一份（有誰、稱呼、立場、負責的文件、誰裁定、誰排工單），其他照專案現在的名冊（誰來回答、每個角色的模型與想多深、語言、上限）；`--roster` 指定的整份優先。不然名冊在兩次之間改了（例如資料夾切到 develop），接續的會發現記下的回答對不上新的角色，會整場重問；只固定角色，是因為設定頁調高的時限、換的 provider 正是接續一場停下的會要用的，整份固定會變成另一種「設定到不了會議」。現在的名冊裡已經沒有的角色照它原本的模型；provider 換了時改用名冊的，因為原本的是另一家的名稱（和設定頁換 provider 時一樣）。在保存名冊之前就開始的會：資料夾要換分支（`tree/sync`）、設定套用要更新資料夾之前，`council.KeepRosters` 先把當時的名冊存給每一場還能接續的會（核可完成的不算）。
+- **Codex 是議會與濃縮能問的 CLI。** 新的 `provider.Codex`：一次 `codex exec`，不問人（`-a never`）、不留對話（`--ephemeral`）、不讀人的 Codex 設定（`--ignore-user-config`，只讀登入放在哪裡 `cli_auth_credentials_store`）、不讀人的指令規則、唯讀沙盒、在一個空的暫存資料夾裡；答案是最後一則訊息（`-o`），用量從事件讀，不回報金額（紀錄裡是「金額不明」）。和引擎的 codex adapter 共用的部分（設定檔、`codex --help`、想多深的選項、事件）搬進新套件 `internal/codexcli`。`codex` 和 `agy` 一樣是名冊與 `lessons.distiller.provider` 能寫的 CLI（`config.OnCLI`），想多深是 Codex 的 `minimal`…`xhigh`；設定頁的「誰來回答」與「濃縮教訓」多一個 Codex，模型照 Codex 的名稱打字。
+- **寫文件的步驟有自己的時限。** 名冊多一個 `limits.writing_timeout_seconds`（預設 1800，不會比 `timeout_seconds` 短），用在步驟名稱裡有 `documents`、`data`、`rules`、`list`、`review`、`sources` 的呼叫：寫文件與改寫、遊戲資料、對照規則、工作清單與它的審查、照擁有者的意見重讀、讀出處。議題的代號不算步驟的字（叫 `data` 的議題，發言不會變長）；角色的代號算，寧可等久一點，也不讓擁有者的重讀拿到短的時限。設定頁多一格「一次寫文件最多等多久」。
+
+### 不做的
+
+- 不自動切換使用者的分支：只有新專案在設定的當下切；已經存在的專案由人按按鈕。
+- 開會前選這場要哪幾個角色（擁有者還沒回答要不要）。
+- 讓 `awkit settings apply` 在資料夾不在整合分支時自己切過去：人可能正在別的分支上做事，切不切由人決定。
+
+### 驗證
+
+- Go：
+  - `internal/install`：空資料夾與使用中的 repo 做完停在 develop；整合分支從 `origin` 的建、少了 main 的 commit 時留在 main，AWK 的檔都還在；git 拒絕切換時留在 main，人的改動原封不動；再做一次什麼都不變。
+  - `internal/workbench`（真的 git 與本機 bare origin）：資料夾在 main、`origin` 的 develop 多一個設定 commit 時，`tree` 說出分支、少 1 個、名冊不同；有會在開時 `busy`；帶過去之後在 develop、名冊是新的、等著接續的會保存了舊的三個角色，再按一次沒事；main 有自己的 commit 時 `ahead`、人的改動會被蓋掉時 `switch`，兩種都留在 main；沒有整合分支的專案不比較。新專案做完停在 develop。
+  - `internal/council`：第一次開會存下名冊、接續不覆蓋；`PlanRoster` 坐原本的角色、模型與想多深照現在的、拿掉的角色保留自己的、換 provider 時改用名冊的、上限與模型照現在的、專案名冊不見時用存下的、讀不懂時說是哪個檔；`KeepRosters` 只存給還能接續、還沒存過、有狀態的會；寫文件、重讀、規則、清單、出處的步驟拿 30 分鐘，發言、對辯、裁定、主持人拿 10 分鐘，議題代號不算；名冊的時限預設與「不比一般的短」。
+  - `cmd/awkit`：`--resume` 讀保存的名冊、`--roster` 優先、沒保存的讀專案的。
+  - `internal/provider`、`internal/codexcli`：`codex exec` 的參數、暫存資料夾、答案與用量、舊版 codex 少的選項、想多深、登入放在哪裡、失敗的訊息只說一次、停下與逾時；`Named("codex")`。`internal/config`、`internal/council`：codex 的名冊與濃縮。
+- 網頁：提示的文字與每種拒絕的白話（7 個）；Codex 在名冊與濃縮的檢查。
+- 真的 Codex（0.177.3，這台電腦的登入）在 repo 外的暫存專案問一題：參數被收下、找到登入；擁有者的 Codex 帳號沒有額度，回的是「Your workspace is out of credits」，`awkit calls` 記成 `error`、金額不明。
+- 真的 `awkit ui`（`fix1/wb/check.sh`，照 beta-tennis 的樣子排的專案：資料夾在 main 有四個角色、本機 bare origin 的 develop 多兩個設定 commit 有十個角色、一場停在失敗的會；自己的工作台設定檔），1366 與 390 兩種寬度、三種情況，74 項全過：
+  - 開新規劃頁：提示說資料夾在 main、少了哪些設定；「誰會參加」是四個角色加主持人。按「切到 develop 並更新」：通知出現、提示消失、變成十個角色；資料夾在 `origin/develop` 上；那場會存下四個角色；會的文件還在資料夾裡。
+  - 設定頁：沒有提示；十個角色；「誰來回答」有 Codex，選了之後模型寫「預設（Codex 自己決定）」、想多深是 Codex 的五個（整場與每個角色）；「一次寫文件最多等多久」預設 1800。
+  - main 有自己的 commit：按了之後說「main 上有 develop 沒有的 commit……先用 PR 把它們合併進 develop」，附原文；資料夾留在 main、檔案還在。
+  - 有會在開：按鈕停用，說「議會正在開會，先暫停才能切換」。
+  - 兩種寬度都沒有超出畫面；除了拒絕時瀏覽器自己記的那一行 409，沒有 console 錯誤。
+- 沒做：真的開一場會。擁有者會用這個版本自己接續他的會。
