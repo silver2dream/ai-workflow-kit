@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"io"
 	"slices"
 	"sort"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/analyzer"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 )
 
 // What a run does at once (design.md §5.3, task 2.2b). A run goes by rounds:
