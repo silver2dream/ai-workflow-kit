@@ -120,12 +120,5 @@ func (a Agy) Ask(ctx context.Context, req Request) (Answer, error) {
 }
 
 func runAgy(ctx context.Context, dir string, args []string, stdin []byte, env []string) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, agycli.Program, args...)
-	cmd.Dir = dir
-	cmd.Env = env
-	cmd.Stdin = bytes.NewReader(stdin)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	return stdout.Bytes(), stderr.Bytes(), err
+	return runProgram(ctx, agycli.Program, dir, args, stdin, env)
 }

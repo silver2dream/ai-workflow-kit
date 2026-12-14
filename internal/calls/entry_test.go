@@ -14,8 +14,10 @@ import (
 // are these, each for a reason. A new one fails this test: a model call that
 // is not on the record is one nobody can trace (design.md, "呼叫的地方").
 var (
-	// startsACLI finds a model's CLI started by its name.
-	startsACLI = regexp.MustCompile(`exec\.Command(?:Context)?\([^\n]*(?:"claude"|"codex"|"agy"|\bProgram\b|codexProgram|claudeProgram)`)
+	// startsACLI finds a model's CLI started by its name: by exec, or by the
+	// provider's runner (runProgram), which ends what the CLI started when
+	// the call is stopped.
+	startsACLI = regexp.MustCompile(`(?:exec\.Command(?:Context)?|runProgram)\([^\n]*(?:"claude"|"codex"|"agy"|\bProgram\b|codexProgram|claudeProgram)`)
 	// asksAProvider finds a provider asked a question directly.
 	asksAProvider = regexp.MustCompile(`\.Ask\([^\n]*provider\.Request\{`)
 
