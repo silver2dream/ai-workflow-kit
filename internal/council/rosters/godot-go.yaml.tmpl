@@ -37,6 +37,7 @@ limits:
   calls: 200           # upper bound on model calls for one plan
   parallel: 3          # calls made at the same time
   timeout_seconds: 600 # per call
+  writing_timeout_seconds: 1800 # per call that writes or rereads documents
 
 roles:
   - id: producer

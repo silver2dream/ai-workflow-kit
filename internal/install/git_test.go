@@ -62,8 +62,8 @@ func withAWKFiles(t *testing.T, dir string) {
 var trunks = Branches{Integration: "develop", Release: "main"}
 
 // An empty folder becomes a repository: the release branch holds a commit
-// of AWK's files only, and the integration branch is made from it. Done
-// again, nothing changes.
+// of AWK's files only, and the integration branch is made from it, and the
+// working tree is on it. Done again, nothing changes.
 func TestSetUpGit_AnEmptyFolder(t *testing.T) {
 	gitEnv(t)
 	dir := t.TempDir()
@@ -74,10 +74,11 @@ func TestSetUpGit_AnEmptyFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !done.Initialized || done.Commit == "" || done.Created != "develop" || !slices.Equal(done.Committed, []string{".ai/config.yaml", ".claude/rules/_kit/git-workflow.md", ".gitignore", "CLAUDE.md"}) {
+	if !done.Initialized || done.Commit == "" || done.Created != "develop" || done.Switched != "develop" || done.Stayed != "" ||
+		!slices.Equal(done.Committed, []string{".ai/config.yaml", ".claude/rules/_kit/git-workflow.md", ".gitignore", "CLAUDE.md"}) {
 		t.Errorf("done = %+v", done)
 	}
-	if head := gitOut(t, dir, "symbolic-ref", "--short", "HEAD"); head != "main" {
+	if head := gitOut(t, dir, "symbolic-ref", "--short", "HEAD"); head != "develop" {
 		t.Errorf("HEAD is %s", head)
 	}
 	if msg := gitOut(t, dir, "log", "-1", "--format=%s", "main"); msg != SetUpCommitMessage {
@@ -91,7 +92,7 @@ func TestSetUpGit_AnEmptyFolder(t *testing.T) {
 	}
 
 	again, err := SetUpGit(dir, trunks, awkFiles)
-	if err != nil || again.Initialized || again.Commit != "" || again.Created != "" {
+	if err != nil || again.Initialized || again.Commit != "" || again.Created != "" || again.Switched != "" || again.Stayed != "" {
 		t.Errorf("done again: %+v, %v", again, err)
 	}
 }
@@ -115,7 +116,7 @@ func TestSetUpGit_ARepositoryInUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if done.Initialized || len(done.Committed) != len(awkFiles) || done.Created != "develop" {
+	if done.Initialized || len(done.Committed) != len(awkFiles) || done.Created != "develop" || done.Switched != "develop" {
 		t.Errorf("done = %+v", done)
 	}
 	inCommit := gitOut(t, dir, "show", "--name-only", "--format=", "HEAD")
@@ -225,6 +226,50 @@ func TestSetUpGit_TheIntegrationBranchOfOrigin(t *testing.T) {
 	}
 	if done.Created != "develop" || gitOut(t, dir, "rev-parse", "develop") != gitOut(t, dir, "rev-parse", "origin/develop") {
 		t.Errorf("develop was not made from origin's: %+v", done)
+	}
+	// Origin's develop lacks the commit of AWK's files on main: on it, they
+	// would go from the folder. The working tree stays, and says why.
+	if done.Switched != "" || !strings.Contains(done.Stayed, "develop lacks commits of main") {
+		t.Errorf("done = %+v", done)
+	}
+	if head := gitOut(t, dir, "symbolic-ref", "--short", "HEAD"); head != "main" {
+		t.Errorf("HEAD is %s", head)
+	}
+	for _, f := range awkFiles {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f))); err != nil {
+			t.Errorf("%s went from the folder: %v", f, err)
+		}
+	}
+}
+
+// A switch git refuses, over a change of the person's it would overwrite,
+// leaves the working tree where it is, and the change as it was.
+func TestSetUpGit_TheSwitchRefused(t *testing.T) {
+	gitEnv(t)
+	dir := t.TempDir()
+	gitOut(t, dir, "init", "--quiet", "--initial-branch=main")
+	writeIn(t, dir, "app.go", "package app\n")
+	withAWKFiles(t, dir)
+	gitOut(t, dir, "add", "-A")
+	gitOut(t, dir, "commit", "--quiet", "-m", "start")
+	gitOut(t, dir, "switch", "--quiet", "-c", "develop")
+	writeIn(t, dir, "app.go", "package app // on develop\n")
+	gitOut(t, dir, "commit", "--quiet", "-am", "on develop")
+	gitOut(t, dir, "switch", "--quiet", "main")
+	writeIn(t, dir, "app.go", "package app // the person's\n")
+
+	done, err := SetUpGit(dir, trunks, awkFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Switched != "" || !strings.Contains(done.Stayed, "the working tree stays on main") {
+		t.Errorf("done = %+v", done)
+	}
+	if head := gitOut(t, dir, "symbolic-ref", "--short", "HEAD"); head != "main" {
+		t.Errorf("HEAD is %s", head)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "app.go")); string(data) != "package app // the person's\n" {
+		t.Errorf("the person's change is %q", data)
 	}
 }
 

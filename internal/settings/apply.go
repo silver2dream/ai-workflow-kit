@@ -438,6 +438,11 @@ func Apply(ctx context.Context, opts ApplyOptions) *Record {
 	}
 
 	step("sync")
+	// A plan begun before rosters were kept keeps the one it began with: the
+	// roster may change under it now.
+	if _, err := council.KeepRosters(opts.Root); err != nil {
+		say("The plans' rosters could not be kept: " + err.Error())
+	}
 	synced, err := landing.Sync(ctx, opts.Run, opts.Root, integration, nil)
 	switch {
 	case err != nil:

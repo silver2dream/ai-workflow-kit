@@ -29,6 +29,11 @@ type GitSetup struct {
 	Commit    string   `json:"commit,omitempty"`
 	// Created is the integration branch, when it was made here.
 	Created string `json:"created,omitempty"`
+	// Switched is the integration branch, when the working tree was moved to
+	// it from the release branch; Stayed says why it was not, when it could
+	// not be.
+	Switched string `json:"switched,omitempty"`
+	Stayed   string `json:"stayed,omitempty"`
 }
 
 // ErrGitIdentity is why a commit could not be made: git does not know who
@@ -50,6 +55,13 @@ var ErrGitIdentity = errors.New("git does not know who you are: set it once with
 //     are left out.
 //   - The integration branch is made when there is none: from origin's, when
 //     origin has one, and from the release branch otherwise.
+//   - A working tree on the release branch is moved to the integration
+//     branch: what the settings page changes reaches the working tree on that
+//     branch only, and a meeting reads the working tree. It stays where it is,
+//     and Stayed says why, when the integration branch lacks a commit of the
+//     release branch (AWK's own, when the branch came from origin's): the
+//     files would go from the folder. And so when git refuses the switch,
+//     over a change of the person's it would overwrite.
 func SetUpGit(dir string, branches Branches, paths []string) (*GitSetup, error) {
 	branches = branches.orDefault()
 	// A branch's name goes to git as an argument of its own: one git would
@@ -182,6 +194,20 @@ func SetUpGit(dir string, branches Branches, paths []string) (*GitSetup, error) 
 			return nil, err
 		}
 		done.Created = branches.Integration
+	}
+	if now, err := git("symbolic-ref", "--quiet", "--short", "HEAD"); err == nil && now == branches.Release && branches.Integration != branches.Release {
+		stays := fmt.Sprintf("the working tree stays on %s, not on %s", branches.Release, branches.Integration)
+		switch {
+		case !ok("merge-base", "--is-ancestor", "HEAD", "refs/heads/"+branches.Integration):
+			done.Stayed = fmt.Sprintf("%s: %s lacks commits of %s, whose files would go from the folder; merge %s into %s first", stays,
+				branches.Integration, branches.Release, branches.Release, branches.Integration)
+		default:
+			if _, err := git("switch", "--quiet", branches.Integration); err != nil {
+				done.Stayed = fmt.Sprintf("%s: %v", stays, err)
+			} else {
+				done.Switched = branches.Integration
+			}
+		}
 	}
 	return done, nil
 }

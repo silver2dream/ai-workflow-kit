@@ -123,7 +123,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 |---|---|---|
 | `implementer.backend` | `codex` | 誰來寫程式（執行者）：`codex`、`claude-code` 或 `agy`（Google Antigravity 的 CLI，用 Gemini 的模型，見下面的 [agy](#agy)）。對應的 CLI 必須裝好並登入，`awkit doctor` 會檢查。`claude-code` 需要支援 `--settings`、`--setting-sources` 與 `dontAsk` 權限模式的 Claude Code：執行者只帶 awkit 為它寫的設定執行（見 [`worker`](#worker) 一節的說明），太舊的 CLI 不會被執行 |
 | `implementer.model` | Claude Code 是 `sonnet`；Codex 用它自己的預設 | 寫程式用的模型，寫 backend 自己的名稱 |
-| `implementer.effort` | 不設 | 寫程式時想得多深，越高越仔細，也越慢、越花錢。Claude Code 與 agy：`low`、`medium`、`high`、`xhigh` 或 `max`；Codex：`minimal`、`low`、`medium`、`high` 或 `xhigh`。不設就用 CLI 自己的預設。其他值是錯誤 |
+| `implementer.effort` | 不設 | 寫程式時想得多深，越高越仔細，也越慢、越花錢。Claude Code 與 agy：`low`、`medium`、`high`、`xhigh` 或 `max`；Codex：每個模型不同，`codex debug models` 列出每個模型收的（2026-12 的模型是 `low`、`medium`、`high`、`xhigh`、`max`、`ultra`，有的還有 `persistent`；舊的模型有 `minimal`），awkit 接受這些說法，某個模型收不收由 Codex 決定，設定頁只給那個模型收的。不設就用 CLI 自己的預設。其他值是錯誤 |
 | `implementer.minutes` | `30` | 寫程式的一次嘗試最多幾分鐘，最多 240 |
 | `implementer.usd` | 不限 | 寫程式的一次嘗試最多花多少美元。只有 Claude Code 會回報金額；Codex 與 agy 只受時間限制 |
 | `reviewer.backend`、`reviewer.model`、`reviewer.effort`、`reviewer.minutes`、`reviewer.usd` | `claude-code`；模型與執行者不同（執行者是 Claude Code 的 `opus` 時用 `sonnet`，否則用 `opus`）；20 分鐘；不限金額 | engine 的審查者。它只能讀檔，不能執行指令；`minutes` 最多 120。換 backend 時模型與 effort 從那個 backend 的預設開始 |
@@ -489,7 +489,7 @@ Linux 與 macOS 照舊把 worktree 直接掛進容器。要自己指定，設環
 | `inject_max_chars` | `800` | 教訓那一段的字元上限 |
 | `distiller.model` | `sonnet`（Claude CLI 上）；provider 上是那個 provider 的 `model` | 濃縮教訓用的模型 |
 | `distiller.timeout_seconds` | `60` | 濃縮一次的時間上限 |
-| `distiller.provider` | `claude`（這台電腦的 Claude CLI） | 濃縮教訓問哪一個：`claude`、`agy`（這台電腦的 agy，見 [agy](#agy)），或 [`providers`](#providers) 裡的一個名字。換了 provider，`distiller.model` 寫那一家的模型名稱，或空著用那個 provider 的 `model` |
+| `distiller.provider` | `claude`（這台電腦的 Claude CLI） | 濃縮教訓問哪一個：`claude`、`agy`（這台電腦的 agy，見 [agy](#agy)）、`codex`（這台電腦的 Codex CLI），或 [`providers`](#providers) 裡的一個名字。換了 provider，`distiller.model` 寫那一家的模型名稱，或空著用那個 provider 的 `model` |
 
 ## `hooks`
 
@@ -614,14 +614,15 @@ awkit guard egress try --work . -- bash -c "cd /work && go build ./..."
 language: ""           # 議會用什麼語言寫；空的時候跟需求的語言走
 model: sonnet          # 沒有自己指定模型的角色用這個
 effort: high           # 沒有自己指定的角色想得多深；不寫就用 claude CLI 的預設
-provider: ""           # 誰來回答：空的（或 claude）是這台電腦的 Claude CLI；agy 是這台電腦的 agy；或 providers 裡的一個名字
+provider: ""           # 誰來回答：空的（或 claude）是這台電腦的 Claude CLI；agy 是這台電腦的 agy；codex 是這台電腦的 Codex CLI；或 providers 裡的一個名字
 limits:
   topics: 8            # 議程最多幾個議題
   disputes: 2          # 一個議題最多辯幾個爭點；其餘直接交給決策角色
   dispute_rounds: 2    # 每個爭點來回幾次
   calls: 200           # 一次規劃最多幾次模型呼叫
   parallel: 3          # 同時幾個呼叫
-  timeout_seconds: 600 # 每次呼叫的時間上限
+  timeout_seconds: 600 # 一次發言（提案、發言、對辯、裁定）最多等多久
+  writing_timeout_seconds: 1800 # 一次寫文件、對照規則、排工作清單、照你的意見重讀文件最多等多久；不會比上一項短
 roles:
   - id: producer
     title: Producer
@@ -642,7 +643,7 @@ roles:
       - frontend/docs/
 ```
 
-`provider` 寫 `agy` 時，主持人與每個角色都改問這台電腦的 agy（見 [agy](#agy)）：模型照 agy 的名稱，沒寫就用 agy 自己的預設，想多深和 Claude CLI 一樣是 `low`…`max`。`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊與每個角色的模型和想多深。
+`provider` 寫 `agy` 時，主持人與每個角色都改問這台電腦的 agy（見 [agy](#agy)）：模型照 agy 的名稱，沒寫就用 agy 自己的預設，想多深和 Claude CLI 一樣是 `low`…`max`。`provider` 寫 `codex` 時，改問這台電腦的 Codex CLI，用你 `codex login` 的登入：模型照 Codex 的名稱，沒寫就用 Codex 自己的預設；想多深照那個模型收的（見上面 `implementer.effort` 的 Codex）。每一題都在一個空的暫存資料夾裡、唯讀沙盒、不讀你的 Codex 設定（只讀登入放在哪裡），不留對話。Codex 不回報金額，`awkit calls` 記成金額不明。`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊與每個角色的模型和想多深。
 
 | 角色的鍵 | 說明 |
 |---|---|
@@ -663,7 +664,9 @@ roles:
 3. **逐議題**：主講者先讀文件、提出方案；其他角色照順序發言，每個人都看得到前面的人說了什麼，看到不能接受的就提出異議；兩個角色有分歧時直接對辯（`dispute_rounds` 回合）；主持人整理；決策角色裁定，寫進 `docs/decisions.md`；擁有者把結論寫進 `writes` 裡自己的文件（照下一節的規則）。下一個議題從這些文件開始。決策只記「文件要照著做、而且當初可以有別的選擇」的事，一個議題最多 8 條決策、4 條假設；大家同意的細節由擁有者寫進文件。票券長什麼樣、要哪些欄位，不是會議決定的事。
 4. **工作清單**：規劃角色把整個計畫排成里程碑（每個都是看得到在運作的東西），只為第一個里程碑擬票；其他角色可以反對一次。其餘里程碑等第一個做完再規劃。
 
-議程是你的：想改議題、順序或發言的人，停下來改 `agenda.yaml`，再用 `awkit plan --resume <plan>` 接續。已經開過的議題維持原樣；要重開一個議題，給它新的 `id`。議程需要的呼叫次數超過 `limits.calls` 時，第一個議題開始前就會停下來告訴你。
+議程是你的：想改議題、順序或發言的人，停下來改 `agenda.yaml`，再用 `awkit plan --resume <plan>` 接續。已經開過的議題維持原樣；要重開一個議題，給它新的 `id`。
+
+接續的會坐的是它開始時的角色：每場會第一次開時，把名冊存一份在 `.ai/state/council/<plan>/roster.yaml`。`--resume` 時，桌邊有誰、每個角色的稱呼、立場、負責的文件、誰裁定、誰排工單，照那一份；其他照專案現在的名冊：誰來回答、每個角色的模型與想多深、語言、上限。所以設定頁調高的時限、換的 provider 會用在接續的會，新加的角色只出現在新開的會。現在的名冊裡已經沒有的角色，照它原本的模型與想多深；換了 provider 時改用名冊的（原本的是另一家的名稱）。要整份換掉，用 `--roster <檔案>`；角色變了，已經記下的回答對不上，那幾步會重問。議程需要的呼叫次數超過 `limits.calls` 時，第一個議題開始前就會停下來告訴你。
 
 會議紀錄：`docs/plans/<plan>/minutes.md` 是總表（議程、問答、決策、文件、里程碑、票），每個議題另有一份 `docs/plans/<plan>/topics/<編號>-<id>.md`（誰說了什麼、對辯、主持人的整理、裁定、寫了哪些文件）。
 

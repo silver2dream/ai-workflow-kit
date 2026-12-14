@@ -293,6 +293,7 @@ func (p *planner) point(ctx context.Context, plan *Plan, label, next, speaker st
 	}
 	p.live.set(func(l *Live) {
 		l.State, l.Step, l.Speaker, l.Topic = LiveMeeting, label, speaker, p.topic
+		l.Phase, l.Words = p.phase, nil
 		l.Calls = p.session.callsMade()
 	})
 	return nil
@@ -340,6 +341,8 @@ func (p *planner) takeWords(ctx context.Context, plan *Plan, label string, live 
 		if err := p.review(ctx, plan, batch, label); err != nil {
 			return err
 		}
+		// Reviewed: the meeting is back at the part it was at.
+		p.live.set(func(l *Live) { l.Phase, l.Words = p.phase, nil })
 	}
 	return nil
 }

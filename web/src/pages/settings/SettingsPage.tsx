@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHead, Problem } from "@/components/bits";
 import { useProject } from "@/app/project";
+import { TreeNotice } from "@/app/tree-notice";
 import type { ApiError } from "@/lib/api";
 import { useResource } from "@/lib/resource";
 import { settings, type Busy, type Config, type SettingsView } from "@/lib/settings";
@@ -215,6 +216,7 @@ export function SettingsPage() {
       {data && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
           {showApply && data.apply && <ApplyProgress record={data.apply} onRetry={retry} onReload={discard} busy={retrying} retryBlocked={data.busy && data.busy.kind !== "settings" ? busyText(data.busy) : undefined} />}
+          <TreeNotice onSynced={reload} />
           {data.busy && data.busy.kind !== "settings" && (
             <Banner tone="caution" icon={TriangleAlert}>
               現在可以改，但還不能存：{busyText(data.busy)}

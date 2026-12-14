@@ -113,10 +113,7 @@ export function ApplyProgress({
         {record.state === "done" && record.left && (
           <div className="mt-4 flex gap-2 rounded-lg border-l-4 border-caution bg-caution/10 px-4 py-3 text-[14px]">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-caution-ink" aria-hidden />
-            <p>
-              設定已經在 GitHub 上了，但你的專案資料夾沒有跟著更新，所以在這台電腦開工時還是舊設定。在終端機用{" "}
-              <code className="rounded bg-muted px-1 font-mono text-[13px]">git pull</code> 更新；原因在下面的原文裡。
-            </p>
+            <p>設定已經合併進 GitHub 上的整合分支，但你的專案資料夾沒有跟著更新，所以在這台電腦開會、開工時還是舊設定。下面的提示可以把資料夾帶過去；原因在最下面的原文裡。</p>
           </div>
         )}
         {stop && (

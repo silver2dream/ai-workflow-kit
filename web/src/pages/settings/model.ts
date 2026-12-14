@@ -11,11 +11,14 @@ export const MODELS: { id: string; label: string }[] = [
 ];
 
 export const EFFORT_WORDS: Record<string, string> = {
+  minimal: "最低",
   low: "低",
   medium: "中",
   high: "高",
   xhigh: "很高",
   max: "最高",
+  ultra: "極高",
+  persistent: "持續",
 };
 
 export const modelLabel = (id: string) => MODELS.find((m) => m.id === id)?.label ?? id;
@@ -41,8 +44,6 @@ export function effortsOf(backend: string, d: Defaults["config"]): string[] {
   return d.efforts;
 }
 
-/** AGY_MODELS are examples of agy's models, as `agy models` lists them. */
-export const AGY_MODELS = "例如 gemini-4-neon-high、gemini-4-carbon-medium、gemini-4-hydrogen-low；agy models 列出全部。";
 
 /** What is wrong with a roster, for the page: of the whole, and of each role by its place. */
 export interface RosterProblems {
@@ -239,8 +240,11 @@ export const onClaudeCLI = (provider: string) => provider.trim() === "" || provi
 /** onAgy says whether a provider a role names is the agy CLI of this computer. */
 export const onAgy = (provider: string) => provider.trim() === "agy";
 
+/** onCodex says whether a provider a role names is the Codex CLI of this computer. */
+export const onCodex = (provider: string) => provider.trim() === "codex";
+
 /** onCLI says whether a provider a role names is an agent CLI of this computer, not one of providers (config.OnCLI). */
-export const onCLI = (provider: string) => onClaudeCLI(provider) || onAgy(provider);
+export const onCLI = (provider: string) => onClaudeCLI(provider) || onAgy(provider) || onCodex(provider);
 
 /** providerNamed finds the provider a role names, by the names as the form has them (trimmed). */
 export function providerNamed(providers: ProviderSettings[], name: string): ProviderSettings | undefined {

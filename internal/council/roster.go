@@ -27,10 +27,10 @@ import (
 	"text/template"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
+	"github.com/silver2dream/ai-workflow-kit/internal/codexcli"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/repo"
-	"gopkg.in/yaml.v3"
 )
 
 // RosterPath is where a project keeps its roster, relative to its root.
@@ -71,6 +71,10 @@ type Limits struct {
 	Parallel int `yaml:"parallel"`
 	// TimeoutSeconds bounds one call.
 	TimeoutSeconds int `yaml:"timeout_seconds"`
+	// WritingTimeoutSeconds bounds one call of a step that writes or reads
+	// documents (Writes): a role's documents, the rules check, the work list,
+	// the owner's review, the sources. Never shorter than TimeoutSeconds.
+	WritingTimeoutSeconds int `yaml:"writing_timeout_seconds"`
 }
 
 // Role is one seat at the table.
@@ -203,17 +207,15 @@ func LoadRoster(file string) (*Roster, error) {
 // ParseRoster reads a roster. A field it does not know is an error: a
 // misspelt "decides" would otherwise leave the table without anyone to decide.
 func ParseRoster(data []byte) (*Roster, error) {
-	var roster Roster
-	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&roster); err != nil {
-		return nil, fmt.Errorf("the roster cannot be read: %w", err)
+	roster, err := decodeRoster(data)
+	if err != nil {
+		return nil, err
 	}
 	roster.applyDefaults()
 	if err := roster.Validate(); err != nil {
 		return nil, err
 	}
-	return &roster, nil
+	return roster, nil
 }
 
 // DefaultModel answers for a roster that names no model.
@@ -227,10 +229,12 @@ func DefaultLimits() Limits {
 		DisputeRounds: 2,
 		// Eight topics of five roles, with their documents read against the
 		// project's rules, and the work list.
-		Calls:    200,
-		Parallel: 3,
-		// A role that writes two documents answers at length.
+		Calls:          200,
+		Parallel:       3,
 		TimeoutSeconds: 600,
+		// A role that writes two documents answers at length, and a role
+		// that rereads them all for the owner's review longer still.
+		WritingTimeoutSeconds: 1800,
 	}
 }
 
@@ -251,11 +255,13 @@ func (r *Roster) applyDefaults() {
 		{&r.Limits.Calls, defaults.Calls},
 		{&r.Limits.Parallel, defaults.Parallel},
 		{&r.Limits.TimeoutSeconds, defaults.TimeoutSeconds},
+		{&r.Limits.WritingTimeoutSeconds, defaults.WritingTimeoutSeconds},
 	} {
 		if *limit.value <= 0 {
 			*limit.value = limit.fallback
 		}
 	}
+	r.Limits.WritingTimeoutSeconds = max(r.Limits.WritingTimeoutSeconds, r.Limits.TimeoutSeconds)
 	for i := range r.Roles {
 		if r.Roles[i].Model == "" {
 			r.Roles[i].Model = r.Model
@@ -279,12 +285,12 @@ func (r *Roster) Validate() error {
 		return fmt.Errorf("the roster has %d role(s); a discussion needs at least two", len(r.Roles))
 	}
 	if p := r.Provider; !config.OnCLI(p) && !config.ProviderNamed(p) {
-		return fmt.Errorf("provider %q: name one of the providers of %s, agy for the agy CLI, or leave it out for the Claude CLI", p, layout.ConfigFile)
+		return fmt.Errorf("provider %q: name one of the providers of %s, agy for the agy CLI, codex for the Codex CLI, or leave it out for the Claude CLI", p, layout.ConfigFile)
 	}
 	// An effort is the Claude CLI's or agy's word for it (the two take the
-	// same), or a provider's: that vendor says whether it takes it.
-	if r.onACLI() && !claudecli.ValidEffort(r.Effort) {
-		return fmt.Errorf("effort %q: use %s", r.Effort, claudecli.EffortHint)
+	// same), Codex's, or a provider's: that vendor says whether it takes it.
+	if err := r.checkEffort(r.Effort); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	var deciders, planners []string
@@ -301,8 +307,8 @@ func (r *Roster) Validate() error {
 		if strings.TrimSpace(role.Stance) == "" {
 			return fmt.Errorf("role %q has no stance: say what it stands for", role.ID)
 		}
-		if r.onACLI() && !claudecli.ValidEffort(role.Effort) {
-			return fmt.Errorf("role %q: effort %q: use %s", role.ID, role.Effort, claudecli.EffortHint)
+		if err := r.checkEffort(role.Effort); err != nil {
+			return fmt.Errorf("role %q: %w", role.ID, err)
 		}
 		if role.Decides {
 			deciders = append(deciders, role.ID)
@@ -369,8 +375,24 @@ func (r *Roster) OnClaudeCLI() bool {
 }
 
 // onACLI says whether an agent CLI of this computer answers for the roles:
-// the Claude CLI or agy (design.md §5.5, 5.2), not one of providers.
+// the Claude CLI, agy (design.md §5.5, 5.2) or Codex, not one of providers.
 func (r *Roster) onACLI() bool { return config.OnCLI(r.Provider) }
+
+// checkEffort says what is wrong with an effort the roster names for the
+// CLI it is on; a provider's vendor says whether it takes one.
+func (r *Roster) checkEffort(effort string) error {
+	switch {
+	case r.Provider == config.CodexProvider:
+		if !codexcli.ValidEffort(effort) {
+			return fmt.Errorf("effort %q: use %s", effort, codexcli.EffortHint)
+		}
+	case r.onACLI():
+		if !claudecli.ValidEffort(effort) {
+			return fmt.Errorf("effort %q: use %s", effort, claudecli.EffortHint)
+		}
+	}
+	return nil
+}
 
 // CheckProvider checks a roster that names a provider against the
 // providers of the configuration it is read with (design.md §5.5, 5.1): the

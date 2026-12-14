@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/codexcli"
 )
 
 const countSchema = `{"type":"object","required":["count"],"properties":{"count":{"type":"integer"}},"additionalProperties":false}`
@@ -81,7 +83,7 @@ func TestRun_Claude(t *testing.T) {
 	}
 	hook := settings.Hooks["PreToolUse"][0].Hooks[0]
 	if strings.Join(settings.Permissions.Allow, ",") != "Read,Grep,Glob,LS" || !slices.Contains(settings.Permissions.Deny, "WebFetch") ||
-		!strings.Contains(hook.Command, `guard tool --role implementer`) || strings.Contains(hook.Command, "--protect") ||hook.OnFailure != "block" {
+		!strings.Contains(hook.Command, `guard tool --role implementer`) || strings.Contains(hook.Command, "--protect") || hook.OnFailure != "block" {
 		t.Errorf("settings: %s", res.Expanded.Settings)
 	}
 
@@ -352,7 +354,7 @@ func TestTomlValue(t *testing.T) {
 		"[windows]\nsandbox = elevated\n":                   "",
 		"[windows]\nmode = \"x\"\n[tui]\nsandbox = \"y\"\n": "",
 	} {
-		if got := tomlValue(text, "windows", "sandbox"); got != want {
+		if got := codexcli.TOMLValue(text, "windows", "sandbox"); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)
 		}
 	}

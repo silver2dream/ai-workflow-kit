@@ -180,12 +180,11 @@ func TestApplyConfig_TheDefaultIsNotWrittenDown(t *testing.T) {
 
 func TestApplyConfig_RefusesWhatARunCannotUse(t *testing.T) {
 	for name, change := range map[string]func(c *Config){
-		"no name":                        func(c *Config) { c.Name = " " },
-		"bad effort":                     func(c *Config) { c.Agents.Implementer.Effort = "huge" },
-		"a Claude Code effort for Codex": func(c *Config) { c.Agents.Implementer.Effort = "max" },
-		"too long":                       func(c *Config) { c.Agents.Implementer.Minutes = intOf(500) },
-		"no backend":                     func(c *Config) { c.Agents.Implementer.Backend = "cursor" },
-		"unknown repo":                   func(c *Config) { c.Repos[0].Name = "client" },
+		"no name":      func(c *Config) { c.Name = " " },
+		"bad effort":   func(c *Config) { c.Agents.Implementer.Effort = "huge" },
+		"too long":     func(c *Config) { c.Agents.Implementer.Minutes = intOf(500) },
+		"no backend":   func(c *Config) { c.Agents.Implementer.Backend = "cursor" },
+		"unknown repo": func(c *Config) { c.Repos[0].Name = "client" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := readConfig(t, configFile)
@@ -401,9 +400,15 @@ func TestApplyConfig_RefusesAgentsTheEngineWouldNot(t *testing.T) {
 		}
 	}
 	cfg := readConfig(t, configFile)
-	cfg.Agents.Resolver = AgentRole{Backend: "codex", Effort: "max"}
+	cfg.Agents.Resolver = AgentRole{Backend: "codex", Effort: "huge"}
 	if _, err := ApplyConfig([]byte(configFile), *cfg); err == nil || !strings.Contains(err.Error(), "agents.resolver") {
-		t.Errorf("a resolver on codex thinking at max: %v", err)
+		t.Errorf("a resolver on codex thinking at huge: %v", err)
+	}
+	// What the models of codex 0.177 take: max and ultra.
+	cfg = readConfig(t, configFile)
+	cfg.Agents.Resolver, cfg.Agents.Implementer = AgentRole{Backend: "codex", Effort: "ultra"}, AgentRole{Backend: "codex", Effort: "max"}
+	if _, err := ApplyConfig([]byte(configFile), *cfg); err != nil {
+		t.Errorf("codex at ultra and max: %v", err)
 	}
 	if err := CheckConfig([]byte(noAgents + "agents:\n  resolver: {minutes: 121}\n")); err == nil || !strings.Contains(err.Error(), "agents.resolver") {
 		t.Errorf("check = %v", err)
@@ -412,7 +417,7 @@ func TestApplyConfig_RefusesAgentsTheEngineWouldNot(t *testing.T) {
 	for want, role := range map[string]AgentRole{
 		"the implementer's time limit is 500 minutes: it must be 1 to 240": {Backend: "codex", Minutes: intOf(500)},
 		"the implementer cannot run on \"gpt\"":                            {Backend: "gpt"},
-		"the implementer's effort \"max\" is not one codex takes":          {Backend: "codex", Effort: "max"},
+		"the implementer's effort \"huge\" is not one codex takes":         {Backend: "codex", Effort: "huge"},
 		"the implementer's effort \"minimal\" is not one the claude CLI":   {Backend: "claude-code", Effort: "minimal"},
 		"the implementer's spend limit is negative":                        {Backend: "codex", USD: &negative},
 	} {

@@ -1,20 +1,12 @@
 package agent
 
 import (
-	"bufio"
 	"bytes"
-	"context"
-	"encoding/json"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"regexp"
 	"runtime"
-	"slices"
 	"strings"
-	"sync"
-	"time"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/codexcli"
 )
 
 // codexAdapter runs the Codex CLI: one `codex exec` that asks nothing
@@ -27,70 +19,24 @@ import (
 // policy does not apply is recorded with every run.
 type codexAdapter struct{}
 
-var codexProgram = "codex"
+var codexProgram = codexcli.Program
 
 // goos and codexHome are where the run is: variables for tests.
 var (
 	goos      = runtime.GOOS
-	codexHome = func() string {
-		if home := os.Getenv("CODEX_HOME"); home != "" {
-			return home
-		}
-		home, _ := os.UserHomeDir()
-		return filepath.Join(home, ".codex")
-	}
+	codexHome = codexcli.Home
 )
 
-var sandboxMode = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-
-// codexConfig is the text of the person's Codex configuration, and where it
-// is: "" when there is none.
-func codexConfig() (text, path string, err error) {
-	path = filepath.Join(codexHome(), "config.toml")
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return "", path, nil
-	}
-	if err != nil {
-		return "", path, err
-	}
-	return string(data), path, nil
-}
-
 // codexWindowsSandbox reads the Windows sandbox mode from the person's Codex
-// configuration ([windows] sandbox, or windows.sandbox): "" when it names
-// none. A mode that is not a plain word is refused rather than passed on.
+// configuration (codexcli.WindowsSandbox).
 func codexWindowsSandbox() (mode, path string, err error) {
-	text, path, err := codexConfig()
-	if err != nil {
-		return "", path, err
-	}
-	mode = tomlValue(text, "windows", "sandbox")
-	if mode != "" && !sandboxMode.MatchString(mode) {
-		return "", path, fmt.Errorf("the Windows sandbox mode in %s is %q, which is not one codex names", path, mode)
-	}
-	return mode, path, nil
+	return codexcli.WindowsSandbox(codexHome())
 }
-
-// codexCredentialStores are the places Codex keeps its login in, as its
-// cli_auth_credentials_store setting names them.
-var codexCredentialStores = []string{"file", "keyring", "auto"}
 
 // codexCredentialStore reads where the person's Codex keeps its login
-// (cli_auth_credentials_store): "" when the configuration names none. The
-// run reads none of that configuration, and without this a login kept in
-// the system keyring is not found (measured with 0.172 on 2026-12-03). A
-// place Codex does not name is refused rather than passed on.
+// (codexcli.CredentialStore).
 func codexCredentialStore() (store, path string, err error) {
-	text, path, err := codexConfig()
-	if err != nil {
-		return "", path, err
-	}
-	store = tomlValue(text, "", "cli_auth_credentials_store")
-	if store != "" && !slices.Contains(codexCredentialStores, store) {
-		return "", path, fmt.Errorf("the place of Codex's login in %s is %q, which is not one codex names (%s)", path, store, strings.Join(codexCredentialStores, ", "))
-	}
-	return store, path, nil
+	return codexcli.CredentialStore(codexHome())
 }
 
 // CodexLoginSettings reads, from the person's Codex configuration, the two
@@ -108,71 +54,9 @@ func CodexLoginSettings() (store, windowsSandbox string, err error) {
 	return store, windowsSandbox, nil
 }
 
-// tomlValue finds a string key of a table in a TOML text: under [table], or
-// as table.key at the top. It reads only what that takes.
-func tomlValue(text, table, key string) string {
-	current := ""
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[") {
-			// [table] or [[array]], with maybe a comment after it.
-			current = ""
-			if end := strings.IndexByte(line, ']'); end > 0 {
-				current = strings.TrimSpace(strings.TrimLeft(line[:end], "["))
-			}
-			continue
-		}
-		name, value, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		name = strings.TrimSpace(name)
-		if (current == table && name == key) || (current == "" && name == table+"."+key) {
-			return tomlString(strings.TrimSpace(value))
-		}
-	}
-	return ""
-}
-
-// tomlString reads a TOML string value, quoted "…" or '…', with a comment
-// after it.
-func tomlString(v string) string {
-	if len(v) < 2 {
-		return ""
-	}
-	quote := v[0]
-	if quote != '"' && quote != '\'' {
-		return ""
-	}
-	end := strings.IndexByte(v[1:], quote)
-	if end < 0 {
-		return ""
-	}
-	return v[1 : end+1]
-}
-
-var (
-	codexHelpOnce sync.Once
-	codexHelp     string
-)
-
-// codexHelpText is what `codex --help` and `codex exec --help` say, asked
-// once per process: what this codex supports. A variable for tests.
-var codexHelpText = func() string {
-	codexHelpOnce.Do(func() {
-		ask := func(args ...string) string {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			out, _ := exec.CommandContext(ctx, codexProgram, args...).CombinedOutput()
-			return string(out)
-		}
-		codexHelp = ask("--help") + "\n" + ask("exec", "--help")
-	})
-	return codexHelp
-}
+// codexHelpText is what this codex says it supports (codexcli.Help). A
+// variable for tests.
+var codexHelpText = codexcli.Help
 
 func codexSupports(option string) bool {
 	return strings.Contains(codexHelpText(), option)
@@ -283,56 +167,16 @@ func (codexAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	return invocation{program: codexProgram, args: args, stdin: prompt, unenforced: unenforced}, nil
 }
 
-// codexEvent is the part of a `codex exec --json` event that is read.
-type codexEvent struct {
-	Type    string `json:"type"`
-	Message string `json:"message"`
-	Error   *struct {
-		Message string `json:"message"`
-	} `json:"error"`
-	Item *struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	} `json:"item"`
-	Usage *struct {
-		InputTokens     int `json:"input_tokens"`
-		CachedTokens    int `json:"cached_input_tokens"`
-		OutputTokens    int `json:"output_tokens"`
-		ReasoningTokens int `json:"reasoning_output_tokens"`
-	} `json:"usage"`
-}
-
 func (codexAdapter) parse(stdout, stderr []byte, files runFiles) (answer, error) {
 	_ = files.write("events.jsonl", stdout)
 	var a answer
-	var said []string
-	scanner := bufio.NewScanner(bytes.NewReader(stdout))
-	scanner.Buffer(make([]byte, 0, 64*1024), 16<<20)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 || line[0] != '{' {
-			continue
-		}
-		var e codexEvent
-		if json.Unmarshal(line, &e) != nil {
-			continue
-		}
-		switch {
-		case e.Type == "turn.completed" && e.Usage != nil:
-			a.usage.Turns++
-			a.usage.InputTokens += e.Usage.InputTokens - e.Usage.CachedTokens
-			a.usage.CachedTokens += e.Usage.CachedTokens
-			a.usage.OutputTokens += e.Usage.OutputTokens + e.Usage.ReasoningTokens
-		case e.Type == "item.completed" && e.Item != nil && e.Item.Type == "agent_message":
-			a.text = e.Item.Text
-		case strings.HasSuffix(e.Type, "failed") || e.Type == "error":
-			msg := e.Message
-			if e.Error != nil && e.Error.Message != "" {
-				msg = e.Error.Message
-			}
-			said = append(said, strings.TrimSpace(e.Type+": "+msg))
-		}
-	}
+	r := codexcli.ReadEvents(stdout)
+	a.text = r.Text
+	a.usage.Turns = r.Usage.Turns
+	a.usage.InputTokens = r.Usage.InputTokens
+	a.usage.CachedTokens = r.Usage.CachedTokens
+	a.usage.OutputTokens = r.Usage.OutputTokens
+	said := r.Failed
 	if last, err := files.read("last-message.txt"); err == nil && len(bytes.TrimSpace(last)) > 0 {
 		a.text = strings.TrimSpace(string(last))
 	}

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHead, Panel, Problem, Tag } from "@/components/bits";
 import { useProject } from "@/app/project";
+import { TreeNotice } from "@/app/tree-notice";
 import { useOnboarding } from "@/onboarding/state";
 import { council } from "@/lib/council";
 import { href, navigate } from "@/lib/router";
@@ -63,6 +64,9 @@ export function NewPlan() {
         規劃與議會
       </a>
       <PageHead title="開新的規劃" sub="說說你想做什麼。寫得像跟同事交代事情就好：要給誰用、最重要的是什麼、哪些這次不做。" />
+      <div className="mb-5 empty:hidden">
+        <TreeNotice />
+      </div>
       <form onSubmit={start} className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid content-start gap-5">
           <Panel>

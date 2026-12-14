@@ -525,6 +525,9 @@ func (s *Server) handleNewProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result.Git = setup
+		if setup.Stayed != "" {
+			result.Warnings = append(result.Warnings, setup.Stayed+". What the settings page changes reaches the folder on the integration branch only: the project's pages offer the switch.")
+		}
 	}
 	project, err := s.AddProject(root)
 	if err != nil {

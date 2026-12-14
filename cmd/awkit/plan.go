@@ -95,7 +95,8 @@ Options:
   --brief-file       Read the brief from a file
   --name             Name a new plan (lowercase letters, digits and -); by default the day and the brief name it
   --resume           Go on with a plan that stopped; its name is its folder in docs/plans/
-  --roster           The roster to use (default: `+layout.RosterFile+`)
+  --roster           The roster to use (default: `+layout.RosterFile+`; with --resume, with
+                     the roles the plan began with, kept in .ai/state/council/<plan>/roster.yaml)
   --state-root       Project root (default: git root)
 
 Options of say:
@@ -251,7 +252,7 @@ func cmdPlan(args []string) int {
 		errorf("%v\n", err)
 		return 1
 	}
-	roster, err := planRoster(root, *rosterFile, repos)
+	roster, rosterSource, err := planRoster(root, *rosterFile, *resume, repos)
 	if err != nil {
 		errorf("%v\n", err)
 		return 1
@@ -291,7 +292,7 @@ func cmdPlan(args []string) int {
 		return 1
 	}
 	plan, err := council.Run(context.Background(), council.Options{
-		Root: root, Brief: brief, Roster: roster, Model: model, Repos: repos, Rules: projectRules, ID: *resume, Ask: ask,
+		Root: root, Brief: brief, Roster: roster, RosterSource: rosterSource, Model: model, Repos: repos, Rules: projectRules, ID: *resume, Ask: ask,
 		Name: *name, ReviewAgenda: *reviewAgenda, AskInPage: *askInWorkbench,
 		Progress: func(line string) { fmt.Println(line) },
 	})
@@ -491,8 +492,12 @@ func cmdPlanApprove(args []string) int {
 	// The roster only says where the project's documents are, for the warning
 	// below: an approval does not fail for want of one.
 	var roster *council.Roster
-	if file := rosterPath(root, *rosterFile); fileExists(file) {
-		roster, _ = council.LoadRoster(file)
+	if *rosterFile != "" {
+		if fileExists(*rosterFile) {
+			roster, _ = council.LoadRoster(*rosterFile)
+		}
+	} else if fileExists(layout.Roster(root)) || fileExists(council.KeptRoster(root, id)) {
+		roster, _, _ = council.PlanRoster(root, id)
 	}
 
 	// What does not rest on what the owner said is said once more, before
@@ -599,33 +604,49 @@ func configuredRepos(root string) []council.Repo {
 	return repos
 }
 
-// planRoster reads the project's roster. A project that has none gets the one
-// that fits its repos, written to .ai/roster.yaml so that it can be changed:
-// the engineering documents it names are kept with those repos.
-func planRoster(root, flagValue string, repos []council.Repo) (*council.Roster, error) {
+// planRoster reads the roster a plan meets with, and the file to keep with
+// it (none for a plan that keeps its roles already). Going on with a plan
+// (resume) seats the roles it began with, with the rest of the project's
+// roster (council.PlanRoster), unless a roster is named (flagValue); a new
+// plan reads the project's. A project that has none gets the one that fits
+// its repos, written to .ai/roster.yaml so that it can be changed: the
+// engineering documents it names are kept with those repos.
+func planRoster(root, flagValue, resume string, repos []council.Repo) (*council.Roster, []byte, error) {
 	file := rosterPath(root, flagValue)
+	if flagValue == "" && resume != "" && fileExists(council.KeptRoster(root, resume)) {
+		roster, _, err := council.PlanRoster(root, resume)
+		if err != nil {
+			return nil, nil, err
+		}
+		info("Plan %s seats the %d roles it began with; who answers, the models and the limits are %s's.\n", resume, len(roster.Roles), layout.RosterFile)
+		return roster, nil, nil
+	}
 	if _, err := os.Stat(file); os.IsNotExist(err) {
 		if flagValue != "" {
-			return nil, fmt.Errorf("the roster %s does not exist", file)
+			return nil, nil, fmt.Errorf("the roster %s does not exist", file)
 		}
 		preset := rosterPresetFor(repos)
 		written, err := council.DefaultRoster(preset, configuredRepos(root))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := os.WriteFile(file, written, 0o644); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		info("This project had no roster: wrote %s (the %s one). Change it to fit the project; this plan uses it as it is.\n", council.RosterPath, preset)
 	}
+	source, err := os.ReadFile(file)
+	if err != nil {
+		return nil, nil, err
+	}
 	roster, err := council.LoadRoster(file)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+		return nil, nil, fmt.Errorf("%s: %w", file, err)
 	}
-	return roster, nil
+	return roster, source, nil
 }
 
 // rosterPresetFor picks the roster a project starts with from its repos.

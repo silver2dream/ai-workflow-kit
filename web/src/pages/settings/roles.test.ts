@@ -23,7 +23,7 @@ const roster = (...roles: DraftRole[]): DraftRoster => ({
   language: "",
   model: "",
   effort: "",
-  limits: { topics: null, disputes: null, dispute_rounds: null, calls: null, parallel: null, timeout_seconds: null },
+  limits: { topics: null, disputes: null, dispute_rounds: null, calls: null, parallel: null, timeout_seconds: null, writing_timeout_seconds: null },
   roles,
 });
 

@@ -282,7 +282,7 @@ func (c *Config) validateProviders() []ValidationError {
 		}
 	}
 	if name := c.Lessons.Distiller.Provider; !OnCLI(name) && !c.IsProvider(name) {
-		errors = append(errors, ValidationError{Field: "lessons.distiller.provider", Message: fmt.Sprintf("invalid value: %s", name), Expected: "claude (the Claude CLI), agy (the agy CLI), or the name of one of providers"})
+		errors = append(errors, ValidationError{Field: "lessons.distiller.provider", Message: fmt.Sprintf("invalid value: %s", name), Expected: "claude (the Claude CLI), agy (the agy CLI), codex (the Codex CLI), or the name of one of providers"})
 	}
 	// A role on a provider asks on its own model, or the provider's: with
 	// neither, its first question would fail.

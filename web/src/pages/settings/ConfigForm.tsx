@@ -3,10 +3,10 @@ import { GitBranch, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHead, Tag } from "@/components/bits";
 import type { AgentRole, AgentRoleName, AnomalySettings, BudgetSettings, Config, Defaults, GuardrailSettings, HelperRoleName, ProviderSettings, WrittenTests } from "@/lib/settings";
-import { DecimalField, EffortSelect, LinesField, ModelSelect, MoneyField, NumberField, SelectField, TextAreaField, TextField } from "./fields";
+import { codexEfforts, useModels, type ModelsView } from "@/lib/models";
+import { CliModelSelect, DecimalField, EffortSelect, LinesField, ModelSelect, MoneyField, NumberField, SelectField, TextAreaField, TextField } from "./fields";
 import {
   ACTIONS,
-  AGY_MODELS,
   agentDefaults,
   agentProfile,
   APIS,
@@ -23,6 +23,7 @@ import {
   NO_ROLE,
   onAgy,
   onClaudeCLI,
+  onCodex,
   POLICIES,
   providerNamed,
   providersOf,
@@ -80,6 +81,19 @@ interface AgentProps {
   problems: Record<string, string>;
 }
 
+/**
+ * effortsFor are the efforts a backend takes on a model: Codex's are each model's own, by this computer's codex
+ * catalog; the others' are the backend's. wrong says what is wrong with an effort the model does not take.
+ */
+function effortsFor(backend: string, model: string, defaults: Defaults["config"], catalogs: ModelsView | undefined): { efforts: string[]; wrong: (effort: string) => string | undefined } {
+  if (backend !== "codex") return { efforts: effortsOf(backend, defaults), wrong: () => undefined };
+  const efforts = codexEfforts(catalogs?.codex, model, defaults.agents.codex_efforts);
+  return { efforts, wrong: (effort) => (effort && !efforts.includes(effort) ? `${model.trim() || "Codex 預設的模型"}不收「${effort}」，改選一個。` : undefined) };
+}
+
+/** catalogCLI says whether a backend's models are picked from its own list on this computer. */
+const catalogCLI = (backend: string): "codex" | "agy" | undefined => (backend === "codex" || backend === "agy" ? backend : undefined);
+
 /** AgentTuning edit a role's model, effort and limits, on the tool it runs on: empty is the default, which each box says. */
 function AgentTuning({ role, config, onChange, defaults, problems }: AgentProps) {
   const set = config.agents[role];
@@ -90,27 +104,33 @@ function AgentTuning({ role, config, onChange, defaults, problems }: AgentProps)
   const backend = base.backend;
   const tool = BACKENDS[backend]?.name ?? backend;
   const max = defaults.agents.max_minutes[role];
+  const { models: catalogs } = useModels();
+  const listed = catalogCLI(backend);
+  const efforts = effortsFor(backend, set.model || base.model, defaults, catalogs);
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {backend === "claude-code" ? (
         <ModelSelect label="模型" value={set.model} inherit={`預設（${base.model ? modelLabel(base.model) : "Claude CLI 自己決定"}）`} onChange={(model) => update({ model })} />
-      ) : (
-        <TextField
+      ) : listed ? (
+        <CliModelSelect
+          cli={listed}
           label="模型"
-          mono
           value={set.model}
-          placeholder={`預設（${base.model || `${tool} 自己決定`}）`}
+          inherit={`預設（${base.model || `${tool} 自己決定`}）`}
           onChange={(model) => update({ model })}
-          hint={backend === "agy" ? `agy 的模型名稱，${AGY_MODELS}` : `${tool} 的模型名稱。`}
+          hint={listed === "agy" ? "清單是這台電腦的 agy 列出的（agy models）。" : "清單是這台電腦的 Codex 列出的（codex debug models）。"}
         />
+      ) : (
+        <TextField label="模型" mono value={set.model} placeholder={`預設（${base.model || `${tool} 自己決定`}）`} onChange={(model) => update({ model })} hint={`${tool} 的模型名稱。`} />
       )}
       <EffortSelect
         label="想多深"
         value={set.effort}
         inherit={`預設（${base.effort ? effortLabel(base.effort) : `${tool} 自己決定`}）`}
-        efforts={effortsOf(backend, defaults)}
+        efforts={efforts.efforts}
+        error={efforts.wrong(set.effort)}
         onChange={(effort) => update({ effort })}
-        hint={role === "implementer" ? "越高越仔細，也越慢、越花錢。" : undefined}
+        hint={backend === "codex" ? "選項是這個模型收的。越高越仔細，也越慢、越花錢。" : role === "implementer" ? "越高越仔細，也越慢、越花錢。" : undefined}
       />
       <NumberField
         label="一次最多跑多久"
@@ -676,6 +696,9 @@ function HelperFields({ role, config, onChange, defaults, problems }: FormProps 
   const cli = defaults.backends.includes(backend);
   const tool = BACKENDS[backend]?.name ?? backend;
   const max = defaults.agents.max_minutes[role] ?? 15;
+  const { models: catalogs } = useModels();
+  const listed = catalogCLI(backend);
+  const efforts = effortsFor(backend, set.model, defaults, catalogs);
   const engine = config.engine ?? { max_parallel: null, max_per_backend: {} };
   const mostTriages = defaults.max_triages ?? 10;
   return (
@@ -712,18 +735,20 @@ function HelperFields({ role, config, onChange, defaults, problems }: FormProps 
       <div className="grid gap-3 sm:grid-cols-2">
         {backend === "claude-code" ? (
           <ModelSelect label="模型" value={set.model} inherit={`預設（${modelLabel(base.model)}）`} onChange={(model) => update({ model })} />
+        ) : listed ? (
+          <CliModelSelect cli={listed} label="模型" value={set.model} inherit={`預設（${tool} 自己決定）`} onChange={(model) => update({ model })} />
         ) : cli ? (
-          <TextField
-            label="模型"
-            mono
-            value={set.model}
-            placeholder={`預設（${tool} 自己決定）`}
-            onChange={(model) => update({ model })}
-            hint={backend === "agy" ? `agy 的模型名稱，${AGY_MODELS}` : `${tool} 的模型名稱。`}
-          />
+          <TextField label="模型" mono value={set.model} placeholder={`預設（${tool} 自己決定）`} onChange={(model) => update({ model })} hint={`${tool} 的模型名稱。`} />
         ) : null}
         {cli && (
-          <EffortSelect label="想多深" value={set.effort} inherit={`預設（${tool} 自己決定）`} efforts={effortsOf(backend, defaults)} onChange={(effort) => update({ effort })} />
+          <EffortSelect
+            label="想多深"
+            value={set.effort}
+            inherit={`預設（${tool} 自己決定）`}
+            efforts={efforts.efforts}
+            error={efforts.wrong(set.effort)}
+            onChange={(effort) => update({ effort })}
+          />
         )}
         {!cli && <ProviderModel provider={provider} model={set.model} effort={set.effort} problems={problems} at={role} onChange={update} />}
         <NumberField
@@ -762,8 +787,10 @@ function DistillerFields({ config, onChange, defaults, problems }: FormProps) {
   const providers = providersOf(config);
   const claude = defaults.providers?.claude ?? "claude";
   const agy = defaults.providers?.agy ?? "agy";
+  const codex = defaults.providers?.codex ?? "codex";
   const onCLI = onClaudeCLI(distiller.provider);
   const onAgyCLI = onAgy(distiller.provider);
+  const onCodexCLI = onCodex(distiller.provider);
   return (
     <div className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-background p-4" data-agent="distiller">
       <div>
@@ -778,15 +805,16 @@ function DistillerFields({ config, onChange, defaults, problems }: FormProps) {
           { value: "", label: "預設（Claude CLI）" },
           ...(distiller.provider.trim() === claude ? [{ value: distiller.provider, label: "Claude CLI" }] : []),
           { value: agy, label: BACKENDS.agy.label },
-          ...providerChoices(providers, distiller.provider, [claude, agy]),
+          { value: codex, label: BACKENDS.codex.label },
+          ...providerChoices(providers, distiller.provider, [claude, agy, codex]),
         ]}
         onChange={(provider) => set({ provider, model: "" })}
       />
       <div className="grid gap-3 sm:grid-cols-2">
         {onCLI ? (
           <ModelSelect label="模型" value={distiller.model} inherit={`預設（${modelLabel(defaults.distiller_model ?? "sonnet")}）`} onChange={(model) => set({ model })} />
-        ) : onAgyCLI ? (
-          <TextField label="模型" mono value={distiller.model} placeholder="預設（agy 自己決定）" onChange={(model) => set({ model })} hint={`agy 的模型名稱，${AGY_MODELS}`} />
+        ) : onAgyCLI || onCodexCLI ? (
+          <CliModelSelect cli={onAgyCLI ? "agy" : "codex"} label="模型" value={distiller.model} inherit={`預設（${onAgyCLI ? "agy" : "Codex"} 自己決定）`} onChange={(model) => set({ model })} />
         ) : (
           <ProviderModel provider={providerNamed(providers, distiller.provider)} model={distiller.model} problems={problems} at="distiller" onChange={(change) => set({ model: change.model ?? distiller.model })} />
         )}

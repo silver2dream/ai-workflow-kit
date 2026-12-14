@@ -16,6 +16,7 @@ import (
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
+	"github.com/silver2dream/ai-workflow-kit/internal/codexcli"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
@@ -242,7 +243,7 @@ func (p Profile) check(lim limit) error {
 }
 
 // codexEfforts are the reasoning efforts codex takes (model_reasoning_effort).
-var codexEfforts = []string{"minimal", "low", "medium", "high", "xhigh"}
+var codexEfforts = codexcli.Efforts
 
 func roleList() string {
 	names := make([]string, len(Roles))

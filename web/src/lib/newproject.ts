@@ -68,6 +68,10 @@ export interface GitSetup {
   committed?: string[];
   commit?: string;
   created?: string;
+  /** The integration branch, when the working tree was moved to it. */
+  switched?: string;
+  /** Why the working tree stayed on the release branch, when git refused the switch. */
+  stayed?: string;
 }
 
 export interface NewResult {

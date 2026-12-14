@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type EngineView, type EventsView, type LessonsView, type PlanView, type ProjectView, type StatusReport, type TicketsView } from "@/lib/api";
+import { api, type EngineView, type EventsView, type LessonsView, type PlanView, type ProjectView, type StatusReport, type TicketsView, type TreeView } from "@/lib/api";
 import { useResource, useStream, type Area, type Resource } from "@/lib/resource";
 import { council, type RosterView } from "@/lib/council";
 
@@ -15,6 +15,8 @@ export interface ProjectData {
   roster: Resource<RosterView>;
   /** What the reviews taught, the lessons held back first. */
   lessons: Resource<LessonsView>;
+  /** Where the project folder is against the integration branch: a folder on another branch meets with settings the settings page no longer shows. */
+  tree: Resource<TreeView>;
   /** Whether the page hears the project's changes as they happen. */
   online: boolean;
   /** Ask GitHub again now, rather than when the server's answer gets old. */
@@ -46,6 +48,7 @@ export function ProjectProvider({ project, children }: { project: ProjectView; c
   const [connectMoved, setConnectMoved] = useState(0);
   const roster = useResource(() => council.roster(project.id), [project.id]);
   const lessons = useResource(() => api.lessons(project.id), [project.id]);
+  const tree = useResource(() => api.tree(project.id), [project.id]);
 
   const online = useStream(api.streamURL(project.id), (areas: Area[]) => {
     if (areas.includes("status")) status.reload();
@@ -58,11 +61,15 @@ export function ProjectProvider({ project, children }: { project: ProjectView; c
       // A project's first plan writes its roster.
       if (roster.data?.missing) roster.reload();
     }
-    if (areas.includes("connect")) setConnectMoved((n) => n + 1);
+    if (areas.includes("connect")) {
+      setConnectMoved((n) => n + 1);
+      tree.reload();
+    }
     if (areas.includes("settings")) {
       setSettingsMoved((n) => n + 1);
       // A change of the roster reaches the project folder at its end.
       roster.reload();
+      tree.reload();
     }
     // What a run does to a ticket shows in its state, its lanes and events
     // first; the server asks GitHub again once its answer is old.
@@ -76,8 +83,8 @@ export function ProjectProvider({ project, children }: { project: ProjectView; c
   }, [reloadTickets]);
 
   const value = useMemo<ProjectData>(
-    () => ({ project, status, engine, tickets, events, plans, roster, lessons, online, refreshTickets, meetingMoved, settingsMoved, connectMoved }),
-    [project, status, engine, tickets, events, plans, roster, lessons, online, refreshTickets, meetingMoved, settingsMoved, connectMoved],
+    () => ({ project, status, engine, tickets, events, plans, roster, lessons, tree, online, refreshTickets, meetingMoved, settingsMoved, connectMoved }),
+    [project, status, engine, tickets, events, plans, roster, lessons, tree, online, refreshTickets, meetingMoved, settingsMoved, connectMoved],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

@@ -6,7 +6,7 @@ import { useProject } from "@/app/project";
 import type { DecisionState, Entry, PlanDetail, WrittenDocument } from "@/lib/council";
 import { groundedOf, marked } from "@/lib/grounding";
 import { AssumptionLine, DecisionLine, DocumentList, EntryView, ReviewView, WordView } from "@/pages/plans/Entry";
-import { byTopic } from "@/pages/plans/Meeting";
+import { byTopic, PART } from "@/pages/plans/Meeting";
 import { GroundingBar } from "@/pages/plans/Sources";
 
 /** topicTitle names the topic of an id, as the agenda has it. */
@@ -261,17 +261,29 @@ export function TranscriptTab({ detail, entries }: { detail: PlanDetail; entries
           </div>
         </Panel>
       ) : (
-        topics.map((topic, i) => {
-          const said = groups.get(topic.id) ?? [];
-          return (
-            <Panel key={topic.id}>
-              <PanelHead title={`第 ${i + 1} 題：${topic.title}`} sub={topic.question} right={<Tag>{said.length} 則</Tag>} />
+        <>
+          {topics.map((topic, i) => {
+            const said = groups.get(topic.id) ?? [];
+            return (
+              <Panel key={topic.id}>
+                <PanelHead title={`第 ${i + 1} 題：${topic.title}`} sub={topic.question} right={<Tag>{said.length} 則</Tag>} />
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-5 pb-5">
+                  {said.length === 0 ? <p className="text-[14px] text-muted-foreground">這一題沒有談。</p> : said.map((e) => <EntryView key={`${e.seq}-${e.step}`} entry={e} />)}
+                </div>
+              </Panel>
+            );
+          })}
+          {(groups.get(PART) ?? []).length > 0 && (
+            <Panel data-part-transcript>
+              <PanelHead title="議題談完之後" sub="你說的話、照你的話重審、排工單。" right={<Tag>{groups.get(PART)!.length} 則</Tag>} />
               <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-5 pb-5">
-                {said.length === 0 ? <p className="text-[14px] text-muted-foreground">這一題沒有談。</p> : said.map((e) => <EntryView key={`${e.seq}-${e.step}`} entry={e} />)}
+                {groups.get(PART)!.map((e) => (
+                  <EntryView key={`${e.seq}-${e.step}`} entry={e} />
+                ))}
               </div>
             </Panel>
-          );
-        })
+          )}
+        </>
       )}
     </div>
   );

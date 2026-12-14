@@ -114,6 +114,8 @@ func mergeRoster(was, mine, theirs *Roster) (*Roster, error) {
 		Calls:          pickInt(was.Limits.Calls, mine.Limits.Calls, theirs.Limits.Calls),
 		Parallel:       pickInt(was.Limits.Parallel, mine.Limits.Parallel, theirs.Limits.Parallel),
 		TimeoutSeconds: pickInt(was.Limits.TimeoutSeconds, mine.Limits.TimeoutSeconds, theirs.Limits.TimeoutSeconds),
+		WritingTimeoutSeconds: pickInt(was.Limits.WritingTimeoutSeconds, mine.Limits.WritingTimeoutSeconds,
+			theirs.Limits.WritingTimeoutSeconds),
 	}
 	if !sameRoles(mine.Roles, was.Roles) {
 		if !sameRoles(theirs.Roles, was.Roles) && !sameRoles(theirs.Roles, mine.Roles) {

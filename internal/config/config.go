@@ -477,11 +477,15 @@ const ClaudeProvider = "claude"
 // 5.2): asked on this computer's login, like the Claude CLI.
 const AgyProvider = "agy"
 
+// CodexProvider is the name of the Codex CLI as a provider: asked on this
+// computer's login, like the Claude CLI.
+const CodexProvider = "codex"
+
 // OnCLI says whether a provider a role names is an agent CLI of this
-// computer rather than one of providers: none (the Claude CLI), claude, or
-// agy.
+// computer rather than one of providers: none (the Claude CLI), claude, agy
+// or codex.
 func OnCLI(provider string) bool {
-	return provider == "" || provider == ClaudeProvider || provider == AgyProvider
+	return provider == "" || provider == ClaudeProvider || provider == AgyProvider || provider == CodexProvider
 }
 
 // AgyWithTools says whether a role with tools runs on agy: the implementer

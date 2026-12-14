@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { riskOf, type Entry, type Topic } from "@/lib/council";
-import { byTopic } from "@/pages/plans/Meeting";
+import { byTopic, PART } from "@/pages/plans/Meeting";
 import { headline, planStatus } from "@/pages/plans/status";
 import { merge } from "@/pages/plans/usePlan";
 
@@ -8,14 +8,15 @@ const topic = (id: string): Topic => ({ id, title: id, question: "", lead: "owne
 const entry = (seq: number, kind: Entry["kind"], topic?: string, step = `s${seq}`): Entry => ({ seq, at: "", step, kind, topic });
 
 describe("byTopic", () => {
-  it("puts what was said outside a topic with the topic before it", () => {
+  it("puts what was said before the topics with the first, and what belongs to no topic after them apart", () => {
     const topics = [topic("scope"), topic("build")];
     const groups = byTopic(
-      [entry(1, "agenda"), entry(2, "answers"), entry(3, "proposal", "scope"), entry(4, "word"), entry(5, "speech", "build"), entry(6, "worklist")],
+      [entry(1, "agenda"), entry(2, "answers"), entry(3, "word"), entry(4, "proposal", "scope"), entry(5, "speech", "build"), entry(6, "stopped"), entry(7, "worklist"), entry(8, "word")],
       topics,
     );
     expect(groups.get("scope")?.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
     expect(groups.get("build")?.map((e) => e.seq)).toEqual([5, 6]);
+    expect(groups.get(PART)?.map((e) => e.seq)).toEqual([7, 8]);
   });
 
   it("keeps the order of what was said, whatever order it came in", () => {

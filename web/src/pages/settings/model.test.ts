@@ -9,7 +9,7 @@ const roster = (): Roster => ({
   language: "",
   model: "",
   effort: "",
-  limits: { topics: null, disputes: null, dispute_rounds: null, calls: 60, parallel: null, timeout_seconds: null },
+  limits: { topics: null, disputes: null, dispute_rounds: null, calls: 60, parallel: null, timeout_seconds: null, writing_timeout_seconds: null },
   roles: [
     { id: "owner", title: "Owner", model: "", effort: "", stance: "Outcome.", owns: ["docs/product/"], decides: true, plans: false },
     { id: "builder", title: "Builder", model: "", effort: "", stance: "How.", owns: ["docs/tech/"], decides: false, plans: true },

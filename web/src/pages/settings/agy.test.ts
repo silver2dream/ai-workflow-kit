@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRole, Config, Defaults, Roster } from "@/lib/settings";
-import { BACKENDS, configProblems, effortsOf, NO_ROLE, onAgy, onCLI, onClaudeCLI, rosterProblems } from "./model";
+import { BACKENDS, configProblems, effortsOf, NO_ROLE, onAgy, onCLI, onClaudeCLI, onCodex, rosterProblems } from "./model";
 
 // agy, Google Antigravity's CLI on Gemini's models (design.md §5.5, 5.2), as the settings page sets it: a backend of every
 // role, with its own efforts, in containers as on this computer (5.2b); the distiller and the council may name it as this
@@ -42,7 +42,7 @@ const roster = (set: Partial<Roster> = {}): Roster => ({
   model: "",
   effort: "",
   provider: "",
-  limits: { topics: null, disputes: null, dispute_rounds: null, calls: null, parallel: null, timeout_seconds: null },
+  limits: { topics: null, disputes: null, dispute_rounds: null, calls: null, parallel: null, timeout_seconds: null, writing_timeout_seconds: null },
   roles: [
     { id: "owner", title: "", model: "", effort: "", stance: "s", owns: [], decides: true, plans: false },
     { id: "builder", title: "", model: "", effort: "", stance: "s", owns: [], decides: false, plans: true },
@@ -82,5 +82,22 @@ describe("agy on the settings page", () => {
     expect(configProblems(config(), defaults, { provider: "agy", model: "" }).count).toBe(0);
     // agy needs no model of the roster's, nor a provider of that name.
     expect(rosterProblems(roster({ provider: "agy" }), []).count).toBe(0);
+  });
+});
+
+// Codex, OpenAI's CLI, as the council and the distiller name it: this computer's CLI on its login, as agy is, with no
+// provider of the configuration's and no model it must be given.
+describe("Codex as the council's and the distiller's CLI", () => {
+  it("is a CLI, not a provider of the configuration's", () => {
+    expect(onCodex("codex") && onCodex(" codex ") && !onCodex("agy") && !onCodex("")).toBe(true);
+    expect(onCLI("codex")).toBe(true);
+    expect(onClaudeCLI("codex")).toBe(false);
+  });
+
+  it("needs no model of the roster's, nor a provider of that name", () => {
+    expect(rosterProblems(roster({ provider: "codex" }), []).count).toBe(0);
+    expect(rosterProblems(roster({ provider: "codex", effort: "minimal" }), []).count).toBe(0);
+    expect(configProblems(config({ distiller: { provider: "codex", model: "" } }), defaults).count).toBe(0);
+    expect(configProblems(config(), defaults, { provider: "codex", model: "" }).count).toBe(0);
   });
 });

@@ -1,14 +1,24 @@
-import { CircleCheck, Loader2 } from "lucide-react";
+import { CircleCheck, CirclePause, Loader2 } from "lucide-react";
 import { Panel, PanelHead } from "@/components/bits";
 import { useProject } from "@/app/project";
-import type { Entry, MeetingState, PlanDetail, Topic } from "@/lib/council";
+import type { Entry, EntryKind, MeetingState, PlanDetail, Topic } from "@/lib/council";
 import { cn } from "@/lib/utils";
 import { EntryView } from "@/pages/plans/Entry";
 import { RoleBadge, useSeats } from "@/pages/plans/roles";
+import { afterTopics, PARTS, wordRange } from "@/pages/plans/stage";
 
-/** liveTopic is the index of the topic the meeting is at, or was at when it stopped. */
+/** heldOf is how many topics of a plan are held. */
+export const heldOf = (detail: PlanDetail) => (detail.record?.topics ?? []).filter((t) => t.held).length;
+
+/** pastTopics says whether the meeting is, or stopped, in a part after its topics: shown as a card after them, at index topics.length. */
+export function pastTopics(detail: PlanDetail): boolean {
+  return !!detail.meeting && (detail.agenda?.topics.length ?? 0) > 0 && afterTopics(detail.meeting, heldOf(detail));
+}
+
+/** liveTopic is the index of the topic the meeting is at, or was at when it stopped; topics.length when it is past them. */
 export function liveTopic(detail: PlanDetail): number {
   const topics = detail.agenda?.topics ?? [];
+  if (pastTopics(detail)) return topics.length;
   const at = (detail.meeting?.topic ?? 0) - 1;
   if (at >= 0 && at < topics.length) return at;
   // A meeting that stopped between topics, or never said where it was: the
@@ -56,7 +66,69 @@ export function TopicStrip({ detail, selected, onSelect }: { detail: PlanDetail;
           </li>
         );
       })}
+      {pastTopics(detail) && meeting && <PartCard meeting={meeting} selected={selected === topics.length} onSelect={() => onSelect(topics.length)} />}
     </ol>
+  );
+}
+
+/** PartCard is the part of the meeting after its topics that it is at, or stopped at: the owner's review, the work list, the sources. */
+function PartCard({ meeting, selected, onSelect }: { meeting: MeetingState; selected: boolean; onSelect: () => void }) {
+  const part = meeting.phase ? PARTS[meeting.phase] : undefined;
+  const going = meeting.state === "meeting";
+  const done = meeting.state === "finished";
+  const words = meeting.phase === "owner" ? wordRange(meeting.words ?? []) : "";
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={selected}
+        aria-current={going ? "step" : undefined}
+        data-part={meeting.phase ?? "after"}
+        className={cn(
+          "h-full w-full cursor-pointer rounded-lg border px-3.5 py-2.5 text-left transition-colors hover:border-muted-foreground",
+          going ? "border-live bg-live/5" : done ? "border-border bg-card" : "border-destructive/40 bg-destructive/5",
+          selected && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
+        )}
+      >
+        <span className={cn("flex items-center gap-1.5 text-[12.5px] font-bold", going ? "text-live" : done ? "text-go" : "text-destructive")}>
+          {going ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : done ? <CircleCheck className="size-3.5" aria-hidden /> : <CirclePause className="size-3.5" aria-hidden />}
+          {going ? "進行中" : done ? "做完了" : "停在這裡"}
+          <span className="ml-auto font-normal text-muted-foreground">議題談完之後</span>
+        </span>
+        <span className="mt-1 line-clamp-2 block text-[14px] font-bold leading-snug">
+          {part?.title ?? "議題談完之後的部分"}
+          {words && <span className="ml-1.5 font-mono text-[12.5px] font-normal text-muted-foreground">{words}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** PartPanel says what the part after the topics is doing, and, in the owner's review, the owner's words it is of. */
+export function PartPanel({ detail }: { detail: PlanDetail }) {
+  const meeting = detail.meeting!;
+  const part = meeting.phase ? PARTS[meeting.phase] : undefined;
+  const ids = new Set(meeting.phase === "owner" ? (meeting.words ?? []) : []);
+  const words = detail.words.filter((w) => ids.has(w.id));
+  return (
+    <div className="grid gap-3" data-part-panel>
+      <div className="text-[16px] font-extrabold">
+        {part?.title ?? "議題談完之後"}
+        {words.length > 0 && <span className="ml-2 text-[13.5px] font-bold text-muted-foreground">你說的 {words.length} 句話（{wordRange(meeting.words ?? [])}）</span>}
+      </div>
+      <p className="text-[14px] leading-relaxed text-ink2">{part?.doing ?? "議題都談完了，議會在做談完之後的事：照你的話重審、排工單、核對出處。"}</p>
+      {words.length > 0 && (
+        <ol className="grid max-h-80 gap-1.5 overflow-y-auto rounded-lg bg-muted/50 p-3 text-[13.5px]">
+          {words.map((w) => (
+            <li key={w.id} className="flex gap-2">
+              <span className="shrink-0 font-mono text-[12.5px] font-bold text-muted-foreground">{w.id}</span>
+              <span className="min-w-0 break-words">{w.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }
 
@@ -138,13 +210,28 @@ export function Roundtable({ topic, number, of, speaking }: { topic?: Topic; num
  */
 export function byTopic(entries: Entry[], topics: Topic[]): Map<string, Entry[]> {
   const groups = new Map<string, Entry[]>(topics.map((t) => [t.id, []]));
+  groups.set(PART, []);
   let current = topics[0]?.id;
+  let begun = false;
   for (const entry of [...entries].sort((a, b) => a.seq - b.seq)) {
-    if (entry.topic && groups.has(entry.topic)) current = entry.topic;
+    // Once the topics have begun, what the owner said outside a topic, the review of it, and the work list belong to
+    // none: in a topic, the meeting names it. Before the first, they go with it, as the agenda does.
+    if (begun && !entry.topic && PART_KINDS.includes(entry.kind)) {
+      groups.get(PART)!.push(entry);
+      continue;
+    }
+    if (entry.topic && groups.has(entry.topic)) {
+      current = entry.topic;
+      begun = true;
+    }
     if (current) groups.get(current)?.push(entry);
   }
   return groups;
 }
+
+/** PART is the group of byTopic that holds what belongs to no topic: the parts after the topics. */
+export const PART = "";
+const PART_KINDS: EntryKind[] = ["word", "review", "worklist"];
 
 /** Thinking says who is asked now, while the meeting waits for an answer. */
 function Thinking({ meeting }: { meeting: MeetingState }) {
@@ -168,18 +255,19 @@ function Thinking({ meeting }: { meeting: MeetingState }) {
 export function Proceedings({ detail, entries, topicIndex }: { detail: PlanDetail; entries: Entry[]; topicIndex: number }) {
   const topics = detail.agenda?.topics ?? [];
   const topic = topics[topicIndex];
-  const shown = (topic ? byTopic(entries, topics).get(topic.id) : entries) ?? [];
+  const part = topicIndex === topics.length && pastTopics(detail);
+  const shown = (topic ? byTopic(entries, topics).get(topic.id) : part ? byTopic(entries, topics).get(PART) : entries) ?? [];
   const meeting = detail.meeting;
   const here = meeting?.state === "meeting" && topicIndex === liveTopic(detail);
   return (
     <Panel data-tour="proceedings">
       <PanelHead
-        title={topic ? `第 ${topicIndex + 1} 題的經過` : "會議經過"}
+        title={topic ? `第 ${topicIndex + 1} 題的經過` : part ? "議題談完之後的經過" : "會議經過"}
         sub={topic?.question}
         right={<span className="whitespace-nowrap text-[13px] text-muted-foreground tnum">{shown.length} 則</span>}
       />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-5 pb-5">
-        {shown.length === 0 && !here && <p className="text-[14px] text-muted-foreground">這一題還沒有人發言。</p>}
+        {shown.length === 0 && !here && <p className="text-[14px] text-muted-foreground">{part ? "這一段還沒有東西。" : "這一題還沒有人發言。"}</p>}
         {shown.map((entry) => (
           <EntryView key={`${entry.seq}-${entry.step}`} entry={entry} />
         ))}

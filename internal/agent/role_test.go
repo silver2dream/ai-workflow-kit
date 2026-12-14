@@ -93,7 +93,7 @@ func TestResolve(t *testing.T) {
 		"unknown backend":          {Implementer, Override{Backend: "gemini"}, "cannot run on"},
 		"too long":                 {Reviewer, Override{Minutes: 600}, "1 to 120"},
 		"a claude effort it lacks": {Reviewer, Override{Effort: "minimal"}, "claude CLI"},
-		"a codex effort it lacks":  {Implementer, Override{Effort: "max"}, "codex takes"},
+		"a codex effort it lacks":  {Implementer, Override{Effort: "huge"}, "codex takes"},
 		"a negative spend":         {Implementer, Override{USD: -1}, "negative"},
 	} {
 		if _, err := Resolve(c.role, impl, c.o); err == nil || !strings.Contains(err.Error(), c.says) {
