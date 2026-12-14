@@ -179,11 +179,12 @@ func (p *planner) readersLanguage() string {
 	return "Write in the language the documents are written in. JSON keys, role ids and file paths stay as they are."
 }
 
-// documentsAsTheyStand shows documents whole, as they are on disk.
+// documentsAsTheyStand shows documents whole, as they are on disk: as long
+// as the council may change one.
 func (p *planner) documentsAsTheyStand(docs []string) string {
 	var b strings.Builder
 	for _, doc := range docs {
-		shown, cut := headOf(p.read(doc), maxDocument)
+		shown, cut := headOf(p.read(doc), maxEditable)
 		fmt.Fprintf(&b, "===== %s\n%s\n", doc, strings.TrimRight(shown, "\n"))
 		if cut {
 			b.WriteString("(cut here; the file has the rest)\n")
@@ -349,16 +350,9 @@ func (p *planner) revisionPrompt(role *Role, plan *Plan, r *TopicRecord, asked [
 	b.WriteString("\nThe project's rules that hold for the files you write (" + layout.RulesDir + "/):\n\n" + book.text() + p.facts(role, plan))
 	b.WriteString("\nYour documents were read against these rules. What the check found:\n" + findingsText(findings))
 	b.WriteString(`
-Your task now: put right what the check found. A finding that reads the rule the way it is written, you take in. Where it wants something moved to a document you do not own, take it out of yours and name that document in its place: its owner writes it there. A finding that misreads the rule, you leave: change nothing for it. Change nothing else in a document: what the meeting decided stands, and so does every word the findings are not about.
-
-Hand in each document you change, whole, between these two lines:
-<<<DOCUMENT path/of/the/document.md>>>
-(the whole document)
-<<<END>>>
-For a document a finding names and you leave as it is, answer with this single line instead:
-<<<UNCHANGED path/of/the/document.md>>>
-Answer with nothing else.
+Your task now: put right what the check found. A finding that reads the rule the way it is written, you take in. Where it wants something moved to a document you do not own, take it out of yours and name that document in its place: its owner writes it there. A finding that misreads the rule, you leave: change nothing for it. Change nothing else in a document: what the meeting decided stands, and so does every word the findings are not about. Answer for each document a finding names.
 `)
+	b.WriteString(p.documentForm(asked))
 	return b.String()
 }
 

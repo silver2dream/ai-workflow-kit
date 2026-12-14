@@ -99,6 +99,19 @@ export interface WrittenDocument {
   owner: string;
   unchanged?: boolean;
   refused?: string;
+  /** How many changes were made to it, and the changes, when it was changed rather than written whole. */
+  changes?: number;
+  edits?: { find: string; replace: string }[];
+  /** What its owner handed in for it that could not be made, asked for again. */
+  not_made?: string[];
+}
+
+/** What became of a document, in a few words. */
+export function documentState(d: WrittenDocument): string {
+  if (d.refused) return `沒寫：${d.refused}`;
+  if (d.unchanged) return "沒有改";
+  if (d.changes) return `改了 ${d.changes} 處`;
+  return "寫好了";
 }
 
 export interface RuleFinding {

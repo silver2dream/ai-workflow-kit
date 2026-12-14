@@ -98,6 +98,51 @@ func (s *session) remember(step, answer string) error {
 	defer s.mu.Unlock()
 	s.answers[step] = answer
 	s.asked[step] = true
+	return s.save()
+}
+
+// leftKey is where what an answer of a step left undone is kept, beside the
+// answers: a change found in the document when the answer was given is not
+// there to be found once it is made, so a plan that is resumed cannot work
+// it out again.
+func leftKey(step string) string { return step + " (left)" }
+
+// keepLeft keeps what an answer of a step left undone, or forgets that it
+// left anything.
+func (s *session) keepLeft(step string, left []leftItem) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(left) == 0 {
+		if _, ok := s.answers[leftKey(step)]; !ok {
+			return nil
+		}
+		delete(s.answers, leftKey(step))
+		return s.save()
+	}
+	data, err := json.Marshal(left)
+	if err != nil {
+		return err
+	}
+	s.answers[leftKey(step)] = string(data)
+	return s.save()
+}
+
+// leftBy is what the answer an earlier run remembered for a step left
+// undone; false when it left nothing.
+func (s *session) leftBy(step string) ([]leftItem, bool) {
+	text, ok := s.remembered(leftKey(step))
+	if !ok {
+		return nil, false
+	}
+	var left []leftItem
+	if json.Unmarshal([]byte(text), &left) != nil {
+		return nil, false
+	}
+	return left, true
+}
+
+// save writes the answers; s.mu is held.
+func (s *session) save() error {
 	data, err := json.MarshalIndent(s.answers, "", "  ")
 	if err != nil {
 		return err

@@ -752,11 +752,15 @@ func TestRun_AnAnswerThatCannotBeUsedIsAskedForAgain(t *testing.T) {
 		{"a decision that decides nothing", "owner", "decide", 1, block(`{"decisions": []}`), "nothing was decided"},
 		{"a decision without what is decided", "owner", "decide", 1, block(`{"decisions": [{"title": "t", "decision": " ", "rationale": "r"}]}`), "a decision does not say what is decided"},
 		{"an assumption that assumes nothing", "owner", "decide", 1, block(`{"decisions": [{"title": "t", "decision": "d"}], "assumptions": [{"question": "Who calls it?", "assumption": " "}]}`), "an assumption does not say what is assumed"},
-		{"a document that is not written, left unchanged", "builder", "documents", 2, "<<<UNCHANGED docs/tech/architecture.md>>>\n", "docs/tech/architecture.md is not written yet, so it cannot stay unchanged"},
-		{"a document too long to be rewritten", "builder", "documents", 2, "<<<DOCUMENT docs/tech/architecture.md>>>\n" + strings.Repeat("a long line of the document\n", maxDocument/20) + "<<<END>>>\n", "a document stays under 40000 bytes"},
-		{"a document handed in twice", "builder", "documents", 2, docs("builder", "docs/tech/architecture.md", "docs/tech/architecture.md"), "docs/tech/architecture.md was handed in twice"},
-		{"a document of the topic not handed in", "builder", "documents", 2, docs("builder", "docs/tech/other.md"), "docs/tech/architecture.md was not handed in; this topic ends in it, and it is yours"},
-		{"an empty document", "builder", "documents", 2, "<<<DOCUMENT docs/tech/architecture.md>>>\n \n<<<END>>>\n", "docs/tech/architecture.md is empty"},
+		// What can be done of an answer is done; a document it could not do
+		// anything with is asked for alone ("the rest: ").
+		{"a document that is not written, left unchanged", "builder", "documents", 2, "<<<UNCHANGED docs/tech/architecture.md>>>\n", "the rest: - docs/tech/architecture.md: it is not written yet, so it cannot stay as it is: hand it in whole"},
+		{"a document that is not written, changed", "builder", "documents", 2, "<<<EDIT docs/tech/architecture.md>>>\n<<<FIND>>>\na\n<<<REPLACE>>>\nb\n<<<END>>>\n", "the rest: - docs/tech/architecture.md: it is not written yet, so there is nothing in it to change: hand it in whole"},
+		{"a document too long to be handed in whole", "builder", "documents", 2, "<<<DOCUMENT docs/tech/architecture.md>>>\n" + strings.Repeat("a long line of the document\n", maxDocument/20) + "<<<END>>>\n", "the rest: a document handed in whole is at most 40000 bytes: shorten it"},
+		{"a document handed in twice", "builder", "documents", 2, docs("builder", "docs/tech/architecture.md", "docs/tech/architecture.md"), "docs/tech/architecture.md was answered for twice"},
+		{"a document of the topic not handed in", "builder", "documents", 2, docs("builder", "docs/tech/other.md"), "the rest: - docs/tech/architecture.md: it was not handed in; this topic ends in it, and it is yours"},
+		{"an empty document", "builder", "documents", 2, "<<<DOCUMENT docs/tech/architecture.md>>>\n \n<<<END>>>\n", "the rest: - docs/tech/architecture.md: it was handed in empty"},
+		{"a change without the passage it finds", "builder", "documents", 2, "<<<EDIT docs/tech/architecture.md>>>\n<<<REPLACE>>>\nb\n<<<END>>>\n", "a change to docs/tech/architecture.md has no <<<FIND>>> line"},
 		{"a document that is not ended", "builder", "documents", 2, "<<<DOCUMENT docs/tech/architecture.md>>>\n# A\n", "is not ended with <<<END>>>"},
 		{"a ticket that waits for something that is no ticket", "builder", "worklist", 0, withWork(`"depends_on": ["t1"]`, `"depends_on": ["the design"]`), `depends on "the design", which is neither a ticket of the list nor the number of an issue nor a ticket of another plan ("<plan>/<key>")`},
 		{"a ticket for a repo that does not exist", "builder", "worklist", 0, withWork(`"repo": "backend"`, `"repo": "web"`), `is for repo "web"; the repos are: root, backend`},
@@ -798,8 +802,13 @@ func TestRun_AnAnswerThatCannotBeUsedIsAskedForAgain(t *testing.T) {
 		if asked != 2 {
 			t.Errorf("%s: %s was asked %d times, want twice", tt.name, tt.role, asked)
 		}
-		if !strings.Contains(second, "Your previous answer could not be used: ") || !strings.Contains(second, tt.wantTold) {
-			t.Errorf("%s: the second question should say what was wrong (%q):\n%s", tt.name, tt.wantTold, second[max(0, len(second)-400):])
+		told, rest := strings.CutPrefix(tt.wantTold, "the rest: ")
+		said := "Your previous answer could not be used: "
+		if rest {
+			said = "You answered this question before. Your answer was read, and what could be done of it is done"
+		}
+		if !strings.Contains(second, said) || !strings.Contains(second, told) {
+			t.Errorf("%s: the second question should say what was wrong (%q):\n%s", tt.name, tt.wantTold, second[max(0, len(second)-600):])
 		}
 	}
 }

@@ -575,8 +575,8 @@ func (p *planner) documentsPrompt(role *Role, plan *Plan, r *TopicRecord, at *se
 		data = data || p.isGameData(doc)
 	}
 	for _, doc := range r.Topic.Writes {
-		if role.OwnsDocument(doc) && !contains(asked, doc) {
-			fmt.Fprintf(&b, "(%s is too long to be rewritten here. It stays as it is: do not hand it in.)\n", doc)
+		if role.OwnsDocument(doc) && !contains(asked, doc) && p.tooLong(doc) != "" {
+			fmt.Fprintf(&b, "(%s is too long to be changed here. It stays as it is: do not answer for it.)\n", doc)
 		}
 	}
 	b.WriteString(`
@@ -590,17 +590,50 @@ A document is the current truth about its subject, not the minutes of a meeting:
 	}
 	b.WriteString(p.byTheRules(role, plan, book))
 	if written {
-		b.WriteString(`
-A document that is written already: change what this topic changes and keep the rest as it is, word for word. When the topic changes nothing in it, do not write it again; answer for it with this single line:
+		b.WriteString("\nA document that is written already: change what this topic changes, and nothing else.\n")
+	}
+	b.WriteString(p.documentForm(asked))
+	return b.String()
+}
+
+// documentForm says how a role answers for documents: the changes to one
+// that is written, the whole of one that is not. A role reads the whole of a
+// document all the same; it writes only what changes.
+func (p *planner) documentForm(docs []string) string {
+	written, fresh := false, false
+	for _, doc := range docs {
+		if p.exists(doc) {
+			written = true
+		} else {
+			fresh = true
+		}
+	}
+	var b strings.Builder
+	b.WriteString("\nHow to answer for each document:\n")
+	if written {
+		b.WriteString(`- One that changes in nothing: this single line.
 <<<UNCHANGED path/of/the/document.md>>>
+- One that is written already: only what changes in it. A change is the passage it changes, copied exactly from the document as it stands, in whole lines and enough of them that the passage is there once, and what that passage becomes:
+<<<EDIT path/of/the/document.md>>>
+<<<FIND>>>
+(the passage as it stands)
+<<<REPLACE>>>
+(what it becomes; nothing, to take it out)
+<<<END>>>
+  Make as many changes to a document as it needs, each in a block of its own. They are made in the order given, each in the document as the ones before it left it. To add text, find the passage it comes after, and give that passage with the new text after it. What no change finds stays as it is, word for word.
 `)
 	}
-	fmt.Fprintf(&b, `
-One document is at most %d bytes: the council writes a document whole. Answer with the documents and nothing else, each one between these two lines:
-<<<DOCUMENT path/of/the/document.md>>>
+	switch {
+	case fresh:
+		fmt.Fprintf(&b, "- One that is not written yet: the whole of it, at most %d bytes.\n", maxDocument)
+	default:
+		fmt.Fprintf(&b, "- A written document whole, at most %d bytes, only when nearly every part of it changes.\n", maxDocument)
+	}
+	b.WriteString(`<<<DOCUMENT path/of/the/document.md>>>
 (the whole document)
 <<<END>>>
-`, maxDocument)
+Answer with nothing else.
+`)
 	return b.String()
 }
 

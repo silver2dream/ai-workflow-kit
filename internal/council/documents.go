@@ -137,10 +137,15 @@ func (p *planner) write(ctx context.Context, plan *Plan, r *TopicRecord, at *sea
 		p.tell(Entry{Step: r.step("documents " + role.ID), Topic: r.Topic.ID, Kind: EntryDocuments, Role: role.ID,
 			Data: DocumentsEntry{Documents: at.written, Check: at.check}})
 	}()
-	written, err := p.handIn(ctx, r.step("documents "+role.ID), role, p.documentsPrompt(role, plan, r, at), at.asked,
-		at.asked, func(doc string) error {
-			return fmt.Errorf("%s was not handed in; this topic ends in it, and it is yours", doc)
-		})
+	written, err := p.handIn(ctx, handing{step: r.step("documents " + role.ID), role: role, asked: at.asked, must: at.asked,
+		prompt: func(docs []string) string {
+			these := *at
+			these.asked = docs
+			return p.documentsPrompt(role, plan, r, &these)
+		},
+		missing: func(string) string {
+			return "it was not handed in; this topic ends in it, and it is yours"
+		}})
 	if err != nil {
 		return err
 	}
@@ -171,27 +176,16 @@ func (p *planner) write(ctx context.Context, plan *Plan, r *TopicRecord, at *sea
 	}
 
 	p.session.say("  %s: %d point(s) at odds with the rules; %s puts them right", role.ID, len(found), role.ID)
-	revised, err := p.handIn(ctx, r.step("documents revised "+role.ID), role, p.revisionPrompt(role, plan, r, at.asked, at.book, found), at.asked,
-		documentsOf(found), func(doc string) error {
-			return fmt.Errorf("%s was not answered for, and a finding names it: hand it in, or leave it as it is with <<<UNCHANGED %s>>>", doc, doc)
-		})
+	revised, err := p.handIn(ctx, handing{step: r.step("documents revised " + role.ID), role: role, asked: at.asked, must: documentsOf(found),
+		prompt: func(docs []string) string {
+			return p.revisionPrompt(role, plan, r, docs, at.book, findingsAbout(found, docs))
+		},
+		missing: answerForFinding})
 	if err != nil {
 		return err
 	}
-	changed := false
-	for _, doc := range revised {
-		switch {
-		case doc.Refused != "":
-			at.written = append(at.written, doc)
-		case !doc.Unchanged:
-			changed = true
-			for i := range at.written {
-				if at.written[i].Path == doc.Path && at.written[i].Refused == "" {
-					at.written[i].Unchanged = false
-				}
-			}
-		}
-	}
+	changed := slices.ContainsFunc(revised, func(doc WrittenDocument) bool { return doc.Refused == "" && !doc.Unchanged })
+	at.written = addWritten(at.written, revised)
 	if !changed {
 		// The owner left every document as it was: what was found stands.
 		at.check.Open, at.check.Settled = found, true
@@ -208,6 +202,23 @@ func (p *planner) write(ctx context.Context, plan *Plan, r *TopicRecord, at *sea
 	return nil
 }
 
+// answerForFinding says why a document a finding names has to be answered
+// for.
+func answerForFinding(doc string) string {
+	return fmt.Sprintf("it was not answered for, and a finding names it: answer with its changes, or leave it as it is with <<<UNCHANGED %s>>>", doc)
+}
+
+// findingsAbout are the findings about these documents.
+func findingsAbout(findings []RuleFinding, docs []string) []RuleFinding {
+	var about []RuleFinding
+	for _, f := range findings {
+		if contains(docs, f.Document) {
+			about = append(about, f)
+		}
+	}
+	return about
+}
+
 // writtenBy lists the documents a meeting wrote: not the ones left as they
 // were, and not the ones that were turned away.
 func writtenBy(written []WrittenDocument) []string {
@@ -218,83 +229,4 @@ func writtenBy(written []WrittenDocument) []string {
 		}
 	}
 	return docs
-}
-
-// handIn settles an answer that holds a role's documents: it reads them,
-// turns away what the role does not own, and writes the rest. asked are the
-// documents the role may hand in. must are the ones it has to answer for,
-// with the document or with the line that leaves it as it is; missing says
-// what is wrong when it does not.
-func (p *planner) handIn(ctx context.Context, step string, role *Role, prompt string, asked, must []string, missing func(doc string) error) ([]WrittenDocument, error) {
-	// A role that writes game data writes it whole: a schema it hands in
-	// defines tables, and each reads a file of the role's that the topic may
-	// not have named.
-	data := slices.ContainsFunc(asked, p.isGameData)
-	mayWrite := func(doc string) bool {
-		return contains(asked, doc) || data && p.isGameData(doc)
-	}
-	var written []WrittenDocument
-	err := p.session.settle(ctx, step, role.Voice(), prompt, func(answer string, replay bool) error {
-		docs, err := parseDocuments(answer)
-		if err != nil {
-			return err
-		}
-		var accepted []document
-		written = nil
-		handedIn := map[string]bool{}
-		for _, doc := range docs {
-			switch {
-			case !role.OwnsDocument(doc.Path):
-				// Not an error of form: the document is left out and the
-				// minutes say so. A role does not get to write what
-				// another role owns, however it asks.
-				written = append(written, WrittenDocument{Path: doc.Path, Owner: role.ID,
-					Refused: fmt.Sprintf("%s does not own this document", role.ID)})
-				continue
-			case !contains(asked, doc.Path) && p.tooLong(doc.Path) != "":
-				continue // too long to be written: it stays, and is on record as left
-			case !mayWrite(doc.Path):
-				// Its own, and not what this topic ends in: it stays as it is.
-				written = append(written, WrittenDocument{Path: doc.Path, Owner: role.ID,
-					Refused: "this topic does not end in it"})
-				continue
-			case handedIn[doc.Path]:
-				return fmt.Errorf("%s was handed in twice", doc.Path)
-			}
-			handedIn[doc.Path] = true
-			switch {
-			case doc.Unchanged && strings.TrimSpace(p.read(doc.Path)) == "":
-				return fmt.Errorf("%s is not written yet, so it cannot stay unchanged: write it", doc.Path)
-			case doc.Unchanged:
-				written = append(written, WrittenDocument{Path: doc.Path, Owner: role.ID, Unchanged: true})
-			case strings.TrimSpace(doc.Content) == "":
-				return fmt.Errorf("%s is empty", doc.Path)
-			case len(doc.Content) > maxDocument:
-				return fmt.Errorf("%s is %d bytes long; a document stays under %d bytes, so that it can be rewritten whole: shorten it, or end the topic in two documents", doc.Path, len(doc.Content), maxDocument)
-			default:
-				accepted = append(accepted, doc)
-				written = append(written, WrittenDocument{Path: doc.Path, Owner: role.ID})
-			}
-		}
-		for _, owned := range must {
-			if !handedIn[owned] {
-				return missing(owned)
-			}
-		}
-		// An answer from an earlier run was written then. What is on disk
-		// now may have been changed by hand since, and stays.
-		if replay {
-			return nil
-		}
-		for _, doc := range accepted {
-			if err := p.writeFile(doc.Path, doc.Content); err != nil {
-				return broken{err}
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return written, nil
 }

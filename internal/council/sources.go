@@ -452,7 +452,7 @@ func (g grounds) documentsToShow(items []Grounded) (order []string, shown map[st
 				continue
 			}
 			content := g.document(source.Name)
-			if len(content) > maxDocument {
+			if len(content) > maxEditable {
 				size = room + 1
 				break
 			}

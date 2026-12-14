@@ -249,7 +249,7 @@ func (p *planner) checkData(ctx context.Context, plan *Plan, r *TopicRecord) err
 	})
 	// What was handed in is on record, also when a turn failed.
 	for _, docs := range handedIn {
-		r.Documents = mergeWritten(r.Documents, docs)
+		r.Documents = addWritten(r.Documents, docs)
 		for _, file := range writtenBy(docs) {
 			if !contains(written, file) {
 				written = append(written, file)
@@ -270,26 +270,38 @@ func (p *planner) checkData(ctx context.Context, plan *Plan, r *TopicRecord) err
 	return nil
 }
 
-// mergeWritten adds to what became of a topic's documents what became of the
+// addWritten adds to what became of a role's documents what became of the
 // ones handed in again: one written now that was left as it was is written,
-// one written for the first time is added, one turned away is on record, and
-// one left as it was again changes nothing.
-func mergeWritten(documents, again []WrittenDocument) []WrittenDocument {
+// with the changes made to it now; one written for the first time is added;
+// one turned away is on record; and one left as it was again changes
+// nothing, but for what of it could not be made.
+func addWritten(documents, again []WrittenDocument) []WrittenDocument {
 	for _, doc := range again {
-		switch {
-		case doc.Refused != "":
+		if doc.Refused != "" {
 			documents = append(documents, doc)
-		case doc.Unchanged:
-		default:
-			known := false
-			for i := range documents {
-				if documents[i].Path == doc.Path && documents[i].Refused == "" {
-					documents[i].Unchanged, known = false, true
-				}
+			continue
+		}
+		known := false
+		for i := range documents {
+			d := &documents[i]
+			if d.Path != doc.Path || d.Refused != "" {
+				continue
 			}
-			if !known {
-				documents = append(documents, doc)
+			known = true
+			d.NotMade = append(d.NotMade, doc.NotMade...)
+			switch {
+			case doc.Unchanged:
+			case doc.Edits == nil:
+				// Written whole: what was changed in it before is in it.
+				d.Unchanged, d.Changes, d.Edits = false, 0, nil
+			default:
+				d.Unchanged = false
+				d.Changes += doc.Changes
+				d.Edits = append(d.Edits, doc.Edits...)
 			}
+		}
+		if !known && (!doc.Unchanged || len(doc.NotMade) > 0) {
+			documents = append(documents, doc)
 		}
 	}
 	return documents
@@ -335,10 +347,13 @@ func (p *planner) putDataRight(ctx context.Context, plan *Plan, r *TopicRecord, 
 		return nil, nil
 	}
 	book := p.rulesFor(asked)
-	return p.handIn(ctx, r.step("game data revised "+role.ID), role, p.dataRevisionPrompt(role, plan, r, asked, book, findings), asked,
-		must, func(doc string) error {
-			return fmt.Errorf("%s was not answered for, and the check names it: hand it in, or leave it as it is with <<<UNCHANGED %s>>>", doc, doc)
-		})
+	return p.handIn(ctx, handing{step: r.step("game data revised " + role.ID), role: role, asked: asked, must: must,
+		prompt: func(docs []string) string {
+			return p.dataRevisionPrompt(role, plan, r, docs, book, findings)
+		},
+		missing: func(doc string) string {
+			return fmt.Sprintf("it was not answered for, and the check names it: hand it in, or leave it as it is with <<<UNCHANGED %s>>>", doc)
+		}})
 }
 
 // dataFindingsText lists what the check of the game data found.

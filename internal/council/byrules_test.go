@@ -173,7 +173,7 @@ func TestRun_DocumentsAreWrittenByTheProjectsRules(t *testing.T) {
 		}
 		for _, want := range []string{"The project has rules (.claude/rules/). These hold for the files you write, and your documents follow them:",
 			"write it so, and add nothing of your own to what a rule lays down.",
-			"One document is at most 40000 bytes: the council writes a document whole.", "<<<DOCUMENT path/of/the/document.md>>>"} {
+			"- One that is not written yet: the whole of it, at most 40000 bytes.", "<<<DOCUMENT path/of/the/document.md>>>"} {
 			if !strings.Contains(writing, want) {
 				t.Errorf("the question to %s should say %q:\n%s", tt.role, want, writing)
 			}
@@ -525,13 +525,17 @@ func TestRun_TheRevisionIsHandedInLikeTheDocuments(t *testing.T) {
 	})
 
 	// A revision that does not answer for a document a finding names is asked
-	// for again; so is one that cannot be read.
-	for name, tt := range map[string]struct{ bad, told string }{
+	// for that document alone, as is one it hands in empty; one that cannot
+	// be read is asked for again whole.
+	for name, tt := range map[string]struct {
+		bad, told string
+		rest      bool
+	}{
 		"a document a finding names is not answered for": {"<<<DOCUMENT backend/docs/protocol.md>>>\n# Protocol\n<<<END>>>\n",
-			"backend/docs/architecture.md was not answered for, and a finding names it: hand it in, or leave it as it is with <<<UNCHANGED backend/docs/architecture.md>>>"},
-		"no document at all":         {"I see no problem.", "the answer holds no document"},
-		"an empty document":          {"<<<DOCUMENT backend/docs/architecture.md>>>\n\n<<<END>>>\n", "backend/docs/architecture.md is empty"},
-		"a document handed in twice": {revised + revised, "backend/docs/architecture.md was handed in twice"},
+			"- backend/docs/architecture.md: it was not answered for, and a finding names it: answer with its changes, or leave it as it is with <<<UNCHANGED backend/docs/architecture.md>>>", true},
+		"no document at all":         {"I see no problem.", "Your previous answer could not be used: the answer holds no document", false},
+		"an empty document":          {"<<<DOCUMENT backend/docs/architecture.md>>>\n\n<<<END>>>\n", "- backend/docs/architecture.md: it was handed in empty", true},
+		"a document handed in twice": {revised + revised, "Your previous answer could not be used: backend/docs/architecture.md was answered for twice", false},
 	} {
 		root := t.TempDir()
 		roster := mustRoster(t, two)
@@ -551,8 +555,15 @@ func TestRun_TheRevisionIsHandedInLikeTheDocuments(t *testing.T) {
 			t.Errorf("%s: Run: %v", name, err)
 			continue
 		}
-		if asked != 2 || !strings.Contains(second, "Your previous answer could not be used: "+tt.told) {
+		if asked != 2 || !strings.Contains(second, tt.told) {
 			t.Errorf("%s: asked %d times; the second question should say %q:\n%s", name, asked, tt.told, second[max(0, len(second)-500):])
+		}
+		if rest := strings.Contains(second, "You answered this question before."); rest != tt.rest {
+			t.Errorf("%s: the second question asks for what was left alone: %v, want %v", name, rest, tt.rest)
+		}
+		// What is asked for alone is the one document it is about.
+		if tt.rest && strings.Contains(second, "===== backend/docs/protocol.md") {
+			t.Errorf("%s: the second question shows a document it does not ask for:\n%s", name, second)
 		}
 	}
 }
