@@ -124,6 +124,18 @@ type apiError struct {
 	Code    any    `json:"code"`
 }
 
+// Ready says whether the key the provider sends is set (it is not read out).
+func (o *OpenAI) Ready() error {
+	getenv := o.getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if strings.TrimSpace(getenv(o.KeyEnv)) == "" {
+		return fmt.Errorf("the provider %s reads its key from the environment variable %s, which is not set", o.ID, o.KeyEnv)
+	}
+	return nil
+}
+
 // Ask asks for a chat completion of one user message: the prompt.
 func (o *OpenAI) Ask(ctx context.Context, req Request) (Answer, error) {
 	getenv, now, sleep := o.getenv, o.now, o.sleep

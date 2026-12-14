@@ -614,7 +614,7 @@ awkit guard egress try --work . -- bash -c "cd /work && go build ./..."
 language: ""           # 議會用什麼語言寫；空的時候跟需求的語言走
 model: sonnet          # 沒有自己指定模型的角色用這個
 effort: high           # 沒有自己指定的角色想得多深；不寫就用 claude CLI 的預設
-provider: ""           # 誰來回答：空的（或 claude）是這台電腦的 Claude CLI；agy 是這台電腦的 agy；codex 是這台電腦的 Codex CLI；或 providers 裡的一個名字
+provider: ""           # 誰來回答主持人與沒有自己選的角色：空的（或 claude）是這台電腦的 Claude CLI；agy 是這台電腦的 agy；codex 是這台電腦的 Codex CLI；或 providers 裡的一個名字
 limits:
   topics: 8            # 議程最多幾個議題
   disputes: 2          # 一個議題最多辯幾個爭點；其餘直接交給決策角色
@@ -641,18 +641,36 @@ roles:
     owns:
       - backend/docs/
       - frontend/docs/
+  - id: security
+    title: Security
+    provider: codex    # 這個角色改問 Codex；沒寫 model，用 Codex 自己的預設
+    effort: high
+    stance: |
+      你為「不被攻破、不洩漏」負責。
+    owns:
+      - docs/security/
 ```
 
-`provider` 寫 `agy` 時，主持人與每個角色都改問這台電腦的 agy（見 [agy](#agy)）：模型照 agy 的名稱，沒寫就用 agy 自己的預設，想多深和 Claude CLI 一樣是 `low`…`max`。`provider` 寫 `codex` 時，改問這台電腦的 Codex CLI，用你 `codex login` 的登入：模型照 Codex 的名稱，沒寫就用 Codex 自己的預設；想多深照那個模型收的（見上面 `implementer.effort` 的 Codex）。每一題都在一個空的暫存資料夾裡、唯讀沙盒、不讀你的 Codex 設定（只讀登入放在哪裡），不留對話。Codex 不回報金額，`awkit calls` 記成金額不明。`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊與每個角色的模型和想多深。
+`provider` 寫 `agy` 時，主持人與每個角色都改問這台電腦的 agy（見 [agy](#agy)）：模型照 agy 的名稱，沒寫就用 agy 自己的預設，想多深和 Claude CLI 一樣是 `low`…`max`。`provider` 寫 `codex` 時，改問這台電腦的 Codex CLI，用你 `codex login` 的登入：模型照 Codex 的名稱，沒寫就用 Codex 自己的預設；想多深照那個模型收的（見上面 `implementer.effort` 的 Codex）。每一題都在一個空的暫存資料夾裡、唯讀沙盒、不讀你的 Codex 設定（只讀登入放在哪裡），不留對話。Codex 不回報金額，`awkit calls` 記成金額不明。`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊，以及跟著整場的角色的模型和想多深。
+
+每個角色也可以寫自己的 `provider`，和名冊的 `provider` 同一套名字，例如資安用 `codex`、商業分析用 `agy`、架構用 `claude`；沒寫就跟名冊的一樣。不同家的模型盲點不同，各自扮演適合的角色，議會挑得出的問題比較多。
+- 角色跟名冊同一家時，沒寫的 `model`、`effort` 用名冊的。
+- 角色在別家時，名冊的 `model`、`effort` 是另一家的名稱，不能沿用：
+  - 沒寫 `model`：Claude CLI 用 `sonnet`，agy 與 Codex 用它們自己的預設，其他廠商用它在 [`providers`](#providers) 裡的 `model`；
+  - 沒寫 `effort`：用那一家自己的預設。
+- 想多深照那個角色的那一家檢查。
+- 主持人照舊用名冊的 `provider`、`model`、`effort`。
+- 開會前會確認每一家都能用：CLI 在 PATH 上，其他廠商的金鑰環境變數有值。有一家不能用，會議不會開始，並說是哪一家、哪幾個角色用它。登入有沒有效、額度夠不夠，只有真的問才知道。
 
 | 角色的鍵 | 說明 |
 |---|---|
 | `id` | 必填。小寫字母、數字與連字號。出現在會議紀錄與其他角色的發言裡 |
 | `title` | 介紹這個角色時用的稱呼；沒寫就用 `id` |
+| `provider` | 誰來回答這個角色：`claude`、`agy`、`codex` 或 `providers` 裡的一個名字；沒寫就用名冊的 `provider`。見上面 |
 | `stance` | 必填。這個角色主張什麼、反對什麼。立場要寫得會互相衝突：一桌人都點頭的規劃沒有被檢驗過 |
 | `owns` | 這個角色擁有的文件，路徑從專案根目錄寫起：一個資料夾（結尾加 `/`，例如 `docs/design/`、`backend/docs/`），角色在裡面寫、也可以開新檔；或一份檔案（`docs/qa/risks.md`）。文件是 Markdown 檔，或遊戲資料的表（`.csv`）與它的 schema（`.xml`），見[遊戲資料](#遊戲資料數值與文案)。一份文件只能有一個擁有者，而且只有擁有者會寫它：兩個角色不能列同一個路徑。一個角色的資料夾裡可以有別的角色列出的資料夾或檔案，那一部分就是別人的（例如 `gamedata/Datas/` 是數值企劃的，裡面的 `gamedata/Datas/text/` 是文案的）；同一個角色不能把自己資料夾裡的東西再列一次。不能是議會自己維護的檔案（`docs/decisions.md`、`docs/README.md`、`docs/plans/`，所以 `docs/` 整個不能當資料夾）、給 agent 的指示（`CLAUDE.md`、`AGENTS.md`），或以 `.` 開頭的目錄（`.claude/`、`.ai/`、`.github/`） |
-| `model` | 扮演這個角色的模型；沒寫就用名冊的 `model` |
-| `effort` | 這個角色想得多深：`low`、`medium`、`high`、`xhigh` 或 `max`；沒寫就用名冊的 `effort`，名冊也沒寫就用 claude CLI 的預設。越高越仔細，也越慢、越花錢：負責裁定、反覆推敲的角色比較值得調高。用 Claude CLI 時，其他值會讓名冊無法使用；用 provider 時寫那一家的值 |
+| `model` | 扮演這個角色的模型，照它那一家的名稱；沒寫時，跟名冊同一家就用名冊的 `model`，別家就用那一家的預設 |
+| `effort` | 這個角色想得多深。Claude CLI 與 agy 是 `low`、`medium`、`high`、`xhigh` 或 `max`，Codex 照那個模型收的，其他廠商照原樣送。沒寫時，跟名冊同一家就用名冊的 `effort`，別家就用那一家的預設。越高越仔細，也越慢、越花錢：負責裁定、反覆推敲的角色比較值得調高。那一家不收的值會讓名冊無法使用 |
 | `decides`、`plans` | 各恰好一個角色為 `true`，可以是同一個角色 |
 
 至少要有兩個角色。
@@ -666,7 +684,7 @@ roles:
 
 議程是你的：想改議題、順序或發言的人，停下來改 `agenda.yaml`，再用 `awkit plan --resume <plan>` 接續。已經開過的議題維持原樣；要重開一個議題，給它新的 `id`。
 
-接續的會坐的是它開始時的角色：每場會第一次開時，把名冊存一份在 `.ai/state/council/<plan>/roster.yaml`。`--resume` 時，桌邊有誰、每個角色的稱呼、立場、負責的文件、誰裁定、誰排工單，照那一份；其他照專案現在的名冊：誰來回答、每個角色的模型與想多深、語言、上限。所以設定頁調高的時限、換的 provider 會用在接續的會，新加的角色只出現在新開的會。現在的名冊裡已經沒有的角色，照它原本的模型與想多深；換了 provider 時改用名冊的（原本的是另一家的名稱）。要整份換掉，用 `--roster <檔案>`；角色變了，已經記下的回答對不上，那幾步會重問。議程需要的呼叫次數超過 `limits.calls` 時，第一個議題開始前就會停下來告訴你。
+接續的會坐的是它開始時的角色：每場會第一次開時，把名冊存一份在 `.ai/state/council/<plan>/roster.yaml`。`--resume` 時，桌邊有誰、每個角色的稱呼、立場、負責的文件、誰裁定、誰排工單，照那一份；其他照專案現在的名冊：誰來回答、每個角色的那一家、模型與想多深（三個是一組，一起照現在的）、語言、上限。所以設定頁調高的時限、換的 provider 會用在接續的會，新加的角色只出現在新開的會。現在的名冊裡已經沒有的角色，照它原本的那一家、模型與想多深；它原本跟著名冊、名冊又換了一家時，改用新那一家的預設（原本的是另一家的名稱）。要整份換掉，用 `--roster <檔案>`；角色變了，已經記下的回答對不上，那幾步會重問。議程需要的呼叫次數超過 `limits.calls` 時，第一個議題開始前就會停下來告訴你。
 
 會議紀錄：`docs/plans/<plan>/minutes.md` 是總表（議程、問答、決策、文件、里程碑、票），每個議題另有一份 `docs/plans/<plan>/topics/<編號>-<id>.md`（誰說了什麼、對辯、主持人的整理、裁定、寫了哪些文件）。
 

@@ -487,7 +487,7 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 		return nil, err
 	}
 	if opts.Model == nil {
-		opts.Model = ClaudeCLI{}
+		opts.Model = ClaudeOnly()
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now

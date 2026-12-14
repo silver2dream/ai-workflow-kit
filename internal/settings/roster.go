@@ -24,8 +24,9 @@ type Roster struct {
 	// Model and Effort answer for every role that names none.
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
-	// Provider is who answers for the roles: one of the configuration's
-	// providers, or "" for the Claude CLI (design.md §5.5, 5.1).
+	// Provider is who answers for the moderator and the roles that name
+	// none: claude, agy, codex, one of the configuration's providers, or ""
+	// for the Claude CLI (design.md §5.5, 5.1).
 	Provider string `json:"provider"`
 	Limits   Limits `json:"limits"`
 	Roles    []Role `json:"roles"`
@@ -45,14 +46,17 @@ type Limits struct {
 
 // Role is one seat at the table.
 type Role struct {
-	ID      string   `json:"id"`
-	Title   string   `json:"title"`
-	Model   string   `json:"model"`
-	Effort  string   `json:"effort"`
-	Stance  string   `json:"stance"`
-	Owns    []string `json:"owns"`
-	Decides bool     `json:"decides"`
-	Plans   bool     `json:"plans"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Provider is who answers for this role; "" is the roster's
+	// (docs/developer/specs/council-role-providers).
+	Provider string   `json:"provider"`
+	Model    string   `json:"model"`
+	Effort   string   `json:"effort"`
+	Stance   string   `json:"stance"`
+	Owns     []string `json:"owns"`
+	Decides  bool     `json:"decides"`
+	Plans    bool     `json:"plans"`
 	// From is the id the role has in the file, for a role whose id was
 	// changed: it keeps its place and its comments.
 	From string `json:"from,omitempty"`
@@ -98,14 +102,15 @@ func ReadRoster(data []byte) (*Roster, error) {
 			Writing        int `yaml:"writing_timeout_seconds"`
 		} `yaml:"limits"`
 		Roles []struct {
-			ID      string   `yaml:"id"`
-			Title   string   `yaml:"title"`
-			Model   string   `yaml:"model"`
-			Effort  string   `yaml:"effort"`
-			Stance  string   `yaml:"stance"`
-			Owns    []string `yaml:"owns"`
-			Decides bool     `yaml:"decides"`
-			Plans   bool     `yaml:"plans"`
+			ID       string   `yaml:"id"`
+			Title    string   `yaml:"title"`
+			Provider string   `yaml:"provider"`
+			Model    string   `yaml:"model"`
+			Effort   string   `yaml:"effort"`
+			Stance   string   `yaml:"stance"`
+			Owns     []string `yaml:"owns"`
+			Decides  bool     `yaml:"decides"`
+			Plans    bool     `yaml:"plans"`
 		} `yaml:"roles"`
 	}
 	if err := yaml.Unmarshal(data, &file); err != nil {
@@ -133,7 +138,7 @@ func ReadRoster(data []byte) (*Roster, error) {
 			owns = []string{}
 		}
 		roster.Roles = append(roster.Roles, Role{
-			ID: role.ID, Title: role.Title, Model: role.Model, Effort: role.Effort,
+			ID: role.ID, Title: role.Title, Provider: role.Provider, Model: role.Model, Effort: role.Effort,
 			Stance: role.Stance, Owns: owns, Decides: role.Decides, Plans: role.Plans,
 		})
 	}
@@ -239,7 +244,7 @@ func ApplyRoster(data []byte, roster Roster) ([]byte, error) {
 var (
 	rosterKeys = []string{"language", "model", "effort", "provider", "limits", "roles"}
 	limitKeys  = []string{"topics", "disputes", "dispute_rounds", "calls", "parallel", "timeout_seconds", "writing_timeout_seconds"}
-	roleKeys   = []string{"id", "title", "model", "effort", "decides", "plans", "stance", "owns"}
+	roleKeys   = []string{"id", "title", "provider", "model", "effort", "decides", "plans", "stance", "owns"}
 )
 
 // setRole writes a role into its mapping.
@@ -248,6 +253,7 @@ func setRole(item *yaml.Node, role Role, id string) {
 	defer arrange(item, roleKeys, had)
 	set(item, "id", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: id})
 	setOptional(item, "title", strings.TrimSpace(role.Title))
+	setOptional(item, "provider", strings.TrimSpace(role.Provider))
 	setOptional(item, "model", strings.TrimSpace(role.Model))
 	setOptional(item, "effort", strings.TrimSpace(role.Effort))
 	setFlag(item, "decides", role.Decides)

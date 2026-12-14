@@ -215,7 +215,7 @@ func TestChange_RosterOnAProvider(t *testing.T) {
 	}
 	none := readConfig(t, string(withProvider("gpt-small")))
 	none.Providers = nil
-	if _, _, err := (Request{Config: none}).Change(&Files{Roster: roster, Config: withProvider("gpt-small")}); err == nil || err.Error() != "the roster: provider cheap: the configuration has no provider by that name (providers in .ai/config.yaml)" {
+	if _, _, err := (Request{Config: none}).Change(&Files{Roster: roster, Config: withProvider("gpt-small")}); err == nil || err.Error() != "the roster: provider cheap: the configuration has no provider by that name (providers in .ai/config.yaml), and the moderator, product-owner, architect, skeptic are on it" {
 		t.Errorf("the provider taken out: %v", err)
 	}
 	// On the Claude CLI, or with files that cannot be read, there is nothing

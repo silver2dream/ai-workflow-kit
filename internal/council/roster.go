@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"text/template"
@@ -45,9 +46,11 @@ type Roster struct {
 	// Effort is how hard every role that names none thinks: one of the levels
 	// the claude CLI takes, or empty for its own default.
 	Effort string `yaml:"effort"`
-	// Provider names who answers for the roles: one of the providers of the
-	// project's configuration (design.md §5.5, 5.1), or "" for the Claude
-	// CLI. The models are that provider's.
+	// Provider names who answers for the moderator and for every role that
+	// names none: claude, agy or codex for an agent CLI of this computer,
+	// one of the providers of the project's configuration (design.md §5.5,
+	// 5.1), or "" for the Claude CLI. The roster's model and effort are that
+	// provider's words.
 	Provider string `yaml:"provider"`
 	// Limits bound one plan.
 	Limits Limits `yaml:"limits"`
@@ -83,9 +86,14 @@ type Role struct {
 	ID string `yaml:"id"`
 	// Title is how the role is introduced.
 	Title string `yaml:"title"`
-	// Model answers for this role; the roster's when empty.
+	// Provider names who answers for this role, as the roster's does; the
+	// roster's when empty (docs/developer/specs/council-role-providers).
+	// Once the roster is read, it is the one that answers, by name.
+	Provider string `yaml:"provider"`
+	// Model answers for this role. Empty, it is the roster's when the role
+	// is on the roster's provider, and its own provider's default when not.
 	Model string `yaml:"model"`
-	// Effort is how hard this role thinks; the roster's when empty.
+	// Effort is how hard this role thinks; empty, as Model.
 	Effort string `yaml:"effort"`
 	// Stance is what the role stands for, pushes for and pushes back on.
 	Stance string `yaml:"stance"`
@@ -263,16 +271,46 @@ func (r *Roster) applyDefaults() {
 	}
 	r.Limits.WritingTimeoutSeconds = max(r.Limits.WritingTimeoutSeconds, r.Limits.TimeoutSeconds)
 	for i := range r.Roles {
-		if r.Roles[i].Model == "" {
-			r.Roles[i].Model = r.Model
+		role := &r.Roles[i]
+		// A role on the roster's provider speaks as the roster does where it
+		// says nothing. One on another speaks as that one does: the roster's
+		// model and effort are another vendor's words.
+		role.Provider = r.providerOf(*role)
+		if role.Provider == cliName(r.Provider) {
+			if role.Model == "" {
+				role.Model = r.Model
+			}
+			if role.Effort == "" {
+				role.Effort = r.Effort
+			}
+		} else if role.Model == "" && role.Provider == config.ClaudeProvider {
+			role.Model = DefaultModel
 		}
-		if r.Roles[i].Effort == "" {
-			r.Roles[i].Effort = r.Effort
-		}
-		if r.Roles[i].Title == "" {
-			r.Roles[i].Title = r.Roles[i].ID
+		if role.Title == "" {
+			role.Title = role.ID
 		}
 	}
+}
+
+// providerOf is who answers for a role, by name: its own provider, or the
+// roster's.
+func (r *Roster) providerOf(role Role) string {
+	if own := strings.TrimSpace(role.Provider); own != "" {
+		return cliName(own)
+	}
+	return cliName(r.Provider)
+}
+
+// Providers are who answer at the table, by name, each once: the
+// moderator's first, then the roles' in their order.
+func (r *Roster) Providers() []string {
+	names := []string{cliName(r.Provider)}
+	for _, role := range r.Roles {
+		if name := r.providerOf(role); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 var roleID = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
@@ -289,7 +327,7 @@ func (r *Roster) Validate() error {
 	}
 	// An effort is the Claude CLI's or agy's word for it (the two take the
 	// same), Codex's, or a provider's: that vendor says whether it takes it.
-	if err := r.checkEffort(r.Effort); err != nil {
+	if err := checkEffort(cliName(r.Provider), r.Effort); err != nil {
 		return err
 	}
 	seen := map[string]bool{}
@@ -307,7 +345,10 @@ func (r *Roster) Validate() error {
 		if strings.TrimSpace(role.Stance) == "" {
 			return fmt.Errorf("role %q has no stance: say what it stands for", role.ID)
 		}
-		if err := r.checkEffort(role.Effort); err != nil {
+		if p := strings.TrimSpace(role.Provider); p != "" && !config.OnCLI(p) && !config.ProviderNamed(p) {
+			return fmt.Errorf("role %q: provider %q: name one of the providers of %s, claude for the Claude CLI, agy for the agy CLI, codex for the Codex CLI, or leave it out for the roster's", role.ID, p, layout.ConfigFile)
+		}
+		if err := checkEffort(r.providerOf(role), role.Effort); err != nil {
 			return fmt.Errorf("role %q: %w", role.ID, err)
 		}
 		if role.Decides {
@@ -368,25 +409,20 @@ func (r *Roster) Validate() error {
 	return nil
 }
 
-// OnClaudeCLI says whether the Claude CLI answers for the roles: the roster
-// names no provider, or names the CLI's.
-func (r *Roster) OnClaudeCLI() bool {
-	return r.Provider == "" || r.Provider == config.ClaudeProvider
-}
+// OnClaudeCLI says whether the Claude CLI answers for the moderator and for
+// the roles that name no provider: the roster names none, or the CLI's.
+func (r *Roster) OnClaudeCLI() bool { return cliName(r.Provider) == config.ClaudeProvider }
 
-// onACLI says whether an agent CLI of this computer answers for the roles:
-// the Claude CLI, agy (design.md §5.5, 5.2) or Codex, not one of providers.
-func (r *Roster) onACLI() bool { return config.OnCLI(r.Provider) }
-
-// checkEffort says what is wrong with an effort the roster names for the
-// CLI it is on; a provider's vendor says whether it takes one.
-func (r *Roster) checkEffort(effort string) error {
+// checkEffort says what is wrong with an effort for the one that answers, by
+// name: Codex takes its own words, the Claude CLI and agy the CLI's; a
+// provider's vendor says whether it takes one.
+func checkEffort(provider, effort string) error {
 	switch {
-	case r.Provider == config.CodexProvider:
+	case provider == config.CodexProvider:
 		if !codexcli.ValidEffort(effort) {
 			return fmt.Errorf("effort %q: use %s", effort, codexcli.EffortHint)
 		}
-	case r.onACLI():
+	case config.OnCLI(provider):
 		if !claudecli.ValidEffort(effort) {
 			return fmt.Errorf("effort %q: use %s", effort, claudecli.EffortHint)
 		}
@@ -394,61 +430,107 @@ func (r *Roster) checkEffort(effort string) error {
 	return nil
 }
 
-// CheckProvider checks a roster that names a provider against the
-// providers of the configuration it is read with (design.md §5.5, 5.1): the
-// provider is one of them, and every voice has a model to ask on, its own
-// or the provider's. A roster on the Claude CLI has nothing of this to say.
+// CheckProvider checks the voices of a roster against the providers of the
+// configuration it is read with (design.md §5.5, 5.1): each provider a voice
+// is on is one of them, and every voice on one has a model to ask on, its
+// own or the provider's. The agent CLIs are this computer's, and ask on
+// their own model where a voice names none.
 func (r *Roster) CheckProvider(providers map[string]config.Provider) error {
-	// The agent CLIs are this computer's, and ask on their own model where
-	// the roster names none.
-	if r.onACLI() {
-		return nil
-	}
-	p, ok := providers[r.Provider]
-	if !ok {
-		return fmt.Errorf("provider %s: the configuration has no provider by that name (providers in %s)", r.Provider, layout.ConfigFile)
-	}
-	if none := r.NoModel(); strings.TrimSpace(p.Model) == "" && len(none) > 0 {
-		return fmt.Errorf("provider %s names no model, and the roster names none for %s: set the roster's model, or providers.%s.model in %s", r.Provider, strings.Join(none, ", "), r.Provider, layout.ConfigFile)
+	for _, name := range r.Providers() {
+		if config.OnCLI(name) {
+			continue
+		}
+		p, ok := providers[name]
+		if !ok {
+			return fmt.Errorf("provider %s: the configuration has no provider by that name (providers in %s), and %s %s on it",
+				name, layout.ConfigFile, strings.Join(r.voicesOn(name), ", "), verb(len(r.voicesOn(name))))
+		}
+		if none := r.noModel(name); strings.TrimSpace(p.Model) == "" && len(none) > 0 {
+			return fmt.Errorf("provider %s names no model, and the roster names none for %s: give them a model in the roster, or set providers.%s.model in %s", name, strings.Join(none, ", "), name, layout.ConfigFile)
+		}
 	}
 	return nil
 }
 
-// NoModel are the voices that name no model, "the moderator" and the roles'
-// ids: on a provider that names none either, they would have none to ask on.
-func (r *Roster) NoModel() []string {
+// verb is "is" for one, "are" for more.
+func verb(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
+}
+
+// voicesOn are the voices on a provider: "the moderator" and the roles' ids.
+func (r *Roster) voicesOn(provider string) []string {
+	var on []string
+	if cliName(r.Provider) == provider {
+		on = append(on, "the moderator")
+	}
+	for _, role := range r.Roles {
+		if r.providerOf(role) == provider {
+			on = append(on, role.ID)
+		}
+	}
+	return on
+}
+
+// noModel are the voices on a provider that name no model: on a provider
+// that names none either, they would have none to ask on.
+func (r *Roster) noModel(provider string) []string {
 	var none []string
-	if strings.TrimSpace(r.Model) == "" {
+	if cliName(r.Provider) == provider && strings.TrimSpace(r.Model) == "" {
 		none = append(none, "the moderator")
 	}
 	for _, role := range r.Roles {
-		if strings.TrimSpace(role.Model) == "" {
+		if r.providerOf(role) == provider && strings.TrimSpace(role.Model) == "" {
 			none = append(none, role.ID)
 		}
 	}
 	return none
 }
 
-// UseModel gives the moderator and every role that names no model this one:
-// the model of the provider the roster names, so that what each voice asks
-// on is the one the meeting's record says.
-func (r *Roster) UseModel(model string) {
+// UseModels gives every voice on a provider of the configuration that names
+// no model the provider's own, so that what each voice asks on is the one
+// the meeting's record says. A voice on an agent CLI that names none is
+// left to the CLI's own.
+func (r *Roster) UseModels(providers map[string]config.Provider) {
+	model := func(name string) string {
+		if config.OnCLI(name) {
+			return ""
+		}
+		return strings.TrimSpace(providers[name].Model)
+	}
 	if r.Model == "" {
-		r.Model = model
+		r.Model = model(cliName(r.Provider))
 	}
 	for i := range r.Roles {
 		if r.Roles[i].Model == "" {
-			r.Roles[i].Model = model
+			r.Roles[i].Model = model(r.providerOf(r.Roles[i]))
 		}
 	}
 }
 
-// Voice is what the moderator answers with: the roster's model and effort.
-func (r *Roster) Voice() Voice { return Voice{Model: r.Model, Effort: r.Effort} }
+// Who are the voices on each provider at the table, in the order of
+// Providers: "the moderator" and the roles' ids.
+func (r *Roster) Who() map[string][]string {
+	who := map[string][]string{}
+	for _, name := range r.Providers() {
+		who[name] = r.voicesOn(name)
+	}
+	return who
+}
 
-// Voice is what the role answers with: its model and effort, which are the
-// roster's when it names none.
-func (r *Role) Voice() Voice { return Voice{Model: r.Model, Effort: r.Effort} }
+// Voice is what the moderator answers with: the roster's provider, model
+// and effort.
+func (r *Roster) Voice() Voice {
+	return Voice{Provider: cliName(r.Provider), Model: r.Model, Effort: r.Effort}
+}
+
+// Voice is what the role answers with: its provider, model and effort, as
+// the roster read gives them (applyDefaults).
+func (r *Role) Voice() Voice {
+	return Voice{Provider: cliName(r.Provider), Model: r.Model, Effort: r.Effort}
+}
 
 // Role returns the role with an id, or nil.
 func (r *Roster) Role(id string) *Role {

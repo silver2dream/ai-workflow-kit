@@ -85,12 +85,20 @@ func TestCmdValidate_NamesTheKeysNothingReads(t *testing.T) {
 		t.Errorf("a roster on a provider: validate = %d\n%s", code, out)
 	}
 	roster("provider: cheap\n")
-	if code, out := validate(valid + cheap); code != 1 || !strings.Contains(out, ".ai/roster.yaml: provider cheap names no model, and the roster names none for the moderator, a, b: set the roster's model, or providers.cheap.model in .ai/config.yaml") {
+	if code, out := validate(valid + cheap); code != 1 || !strings.Contains(out, ".ai/roster.yaml: provider cheap names no model, and the roster names none for the moderator, a, b: give them a model in the roster, or set providers.cheap.model in .ai/config.yaml") {
 		t.Errorf("a roster on a provider with no model: validate = %d\n%s", code, out)
 	}
 	roster("provider: gone\nmodel: gpt-mid\n")
-	if code, out := validate(valid + cheap); code != 1 || !strings.Contains(out, ".ai/roster.yaml: provider gone: the configuration has no provider by that name (providers in .ai/config.yaml)") || strings.Contains(out, "Configuration is valid") {
+	if code, out := validate(valid + cheap); code != 1 || !strings.Contains(out, ".ai/roster.yaml: provider gone: the configuration has no provider by that name (providers in .ai/config.yaml), and the moderator, a, b are on it") || strings.Contains(out, "Configuration is valid") {
 		t.Errorf("a roster on a provider there is none of: validate = %d\n%s", code, out)
+	}
+	// A role on a provider of its own is held to it, though the roster is
+	// on the Claude CLI (docs/developer/specs/council-role-providers).
+	if err := os.WriteFile(layout.Roster(dir), []byte("roles:\n  - {id: a, decides: true, stance: s}\n  - {id: b, provider: cheap, plans: true, stance: s}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := validate(valid + cheap); code != 1 || !strings.Contains(out, ".ai/roster.yaml: provider cheap names no model, and the roster names none for b: give them a model in the roster, or set providers.cheap.model in .ai/config.yaml") {
+		t.Errorf("a role on a provider with no model: validate = %d\n%s", code, out)
 	}
 	if err := os.Remove(layout.Roster(dir)); err != nil {
 		t.Fatal(err)

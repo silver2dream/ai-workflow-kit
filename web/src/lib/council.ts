@@ -359,8 +359,23 @@ export interface RoleView {
   owns: string[];
   decides?: boolean;
   plans?: boolean;
+  /** Who answers for the role, by name: claude, agy, codex or one of the configuration's providers. */
+  provider?: string;
   model?: string;
   effort?: string;
+}
+
+/** ANSWERERS name the agent CLIs that answer for a role; a provider of the configuration is named by its own name. */
+export const ANSWERERS: Record<string, string> = { claude: "Claude CLI", agy: "agy（Gemini）", codex: "Codex" };
+
+/** answererName names who answers for a role: an agent CLI, or a provider of the configuration. */
+export const answererName = (provider?: string) => ANSWERERS[(provider ?? "").trim() || "claude"] ?? (provider ?? "").trim();
+
+/** voiceWords says who answers for a role and on what: Codex · its own model; Claude CLI · opus · effort high. */
+export function voiceWords(role: Pick<RoleView, "provider" | "model" | "effort">): string {
+  const parts = [answererName(role.provider), role.model?.trim() || "它自己的預設模型"];
+  if (role.effort?.trim()) parts.push(`想多深 ${role.effort.trim()}`);
+  return parts.join(" · ");
 }
 
 export interface RosterView {

@@ -2,9 +2,7 @@ package provider
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -42,13 +40,21 @@ func ClaudeArgs(model, effort string) []string {
 	return append(args, claudecli.StreamArgs...)
 }
 
+// Ready says whether the claude CLI is on this computer; one a test runs is.
+func (c Claude) Ready() error {
+	if c.run != nil {
+		return nil
+	}
+	return onPath("claude", "claude")
+}
+
 // Ask runs one `claude --print` with the prompt on its standard input. A
 // schema is not given to the CLI: the caller checks the answer.
 func (c Claude) Ask(ctx context.Context, req Request) (Answer, error) {
 	run, now := c.run, c.now
 	if run == nil {
-		if _, err := exec.LookPath("claude"); err != nil {
-			return Answer{}, errors.New("the claude CLI is not on the PATH")
+		if err := c.Ready(); err != nil {
+			return Answer{}, err
 		}
 		run = runCLI
 	}

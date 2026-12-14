@@ -439,7 +439,7 @@ R16 要它們經過同一個 provider 介面，至少能接 Claude CLI 與另一
 4. **誰用哪一個：**
    - **判讀者**：新的鍵 `agents.judge`（`backend`、`model`、`effort`、`minutes`、`usd`，和其他角色同一種寫法）。`backend` 可以寫 `claude-code`、`codex` 或 `providers` 裡的一個名字。沒寫照舊：審查者的那個 CLI。agent runtime 遇到 provider 名字時不啟動 CLI，改問那個 provider；schema 核對、答錯重問、用量、`agent_run` 事件、記在那張工單的花費都照舊。只有沒有工具的角色可以用 provider（判讀者、濃縮者，之後的分診與翻譯）；有工具的角色寫了 provider 名字會被拒絕並說原因。
    - **濃縮者**：新的鍵 `lessons.distiller.provider`（沒寫就是 Claude CLI），模型照舊是 `lessons.distiller.model`。
-   - **議會**：名冊新的鍵 `provider`（整場會議用哪一個，沒寫就是 Claude CLI），每個角色的模型照舊寫在名冊。
+   - **議會**：名冊新的鍵 `provider`（整場會議用哪一個，沒寫就是 Claude CLI），每個角色的模型照舊寫在名冊。（2026-12-14 起每個角色也可以各自選，見[議會的角色各自選誰回答](../council-role-providers/README.md)。）
 5. **看得到、改得到：** `awkit doctor` 多一項：每個用到的 provider 的金鑰在不在（只說在不在，不讀不印）、`base_url` 連不連得到（不送 prompt）。工作台的設定頁多一段「其他廠商的模型」（列出與編輯 `providers`，金鑰只填環境變數的名字）；判讀者、濃縮者用哪一個在「專案設定」選；議會用哪一個在「議會名單」選。
 6. **試：** `awkit provider try <名字> [--model 名稱]`：問它一句固定的話，印回答、用量、花多久，確認金鑰與模型都對。
 

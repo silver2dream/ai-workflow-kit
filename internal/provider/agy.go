@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -41,12 +39,20 @@ func (Agy) Name() string { return AgyName }
 // and finish is the one call it may make.
 var agyPolicy = agycli.Policy{Role: "implementer"}
 
+// Ready says whether the agy CLI is on this computer; one a test runs is.
+func (a Agy) Ready() error {
+	if a.run != nil {
+		return nil
+	}
+	return onPath(agycli.Program, "agy")
+}
+
 // Ask runs one agy question.
 func (a Agy) Ask(ctx context.Context, req Request) (Answer, error) {
 	run, now, folder, prepare, missing := a.run, a.now, a.folder, a.prepare, a.missing
 	if run == nil {
-		if _, err := exec.LookPath(agycli.Program); err != nil {
-			return Answer{}, errors.New("the agy CLI is not on the PATH")
+		if err := a.Ready(); err != nil {
+			return Answer{}, err
 		}
 		run = runAgy
 	}

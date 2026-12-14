@@ -117,33 +117,75 @@ Examples:
 `)
 }
 
-// planModel answers for the roles of a plan. Replaced in tests.
-var planModel council.Model = council.ClaudeCLI{}
+// planModel answers for the roles of a plan in a test; nil asks the
+// providers the roster names.
+var planModel council.Model
 
-// councilModel is who answers for the roles of a plan: the roster's provider
-// (design.md §5.5, 5.1), which the project's configuration names, or the
-// Claude CLI where it names none. A test's model is its own.
+// providerReady says whether a provider can be asked at all
+// (provider.Ready). Replaced in tests, which run where no CLI is.
+var providerReady = provider.Ready
+
+// councilModel is who answers at the table (design.md §5.5, 5.1;
+// docs/developer/specs/council-role-providers): each provider a voice of the
+// roster is on, the moderator's and each role's, made once and checked
+// before the meeting asks anything, so that a role on one that cannot be
+// asked does not stop the meeting halfway. A voice on a provider of the
+// configuration that names no model asks on the provider's. A test's model
+// is its own.
 func councilModel(root string, roster *council.Roster) (council.Model, error) {
-	if _, ours := planModel.(council.ClaudeCLI); !ours || roster.OnClaudeCLI() {
+	if planModel != nil {
 		return planModel, nil
 	}
-	cfg, err := analyzer.LoadConfig(config.Path(root))
-	if err != nil {
-		return nil, fmt.Errorf("provider %s: %s cannot be read: %w", roster.Provider, layout.ConfigFile, err)
+	names := roster.Providers()
+	cfg := &config.Config{}
+	if api := apiProvider(names); api != "" {
+		loaded, err := analyzer.LoadConfig(config.Path(root))
+		if err != nil {
+			return nil, fmt.Errorf("provider %s: %s cannot be read: %w", api, layout.ConfigFile, err)
+		}
+		cfg = loaded
+		// Each voice asks on its model, or its provider's: with neither, the
+		// meeting would stop at its first question.
+		if err := roster.CheckProvider(cfg.Providers); err != nil {
+			return nil, err
+		}
+		roster.UseModels(cfg.Providers)
 	}
-	// Each voice asks on its model, or the provider's: with neither, the
-	// meeting would stop at its first question.
-	if err := roster.CheckProvider(cfg.Providers); err != nil {
-		return nil, err
+	who := roster.Who()
+	asking := council.Asking{Providers: map[string]provider.Provider{}}
+	for _, name := range names {
+		p, err := provider.Named(cfg, name)
+		if err != nil {
+			return nil, fmt.Errorf("provider: %w", err)
+		}
+		if err := providerReady(p); err != nil {
+			return nil, fmt.Errorf("%s cannot be asked, for %s: %w", name, strings.Join(who[name], ", "), err)
+		}
+		asking.Providers[name] = p
 	}
-	p, err := provider.Named(cfg, roster.Provider)
-	if err != nil {
-		return nil, fmt.Errorf("provider: %w", err)
+	return asking, nil
+}
+
+// apiProvider is the first of the names that is not an agent CLI's: a
+// provider of the configuration; "" when there is none.
+func apiProvider(names []string) string {
+	for _, name := range names {
+		if !config.OnCLI(name) {
+			return name
+		}
 	}
-	if model := strings.TrimSpace(cfg.Providers[roster.Provider].Model); model != "" {
-		roster.UseModel(model)
+	return ""
+}
+
+// whoAnswers says who answers for whom at the table, as a line: each
+// provider and the voices on it.
+func whoAnswers(roster *council.Roster) string {
+	who := roster.Who()
+	var parts []string
+	for _, name := range roster.Providers() {
+		parts = append(parts, name+": "+strings.Join(who[name], ", "))
 	}
-	return council.Asking{Provider: p}, nil
+	return strings.Join(parts, "; ")
 }
 
 // planInput is where the answers to the council's questions are read from.
@@ -269,9 +311,16 @@ func cmdPlan(args []string) int {
 		}
 	}
 
+	// Who answers is known, and can be asked, before anything is said.
+	model, err := councilModel(root, roster)
+	if err != nil {
+		errorf("%s: %v\n", layout.RosterFile, err)
+		return 1
+	}
 	fmt.Println("")
 	fmt.Printf("AWK Plan: %d roles at the table (%s decides, %s plans), at most %d model calls\n", len(roster.Roles),
 		roster.Decider().ID, roster.Planner().ID, roster.Limits.Calls)
+	fmt.Printf("Who answers: %s\n", whoAnswers(roster))
 	fmt.Println("")
 	var ask func(context.Context, []string) ([]string, error)
 	if *askOwner {
@@ -286,11 +335,6 @@ func cmdPlan(args []string) int {
 				return 1
 			}
 		}
-	}
-	model, err := councilModel(root, roster)
-	if err != nil {
-		errorf("%s: %v\n", layout.RosterFile, err)
-		return 1
 	}
 	plan, err := council.Run(context.Background(), council.Options{
 		Root: root, Brief: brief, Roster: roster, RosterSource: rosterSource, Model: model, Repos: repos, Rules: projectRules, ID: *resume, Ask: ask,

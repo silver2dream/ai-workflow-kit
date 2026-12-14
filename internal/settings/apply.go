@@ -270,16 +270,17 @@ func (r Request) Change(files *Files) (roster, cfg []byte, err error) {
 	return roster, cfg, nil
 }
 
-// rosterOnProvider checks a roster that names a provider against the
-// configuration it is read with (design.md §5.5, 5.1): the provider is one of
-// its providers, and every voice has a model to ask on, its own or the
-// provider's. A file that cannot be read is the other checks' to say.
+// rosterOnProvider checks the voices of a roster against the configuration
+// it is read with (design.md §5.5, 5.1): each provider of the configuration
+// the moderator or a role is on is one of its providers, and every voice on
+// one has a model to ask on, its own or the provider's. A file that cannot be
+// read is the other checks' to say.
 func rosterOnProvider(rosterData, configData []byte) error {
 	if len(rosterData) == 0 {
 		return nil
 	}
 	roster, err := council.ParseRoster(rosterData)
-	if err != nil || roster.OnClaudeCLI() {
+	if err != nil {
 		return nil
 	}
 	var cfg config.Config

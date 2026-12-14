@@ -20,9 +20,10 @@ import (
 // roles that are not there, and ask them all again. So the roster is kept in
 // the plan's state the first time the plan runs, and going on with it seats
 // the roles of that one (PlanRoster). The rest is the project's roster as it
-// is: who answers, on what model and effort, in what language, within what
-// limits. A limit raised, or another provider named, on the settings page
-// reaches a plan that goes on; a new role sits at the next plan's table.
+// is: who answers for each role, on what model and effort, in what language,
+// within what limits. A limit raised, or another provider named, on the
+// settings page reaches a plan that goes on; a new role sits at the next
+// plan's table.
 
 // KeptRosterFile is the roster a plan met with, in its state folder.
 const KeptRosterFile = "roster.yaml"
@@ -37,11 +38,12 @@ func KeptRoster(root, id string) string {
 // an awkit before rosters were kept) meets with the project's roster. One
 // that keeps them seats those roles, each as it began: its title, what it
 // stands for and owns, whether it decides or plans. Each speaks with the
-// model and effort the project's roster gives it now, or the roster's own
-// when it gives it none. A role the project's roster no longer has keeps its
-// own voice, unless the roster now names another provider: its model and
-// effort were the other vendor's words, and it speaks with the roster's, as
-// the settings page leaves a role whose provider it changed.
+// provider, model and effort the project's roster gives it now, the three
+// together: a model is the words of its provider. A role the project's
+// roster no longer has keeps its own voice, unless it followed the roster's
+// provider and the roster now names another: its model and effort were the
+// other vendor's words, and it speaks with the roster's, as the settings page
+// leaves a role that follows the roster when the roster's provider changes.
 func PlanRoster(root, id string) (*Roster, bool, error) {
 	project := layout.Roster(root)
 	kept := ""
@@ -84,8 +86,8 @@ func PlanRoster(root, id string) (*Roster, bool, error) {
 	merged.Roles = make([]Role, len(began.Roles))
 	for i, role := range began.Roles {
 		if voice, ok := voices[role.ID]; ok {
-			role.Model, role.Effort = voice.Model, voice.Effort
-		} else if otherVendor {
+			role.Provider, role.Model, role.Effort = voice.Provider, voice.Model, voice.Effort
+		} else if strings.TrimSpace(role.Provider) == "" && otherVendor {
 			role.Model, role.Effort = "", ""
 		}
 		merged.Roles[i] = role
@@ -95,6 +97,21 @@ func PlanRoster(root, id string) (*Roster, bool, error) {
 		return nil, true, fmt.Errorf("the roles plan %s began with (%s), with %s: %w", id, kept, layout.RosterFile, err)
 	}
 	return &merged, true, nil
+}
+
+// RosterProviders are who answer at the project's table, by name
+// (Roster.Providers), as its roster file says: none when it has no roster,
+// or one that cannot be read. awkit doctor checks each.
+func RosterProviders(root string) []string {
+	data, err := os.ReadFile(layout.Roster(root))
+	if err != nil {
+		return nil
+	}
+	roster, err := decodeRoster(data)
+	if err != nil {
+		return nil
+	}
+	return roster.Providers()
 }
 
 // cliName names a provider as one: no name is the Claude CLI's.

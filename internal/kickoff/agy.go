@@ -1,15 +1,15 @@
 package kickoff
 
 import (
-	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agent"
 	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/council"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
-	"gopkg.in/yaml.v3"
 )
 
 // What the agy check asks of this computer: variables for tests.
@@ -66,13 +66,8 @@ func agyUsers(cfg *config.Config, root string) []string {
 	if cfg.Lessons.Distiller.Provider == config.AgyProvider {
 		users = append(users, "the distiller")
 	}
-	if data, err := os.ReadFile(layout.Roster(root)); err == nil {
-		var roster struct {
-			Provider string `yaml:"provider"`
-		}
-		if yaml.Unmarshal(data, &roster) == nil && roster.Provider == config.AgyProvider {
-			users = append(users, "the council")
-		}
+	if slices.Contains(council.RosterProviders(root), config.AgyProvider) {
+		users = append(users, "the council")
 	}
 	return users
 }
