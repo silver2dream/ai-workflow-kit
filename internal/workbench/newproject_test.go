@@ -271,7 +271,9 @@ func TestNewProject_FromNothing(t *testing.T) {
 	if !strings.Contains(string(rules), "Go 1.27, net/http") || !strings.Contains(string(rules), "backend/api/proto") {
 		t.Errorf("what was decided is not in the backend's rule:\n%s", rules)
 	}
-	if head := gitT(t, root, "symbolic-ref", "--short", "HEAD"); head != "main" {
+	// The folder is on the integration branch: what the settings page
+	// changes reaches it there.
+	if head := gitT(t, root, "symbolic-ref", "--short", "HEAD"); head != "develop" {
 		t.Errorf("HEAD is %s", head)
 	}
 	if gitT(t, root, "rev-parse", "develop") != gitT(t, root, "rev-parse", "main") {

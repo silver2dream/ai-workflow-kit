@@ -480,6 +480,23 @@ export async function request<T>(method: string, path: string, body?: unknown): 
 
 const project = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 
+/** Where the project's working tree is, against its integration branch (internal/workbench/tree.go). */
+export interface TreeView {
+  /** The branch the folder is on; "" when it is on none. */
+  branch: string;
+  integration: string;
+  /** There is an integration branch to compare with, here or on GitHub. */
+  known: boolean;
+  /** GitHub has the integration branch, as git last fetched it. */
+  origin: boolean;
+  /** Commits of the integration branch the folder lacks, and the folder's it lacks. */
+  behind: number;
+  ahead: number;
+  /** The settings files that are not in the folder as the integration branch has them. */
+  settings: string[];
+  busy?: { kind: "run" | "meeting" | "approval" | "settings"; plan?: string };
+}
+
 /** drafted marks a command as one of a draft made of the person's plain words, which they confirmed: the record says so. */
 const drafted = (words: boolean) => (words ? { words: true } : {});
 
@@ -519,6 +536,8 @@ export const api = {
   allow: (id: string, digest: string, resume = 0) => request<AllowView>("POST", `${project(id)}/allowed`, { digest, resume }),
   undoAllow: (id: string, digest: string) => request<AllowView>("DELETE", `${project(id)}/allowed/${encodeURIComponent(digest)}`),
   streamURL: (id: string) => `${project(id)}/stream`,
+  tree: (id: string) => request<TreeView>("GET", `${project(id)}/tree`),
+  syncTree: (id: string) => request<TreeView>("POST", `${project(id)}/tree/sync`),
 };
 
 /** What verdicts a page asks for: a ticket, a family's key or a rule, the blocks alone, a piece's digest, and where the page before ended. */

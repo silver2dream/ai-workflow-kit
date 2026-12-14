@@ -133,7 +133,15 @@ func TestStream_Lessons(t *testing.T) {
 		return ""
 	}
 	seedLessons(t, root)
-	if got := next(); !strings.Contains(got, `"lessons"`) {
-		t.Errorf("the lessons changed: %s", got)
+	// The store is written through a file beside it, which the run's area
+	// may report first, in a change of its own.
+	var said []string
+	for range 3 {
+		got := next()
+		if strings.Contains(got, `"lessons"`) {
+			return
+		}
+		said = append(said, got)
 	}
+	t.Errorf("the lessons changed, and the stream said: %v", said)
 }

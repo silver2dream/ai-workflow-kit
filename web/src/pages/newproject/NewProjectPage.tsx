@@ -450,6 +450,7 @@ function createdWords(result: NewResult): string {
   if (result.git.initialized) parts.push("建好 git repo");
   if (result.git.committed?.length) parts.push(`commit 了 ${result.git.committed.length} 個檔案`);
   if (result.git.created) parts.push(`建好 ${result.git.created} 分支`);
+  if (result.git.switched) parts.push(`專案資料夾切到 ${result.git.switched}`);
   parts.push("加進了工作台");
   return parts.join("、");
 }

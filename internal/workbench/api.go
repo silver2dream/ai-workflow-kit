@@ -40,6 +40,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/projects/{id}/plans", s.project(s.handlePlans))
 	s.mux.HandleFunc("POST /api/projects/{id}/plans", s.project(s.handleStartPlan))
 	s.mux.HandleFunc("GET /api/projects/{id}/roster", s.project(s.handleRoster))
+	s.mux.HandleFunc("GET /api/projects/{id}/tree", s.project(s.handleTree))
+	s.mux.HandleFunc("POST /api/projects/{id}/tree/sync", s.project(s.handleSyncTree))
 	s.mux.HandleFunc("GET /api/projects/{id}/settings", s.project(s.handleSettings))
 	s.mux.HandleFunc("PUT /api/projects/{id}/settings", s.project(s.handleSaveSettings))
 	s.mux.HandleFunc("POST /api/projects/{id}/settings/retry", s.project(s.handleRetrySettings))

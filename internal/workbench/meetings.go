@@ -326,7 +326,7 @@ func (s *Server) goOn(w http.ResponseWriter, root, id string) {
 		return
 	}
 	if meeting := s.meetingOf(root, id); meeting != nil && meeting.State == council.LiveAgenda {
-		roster, err := council.LoadRoster(layout.Roster(root))
+		roster, err := council.LoadRoster(council.RosterOf(root, id))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -379,7 +379,7 @@ func (s *Server) handleAgenda(w http.ResponseWriter, r *http.Request, root, id s
 		writeError(w, http.StatusConflict, "the meeting of plan "+id+" is going on: pause it before changing its agenda")
 		return
 	}
-	roster, err := council.LoadRoster(layout.Roster(root))
+	roster, err := council.LoadRoster(council.RosterOf(root, id))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

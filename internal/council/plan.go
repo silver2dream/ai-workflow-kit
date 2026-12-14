@@ -32,6 +32,10 @@ type Options struct {
 	Brief string
 	// Roster is who sits at the table.
 	Roster *Roster
+	// RosterSource is the roster's file as it was read: it is kept with the
+	// plan the first time the plan runs (KeptRoster), so that going on with
+	// it meets the same table.
+	RosterSource []byte
 	// Model answers for the roles.
 	Model Model
 	// Repos are the repos a ticket can be for.
@@ -513,6 +517,9 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 	session.roles = map[string]bool{"moderator": true}
 	for _, role := range opts.Roster.Roles {
 		session.roles[role.ID] = true
+	}
+	if err := keepRoster(opts.Root, plan.ID, opts.RosterSource); err != nil {
+		return nil, fmt.Errorf("the roster cannot be kept with the plan: %w", err)
 	}
 	// Every model call of the meeting is recorded in the project, as the
 	// plan's (package calls).

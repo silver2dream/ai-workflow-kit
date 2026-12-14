@@ -142,7 +142,7 @@ func TestPlanRoster(t *testing.T) {
 		t.Fatalf("planRepos: %v", err)
 	}
 
-	roster, err := planRoster(dir, "", game)
+	roster, _, err := planRoster(dir, "", "", game)
 	if err != nil {
 		t.Fatalf("planRoster: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestPlanRoster(t *testing.T) {
 	if err != nil {
 		t.Fatalf("planRepos: %v", err)
 	}
-	single, err := planRoster(whole, "", repos)
+	single, _, err := planRoster(whole, "", "", repos)
 	if err != nil {
 		t.Fatalf("planRoster: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestPlanRoster(t *testing.T) {
 	if err := os.WriteFile(file, []byte(own), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	roster, err = planRoster(dir, "", game)
+	roster, _, err = planRoster(dir, "", "", game)
 	if err != nil || !reflect.DeepEqual(roster.IDs(), []string{"lead", "critic"}) {
 		t.Errorf("the project's own roster was not used: %v, %v", roster, err)
 	}
@@ -204,16 +204,41 @@ func TestPlanRoster(t *testing.T) {
 	if err := os.WriteFile(file, []byte("roles:\n  - {id: lead, decides: true, plans: true, stance: leads}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := planRoster(dir, "", game); err == nil || !strings.Contains(err.Error(), "roster.yaml") || !strings.Contains(err.Error(), "at least two") {
+	if _, _, err := planRoster(dir, "", "", game); err == nil || !strings.Contains(err.Error(), "roster.yaml") || !strings.Contains(err.Error(), "at least two") {
 		t.Errorf("err = %v", err)
 	}
 	// A roster named on the command line is not written for the caller.
 	absent := filepath.Join(t.TempDir(), "mine.yaml")
-	if _, err := planRoster(dir, absent, game); err == nil || !strings.Contains(err.Error(), "does not exist") {
+	if _, _, err := planRoster(dir, absent, "", game); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Errorf("err = %v", err)
 	}
 	if fileExists(absent) {
 		t.Error("a roster named on the command line was written")
+	}
+
+	// Going on with a plan reads the roster it began with, and the file as
+	// it was read; a roster named on the command line still wins, and a
+	// plan that keeps none reads the project's.
+	if err := os.WriteFile(file, []byte(own), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	began := "roles:\n  - {id: owner, decides: true, plans: true, stance: owns}\n  - {id: skeptic, stance: doubts}\n"
+	kept := council.KeptRoster(dir, "p1")
+	if err := os.MkdirAll(filepath.Dir(kept), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kept, []byte(began), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	roster, source, err := planRoster(dir, "", "p1", game)
+	if err != nil || !reflect.DeepEqual(roster.IDs(), []string{"owner", "skeptic"}) || string(source) != began {
+		t.Errorf("going on with p1: %v, %q, %v", roster, source, err)
+	}
+	if roster, source, err = planRoster(dir, file, "p1", game); err != nil || !reflect.DeepEqual(roster.IDs(), []string{"lead", "critic"}) || string(source) != own {
+		t.Errorf("going on with p1 and a roster named: %v, %q, %v", roster, source, err)
+	}
+	if roster, source, err = planRoster(dir, "", "p2", game); err != nil || !reflect.DeepEqual(roster.IDs(), []string{"lead", "critic"}) || string(source) != own {
+		t.Errorf("going on with p2, which keeps none: %v, %q, %v", roster, source, err)
 	}
 }
 
