@@ -81,8 +81,8 @@ func TestTree_Sync(t *testing.T) {
 	if err != nil || roster.Role("designer") == nil {
 		t.Errorf("the working tree's roster lacks the designer: %v", err)
 	}
-	kept, err := council.LoadRoster(council.RosterOf(root, "p1"))
-	if err != nil || kept.Role("designer") != nil || len(kept.Roles) != 3 {
+	kept, keeps, err := council.PlanRoster(root, "p1")
+	if err != nil || !keeps || kept.Role("designer") != nil || len(kept.Roles) != 3 {
 		t.Errorf("plan p1 does not keep the roster it began with: %+v, %v", kept, err)
 	}
 

@@ -216,9 +216,10 @@ func TestPlanRoster(t *testing.T) {
 		t.Error("a roster named on the command line was written")
 	}
 
-	// Going on with a plan reads the roster it began with, and the file as
-	// it was read; a roster named on the command line still wins, and a
-	// plan that keeps none reads the project's.
+	// Going on with a plan seats the roles it began with, with the rest of
+	// the project's roster, and keeps nothing more; a roster named on the
+	// command line still wins, and a plan that keeps none reads the
+	// project's.
 	if err := os.WriteFile(file, []byte(own), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +232,7 @@ func TestPlanRoster(t *testing.T) {
 		t.Fatal(err)
 	}
 	roster, source, err := planRoster(dir, "", "p1", game)
-	if err != nil || !reflect.DeepEqual(roster.IDs(), []string{"owner", "skeptic"}) || string(source) != began {
+	if err != nil || !reflect.DeepEqual(roster.IDs(), []string{"owner", "skeptic"}) || source != nil {
 		t.Errorf("going on with p1: %v, %q, %v", roster, source, err)
 	}
 	if roster, source, err = planRoster(dir, file, "p1", game); err != nil || !reflect.DeepEqual(roster.IDs(), []string{"lead", "critic"}) || string(source) != own {

@@ -284,7 +284,7 @@ Press Ctrl+C to close it. Work that is going on goes on.
 - 資料夾裡有還沒 commit、切過去會被蓋掉的改動。
 - 這台電腦上的整合分支有 GitHub 上沒有的 commit。
 
-已經開過的會，接續時照舊用它開始時的角色：每場會開始時把名冊存一份在 `.ai/state/council/<plan>/roster.yaml`，接續時讀那一份，不讀資料夾裡現在的 `.ai/roster.yaml`。切換之前開始、還沒存過的會，切換時會先把當時的名冊存起來。
+已經開過的會，接續時桌邊照舊是它開始時的角色（每場會開始時把名冊存一份在 `.ai/state/council/<plan>/roster.yaml`）；誰來回答、模型、想多深、時限照設定頁現在的。切換之前開始、還沒存過的會，切換時會先把當時的名冊存起來。
 
 用終端機也一樣：`awkit settings apply --request <檔案>`，見 `awkit help settings`。
 

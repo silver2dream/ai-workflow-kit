@@ -95,8 +95,8 @@ Options:
   --brief-file       Read the brief from a file
   --name             Name a new plan (lowercase letters, digits and -); by default the day and the brief name it
   --resume           Go on with a plan that stopped; its name is its folder in docs/plans/
-  --roster           The roster to use (default: `+layout.RosterFile+`; with --resume, the
-                     one the plan began with, kept in .ai/state/council/<plan>/roster.yaml)
+  --roster           The roster to use (default: `+layout.RosterFile+`; with --resume, with
+                     the roles the plan began with, kept in .ai/state/council/<plan>/roster.yaml)
   --state-root       Project root (default: git root)
 
 Options of say:
@@ -492,12 +492,12 @@ func cmdPlanApprove(args []string) int {
 	// The roster only says where the project's documents are, for the warning
 	// below: an approval does not fail for want of one.
 	var roster *council.Roster
-	file := council.RosterOf(root, id)
 	if *rosterFile != "" {
-		file = *rosterFile
-	}
-	if fileExists(file) {
-		roster, _ = council.LoadRoster(file)
+		if fileExists(*rosterFile) {
+			roster, _ = council.LoadRoster(*rosterFile)
+		}
+	} else if fileExists(layout.Roster(root)) || fileExists(council.KeptRoster(root, id)) {
+		roster, _, _ = council.PlanRoster(root, id)
 	}
 
 	// What does not rest on what the owner said is said once more, before
@@ -604,19 +604,22 @@ func configuredRepos(root string) []council.Repo {
 	return repos
 }
 
-// planRoster reads the roster a plan meets with, and the file as it was read.
-// Going on with a plan (resume) reads the one kept with it, unless the
-// roster is named (flagValue); a new plan reads the project's. A project that
-// has none gets the one that fits its repos, written to .ai/roster.yaml so
-// that it can be changed: the engineering documents it names are kept with
-// those repos.
+// planRoster reads the roster a plan meets with, and the file to keep with
+// it (none for a plan that keeps its roles already). Going on with a plan
+// (resume) seats the roles it began with, with the rest of the project's
+// roster (council.PlanRoster), unless a roster is named (flagValue); a new
+// plan reads the project's. A project that has none gets the one that fits
+// its repos, written to .ai/roster.yaml so that it can be changed: the
+// engineering documents it names are kept with those repos.
 func planRoster(root, flagValue, resume string, repos []council.Repo) (*council.Roster, []byte, error) {
 	file := rosterPath(root, flagValue)
-	if flagValue == "" && resume != "" {
-		if kept := council.RosterOf(root, resume); kept != file {
-			info("Plan %s meets with the roster it began with (%s); --roster names another.\n", resume, kept)
-			file = kept
+	if flagValue == "" && resume != "" && fileExists(council.KeptRoster(root, resume)) {
+		roster, _, err := council.PlanRoster(root, resume)
+		if err != nil {
+			return nil, nil, err
 		}
+		info("Plan %s seats the %d roles it began with; who answers, the models and the limits are %s's.\n", resume, len(roster.Roles), layout.RosterFile)
+		return roster, nil, nil
 	}
 	if _, err := os.Stat(file); os.IsNotExist(err) {
 		if flagValue != "" {

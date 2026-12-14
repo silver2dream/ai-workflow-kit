@@ -31,7 +31,6 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/repo"
-	"gopkg.in/yaml.v3"
 )
 
 // RosterPath is where a project keeps its roster, relative to its root.
@@ -208,17 +207,15 @@ func LoadRoster(file string) (*Roster, error) {
 // ParseRoster reads a roster. A field it does not know is an error: a
 // misspelt "decides" would otherwise leave the table without anyone to decide.
 func ParseRoster(data []byte) (*Roster, error) {
-	var roster Roster
-	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&roster); err != nil {
-		return nil, fmt.Errorf("the roster cannot be read: %w", err)
+	roster, err := decodeRoster(data)
+	if err != nil {
+		return nil, err
 	}
 	roster.applyDefaults()
 	if err := roster.Validate(); err != nil {
 		return nil, err
 	}
-	return &roster, nil
+	return roster, nil
 }
 
 // DefaultModel answers for a roster that names no model.
