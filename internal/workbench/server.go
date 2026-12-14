@@ -86,6 +86,9 @@ type Options struct {
 	// GitHubUser asks the gh of this computer who it is logged in as; `gh
 	// api user` when nil.
 	GitHubUser func(ctx context.Context) (string, error)
+	// Models reads the models of the CLIs of this computer (models.go);
+	// codex's catalog and agy's list when nil.
+	Models func(ctx context.Context) ModelsView
 }
 
 // Server is the workbench of one awkit process.
@@ -107,6 +110,8 @@ type Server struct {
 	interpreting map[string]bool
 	// newMu has new projects set up one at a time.
 	newMu sync.Mutex
+	// modelsCache is the models of the CLIs as last read.
+	modelsCache modelsCache
 }
 
 // New makes a workbench server with a new token.
@@ -128,6 +133,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Alive == nil {
 		opts.Alive = kickoff.ProcessAlive
+	}
+	if opts.Models == nil {
+		opts.Models = readModels
 	}
 	if opts.Kill == nil {
 		opts.Kill = killTree

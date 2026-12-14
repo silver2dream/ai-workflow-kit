@@ -8,8 +8,9 @@ import { Panel, PanelHead } from "@/components/bits";
 import type { Defaults, ProviderSettings, RoleTemplate } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { LINE, RoleBadge } from "@/pages/plans/roles";
-import { EffortSelect, Field, ModelSelect, NumberField, SelectField, TextField } from "./fields";
-import { AGY_MODELS, BACKENDS, CODEX_MODELS, effortLabel, freeID, modelLabel, newKey, onAgy, onClaudeCLI, onCodex, providerNamed, type DraftRole, type DraftRoster, type RosterProblems } from "./model";
+import { codexEfforts, useModels } from "@/lib/models";
+import { CliModelSelect, EffortSelect, Field, ModelSelect, NumberField, SelectField, TextField } from "./fields";
+import { BACKENDS, effortLabel, freeID, modelLabel, newKey, onAgy, onClaudeCLI, onCodex, providerNamed, type DraftRole, type DraftRoster, type RosterProblems } from "./model";
 import { GROUP_LABEL, inRoster, roleFromTemplate, roleWords, templateGroups } from "./roles";
 
 const LIMITS: { key: keyof DraftRoster["limits"]; label: string; hint: string; unit?: string }[] = [
@@ -190,7 +191,12 @@ export function RosterForm({
   const agy = onAgy(provider);
   const codex = onCodex(provider);
   const agyEfforts = defaults.config.agents.agy_efforts ?? defaults.roster.efforts;
-  const codexEfforts = defaults.config.agents.codex_efforts;
+  // Codex's efforts are each model's own, by this computer's codex.
+  const { models: catalogs } = useModels();
+  const codexEffortsOf = (model: string) => codexEfforts(catalogs?.codex, model, defaults.config.agents.codex_efforts);
+  const rosterCodexEfforts = codexEffortsOf(roster.model);
+  const takes = (efforts: string[], effort: string, model: string) =>
+    codex && effort && !efforts.includes(effort) ? `${model.trim() || "Codex 預設的模型"}不收「${effort}」，改選一個。` : undefined;
   // agy and Codex choose their own model and effort where none is named.
   const own = agy ? "agy 自己決定" : codex ? "Codex 自己決定" : "";
   const theProvider = providers ? providerNamed(providers, provider) : undefined;
@@ -237,10 +243,15 @@ export function RosterForm({
           />
           {onCLI ? (
             <ModelSelect label="模型" value={roster.model} inherit={`預設（${modelLabel(defaults.roster.model)}）`} onChange={(model) => onChange({ ...roster, model })} />
-          ) : agy ? (
-            <TextField label="模型" mono value={roster.model} placeholder="預設（agy 自己決定）" onChange={(model) => onChange({ ...roster, model })} hint={`agy 的模型名稱，${AGY_MODELS}`} />
-          ) : codex ? (
-            <TextField label="模型" mono value={roster.model} placeholder="預設（Codex 自己決定）" onChange={(model) => onChange({ ...roster, model })} hint={`Codex 的模型名稱，${CODEX_MODELS}`} />
+          ) : agy || codex ? (
+            <CliModelSelect
+              cli={agy ? "agy" : "codex"}
+              label="模型"
+              value={roster.model}
+              inherit={`預設（${own}）`}
+              onChange={(model) => onChange({ ...roster, model })}
+              hint={agy ? "清單是這台電腦的 agy 列出的（agy models）。" : "清單是這台電腦的 Codex 列出的（codex debug models）。"}
+            />
           ) : (
             <TextField
               label="模型"
@@ -274,9 +285,10 @@ export function RosterForm({
               label="想多深"
               value={roster.effort}
               inherit="預設（Codex 自己決定）"
-              efforts={codexEfforts}
+              efforts={rosterCodexEfforts}
+              error={takes(rosterCodexEfforts, roster.effort, roster.model)}
               onChange={(effort) => onChange({ ...roster, effort })}
-              hint="越高越仔細，也越慢；有的模型只收其中幾個。"
+              hint="選項是這個模型收的。越高越仔細，也越慢。"
             />
           ) : (
             <TextField
@@ -363,6 +375,8 @@ export function RosterForm({
                   </fieldset>
                   {onCLI ? (
                     <ModelSelect label="模型" value={role.model} inherit={`跟整場一樣（${rosterModel}）`} onChange={(model) => setRole(i, (r) => ({ ...r, model }))} />
+                  ) : agy || codex ? (
+                    <CliModelSelect cli={agy ? "agy" : "codex"} label="模型" value={role.model} inherit={`跟整場一樣（${rosterModel}）`} onChange={(model) => setRole(i, (r) => ({ ...r, model }))} />
                   ) : (
                     <TextField label="模型" mono value={role.model} placeholder={`跟整場一樣（${rosterModel}）`} onChange={(model) => setRole(i, (r) => ({ ...r, model }))} />
                   )}
@@ -371,7 +385,8 @@ export function RosterForm({
                       label="想多深"
                       value={role.effort}
                       inherit={`跟整場一樣（${rosterEffort}）`}
-                      efforts={agy ? agyEfforts : codex ? codexEfforts : defaults.roster.efforts}
+                      efforts={agy ? agyEfforts : codex ? codexEffortsOf(role.model || roster.model) : defaults.roster.efforts}
+                      error={takes(codexEffortsOf(role.model || roster.model), role.effort, role.model || roster.model)}
                       onChange={(effort) => setRole(i, (r) => ({ ...r, effort }))}
                     />
                   ) : (

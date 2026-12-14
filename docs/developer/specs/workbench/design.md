@@ -328,3 +328,23 @@
   - 擁有者現在那份舊的 `live.json`（沒有 `phase`）：側欄寫「議題都談完了」，清單不寫題號，第九張卡「議題談完之後的部分」。
   - 重審進行中：「開會中」、卡片「進行中」、說誰在想。
   - 點第 8 題回到它的圓桌與經過，並有「回到……這一段」。
+
+### 模型與「想多深」從各家的清單選（同一天的第三個回報）
+
+擁有者看到 Codex 的模型是要自己打字的框：「正確查清楚調整成下拉式選單阿」，「誰來寫程式」的 Codex 也是。
+
+**查到的。**
+- Codex 有自己的模型清單：`codex debug models` 印出它（JSON，不問模型、不花錢），每個模型有代號、名稱、說明、是否在清單上顯示（`visibility`）、預設的想多深，以及它收的想多深（`supported_reasoning_levels`）。2026-12-14 這台電腦的 codex 0.177：9 個顯示的模型（gpt-6.3-astra 等），想多深是 `low`、`medium`、`high`、`xhigh`、`max`、`ultra`，有的另有 `persistent`，每個模型不同，**沒有 `minimal`**。awkit 寫死的 `minimal`…`xhigh`（`agent.codexEfforts`，以及這個 PR 的 `codexcli.Efforts`）是舊的，會擋掉現在模型的 `max`、`ultra`。
+- agy 的清單：`agy models`，一行一個「代號<Tab>名稱」（同樣不問模型）。
+- Claude CLI 收的是別名（`sonnet`、`opus`、`haiku`），頁面原本就是下拉選單。
+
+**做法。**
+- `codexcli.Models`、`agycli.Models` 讀這兩份清單。工作台 `GET /api/models` 給頁面兩家的清單：模型、名稱、說明、預設的想多深、收的想多深、是否隱藏；讀不到時說原因（沒裝、沒登入、逾時）。結果在工作台裡留 10 分鐘，`?fresh=1` 重讀。
+- 頁面上每個選 Codex 或 agy 模型的地方都改成下拉選單：議會（整場與每個角色）、執行者與其他角色、濃縮教訓。第一個選項是「預設（X 自己決定）」，接著是清單上顯示的模型（名稱與代號）；設定檔裡已經寫的、清單上沒有的值照樣列出，標「不在清單上」，不會被悄悄換掉。讀不到清單時退回打字的框，並說為什麼。
+- Codex 的「想多深」照選到的模型給它收的；沒選模型（Codex 自己決定）時給全部顯示的模型都收的。換了模型、原本的想多深新模型不收時，說出來（不自動改）。
+- 伺服器的檢查不靠網路與 CLI：Codex 的想多深接受它用過的全部說法（`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra`、`persistent`），某個模型收不收由 codex 決定；頁面只給那個模型收的。
+
+**驗證。**
+- Go（含 race）：`codexcli.ReadModels` 用 codex 0.177 的清單（照它的優先順序、隱藏的標出、沒有代號的略過、每個想多深 awkit 都收）、舊 codex 沒有 `debug models` 時說原因；`agycli.ReadModels` 用 agy 1.5.29 的輸出（Windows 換行、抓取中的那行略過）、沒登入時說原因；`/api/models` 十分鐘內不重讀、`?fresh=1` 重讀；`max`、`ultra` 在執行者、解衝突者與名冊都收，`huge` 不收；掃 repo 的測試列入兩個讀清單的地方。
+- 網頁：Codex 一個模型的想多深、沒選模型時全部顯示的模型都收的、清單沒有的模型與讀不到清單時退回 awkit 收的全部；隱藏的模型不列。
+- 真的 `awkit ui`，這台電腦真的 codex 0.177 與 agy 1.5.29（只列清單，不問模型），1366 與 390，38 項全過：議會選 Codex 時模型是 codex 清單的下拉選單（第一項「預設（Codex 自己決定）」、`GPT-6.3-Astra（gpt-6.3-astra）` 等、隱藏的不列）；沒選模型時想多深是 low…max；選 gpt-6.3-astra 有 ultra 與 persistent、沒有 minimal；選了 ultra 再換成 gpt-6-luna 會說「gpt-6-luna不收「ultra」」，改成 max 就不說；角色的模型也從清單選、預設跟整場、想多深跟著它的模型；議會選 agy 時是 agy 的清單；「誰來寫程式」的 Codex 模型也是下拉選單，頁面上沒有要打字的 Codex 模型。PATH 上沒有 codex 與 agy 時：模型變回打字的框，並說「讀不到 Codex 的模型清單（the codex CLI is not on the PATH）」。

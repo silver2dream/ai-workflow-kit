@@ -120,7 +120,7 @@ func TestCodex_Errors(t *testing.T) {
 	if _, err := old.Ask(context.Background(), Request{Prompt: "x"}); err == nil || !strings.Contains(err.Error(), "it lacks --ask-for-approval, --ignore-user-config") || asked {
 		t.Errorf("an old codex: %v (asked: %v)", err, asked)
 	}
-	if _, err := codexAt(t, "", codexHelp, answer(codexEvents, "", nil)).Ask(context.Background(), Request{Prompt: "x", Effort: "max"}); err == nil || !strings.Contains(err.Error(), `effort "max" is not one codex takes`) {
+	if _, err := codexAt(t, "", codexHelp, answer(codexEvents, "", nil)).Ask(context.Background(), Request{Prompt: "x", Effort: "huge"}); err == nil || !strings.Contains(err.Error(), `effort "huge" is not one codex takes`) {
 		t.Errorf("an effort codex does not take: %v", err)
 	}
 	if _, err := codexAt(t, "cli_auth_credentials_store = \"vault\"\n", codexHelp, answer(codexEvents, "", nil)).Ask(context.Background(), Request{Prompt: "x"}); err == nil || !strings.Contains(err.Error(), "is not one codex names") {

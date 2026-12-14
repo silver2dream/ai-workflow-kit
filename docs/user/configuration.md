@@ -123,7 +123,7 @@ commit 訊息與 pull request 標題的格式固定是 `[type] subject`（例如
 |---|---|---|
 | `implementer.backend` | `codex` | 誰來寫程式（執行者）：`codex`、`claude-code` 或 `agy`（Google Antigravity 的 CLI，用 Gemini 的模型，見下面的 [agy](#agy)）。對應的 CLI 必須裝好並登入，`awkit doctor` 會檢查。`claude-code` 需要支援 `--settings`、`--setting-sources` 與 `dontAsk` 權限模式的 Claude Code：執行者只帶 awkit 為它寫的設定執行（見 [`worker`](#worker) 一節的說明），太舊的 CLI 不會被執行 |
 | `implementer.model` | Claude Code 是 `sonnet`；Codex 用它自己的預設 | 寫程式用的模型，寫 backend 自己的名稱 |
-| `implementer.effort` | 不設 | 寫程式時想得多深，越高越仔細，也越慢、越花錢。Claude Code 與 agy：`low`、`medium`、`high`、`xhigh` 或 `max`；Codex：`minimal`、`low`、`medium`、`high` 或 `xhigh`。不設就用 CLI 自己的預設。其他值是錯誤 |
+| `implementer.effort` | 不設 | 寫程式時想得多深，越高越仔細，也越慢、越花錢。Claude Code 與 agy：`low`、`medium`、`high`、`xhigh` 或 `max`；Codex：每個模型不同，`codex debug models` 列出每個模型收的（2026-12 的模型是 `low`、`medium`、`high`、`xhigh`、`max`、`ultra`，有的還有 `persistent`；舊的模型有 `minimal`），awkit 接受這些說法，某個模型收不收由 Codex 決定，設定頁只給那個模型收的。不設就用 CLI 自己的預設。其他值是錯誤 |
 | `implementer.minutes` | `30` | 寫程式的一次嘗試最多幾分鐘，最多 240 |
 | `implementer.usd` | 不限 | 寫程式的一次嘗試最多花多少美元。只有 Claude Code 會回報金額；Codex 與 agy 只受時間限制 |
 | `reviewer.backend`、`reviewer.model`、`reviewer.effort`、`reviewer.minutes`、`reviewer.usd` | `claude-code`；模型與執行者不同（執行者是 Claude Code 的 `opus` 時用 `sonnet`，否則用 `opus`）；20 分鐘；不限金額 | engine 的審查者。它只能讀檔，不能執行指令；`minutes` 最多 120。換 backend 時模型與 effort 從那個 backend 的預設開始 |
@@ -643,7 +643,7 @@ roles:
       - frontend/docs/
 ```
 
-`provider` 寫 `agy` 時，主持人與每個角色都改問這台電腦的 agy（見 [agy](#agy)）：模型照 agy 的名稱，沒寫就用 agy 自己的預設，想多深和 Claude CLI 一樣是 `low`…`max`。`provider` 寫 `codex` 時，改問這台電腦的 Codex CLI，用你 `codex login` 的登入：模型照 Codex 的名稱，沒寫就用 Codex 自己的預設；想多深是 Codex 的 `minimal`、`low`、`medium`、`high`、`xhigh`。每一題都在一個空的暫存資料夾裡、唯讀沙盒、不讀你的 Codex 設定（只讀登入放在哪裡），不留對話。Codex 不回報金額，`awkit calls` 記成金額不明。`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊與每個角色的模型和想多深。
+`provider` 寫 `agy` 時，主持人與每個角色都改問這台電腦的 agy（見 [agy](#agy)）：模型照 agy 的名稱，沒寫就用 agy 自己的預設，想多深和 Claude CLI 一樣是 `low`…`max`。`provider` 寫 `codex` 時，改問這台電腦的 Codex CLI，用你 `codex login` 的登入：模型照 Codex 的名稱，沒寫就用 Codex 自己的預設；想多深照那個模型收的（見上面 `implementer.effort` 的 Codex）。每一題都在一個空的暫存資料夾裡、唯讀沙盒、不讀你的 Codex 設定（只讀登入放在哪裡），不留對話。Codex 不回報金額，`awkit calls` 記成金額不明。`provider` 寫 [`providers`](#providers) 裡的一個名字時，主持人與每個角色都改問那一家的 API，`model` 與 `effort` 就是那一家的名稱（例如 `gpt-5-mini`、`minimal`）：名冊沒寫 `model` 時用那個 provider 的 `model`（不是 `sonnet`），兩邊都沒寫，開會前就會停下來說；`effort` 照原樣送出，收不收由那一家決定。設定頁換 provider 時，會清掉名冊與每個角色的模型和想多深。
 
 | 角色的鍵 | 說明 |
 |---|---|

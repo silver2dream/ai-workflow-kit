@@ -11,11 +11,14 @@ export const MODELS: { id: string; label: string }[] = [
 ];
 
 export const EFFORT_WORDS: Record<string, string> = {
+  minimal: "最低",
   low: "低",
   medium: "中",
   high: "高",
   xhigh: "很高",
   max: "最高",
+  ultra: "極高",
+  persistent: "持續",
 };
 
 export const modelLabel = (id: string) => MODELS.find((m) => m.id === id)?.label ?? id;
@@ -41,11 +44,6 @@ export function effortsOf(backend: string, d: Defaults["config"]): string[] {
   return d.efforts;
 }
 
-/** CODEX_MODELS says where codex's models are named: its own list, which changes with each account. */
-export const CODEX_MODELS = "在 codex 裡打 /model 會列出你的帳號能用的。";
-
-/** AGY_MODELS are examples of agy's models, as `agy models` lists them. */
-export const AGY_MODELS = "例如 gemini-4-neon-high、gemini-4-carbon-medium、gemini-4-hydrogen-low；agy models 列出全部。";
 
 /** What is wrong with a roster, for the page: of the whole, and of each role by its place. */
 export interface RosterProblems {

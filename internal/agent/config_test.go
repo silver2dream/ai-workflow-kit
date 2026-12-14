@@ -184,14 +184,14 @@ func TestFromConfig(t *testing.T) {
 			c.Agents.Implementer = config.AgentRole{Backend: ClaudeCode, Model: "opus", Effort: "ultra", Minutes: 10}
 		}, "agents.implementer: the implementer's effort \"ultra\" is not one the claude CLI takes"},
 		{func(c *config.Config) {
-			c.Agents.Implementer = config.AgentRole{Backend: Codex, Effort: "max"}
-		}, "agents.implementer" + before + "worker.claude_code, timeouts.codex_minutes): the implementer's effort \"max\" is not one codex takes"},
+			c.Agents.Implementer = config.AgentRole{Backend: Codex, Effort: "huge"}
+		}, "agents.implementer" + before + "worker.claude_code, timeouts.codex_minutes): the implementer's effort \"huge\" is not one codex takes"},
 		{func(c *config.Config) { c.Agents.Implementer.USD = -1 }, "agents.implementer" + before + "worker.backend, worker.claude_code, timeouts.codex_minutes): the implementer's spend limit is negative"},
 		{func(c *config.Config) { c.Agents.Implementer.Minutes = -5 }, "agents.implementer" + before + "worker.backend, worker.claude_code): the implementer's time limit is -5 minutes: it must be 1 to 240"},
 		{func(c *config.Config) { c.Agents.Reviewer.Minutes = 500 }, "agents.reviewer: the reviewer's time limit is 500 minutes: it must be 1 to 120"},
 		{func(c *config.Config) { c.Agents.Resolver.Backend = "nobody" }, "agents.resolver: the resolver cannot run on \"nobody\""},
 		{func(c *config.Config) { c.Agents.Reviewer.Effort = "minimal" }, "agents.reviewer: the reviewer's effort \"minimal\" is not one the claude CLI takes"},
-		{func(c *config.Config) { c.Agents.Resolver.Backend, c.Agents.Resolver.Effort = Codex, "max" }, "agents.resolver: the resolver's effort \"max\" is not one codex takes"},
+		{func(c *config.Config) { c.Agents.Resolver.Backend, c.Agents.Resolver.Effort = Codex, "huge" }, "agents.resolver: the resolver's effort \"huge\" is not one codex takes"},
 		{func(c *config.Config) { c.Agents.Reviewer.USD = -1 }, "agents.reviewer: the reviewer's spend limit is negative"},
 	} {
 		cfg := config.Default()

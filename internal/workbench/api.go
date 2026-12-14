@@ -31,6 +31,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/new/inspect", s.handleInspectFolder)
 	s.mux.HandleFunc("POST /api/new", s.handleNewProject)
 	s.mux.HandleFunc("GET /api/github", s.handleGitHub)
+	s.mux.HandleFunc("GET /api/models", s.handleModels)
 	s.mux.HandleFunc("GET /api/projects/{id}/connect", s.project(s.handleConnectView))
 	s.mux.HandleFunc("POST /api/projects/{id}/connect", s.project(s.handleConnect))
 	s.mux.HandleFunc("GET /api/projects/{id}/status", s.project(s.handleStatus))

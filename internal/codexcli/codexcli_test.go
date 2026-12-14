@@ -59,7 +59,7 @@ func TestSettings(t *testing.T) {
 	if _, _, err := WindowsSandbox(home); err == nil {
 		t.Error("a sandbox mode that is no word was taken")
 	}
-	if !ValidEffort("") || !ValidEffort("minimal") || !ValidEffort("xhigh") || ValidEffort("max") {
+	if !ValidEffort("") || !ValidEffort("minimal") || !ValidEffort("xhigh") || !ValidEffort("max") || !ValidEffort("ultra") || !ValidEffort("persistent") || ValidEffort("huge") {
 		t.Error("ValidEffort")
 	}
 }

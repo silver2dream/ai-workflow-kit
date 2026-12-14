@@ -279,7 +279,7 @@ func TestParseRoster_OnAProvider(t *testing.T) {
 	}
 
 	// Codex, this computer's CLI as agy is: its efforts are its own
-	// (minimal is one, max is not), sonnet is not laid on it, and it is no
+	// (minimal and ultra are, huge is not), sonnet is not laid on it, and it is no
 	// provider of the configuration's.
 	codex, err := ParseRoster([]byte("provider: codex\n" + roles))
 	if err != nil {
@@ -288,7 +288,10 @@ func TestParseRoster_OnAProvider(t *testing.T) {
 	if codex.OnClaudeCLI() || codex.Model != "" || codex.Role("a").Model != "" || codex.Role("b").Effort != "minimal" || codex.CheckProvider(nil) != nil {
 		t.Errorf("on codex: %+v", codex)
 	}
-	if _, err := ParseRoster([]byte("provider: codex\neffort: max\nroles:\n  - {id: a, decides: true, stance: s}\n  - {id: b, plans: true, stance: s}\n")); err == nil || !strings.Contains(err.Error(), `effort "max": use minimal, low, medium, high or xhigh`) {
+	if _, err := ParseRoster([]byte("provider: codex\neffort: ultra\nroles:\n  - {id: a, decides: true, stance: s}\n  - {id: b, plans: true, stance: s}\n")); err != nil {
+		t.Errorf("ultra on codex: %v", err)
+	}
+	if _, err := ParseRoster([]byte("provider: codex\neffort: huge\nroles:\n  - {id: a, decides: true, stance: s}\n  - {id: b, plans: true, stance: s}\n")); err == nil || !strings.Contains(err.Error(), `effort "huge": use minimal, low, medium, high, xhigh, max, ultra or persistent`) {
 		t.Errorf("an effort codex does not take: %v", err)
 	}
 }

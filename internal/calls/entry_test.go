@@ -26,7 +26,9 @@ var (
 		"internal/claudecli/claudecli.go":    "claude --help: what this claude supports, no model",
 		"internal/claudecli/capabilities.go": "claude --version, no model",
 		"internal/codexcli/codexcli.go":      "codex --help: what this codex supports, no model",
+		"internal/codexcli/models.go":        "codex debug models: its catalog, no model",
 		"internal/agycli/agycli.go":          "agy --help: what this agy supports, no model",
+		"internal/agycli/models.go":          "agy models: its list, no model",
 	}
 	asksAProviderIn = map[string]string{
 		"internal/agent/runtime.go": "agent.Runner, an entry point: it records each try",

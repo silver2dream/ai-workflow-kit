@@ -25,11 +25,14 @@ import (
 // Program is the name of the Codex CLI.
 const Program = "codex"
 
-// Efforts are the reasoning efforts codex takes (model_reasoning_effort).
-var Efforts = []string{"minimal", "low", "medium", "high", "xhigh"}
+// Efforts are every reasoning effort codex has named (model_reasoning_effort):
+// which of them a model takes, its catalog says (Models), and codex decides.
+// On 2026-12-14 the models of codex 0.177 took low to ultra, some persistent
+// too; older ones took minimal.
+var Efforts = []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // EffortHint says what an effort may be, for an error about one that may not.
-const EffortHint = "minimal, low, medium, high or xhigh, or no value for Codex's own default"
+const EffortHint = "minimal, low, medium, high, xhigh, max, ultra or persistent (which of them a model takes, its catalog says: codex debug models), or no value for Codex's own default"
 
 // ValidEffort says whether codex takes an effort; none is its own default.
 func ValidEffort(effort string) bool { return effort == "" || slices.Contains(Efforts, effort) }
