@@ -30,7 +30,7 @@ Usage:
   awkit plan --brief-file <path> [options]
   awkit plan --resume <plan>
   awkit plan say <plan> "<what you say>" [--to "<the question it answers>"]
-  awkit plan pause <plan>
+  awkit plan pause <plan> [--now]
   awkit plan approve <plan> [--merge-docs] [--dry-run]
 
 What a plan does:
@@ -65,8 +65,9 @@ What a plan does:
   The topics are not held again. What you say after the meeting is over is
   taken in when it goes on (--resume), and the work list is laid out again.
 
-  awkit plan pause stops the meeting after the step it is at; --resume goes
-  on from there, and nothing that was said is asked for again.
+  awkit plan pause stops the meeting after the step it is at; with --now it
+  stops at once, and the calls under way are dropped and asked again. --resume
+  goes on from there, and nothing that was answered is asked for again.
 
   To change the agenda, stop the plan, edit agenda.yaml, and go on with
   --resume: the topics that were held stay as they were.

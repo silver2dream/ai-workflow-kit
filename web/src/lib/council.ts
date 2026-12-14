@@ -16,6 +16,9 @@ export interface MeetingState {
   phase?: MeetingPhase;
   /** The owner's words its review is of, in the owner's review. */
   words?: string[];
+  /** The owner stopped it at once; dropped is how many calls under way were dropped then, asked again when it goes on. */
+  stopped_now?: boolean;
+  dropped?: number;
   step?: string;
   speaker?: string;
   calls: number;
@@ -404,7 +407,8 @@ export const council = {
   plan: (id: string, planId: string) => request<PlanDetail>("GET", plan(id, planId)),
   transcript: (id: string, planId: string, since = 0) => request<{ entries: Entry[] }>("GET", `${plan(id, planId)}/transcript?since=${since}`),
   say: (id: string, planId: string, text: string, question?: string) => request<OwnerWord>("POST", `${plan(id, planId)}/say`, { text, question: question ?? "" }),
-  pause: (id: string, planId: string) => request<void>("POST", `${plan(id, planId)}/pause`),
+  /** pause stops a meeting after the step it is at; now stops it at once, the calls under way dropped. */
+  pause: (id: string, planId: string, now = false) => request<{ stopped: "now" | "ended" } | void>("POST", `${plan(id, planId)}/pause`, now ? { now: true } : undefined),
   goOn: (id: string, planId: string) => request<void>("POST", `${plan(id, planId)}/continue`),
   answer: (id: string, planId: string, answers: { question: string; answer: string }[]) => request<void>("POST", `${plan(id, planId)}/answers`, { answers }),
   saveAgenda: (id: string, planId: string, questions: string[], topics: Topic[]) => request<Agenda>("PUT", `${plan(id, planId)}/agenda`, { questions, topics }),

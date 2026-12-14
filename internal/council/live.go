@@ -72,6 +72,10 @@ type Live struct {
 	// Step is what it is at; Speaker the role that is asked, when one is.
 	Step    string `json:"step,omitempty"`
 	Speaker string `json:"speaker,omitempty"`
+	// StoppedNow says the owner stopped the meeting at once; Dropped is how
+	// many calls were under way then, which are asked again when it goes on.
+	StoppedNow bool `json:"stopped_now,omitempty"`
+	Dropped    int  `json:"dropped,omitempty"`
 	// Calls is how many model calls this run made, of the Limit a run has.
 	Calls int `json:"calls"`
 	Limit int `json:"limit"`

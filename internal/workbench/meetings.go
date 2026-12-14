@@ -35,13 +35,17 @@ type MeetingState struct {
 	// Phase is the part of the meeting it is at, or stopped at (the
 	// council's Phase…); empty from a meeting before it said so. Words are
 	// the owner's words its review is of.
-	Phase   string    `json:"phase,omitempty"`
-	Words   []string  `json:"words,omitempty"`
-	Step    string    `json:"step,omitempty"`
-	Speaker string    `json:"speaker,omitempty"`
-	Calls   int       `json:"calls"`
-	Limit   int       `json:"limit"`
-	Updated time.Time `json:"updated"`
+	Phase string   `json:"phase,omitempty"`
+	Words []string `json:"words,omitempty"`
+	// StoppedNow says the owner stopped it at once; Dropped is how many
+	// calls under way were dropped then.
+	StoppedNow bool      `json:"stopped_now,omitempty"`
+	Dropped    int       `json:"dropped,omitempty"`
+	Step       string    `json:"step,omitempty"`
+	Speaker    string    `json:"speaker,omitempty"`
+	Calls      int       `json:"calls"`
+	Limit      int       `json:"limit"`
+	Updated    time.Time `json:"updated"`
 	// Questions counts the questions that wait for the owner's answers.
 	Questions int `json:"questions"`
 }
@@ -68,7 +72,7 @@ func (s *Server) meetingOf(root, id string) *MeetingState {
 		}
 	}
 	state := &MeetingState{State: live.State, Note: live.Note, Topic: live.Topic, Topics: live.Topics, Phase: live.Phase, Words: live.Words,
-		Step: live.Step, Speaker: live.Speaker, Calls: live.Calls, Limit: live.Limit, Updated: live.Updated}
+		StoppedNow: live.StoppedNow, Dropped: live.Dropped, Step: live.Step, Speaker: live.Speaker, Calls: live.Calls, Limit: live.Limit, Updated: live.Updated}
 	if gone {
 		state.State = meetingStopped
 		state.Note = "the process that held the meeting is gone (it was stopped, or the computer was): go on with it"
@@ -308,16 +312,61 @@ func (s *Server) handleSay(w http.ResponseWriter, r *http.Request, root, id stri
 	writeJSON(w, http.StatusOK, word)
 }
 
+// handlePause stops a meeting: after the step it is at, or at once ("now"):
+// the meeting cancels the calls under way and says it stopped. A meeting
+// whose process does not stop in StopWait is ended, with every process it
+// started; it has stopped then, and goes on from where it was.
 func (s *Server) handlePause(w http.ResponseWriter, r *http.Request, root, id string) {
-	if !s.goingOn(root, id) {
+	var body struct {
+		Now bool `json:"now"`
+	}
+	if r.ContentLength != 0 {
+		if err := readJSON(r, &body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	meeting := s.meetingOf(root, id)
+	if meeting == nil || meeting.State != council.LiveMeeting {
 		writeError(w, http.StatusConflict, "the meeting of plan "+id+" is not going on")
 		return
 	}
-	if err := council.Pause(root, id); err != nil {
+	if !body.Now {
+		if err := council.Pause(root, id); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	live, err := council.ReadLive(root, id)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	if err := council.StopNow(root, id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	deadline := time.Now().Add(s.opts.StopWait)
+	for time.Now().Before(deadline) {
+		if !s.goingOn(root, id) {
+			writeJSON(w, http.StatusOK, map[string]string{"stopped": "now"})
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	if s.opts.Alive(live.PID) {
+		if err := s.opts.Kill(live.PID); err != nil {
+			writeError(w, http.StatusInternalServerError, "the meeting did not stop, and its process could not be ended: "+err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"stopped": "ended"})
 }
 
 // goOn starts the meeting of a plan again, where it stopped.

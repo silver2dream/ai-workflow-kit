@@ -36,6 +36,7 @@ type OwnerWord struct {
 const (
 	wordsFile      = "owner.jsonl"
 	pauseFile      = "pause"
+	stopNowFile    = "stop-now"
 	agendaReview   = "agenda-review"
 	agendaReleased = "agenda-released"
 	questionsAsked = "questions-in-page"
@@ -158,6 +159,27 @@ func Pause(root, id string) error {
 	}
 	return os.WriteFile(filepath.Join(dir, pauseFile), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o644)
 }
+
+// StopNow asks a plan's meeting to stop at once: the calls under way are
+// dropped, and asked again when the meeting goes on; what was answered is
+// kept. The meeting looks for it twice a second.
+func StopNow(root, id string) error {
+	if _, err := planDir(root, id); err != nil {
+		return err
+	}
+	dir := StateDir(root, id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, stopNowFile), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o644)
+}
+
+// ErrStoppedNow is why a meeting stopped when its owner stopped it at once.
+var ErrStoppedNow = errors.New("the owner stopped the meeting at once")
+
+// stopNowEvery is how often a meeting looks for the owner's word to stop at
+// once.
+var stopNowEvery = 500 * time.Millisecond
 
 // ReleaseAgenda lets a meeting that waits for its owner to look at its agenda
 // go on, with the agenda as it stands now. It is checked first.
