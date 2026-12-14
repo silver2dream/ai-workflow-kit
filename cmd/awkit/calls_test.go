@@ -47,7 +47,7 @@ func TestCmdCalls_List(t *testing.T) {
 	root, ids := callsProject(t)
 	before := callsAlive
 	t.Cleanup(func() { callsAlive = before })
-	callsAlive = func(int) bool { return true }
+	callsAlive = func(int, time.Time) bool { return true }
 
 	code, out, errOut := runCallsCmd(t, "--state-root", root)
 	if code != 0 {
@@ -69,7 +69,7 @@ func TestCmdCalls_List(t *testing.T) {
 		t.Errorf("the reviewer's call alone, as JSON: %s", out)
 	}
 
-	callsAlive = func(int) bool { return false }
+	callsAlive = func(int, time.Time) bool { return false }
 	if _, out, _ := runCallsCmd(t, "--state-root", root, "--status", "lost", "--json"); !strings.Contains(out, ids[3]) || strings.Count(out, "\n") != 1 {
 		t.Errorf("the call whose process is gone: %s", out)
 	}

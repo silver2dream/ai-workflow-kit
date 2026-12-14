@@ -95,6 +95,10 @@ describe("what the page asks for", () => {
     expect(callsQueryOf(["issue", "x"])).toEqual({});
     expect(callsRest({ plan: "p1" })).toEqual(["plan", "p1"]);
     expect(callsRest({ issue: 7 })).toEqual(["issue", "7"]);
+    // Narrowed to the calls a finding rests on.
+    expect(callsRest({ plan: "p1", ids: ["a", "b"] })).toEqual(["plan", "p1", "ids", "a,b"]);
+    expect(callsQueryOf(["plan", "p1", "ids", "a,b"])).toEqual({ plan: "p1", ids: "a,b" });
+    expect(callsQueryOf(["ids", "a"])).toEqual({ ids: "a" });
   });
   it("starts today at midnight here", () => {
     const now = new Date(2026, 11, 14, 15, 30);

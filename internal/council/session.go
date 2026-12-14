@@ -40,6 +40,9 @@ type session struct {
 	// roles are the ids of the roles at the table, and the moderator's: a
 	// step names the one asked.
 	roles map[string]bool
+	// outs are what the answer of a step did to the files, as the one that
+	// used it said (did), for the record of model calls.
+	outs map[string][]modelcalls.FileOut
 }
 
 func newSession(model Model, limits Limits, stateDir string, progress func(string)) (*session, error) {
@@ -47,7 +50,7 @@ func newSession(model Model, limits Limits, stateDir string, progress func(strin
 		progress = func(string) {}
 	}
 	s := &session{model: model, limits: limits, stateDir: stateDir, progress: progress,
-		answers: map[string]string{}, asked: map[string]bool{}}
+		answers: map[string]string{}, asked: map[string]bool{}, outs: map[string][]modelcalls.FileOut{}}
 	if err := os.MkdirAll(filepath.Join(stateDir, "calls"), 0o755); err != nil {
 		return nil, err
 	}
@@ -160,12 +163,14 @@ func (s *session) wasAsked(step string) bool {
 
 var unsafeInName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// call makes one model call and records it.
-func (s *session) call(ctx context.Context, step string, voice Voice, prompt string) (string, error) {
+// call makes one model call and records it: in the plan's own record of
+// prompts and answers, and in the project's record of model calls, with the
+// documents the prompt carries. It returns the call's id in that record.
+func (s *session) call(ctx context.Context, step string, voice Voice, prompt string) (string, string, error) {
 	s.mu.Lock()
 	if s.calls >= s.limits.Calls {
 		s.mu.Unlock()
-		return "", ErrBudget
+		return "", "", ErrBudget
 	}
 	s.calls++
 	s.seq++
@@ -179,6 +184,8 @@ func (s *session) call(ctx context.Context, step string, voice Voice, prompt str
 	// The record of model calls says what the call was for, and points to
 	// the file below for what it was asked and answered.
 	callCtx = modelcalls.KeptAt(modelcalls.With(callCtx, modelcalls.For{Step: step, Topic: stepTopic(step), Role: s.roleIn(step)}), file)
+	callCtx = modelcalls.Reading(callCtx, documentsIn(prompt))
+	callCtx, idOf := modelcalls.Noting(callCtx)
 	s.mu.Lock()
 	s.running++
 	s.mu.Unlock()
@@ -193,9 +200,35 @@ func (s *session) call(ctx context.Context, step string, voice Voice, prompt str
 	}
 	_ = os.WriteFile(file, []byte(record), 0o644)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", step, err)
+		return "", idOf(), fmt.Errorf("%s: %w", step, err)
 	}
-	return answer, nil
+	return answer, idOf(), nil
+}
+
+// did keeps what the answer of a step did to the files, as the one that used
+// it says, for what is written of the answer (settled).
+func (s *session) did(step string, files []modelcalls.FileOut) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.outs[step] = files
+}
+
+// settled writes in the record of model calls what became of the answer of
+// a call: used (with what it did to the files), or not and why.
+func (s *session) settled(ctx context.Context, id, step string, problem error) {
+	s.mu.Lock()
+	files := s.outs[step]
+	delete(s.outs, step)
+	s.mu.Unlock()
+	o := modelcalls.Outcome{Used: problem == nil}
+	if problem != nil {
+		o.Why = oneLine(problem.Error())
+	} else {
+		o.Files = files
+	}
+	// The record is kept as far as it can be: a meeting does not stop
+	// because a line of it could not be written.
+	_ = modelcalls.Settled(ctx, id, o)
 }
 
 // timeout is how long one call of a step may take: the writing limit for a
@@ -273,11 +306,12 @@ func (s *session) settle(ctx context.Context, step string, voice Voice, prompt s
 		// What was remembered no longer fits (the roster changed, say): ask again.
 	}
 	started := time.Now()
-	answer, err := s.call(ctx, step, voice, prompt)
+	answer, id, err := s.call(ctx, step, voice, prompt)
 	if err != nil {
 		return err
 	}
 	problem := use(answer, false)
+	s.settled(ctx, id, step, problem)
 	if problem != nil {
 		var fatal broken
 		if errors.As(problem, &fatal) {
@@ -286,11 +320,13 @@ func (s *session) settle(ctx context.Context, step string, voice Voice, prompt s
 		s.say("  %s: the answer could not be used (%s); asking again", step, oneLine(problem.Error()))
 		again := prompt + "\n\nYour previous answer could not be used: " + problem.Error() +
 			"\nAnswer again, in exactly the form asked for and with nothing else."
-		answer, err = s.call(ctx, step+" (again)", voice, again)
+		answer, id, err = s.call(ctx, step+" (again)", voice, again)
 		if err != nil {
 			return err
 		}
-		if problem = use(answer, false); problem != nil {
+		problem = use(answer, false)
+		s.settled(ctx, id, step, problem)
+		if problem != nil {
 			if errors.As(problem, &fatal) {
 				return fmt.Errorf("%s: %w", step, fatal.err)
 			}

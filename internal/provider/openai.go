@@ -111,6 +111,9 @@ type chatResponse struct {
 		PromptTokensDetails struct {
 			CachedTokens int `json:"cached_tokens"`
 		} `json:"prompt_tokens_details"`
+		CompletionTokensDetails *struct {
+			ReasoningTokens *int `json:"reasoning_tokens"`
+		} `json:"completion_tokens_details"`
 	} `json:"usage"`
 	Error *apiError `json:"error"`
 }
@@ -261,6 +264,9 @@ func (o *OpenAI) answer(raw []byte, key string, took time.Duration) (Answer, err
 	a := Answer{Model: r.Model, Took: took, Usage: Usage{
 		InputTokens: r.Usage.PromptTokens - cached, OutputTokens: r.Usage.CompletionTokens, CachedTokens: cached,
 	}}
+	if d := r.Usage.CompletionTokensDetails; d != nil && d.ReasoningTokens != nil {
+		a.Usage.ThinkingTokens = thinking(*d.ReasoningTokens)
+	}
 	a.Usage.USD = o.Prices.cost(a.Usage)
 	if r.Error != nil {
 		return a, fmt.Errorf("the provider %s answered with an error: %s", o.ID, redact(r.Error.Message, key))

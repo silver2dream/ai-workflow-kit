@@ -180,14 +180,14 @@ func TestEndMasksAndCosts(t *testing.T) {
 func TestUnfinished(t *testing.T) {
 	root := t.TempDir()
 	c := Begin(In(context.Background(), root), "claude", ModeAgent, "", "")
-	if all, _ := Read(root, Query{}, func(int) bool { return true }); len(all) != 1 || all[0].Status != Running || all[0].Kind != KindStart {
+	if all, _ := Read(root, Query{}, func(int, time.Time) bool { return true }); len(all) != 1 || all[0].Status != Running || all[0].Kind != KindStart {
 		t.Errorf("running = %+v", all)
 	}
-	if all, _ := Read(root, Query{}, func(int) bool { return false }); all[0].Status != Lost {
+	if all, _ := Read(root, Query{}, func(int, time.Time) bool { return false }); all[0].Status != Lost {
 		t.Errorf("lost = %+v", all)
 	}
 	c.End(Ended{})
-	if all, _ := Read(root, Query{}, func(int) bool { return false }); all[0].Status != StatusOK || all[0].Kind != KindCall {
+	if all, _ := Read(root, Query{}, func(int, time.Time) bool { return false }); all[0].Status != StatusOK || all[0].Kind != KindCall {
 		t.Errorf("ended = %+v", all)
 	}
 }
@@ -404,5 +404,24 @@ func TestACutLine(t *testing.T) {
 	f.Close()
 	if all, err := Read(root, Query{}, nil); err != nil || len(all) != 1 {
 		t.Errorf("read %d, %v", len(all), err)
+	}
+}
+
+// A call is the process's that began it only while that process has run since
+// the call began: an id the system gave to a process that started after the
+// call is another process's, and the call was lost.
+func TestUnfinished_AnIDGivenAgain(t *testing.T) {
+	root := t.TempDir()
+	c := Begin(In(context.Background(), root), "claude", ModeAgent, "", "")
+	var asked time.Time
+	all, _ := Read(root, Query{}, func(_ int, since time.Time) bool {
+		asked = since
+		return false
+	})
+	if all[0].Status != Lost || !asked.Equal(all[0].At) {
+		t.Errorf("asked since %v for a call that began %v: %+v", asked, all[0].At, all[0])
+	}
+	if _, err := Find(root, c.ID(), func(_ int, since time.Time) bool { return !since.IsZero() }); err != nil {
+		t.Error(err)
 	}
 }

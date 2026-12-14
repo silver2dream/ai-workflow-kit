@@ -27,7 +27,7 @@ func TestStream_AProcessThatIsGone(t *testing.T) {
 	s, root, base := added(t, nil)
 	var mu sync.Mutex
 	gone := map[int]bool{}
-	s.opts.Alive = func(pid int) bool {
+	s.opts.Alive = func(pid int, _ time.Time) bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return !gone[pid]

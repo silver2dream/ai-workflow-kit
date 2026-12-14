@@ -23,7 +23,7 @@ func TestReadEvents(t *testing.T) {
 {broken
 `
 	r := ReadEvents([]byte(events))
-	if r.Text != "last" || r.Usage != (Usage{Turns: 2, InputTokens: 250, CachedTokens: 800, OutputTokens: 35}) {
+	if r.Text != "last" || r.Usage != (Usage{Turns: 2, InputTokens: 250, CachedTokens: 800, OutputTokens: 35, Thinking: 5}) {
 		t.Errorf("read %+v", r)
 	}
 	if want := []string{"error: Your workspace is out of credits.", "item.failed: another"}; !slices.Equal(r.Failed, want) {

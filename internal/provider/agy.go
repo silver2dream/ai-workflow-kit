@@ -113,6 +113,9 @@ func (a Agy) Ask(ctx context.Context, req Request) (Answer, error) {
 		Text: text, Model: req.Model, Took: took,
 		Usage: Usage{InputTokens: r.Usage.InputTokens, CachedTokens: r.Usage.CacheReadTokens, OutputTokens: r.Usage.OutputTokens},
 	}
+	if n, ok := agycli.Thinking(stdout); ok {
+		ans.Usage.ThinkingTokens = thinking(n)
+	}
 	if r.Status != agycli.StatusSuccess {
 		return ans, fmt.Errorf("agy ended with %s: %s", r.Status, r.Said())
 	}

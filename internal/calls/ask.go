@@ -23,6 +23,10 @@ func Ask(ctx context.Context, p provider.Provider, req provider.Request) (provid
 	if ans.Model != "" && ans.Model != req.Model {
 		e.AnsweredBy = ans.Model
 	}
+	e.Usage.Thinking = ans.Usage.ThinkingTokens
+	if ph := ans.Phases; ph != nil {
+		e.Phases = &Phases{Thinking: ph.Thinking, Writing: ph.Writing, Tools: ph.Tools}
+	}
 	e.Status, e.Error = StatusOf(ctx, err)
 	c.End(e)
 	return ans, err

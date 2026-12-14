@@ -13,8 +13,14 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/calls"
+	"github.com/silver2dream/ai-workflow-kit/internal/council"
 	"github.com/silver2dream/ai-workflow-kit/internal/kickoff"
 )
+
+// statKeys are what the calls are added up by: the record's keys, and the
+// kind of a meeting's step (or the role, or the part of awkit, of the
+// others), which package council says.
+var statKeys = append(append([]string(nil), calls.StatKeys...), "kind")
 
 func usageCalls() {
 	fmt.Fprint(os.Stderr, `Every call this project made to an AI model: who made it and for what, the
@@ -24,11 +30,14 @@ Usage:
   awkit calls [list] [options]        The calls, the oldest first (the last 50 unless --all)
   awkit calls show <id>               One call: every field, and where what it was
                                       asked and answered is kept
-  awkit calls stats [--by <key>]      The calls added up by a key: `+strings.Join(calls.StatKeys, ", ")+`
+  awkit calls stats [--by <key>]      The calls added up by a key: `+strings.Join(statKeys, ", ")+`
                                       (source unless said), and the room the record takes
+  awkit calls findings                What the calls show could be done better: answers of
+                                      no use, steps that think at length, long calls,
+                                      documents carried into many questions, steps asked again
   awkit calls prune --before <day>    Remove the record of the days before a day (YYYY-MM-DD)
 
-Options of list and stats:
+Options of list, stats and findings:
   --since <when>     from a time: 2026-12-09, 2026-12-09T10:00, or a while ago (2h, 3d)
   --until <when>     to a time, the same way
   --source <s>       engine, council, guard, interpret, lessons, review, try, eval, login
@@ -55,9 +64,9 @@ not known, and is counted apart, not as 0.
 
 func cmdCalls(args []string) int { return runCalls(args, os.Stdout, os.Stderr) }
 
-// callsAlive says whether the process of a call that began is there; a test
-// sets it.
-var callsAlive = kickoff.ProcessAlive
+// callsAlive says whether the process of a call that began is there, and has
+// been since the call began; a test sets it.
+var callsAlive calls.Alive = kickoff.ProcessRunningSince
 
 func runCalls(args []string, stdout, stderr io.Writer) int {
 	what := "list"
@@ -65,12 +74,12 @@ func runCalls(args []string, stdout, stderr io.Writer) int {
 		what, args = args[0], args[1:]
 	}
 	switch what {
-	case "list", "show", "stats", "prune":
+	case "list", "show", "stats", "findings", "prune":
 	case "help":
 		usageCalls()
 		return 0
 	default:
-		fmt.Fprintf(stderr, "awkit calls: there is no %q (list, show, stats, prune)\n", what)
+		fmt.Fprintf(stderr, "awkit calls: there is no %q (list, show, stats, findings, prune)\n", what)
 		return 2
 	}
 	args = flagsFirst(args, map[string]bool{"all": true, "json": true, "help": true, "h": true})
@@ -156,8 +165,11 @@ func runCalls(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "awkit calls: %v\n", err)
 		return 1
 	}
-	if what == "stats" {
+	switch what {
+	case "stats":
 		return callStats(root, records, *by, *asJSON, stdout, stderr)
+	case "findings":
+		return callFindings(records, *asJSON, stdout)
 	}
 	return listCalls(records, *all, *asJSON, stdout)
 }
@@ -326,7 +338,45 @@ func showCall(root, id string, asJSON bool, stdout, stderr io.Writer) int {
 	row("answered by", r.AnsweredBy)
 	if u := r.Usage; u != nil {
 		row("tokens", fmt.Sprintf("%d in, %d cached, %d out, %d turn(s)", u.Input, u.Cached, u.Output, u.Turns))
+		if u.Thinking != nil {
+			row("thinking", fmt.Sprintf("%d of the %d out%s", *u.Thinking, u.Output, callShare(int64(*u.Thinking), int64(u.Output))))
+		}
 		row("cost", callCost(u))
+	}
+	if p := r.Phases; p != nil {
+		row("time went to", callPhases(r.MS, p))
+	}
+	for i, f := range r.Files {
+		name := ""
+		if i == 0 {
+			name = "read"
+		}
+		cut := ""
+		if f.Cut {
+			cut = ", cut short"
+		}
+		row(name, fmt.Sprintf("%s (%s%s)", f.Path, callBytes(int64(f.Bytes)), cut))
+	}
+	if o := r.Outcome; o != nil {
+		if o.Used {
+			row("answer", "used")
+		} else {
+			row("answer", "not used: "+o.Why)
+		}
+		for i, f := range o.Files {
+			name := ""
+			if i == 0 {
+				name = "files"
+			}
+			did := f.Did
+			if f.Changes > 0 {
+				did += fmt.Sprintf(", %d change(s)", f.Changes)
+			}
+			if f.NotMade > 0 {
+				did += fmt.Sprintf(", %d not made", f.NotMade)
+			}
+			row(name, f.Path+" ("+did+")")
+		}
 	}
 	if t := r.Tools; t != nil {
 		row("tools", fmt.Sprintf("%d used, %d denied, %d failed", t.Count, t.Denied, t.Failed))
@@ -353,16 +403,48 @@ func callEffort(effort string) string {
 	return "(effort " + effort + ")"
 }
 
+// callShare is a part of a whole as " (N%)", or nothing when the whole is 0.
+func callShare(part, whole int64) string {
+	if whole <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (%d%%)", (part*100+whole/2)/whole)
+}
+
+// callPhases says how a call's time went, as far as it is known.
+func callPhases(ms int64, p *calls.Phases) string {
+	var parts []string
+	known := int64(0)
+	for _, part := range []struct {
+		name string
+		ms   *int64
+	}{{"thinking", p.Thinking}, {"writing", p.Writing}, {"tools", p.Tools}} {
+		if part.ms != nil {
+			parts = append(parts, fmt.Sprintf("%s %s", part.name, callTook(*part.ms)))
+			known += *part.ms
+		}
+	}
+	if rest := ms - known; ms > 0 && rest > 0 {
+		parts = append(parts, "starting and waiting "+callTook(rest))
+	}
+	return strings.Join(parts, ", ")
+}
+
 func callStats(root string, records []calls.Record, by string, asJSON bool, stdout, stderr io.Writer) int {
 	known := false
-	for _, k := range calls.StatKeys {
+	for _, k := range statKeys {
 		known = known || k == by
 	}
 	if !known {
-		fmt.Fprintf(stderr, "awkit calls stats: there is no --by %q (%s)\n", by, strings.Join(calls.StatKeys, ", "))
+		fmt.Fprintf(stderr, "awkit calls stats: there is no --by %q (%s)\n", by, strings.Join(statKeys, ", "))
 		return 2
 	}
-	groups := calls.Stats(records, by)
+	var groups []calls.Group
+	if by == "kind" {
+		groups = calls.StatsBy(records, func(r calls.Record) string { return council.CallStep(r).Kind })
+	} else {
+		groups = calls.Stats(records, by)
+	}
 	total := calls.Stats(records, "")
 	recordBytes, bodyBytes := calls.Size(root)
 	if asJSON {
@@ -379,10 +461,14 @@ func callStats(root string, records []calls.Record, by string, asJSON bool, stdo
 		return 0
 	}
 	w := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(w, "%s\tCALLS\tERRORS\tUNFINISHED\tIN\tCACHED\tOUT\tCOST\tCOST UNKNOWN\tTIME\n", strings.ToUpper(by))
+	fmt.Fprintf(w, "%s\tCALLS\tERRORS\tUNFINISHED\tNO USE\tIN\tCACHED\tOUT\tTHINKING\tCOST\tCOST UNKNOWN\tTIME\n", strings.ToUpper(by))
 	line := func(g calls.Group) {
-		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%s\t%s\t%s\t$%.2f\t%d\t%s\n", g.Key, g.Calls, g.Errors, g.Unfinished,
-			callCount(g.Input), callCount(g.Cached), callCount(g.Output), g.USD, g.UnknownUSD, callTook(g.MS))
+		thinking := "-"
+		if g.ThinkingOf > 0 {
+			thinking = strings.Trim(callShare(g.Thinking, g.ThinkingOf), " ()")
+		}
+		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t$%.2f\t%d\t%s\n", g.Key, g.Calls, g.Errors, g.Unfinished, g.Wasted,
+			callCount(g.Input), callCount(g.Cached), callCount(g.Output), thinking, g.USD, g.UnknownUSD, callTook(g.MS))
 	}
 	for _, g := range groups {
 		line(g)
@@ -394,6 +480,41 @@ func callStats(root string, records []calls.Record, by string, asJSON bool, stdo
 	}
 	w.Flush()
 	fmt.Fprintf(stdout, "\nThe record takes %s; what the calls were asked and answered, %s.\n", callBytes(recordBytes), callBytes(bodyBytes))
+	return 0
+}
+
+// callFindings prints what the calls show could be done better.
+func callFindings(records []calls.Record, asJSON bool, stdout io.Writer) int {
+	found := calls.Findings(records, council.CallStep)
+	if asJSON {
+		if found == nil {
+			found = []calls.Finding{}
+		}
+		data, _ := json.MarshalIndent(found, "", "  ")
+		fmt.Fprintln(stdout, string(data))
+		return 0
+	}
+	if len(found) == 0 {
+		fmt.Fprintln(stdout, "Nothing the calls show could be done better.")
+		return 0
+	}
+	for _, f := range found {
+		cost := fmt.Sprintf("$%.2f", f.USD)
+		if f.UnknownUSD > 0 {
+			cost += fmt.Sprintf(" and %d of unknown cost", f.UnknownUSD)
+		}
+		fmt.Fprintf(stdout, "%s: %s — %d call(s), %s, %s\n", f.Kind, f.Key, len(f.Calls), callTook(f.MS), cost)
+		switch f.Kind {
+		case calls.FindingThinking:
+			fmt.Fprintf(stdout, "  %s of the output was thinking%s\n", callCount(f.Thinking), callShare(f.Thinking, f.Output))
+		case calls.FindingInputs:
+			fmt.Fprintf(stdout, "  carried %s in all\n", callBytes(f.Bytes))
+		}
+		for _, why := range f.Why {
+			fmt.Fprintf(stdout, "  why: %s\n", why)
+		}
+		fmt.Fprintf(stdout, "  calls: %s\n", strings.Join(f.Calls, " "))
+	}
 	return 0
 }
 

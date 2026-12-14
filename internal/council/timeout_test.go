@@ -59,7 +59,7 @@ func TestSessionCall_WritingStepsGetTheLongerLimit(t *testing.T) {
 		"topic review-flow moderator picks the disputes": 10 * time.Minute,
 	}
 	for step := range steps {
-		if _, err := s.call(context.Background(), step, Voice{}, step); err != nil {
+		if _, _, err := s.call(context.Background(), step, Voice{}, step); err != nil {
 			t.Fatalf("%s: %v", step, err)
 		}
 	}

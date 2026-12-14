@@ -186,7 +186,8 @@ func (s *Server) runDerived(root string) string {
 // callsDerived says which processes that keep a file of the record of model
 // calls are there, of the files of the last two days: a call under way whose
 // process is gone is lost, though its file still says it began. A process's
-// file is named for its id (package calls).
+// file is named for the time it started and its id, in the folder of a day
+// (package calls): it is that process if it ran then.
 func (s *Server) callsDerived(root string) string {
 	var b strings.Builder
 	now := s.opts.Now()
@@ -201,8 +202,18 @@ func (s *Server) callsDerived(root string) string {
 			if !ok {
 				continue
 			}
-			_, pid, ok := strings.Cut(name, "-")
-			if n, err := strconv.Atoi(pid); ok && err == nil && s.opts.Alive(n) {
+			clock, pid, ok := strings.Cut(name, "-")
+			n, err := strconv.Atoi(pid)
+			if !ok || err != nil {
+				continue
+			}
+			// The process ran when its file's day began at the latest; at
+			// the time its name says when that was the day it started.
+			since, err := time.ParseInLocation("2006-01-02 150405", day.Local().Format("2006-01-02")+" "+clock, time.Local)
+			if err != nil {
+				since = time.Time{}
+			}
+			if s.opts.Alive(n, since) {
 				fmt.Fprintf(&b, "%s\n", name)
 			}
 		}

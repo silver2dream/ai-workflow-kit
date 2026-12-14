@@ -185,13 +185,15 @@ type Event struct {
 }
 
 // Usage is what the turns of a run took: the input tokens not read from the
-// cache, those that were, and the output with the reasoning. Codex reports
-// no cost.
+// cache, those that were, and the output with the reasoning, and of the
+// output how much was reasoning (Thinking), which codex says of every turn.
+// Codex reports no cost.
 type Usage struct {
 	Turns        int
 	InputTokens  int
 	CachedTokens int
 	OutputTokens int
+	Thinking     int
 }
 
 // Result is what the events of a run say: its last message, what its turns
@@ -225,6 +227,7 @@ func ReadEvents(stdout []byte) Result {
 			r.Usage.InputTokens += e.Usage.InputTokens - e.Usage.CachedTokens
 			r.Usage.CachedTokens += e.Usage.CachedTokens
 			r.Usage.OutputTokens += e.Usage.OutputTokens + e.Usage.ReasoningTokens
+			r.Usage.Thinking += e.Usage.ReasoningTokens
 		case e.Type == "item.completed" && e.Item != nil && e.Item.Type == "agent_message":
 			r.Text = e.Item.Text
 		case strings.HasSuffix(e.Type, "failed") || e.Type == "error":

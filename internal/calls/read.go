@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,6 +34,8 @@ type Query struct {
 	Provider     string
 	Status       string
 	MinUSD       float64
+	// IDs, when set, are the only calls read.
+	IDs []string
 }
 
 func (q Query) holds(r Record) bool {
@@ -47,18 +50,24 @@ func (q Query) holds(r Record) bool {
 	case q.Provider != "" && r.Provider != q.Provider:
 	case q.Status != "" && r.Status != q.Status:
 	case q.MinUSD > 0 && (r.Usage == nil || r.Usage.USD < q.MinUSD):
+	case len(q.IDs) > 0 && !slices.Contains(q.IDs, r.ID):
 	default:
 		return true
 	}
 	return false
 }
 
+// Alive says whether the process pid runs, and has run since a moment: the
+// same process, not another given its id after it ended.
+type Alive func(pid int, since time.Time) bool
+
 // Read reads the calls of the project at root that the query holds, in the
 // order they began. A call that began and did not end is read from its start
-// line, with the status alive says: Running while its process is there, Lost
-// when it is gone.
-func Read(root string, q Query, alive func(pid int) bool) ([]Record, error) {
+// line, with the status alive says: Running while the process that began it
+// is there (and has been since the call began), Lost when it is gone.
+func Read(root string, q Query, alive Alive) ([]Record, error) {
 	byID := map[string]Record{}
+	outcomes := map[string]*Outcome{}
 	err := filepath.WalkDir(Dir(root), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -75,16 +84,21 @@ func Read(root string, q Query, alive func(pid int) bool) ([]Record, error) {
 		if !strings.HasSuffix(path, ".jsonl") {
 			return nil
 		}
-		return readFile(path, byID)
+		return readFile(path, byID, outcomes)
 	})
 	if err != nil {
 		return nil, err
 	}
 	var out []Record
-	for _, r := range byID {
+	for id, r := range byID {
+		// What became of an answer is said on a line of its own, maybe in
+		// another file (a day later): it is put on its call here.
+		if o := outcomes[id]; o != nil {
+			r.Outcome = o
+		}
 		if r.Kind == KindStart {
 			r.Status = Lost
-			if alive != nil && alive(r.By.PID) {
+			if alive != nil && alive(r.By.PID, r.At) {
 				r.Status = Running
 			}
 		}
@@ -101,10 +115,10 @@ func Read(root string, q Query, alive func(pid int) bool) ([]Record, error) {
 	return out, nil
 }
 
-// readFile reads a file of the record: a call's line stands for its start.
-// A line that cannot be read (one cut short when its process ended) is
-// passed over.
-func readFile(path string, byID map[string]Record) error {
+// readFile reads a file of the record: a call's line stands for its start,
+// and what became of a call's answer is kept apart, for its call. A line
+// that cannot be read (one cut short when its process ended) is passed over.
+func readFile(path string, byID map[string]Record, outcomes map[string]*Outcome) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -129,6 +143,10 @@ func readFile(path string, byID map[string]Record) error {
 			if _, ended := byID[r.ID]; !ended {
 				byID[r.ID] = r
 			}
+		case KindOutcome:
+			if r.Outcome != nil {
+				outcomes[r.ID] = r.Outcome
+			}
 		}
 	}
 	return scanner.Err()
@@ -136,7 +154,7 @@ func readFile(path string, byID map[string]Record) error {
 
 // Find returns the call of an id, or of the start of one when it is the only
 // call that starts so.
-func Find(root, id string, alive func(int) bool) (Record, error) {
+func Find(root, id string, alive Alive) (Record, error) {
 	all, err := Read(root, Query{}, alive)
 	if err != nil {
 		return Record{}, err
@@ -176,6 +194,25 @@ type Group struct {
 	UnknownUSD int     `json:"unknown_usd"`
 	MS         int64   `json:"ms"`
 	Tools      int     `json:"tools"`
+	// Thinking is the thinking of the calls that said how much of their
+	// output was thinking, and ThinkingOf the output of those calls: the
+	// share is the one over the other.
+	Thinking   int64 `json:"thinking"`
+	ThinkingOf int64 `json:"thinking_of"`
+	// The phases of the calls that said them, and PhasedMS the time of
+	// those calls.
+	ThinkingMS int64 `json:"thinking_ms"`
+	WritingMS  int64 `json:"writing_ms"`
+	ToolsMS    int64 `json:"tools_ms"`
+	PhasedMS   int64 `json:"phased_ms"`
+	// Wasted counts the calls whose answer was of no use: it failed, timed
+	// out, was stopped or lost, or the one that asked could not use it
+	// (Unused of them). WastedMS and WastedUSD are what they took, of the
+	// cost that is known.
+	Wasted    int     `json:"wasted"`
+	Unused    int     `json:"unused"`
+	WastedMS  int64   `json:"wasted_ms"`
+	WastedUSD float64 `json:"wasted_usd"`
 }
 
 // The keys Stats groups by.
@@ -212,19 +249,46 @@ func KeyOf(r Record, by string) string {
 	return ""
 }
 
+// Wasted says whether a call's answer was of no use, and why: it ended
+// badly, was lost, or the one that asked could not use it. A call that is
+// still running is not.
+func Wasted(r Record) (bool, string) {
+	switch {
+	case r.Status == Running:
+		return false, ""
+	case r.Status == Lost:
+		return true, "lost"
+	case r.Status != StatusOK:
+		return true, r.Status
+	case r.Outcome != nil && !r.Outcome.Used:
+		return true, "unused"
+	}
+	return false, ""
+}
+
 // Stats adds the calls up by a key ("" for one total), the most expensive
 // first, then the most numerous.
 func Stats(records []Record, by string) []Group {
+	if by == "" {
+		return StatsBy(records, nil)
+	}
+	return StatsBy(records, func(r Record) string { return KeyOf(r, by) })
+}
+
+// StatsBy adds the calls up by what key says of each (nil for one total).
+func StatsBy(records []Record, key func(Record) string) []Group {
 	groups := map[string]*Group{}
 	var order []string
 	for _, r := range records {
-		key := "all"
-		if by != "" {
-			key = KeyOf(r, by)
-			if key == "" {
-				key = "(none)"
+		key := func() string {
+			if key == nil {
+				return "all"
 			}
-		}
+			if k := key(r); k != "" {
+				return k
+			}
+			return "(none)"
+		}()
 		g := groups[key]
 		if g == nil {
 			g = &Group{Key: key}
@@ -243,6 +307,27 @@ func Stats(records []Record, by string) []Group {
 		if r.Tools != nil {
 			g.Tools += r.Tools.Count
 		}
+		if wasted, _ := Wasted(r); wasted {
+			g.Wasted++
+			g.WastedMS += r.MS
+			if r.Outcome != nil && !r.Outcome.Used {
+				g.Unused++
+			}
+			if r.Usage != nil && r.Usage.USDKnown {
+				g.WastedUSD += r.Usage.USD
+			}
+		}
+		if p := r.Phases; p != nil {
+			g.PhasedMS += r.MS
+			for _, part := range []struct {
+				ms  *int64
+				sum *int64
+			}{{p.Thinking, &g.ThinkingMS}, {p.Writing, &g.WritingMS}, {p.Tools, &g.ToolsMS}} {
+				if part.ms != nil {
+					*part.sum += *part.ms
+				}
+			}
+		}
 		if r.Usage == nil {
 			if r.Kind == KindCall {
 				g.UnknownUSD++
@@ -252,6 +337,10 @@ func Stats(records []Record, by string) []Group {
 		g.Input += int64(r.Usage.Input)
 		g.Cached += int64(r.Usage.Cached)
 		g.Output += int64(r.Usage.Output)
+		if r.Usage.Thinking != nil {
+			g.Thinking += int64(*r.Usage.Thinking)
+			g.ThinkingOf += int64(r.Usage.Output)
+		}
 		if r.Usage.USDKnown {
 			g.USD += r.Usage.USD
 		} else {
@@ -262,6 +351,7 @@ func Stats(records []Record, by string) []Group {
 	for _, key := range order {
 		g := *groups[key]
 		g.USD = math.Round(g.USD*1e6) / 1e6
+		g.WastedUSD = math.Round(g.WastedUSD*1e6) / 1e6
 		out = append(out, g)
 	}
 	sort.SliceStable(out, func(i, j int) bool {

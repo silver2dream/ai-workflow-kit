@@ -84,7 +84,7 @@ func meetingProject(t *testing.T, state string) (*Server, string, string, *spawn
 	alive := true
 	spawn := &spawned{}
 	s.opts.Spawn = spawn.spawn
-	s.opts.Alive = func(int) bool { return alive }
+	s.opts.Alive = func(int, time.Time) bool { return alive }
 	if state != "" {
 		setLive(t, root, "p1", state)
 	}
@@ -93,7 +93,7 @@ func meetingProject(t *testing.T, state string) (*Server, string, string, *spawn
 
 func setLive(t *testing.T, root, id, state string) {
 	t.Helper()
-	live := council.Live{PID: 4242, State: state, Topic: 1, Topics: 2, Step: "topic scope skeptic speaks", Speaker: "skeptic", Calls: 3, Limit: 60}
+	live := council.Live{PID: 4242, State: state, Topic: 1, Topics: 2, Step: "topic scope skeptic speaks", Speaker: "skeptic", Calls: 3, Limit: 60, Started: liveStarted}
 	data, _ := json.Marshal(live)
 	write(t, root, ".ai/state/council/"+id+"/live.json", string(data))
 }
@@ -576,5 +576,27 @@ func TestMeetings_StopNow(t *testing.T) {
 	}
 	if w := do(t, s, http.MethodPost, base+"/plans/p1/pause", `{"now": true}`); w.Code != http.StatusConflict {
 		t.Errorf("a meeting that is not going on: %d", w.Code)
+	}
+}
+
+// liveStarted is when the meetings of the tests started.
+var liveStarted = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+
+// A meeting runs while the process that holds it has run since it started:
+// its id given to a process that started after is another process's, and
+// the meeting has stopped.
+func TestMeetings_AnIDGivenAgain(t *testing.T) {
+	s, _, base, _, _ := meetingProject(t, council.LiveMeeting)
+	var asked time.Time
+	s.opts.Alive = func(pid int, since time.Time) bool {
+		asked = since
+		return since.Before(liveStarted) // a process that started before the meeting
+	}
+	detail := decode[PlanDetail](t, do(t, s, http.MethodGet, base+"/plans/p1", ""))
+	if !asked.Equal(liveStarted) {
+		t.Errorf("asked since %v, want when the meeting started", asked)
+	}
+	if detail.Meeting == nil || detail.Meeting.State != meetingStopped {
+		t.Errorf("a meeting whose id a later process has: %+v", detail.Meeting)
 	}
 }

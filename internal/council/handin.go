@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	modelcalls "github.com/silver2dream/ai-workflow-kit/internal/calls"
 )
 
 // handing is a step at which a role hands in documents.
@@ -65,6 +67,7 @@ func (p *planner) handIn(ctx context.Context, h handing) ([]WrittenDocument, err
 			return err
 		}
 		if !replay {
+			p.session.did(h.step, taken.filesOut())
 			if h.stale != nil {
 				taken.left = append(taken.left, p.staleIn(h)...)
 			}
@@ -109,6 +112,7 @@ func (p *planner) handIn(ctx context.Context, h handing) ([]WrittenDocument, err
 			return errors.New(strings.Join(missing, "; "))
 		}
 		if !replay {
+			p.session.did(rest.step, taken.filesOut())
 			if err := p.session.keepLeft(rest.step, taken.left); err != nil {
 				return broken{err}
 			}
@@ -214,6 +218,49 @@ func (p *planner) takeIn(h handing, answer string, replay bool) (takenIn, error)
 		}
 	}
 	return t, nil
+}
+
+// filesOut says what an answer did to each file it was about, for the
+// record of model calls: changed (and how many of its changes could not be
+// made), written whole, left as it was, turned away; or left undone (not
+// answered for, or answered for in a way that could not be taken).
+func (t takenIn) filesOut() []modelcalls.FileOut {
+	var out []modelcalls.FileOut
+	at := map[string]int{}
+	add := func(f modelcalls.FileOut) int {
+		if i, ok := at[f.Path]; ok {
+			return i
+		}
+		at[f.Path] = len(out)
+		out = append(out, f)
+		return len(out) - 1
+	}
+	for _, w := range t.written {
+		f := modelcalls.FileOut{Path: w.Path}
+		switch {
+		case w.Refused != "":
+			f.Did = modelcalls.DidRefused
+		case w.Unchanged:
+			f.Did = modelcalls.DidUnchanged
+		case w.Edits != nil:
+			f.Did, f.Changes = modelcalls.DidChanged, w.Changes
+		default:
+			f.Did = modelcalls.DidWritten
+		}
+		add(f)
+	}
+	for _, item := range t.left {
+		switch {
+		case item.Edit != nil:
+			i := add(modelcalls.FileOut{Path: item.Path, Did: modelcalls.DidChanged})
+			out[i].NotMade++
+		case item.Missing:
+			add(modelcalls.FileOut{Path: item.Path, Did: modelcalls.DidMissing})
+		default:
+			add(modelcalls.FileOut{Path: item.Path, Did: modelcalls.DidLeft})
+		}
+	}
+	return out
 }
 
 // staleIn looks at each document a step asked for, as the answer left it,

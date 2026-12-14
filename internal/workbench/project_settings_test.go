@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/council"
 	projectsettings "github.com/silver2dream/ai-workflow-kit/internal/settings"
@@ -209,7 +210,7 @@ func TestAProcessThatEndedWhileItWasLookedAt(t *testing.T) {
 	if err := projectsettings.WriteRecord(root, &projectsettings.Record{PID: 4242, State: projectsettings.Working, Step: "sync"}); err != nil {
 		t.Fatal(err)
 	}
-	s.opts.Alive = func(int) bool {
+	s.opts.Alive = func(int, time.Time) bool {
 		if err := projectsettings.WriteRecord(root, &projectsettings.Record{PID: 4242, State: projectsettings.Done, Step: "done", PR: 7}); err != nil {
 			t.Error(err)
 		}
@@ -231,7 +232,7 @@ func TestAProcessThatEndedWhileItWasLookedAt(t *testing.T) {
 	if err := council.WriteApproval(root, "p1", &council.ApprovalRecord{PID: 4242, State: council.ApprovalWorking, Step: "checks"}); err != nil {
 		t.Fatal(err)
 	}
-	s.opts.Alive = func(int) bool {
+	s.opts.Alive = func(int, time.Time) bool {
 		if err := council.WriteApproval(root, "p1", &council.ApprovalRecord{PID: 4242, State: council.ApprovalDone, Step: "done", PR: 9}); err != nil {
 			t.Error(err)
 		}
@@ -242,7 +243,7 @@ func TestAProcessThatEndedWhileItWasLookedAt(t *testing.T) {
 	}
 
 	// A meeting.
-	s.opts.Alive = func(int) bool {
+	s.opts.Alive = func(int, time.Time) bool {
 		setLive(t, root, "p1", council.LiveFinished)
 		return false
 	}
@@ -252,7 +253,7 @@ func TestAProcessThatEndedWhileItWasLookedAt(t *testing.T) {
 
 	// One that is gone and wrote nothing more has stopped, as before.
 	setLive(t, root, "p1", council.LiveMeeting)
-	s.opts.Alive = func(int) bool { return false }
+	s.opts.Alive = func(int, time.Time) bool { return false }
 	if got := s.meetingOf(root, "p1"); got == nil || got.State != meetingStopped {
 		t.Errorf("a meeting whose process is gone: %+v", got)
 	}

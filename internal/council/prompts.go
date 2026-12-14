@@ -206,10 +206,7 @@ func (p *planner) reading(docs []string) string {
 		if role := p.roster.Owner(doc); role != nil {
 			owner = role.ID + "'s"
 		}
-		fmt.Fprintf(&b, "===== %s (%s)\n%s\n", doc, owner, strings.TrimRight(shown, "\n"))
-		if cut {
-			b.WriteString("(cut here; the file has the rest)\n")
-		}
+		showDocument(&b, doc, owner, shown, cut)
 	}
 	if len(left) > 0 {
 		fmt.Fprintf(&b, "(Not shown, the documents together being longer than one question carries: %s.)\n", strings.Join(left, ", "))
@@ -531,7 +528,7 @@ func (p *planner) asTheyStand(docs []string) string {
 			fmt.Fprintf(&b, "- %s: not written yet\n", doc)
 			continue
 		}
-		fmt.Fprintf(&b, "===== %s\n%s\n", doc, strings.TrimRight(content, "\n"))
+		showDocument(&b, doc, "", content, false)
 	}
 	return b.String()
 }
@@ -679,10 +676,7 @@ func (p *planner) documentsText(plan *Plan) string {
 			if note == "" {
 				note = "not written by this meeting"
 			}
-			fmt.Fprintf(&b, "===== %s (owner: %s; %s)\n%s\n", doc, role.ID, note, strings.TrimRight(shown, "\n"))
-			if cut {
-				b.WriteString("(cut here; the file has the rest)\n")
-			}
+			showDocument(&b, doc, fmt.Sprintf("owner: %s; %s", role.ID, note), shown, cut)
 		}
 	}
 	if len(left) > 0 {
