@@ -476,12 +476,16 @@ func TestOwner_LiveSaysThePart(t *testing.T) {
 		topic int
 		words string
 	}
+	// The roles that look at the work list are asked at once.
+	var mu sync.Mutex
 	seen := map[string]where{}
 	broken := false
 	model := &table{}
 	model.answer = func(c call) (string, error) {
 		if live, err := ReadLive(root, ownerPlan); err == nil {
+			mu.Lock()
 			seen[c.Role+" "+c.Step] = where{live.Phase, live.Topic, strings.Join(live.Words, ",")}
+			mu.Unlock()
 		}
 		if broken && c.Step == "ownerreview" {
 			return "", errors.New("context deadline exceeded")
