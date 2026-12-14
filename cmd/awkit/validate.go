@@ -116,7 +116,7 @@ func cmdValidate(args []string) int {
 			output.Error(fmt.Sprintf("%s: %v", council.RosterPath, err))
 			return 1
 		}
-		// The provider it names is read from the configuration.
+		// The providers its voices are on are read from the configuration.
 		if err := roster.CheckProvider(cfg.Providers); err != nil {
 			fmt.Println("")
 			output.Error(fmt.Sprintf("%s: %v", council.RosterPath, err))

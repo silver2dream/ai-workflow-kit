@@ -3,15 +3,14 @@ package kickoff
 import (
 	"context"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/council"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/provider"
-	"gopkg.in/yaml.v3"
 )
 
 // reachProvider asks a provider whether it answers with its key, asking no
@@ -77,7 +76,8 @@ func (p *PreflightChecker) CheckProviders() CheckResult {
 // providerUsers are the roles that name each provider: the judge
 // (agents.judge.backend), the triage (agents.triage.backend), the
 // interpreter (agents.interpreter.backend), the distiller
-// (lessons.distiller.provider) and the council (the roster's provider).
+// (lessons.distiller.provider) and the council (the roster's provider, and
+// each role's).
 func providerUsers(cfg *config.Config, root string) map[string][]string {
 	users := map[string][]string{}
 	if b := cfg.Agents.Judge.Backend; cfg.IsProvider(b) {
@@ -92,12 +92,9 @@ func providerUsers(cfg *config.Config, root string) map[string][]string {
 	if n := cfg.Lessons.Distiller.Provider; cfg.IsProvider(n) {
 		users[n] = append(users[n], "the distiller")
 	}
-	if data, err := os.ReadFile(layout.Roster(root)); err == nil {
-		var roster struct {
-			Provider string `yaml:"provider"`
-		}
-		if yaml.Unmarshal(data, &roster) == nil && cfg.IsProvider(roster.Provider) {
-			users[roster.Provider] = append(users[roster.Provider], "the council")
+	for _, n := range council.RosterProviders(root) {
+		if cfg.IsProvider(n) {
+			users[n] = append(users[n], "the council")
 		}
 	}
 	return users

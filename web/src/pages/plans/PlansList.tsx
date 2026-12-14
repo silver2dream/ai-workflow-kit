@@ -4,6 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DOT, Empty, PageHead, Panel, Problem, Tag } from "@/components/bits";
 import { useProject } from "@/app/project";
 import type { PlanView } from "@/lib/api";
+import { voiceWords } from "@/lib/council";
 import { href, navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { headline, planStatus } from "@/pages/plans/status";
@@ -107,6 +108,9 @@ export function PlansList() {
                     <span className="font-bold">{r.title}</span>
                     {r.decides && <Tag tone="focus" className="ml-1.5">裁定</Tag>}
                     {r.plans && <Tag className="ml-1.5">排工單</Tag>}
+                    <p className="text-[12.5px] text-ink2" data-voice={r.provider ?? "claude"}>
+                      {voiceWords(r)}
+                    </p>
                     <p className="line-clamp-2 text-[13px] text-muted-foreground">{r.stance}</p>
                   </li>
                 ))}

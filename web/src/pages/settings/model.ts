@@ -50,8 +50,37 @@ export interface RosterProblems {
   /** Of the meeting's own settings: who answers, on what model. */
   meeting?: string[];
   whole: string[];
-  roles: Record<number, { id?: string; stance?: string }>;
+  roles: Record<number, { id?: string; stance?: string; provider?: string; model?: string }>;
   count: number;
+}
+
+/** cliName is a provider by its name: none is the Claude CLI's (council.cliName). */
+export const cliName = (provider?: string) => (provider ?? "").trim() || "claude";
+
+/** roleProvider is who answers for a role, by name: its own provider, or the meeting's (docs/developer/specs/council-role-providers). */
+export const roleProvider = (roster: { provider?: string }, role: { provider?: string }) =>
+  (role.provider ?? "").trim() ? cliName(role.provider) : cliName(roster.provider);
+
+/** followsMeeting says whether a role is on the meeting's provider: what it leaves out is the meeting's. */
+export const followsMeeting = (roster: { provider?: string }, role: { provider?: string }) => roleProvider(roster, role) === cliName(roster.provider);
+
+/**
+ * switchMeeting gives the meeting another provider. Its model and effort, and those of the roles that follow it, were
+ * the other vendor's words, and are cleared; a role on a provider of its own keeps its voice.
+ */
+export function switchMeeting<R extends { provider?: string; model: string; effort: string; roles: { provider?: string; model: string; effort: string }[] }>(roster: R, next: string): R {
+  return {
+    ...roster,
+    provider: next,
+    model: "",
+    effort: "",
+    roles: roster.roles.map((r) => ((r.provider ?? "").trim() ? r : { ...r, model: "", effort: "" })),
+  };
+}
+
+/** switchRole gives a role another provider ("" for the meeting's): its model and effort were the other's words, and are cleared. */
+export function switchRole<T extends { provider?: string; model: string; effort: string }>(role: T, next: string): T {
+  return { ...role, provider: next, model: "", effort: "" };
 }
 
 /**
@@ -61,7 +90,7 @@ export interface RosterProblems {
 export function rosterProblems(roster: Roster, providers?: ProviderSettings[]): RosterProblems {
   const whole: string[] = [];
   const roles: RosterProblems["roles"] = {};
-  const say = (i: number, key: "id" | "stance", text: string) => {
+  const say = (i: number, key: "id" | "stance" | "provider" | "model", text: string) => {
     roles[i] = { ...roles[i], [key]: text };
   };
   const meeting: string[] = [];
@@ -84,6 +113,18 @@ export function rosterProblems(roster: Roster, providers?: ProviderSettings[]): 
     else if (seen.has(id)) say(i, "id", "這個代號和別的角色重複了。");
     if (id) seen.set(id, i);
     if (!role.stance.trim()) say(i, "stance", "要寫這個角色的立場：它在意什麼、會替什麼爭取。");
+    // A role on a provider of its own is held to it, as the meeting is to its own.
+    const own = (role.provider ?? "").trim();
+    if (providers && own && !onCLI(own)) {
+      const p = providers.find((x) => x.name.trim() === own);
+      const follows = followsMeeting(roster, role);
+      // On the meeting's provider, what is missing of it is said of the meeting.
+      if (!p) {
+        if (!follows) say(i, "provider", `「${own}」不在專案設定的其他廠商裡：到「專案設定」加上它，或選別家。`);
+      } else if (!p.model.trim() && !role.model.trim() && !(follows && roster.model.trim())) {
+        say(i, "model", `「${own}」在專案設定裡沒有設預設模型：這個角色的「模型」要填。`);
+      }
+    }
   });
   const owners = new Map<string, string>();
   roster.roles.forEach((role) => {

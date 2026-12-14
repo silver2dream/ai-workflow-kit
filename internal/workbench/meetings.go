@@ -585,8 +585,11 @@ type RoleView struct {
 	Owns    []string `json:"owns"`
 	Decides bool     `json:"decides,omitempty"`
 	Plans   bool     `json:"plans,omitempty"`
-	Model   string   `json:"model,omitempty"`
-	Effort  string   `json:"effort,omitempty"`
+	// Provider is who answers for the role, by name: claude, agy, codex or
+	// one of the configuration's providers.
+	Provider string `json:"provider"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
 }
 
 // RosterView is who sits at the table, and how far a plan may go.
@@ -617,7 +620,7 @@ func (s *Server) handleRoster(w http.ResponseWriter, r *http.Request, root strin
 			owns = []string{}
 		}
 		view.Roles = append(view.Roles, RoleView{ID: role.ID, Title: role.Title, Stance: strings.TrimSpace(role.Stance), Owns: owns,
-			Decides: role.Decides, Plans: role.Plans, Model: role.Voice().Model, Effort: role.Voice().Effort})
+			Decides: role.Decides, Plans: role.Plans, Provider: role.Voice().Provider, Model: role.Voice().Model, Effort: role.Voice().Effort})
 	}
 	writeJSON(w, http.StatusOK, view)
 }

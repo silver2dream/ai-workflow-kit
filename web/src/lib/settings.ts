@@ -5,7 +5,7 @@ export interface Roster {
   language: string;
   model: string;
   effort: string;
-  /** Who answers for the roles: one of the configuration's providers, or empty (or claude) for the Claude CLI. */
+  /** Who answers for the moderator and the roles that name none: claude, agy, codex, one of the configuration's providers, or empty for the Claude CLI. */
   provider?: string;
   limits: Limits;
   roles: Role[];
@@ -25,6 +25,8 @@ export interface Limits {
 export interface Role {
   id: string;
   title: string;
+  /** Who answers for this role, as the roster's provider does; empty for the roster's. */
+  provider?: string;
   model: string;
   effort: string;
   stance: string;

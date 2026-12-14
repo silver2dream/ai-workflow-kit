@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -36,12 +34,20 @@ type Codex struct {
 
 func (Codex) Name() string { return CodexName }
 
+// Ready says whether the codex CLI is on this computer; one a test runs is.
+func (c Codex) Ready() error {
+	if c.run != nil {
+		return nil
+	}
+	return onPath(codexcli.Program, "codex")
+}
+
 // Ask runs one `codex exec` with the prompt on its standard input.
 func (c Codex) Ask(ctx context.Context, req Request) (Answer, error) {
 	run, now, help, home := c.run, c.now, c.help, c.home
 	if run == nil {
-		if _, err := exec.LookPath(codexcli.Program); err != nil {
-			return Answer{}, errors.New("the codex CLI is not on the PATH")
+		if err := c.Ready(); err != nil {
+			return Answer{}, err
 		}
 		run = runCodex
 	}

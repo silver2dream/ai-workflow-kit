@@ -226,7 +226,7 @@ func TestRun_WhoThinksHowHard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	high, strong := Voice{Model: "sonnet", Effort: "high"}, Voice{Model: "opus", Effort: "max"}
+	high, strong := Voice{Provider: "claude", Model: "sonnet", Effort: "high"}, Voice{Provider: "claude", Model: "opus", Effort: "max"}
 	want := map[string]Voice{"moderator": high, "owner": high, "designer": high, "builder": high, "skeptic": strong}
 	for role, voices := range played {
 		for _, voice := range voices {

@@ -24,7 +24,7 @@ func (a fixedProvider) Ask(context.Context, provider.Request) (provider.Answer, 
 func TestSessionCallIsRecorded(t *testing.T) {
 	root := t.TempDir()
 	stateDir := filepath.Join(root, ".ai", "state", "council", "20261209-tennis")
-	model := Asking{Provider: fixedProvider{provider.Answer{Text: "# Scope", Usage: provider.Usage{InputTokens: 10, CachedTokens: 140000, OutputTokens: 900, USD: 0.4}}}}
+	model := Asking{Providers: map[string]provider.Provider{"claude": fixedProvider{provider.Answer{Text: "# Scope", Usage: provider.Usage{InputTokens: 10, CachedTokens: 140000, OutputTokens: 900, USD: 0.4}}}}}
 	s, err := newSession(model, Limits{Calls: 5, TimeoutSeconds: 60}, stateDir, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestSessionCallIsRecorded(t *testing.T) {
 func TestSessionCall_TheRoleTheCallerSays(t *testing.T) {
 	root := t.TempDir()
 	stateDir := filepath.Join(root, ".ai", "state", "council", "20261208-three-js")
-	s, err := newSession(Asking{Provider: fixedProvider{provider.Answer{Text: "{}"}}}, Limits{Calls: 5, TimeoutSeconds: 60}, stateDir, nil)
+	s, err := newSession(Asking{Providers: map[string]provider.Provider{"claude": fixedProvider{provider.Answer{Text: "{}"}}}}, Limits{Calls: 5, TimeoutSeconds: 60}, stateDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

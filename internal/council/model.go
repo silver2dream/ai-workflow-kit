@@ -9,21 +9,34 @@ import (
 	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/calls"
+	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 )
 
-// Voice is what a role answers with: a model, and the effort it thinks with
-// (empty for the claude CLI's own default).
+// Voice is what a role answers with: who answers (a provider's name, as the
+// roster names it: claude, agy, codex or one of the configuration's), the
+// model, and the effort it thinks with (empty for the one's own default).
 type Voice struct {
-	Model  string
-	Effort string
+	Provider string
+	Model    string
+	Effort   string
 }
 
+// String is the voice as a meeting's record says it: the model, on whom when
+// it is not the Claude CLI, and the effort.
 func (v Voice) String() string {
-	if v.Effort == "" {
-		return v.Model
+	s := v.Model
+	if p := cliName(v.Provider); p != config.ClaudeProvider {
+		if s == "" {
+			s = p + "'s own model"
+		} else {
+			s += " on " + p
+		}
 	}
-	return v.Model + ", effort " + v.Effort
+	if v.Effort == "" {
+		return s
+	}
+	return s + ", effort " + v.Effort
 }
 
 // Model answers one prompt with one text. A role is never more than that: it
@@ -32,25 +45,28 @@ type Model interface {
 	Ask(ctx context.Context, voice Voice, prompt string) (string, error)
 }
 
-// ClaudeCLI asks a headless Claude: a single turn, text only, with none of the
-// project's own instructions loaded (provider.Claude).
-type ClaudeCLI struct{}
-
-// Ask runs one `claude --print` call with the prompt on stdin.
-func (ClaudeCLI) Ask(ctx context.Context, voice Voice, prompt string) (string, error) {
-	return Asking{Provider: provider.Claude{}}.Ask(ctx, voice, prompt)
-}
-
-// Asking is a model asked through a provider (design.md §5.5, 5.1): the
-// roster's (Roster.Provider), the Claude CLI where it names none.
+// Asking is a model asked through providers (design.md §5.5, 5.1;
+// docs/developer/specs/council-role-providers): each voice through its own,
+// by the name the roster gives it.
 type Asking struct {
-	Provider provider.Provider
+	Providers map[string]provider.Provider
 }
 
-// Ask asks the provider one question, on the voice's model and effort, and
-// records the call (package calls).
+// ClaudeOnly asks every voice through the Claude CLI's provider: a meeting
+// whose voices are all on it. A voice on another is refused, not asked of
+// Claude in its name.
+func ClaudeOnly() Asking {
+	return Asking{Providers: map[string]provider.Provider{config.ClaudeProvider: provider.Claude{}}}
+}
+
+// Ask asks the voice's provider one question, on the voice's model and
+// effort, and records the call (package calls).
 func (a Asking) Ask(ctx context.Context, voice Voice, prompt string) (string, error) {
-	ans, err := calls.Ask(ctx, a.Provider, provider.Request{Model: voice.Model, Effort: voice.Effort, Prompt: prompt})
+	p, ok := a.Providers[cliName(voice.Provider)]
+	if !ok {
+		return "", fmt.Errorf("no provider %s to ask: the meeting was not given it", cliName(voice.Provider))
+	}
+	ans, err := calls.Ask(ctx, p, provider.Request{Model: voice.Model, Effort: voice.Effort, Prompt: prompt})
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("the call did not finish in time: %w", ctx.Err())

@@ -132,7 +132,7 @@ func TestSession_TheRecordOfACall(t *testing.T) {
 		}
 		return base(c)
 	}}
-	plan, err := runPlan(t, root, roster, Asking{Provider: tableProvider{model}}, "Add a health endpoint.")
+	plan, err := runPlan(t, root, roster, Asking{Providers: map[string]provider.Provider{"claude": tableProvider{model}}}, "Add a health endpoint.")
 	if err != nil {
 		t.Fatal(err)
 	}

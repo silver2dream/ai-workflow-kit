@@ -134,6 +134,7 @@ func sameRoles(a, b []Role) bool {
 		for i, role := range roles {
 			role.From = ""
 			role.ID, role.Title, role.Model, role.Effort = strings.TrimSpace(role.ID), strings.TrimSpace(role.Title), strings.TrimSpace(role.Model), strings.TrimSpace(role.Effort)
+			role.Provider = strings.TrimSpace(role.Provider)
 			role.Stance = strings.TrimSpace(role.Stance)
 			var owns []string
 			for _, entry := range role.Owns {

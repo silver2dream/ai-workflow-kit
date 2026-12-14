@@ -503,6 +503,18 @@ func TestMeetings_Roster(t *testing.T) {
 		roster.Roles[2].Stance != "You look for how it fails." || roster.Calls != 60 || roster.Roles[0].Owns[0] != "docs/product/requirements.md" {
 		t.Errorf("roster = %+v", roster)
 	}
+	// Who answers for each role: the roster's, or its own.
+	if roster.Roles[0].Provider != "claude" {
+		t.Errorf("a role on the roster's provider: %+v", roster.Roles[0])
+	}
+	data, err := os.ReadFile(filepath.Join(root, ".ai", "roster.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, ".ai/roster.yaml", strings.Replace(string(data), "    title: Skeptic\n", "    title: Skeptic\n    provider: codex\n", 1))
+	if skeptic := decode[RosterView](t, do(t, s, http.MethodGet, base+"/roster", "")).Roles[2]; skeptic.Provider != "codex" || skeptic.Model != "" {
+		t.Errorf("a role on codex: %+v", skeptic)
+	}
 	if err := os.Remove(filepath.Join(root, ".ai", "roster.yaml")); err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os/exec"
 	"time"
 )
 
@@ -68,6 +70,26 @@ type Provider interface {
 	// Name is how the configuration names it.
 	Name() string
 	Ask(ctx context.Context, req Request) (Answer, error)
+}
+
+// Ready says whether a provider can be asked at all, as far as that is known
+// without asking: the CLI it runs is on this computer, the key it sends is
+// set. Whether a login holds, or an account has the credit, only asking
+// tells. A provider that has nothing to check is ready.
+func Ready(p Provider) error {
+	if r, ok := p.(interface{ Ready() error }); ok {
+		return r.Ready()
+	}
+	return nil
+}
+
+// onPath says whether a CLI is on the PATH, in the words of the error of one
+// that is not.
+func onPath(program, name string) error {
+	if _, err := exec.LookPath(program); err != nil {
+		return fmt.Errorf("the %s CLI is not on the PATH", name)
+	}
+	return nil
 }
 
 // ErrStopped is the error of a question its context stopped.
