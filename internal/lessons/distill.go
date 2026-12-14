@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -239,7 +240,7 @@ func runDistill(ctx context.Context, p provider.Provider, prompt, model string) 
 	if p == nil {
 		p = provider.Claude{}
 	}
-	ans, err := p.Ask(ctx, provider.Request{Model: model, Prompt: prompt})
+	ans, err := calls.Ask(ctx, p, provider.Request{Model: model, Prompt: prompt})
 	if err != nil {
 		return "", fmt.Errorf("the distiller (%s): %w", p.Name(), err)
 	}
@@ -311,6 +312,7 @@ func Distill(ctx context.Context, stateRoot string, opts DistillOptions) (*Disti
 
 		ev := gatherEvidence(ctx, stateRoot, c)
 		callCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
+		callCtx = calls.With(calls.In(callCtx, stateRoot), calls.For{Source: calls.SourceLessons, Step: "distill", Role: "distiller", Issue: c.Approval.Rec.IssueID})
 		output, err := distillRunnerFunc(callCtx, opts.Provider, buildDistillPrompt(ev, s), opts.Model)
 		cancel()
 		if err != nil {

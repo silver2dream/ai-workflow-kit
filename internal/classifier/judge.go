@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"slices"
 	"strings"
 
@@ -134,6 +135,7 @@ func (j *Judge) Classify(ctx context.Context, text string) (guard.Classification
 		return guard.Classification{}, err
 	}
 	scope := guard.ScopeOf(ctx)
+	ctx = calls.Default(ctx, calls.For{Source: calls.SourceGuard, Check: "judge"})
 	res := j.Runner.Run(ctx, agent.Envelope{Profile: j.Profile, Prompt: c.Prompt, Schema: schema, StateRoot: scope.StateRoot, Issue: scope.Issue})
 	if j.Spent != nil {
 		j.Spent(scope.Issue, j.Profile, res.Usage)

@@ -2,9 +2,11 @@ package council
 
 import (
 	"context"
+
 	"encoding/json"
 	"errors"
 	"fmt"
+	modelcalls "github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,6 +35,9 @@ type session struct {
 	asked   map[string]bool   // the steps this run had to ask the model for
 	calls   int               // model calls made in this run
 	seq     int
+	// roles are the ids of the roles at the table, and the moderator's: a
+	// step names the one asked.
+	roles map[string]bool
 }
 
 func newSession(model Model, limits Limits, stateDir string, progress func(string)) (*session, error) {
@@ -120,20 +125,45 @@ func (s *session) call(ctx context.Context, step string, voice Voice, prompt str
 	seq := s.seq
 	s.mu.Unlock()
 
+	name := fmt.Sprintf("%03d-%s.md", seq, unsafeInName.ReplaceAllString(step, "-"))
+	file := filepath.Join(s.stateDir, "calls", name)
 	callCtx, cancel := context.WithTimeout(ctx, time.Duration(s.limits.TimeoutSeconds)*time.Second)
 	defer cancel()
+	// The record of model calls says what the call was for, and points to
+	// the file below for what it was asked and answered.
+	callCtx = modelcalls.KeptAt(modelcalls.With(callCtx, modelcalls.For{Step: step, Topic: stepTopic(step), Role: s.roleIn(step)}), file)
 	answer, err := s.model.Ask(callCtx, voice, prompt)
 
 	record := fmt.Sprintf("# %s (%s)\n\n## prompt\n\n%s\n\n## answer\n\n%s\n", step, voice, prompt, answer)
 	if err != nil {
 		record += "\n## error\n\n" + err.Error() + "\n"
 	}
-	name := fmt.Sprintf("%03d-%s.md", seq, unsafeInName.ReplaceAllString(step, "-"))
-	_ = os.WriteFile(filepath.Join(s.stateDir, "calls", name), []byte(record), 0o644)
+	_ = os.WriteFile(file, []byte(record), 0o644)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", step, err)
 	}
 	return answer, nil
+}
+
+// stepTopic is the topic a step is of ("topic <id> …"); "" for a step of the
+// whole meeting.
+func stepTopic(step string) string {
+	words := strings.Fields(step)
+	if len(words) > 1 && words[0] == "topic" {
+		return words[1]
+	}
+	return ""
+}
+
+// roleIn is the role a step names: the first of its words that is the id of
+// a role at the table, or the moderator.
+func (s *session) roleIn(step string) string {
+	for _, word := range strings.Fields(step) {
+		if s.roles[word] {
+			return word
+		}
+	}
+	return ""
 }
 
 // broken marks a failure that is not the answer's fault: a file that cannot

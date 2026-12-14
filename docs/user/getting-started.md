@@ -150,6 +150,7 @@ awkit lane pause 42     # 暫停一張：正在做的那一步馬上停；awkit 
 
 ```bash
 awkit events --issue 42      # 這張票的完整經過
+awkit calls --issue 42       # 為它呼叫 AI 的每一次：哪個角色、多久、多少 token 與錢
 awkit status                 # 它現在在哪一步、為什麼停下
 gh issue view 42 --comments  # 流程在 issue 上的留言
 ```

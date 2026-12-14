@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"regexp"
 	"strings"
 
@@ -46,9 +47,10 @@ type Asking struct {
 	Provider provider.Provider
 }
 
-// Ask asks the provider one question, on the voice's model and effort.
+// Ask asks the provider one question, on the voice's model and effort, and
+// records the call (package calls).
 func (a Asking) Ask(ctx context.Context, voice Voice, prompt string) (string, error) {
-	ans, err := a.Provider.Ask(ctx, provider.Request{Model: voice.Model, Effort: voice.Effort, Prompt: prompt})
+	ans, err := calls.Ask(ctx, a.Provider, provider.Request{Model: voice.Model, Effort: voice.Effort, Prompt: prompt})
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("the call did not finish in time: %w", ctx.Err())

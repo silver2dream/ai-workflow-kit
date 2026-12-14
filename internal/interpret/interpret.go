@@ -16,6 +16,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -323,6 +324,7 @@ func (in *Interpreter) Draft(ctx context.Context, root, words string, s Situatio
 	if err != nil {
 		return Draft{}, fmt.Errorf("the interpreter could not be asked: %w", err)
 	}
+	ctx = calls.Default(ctx, calls.For{Source: calls.SourceInterpret, Step: "draft"})
 	res := in.Runner.Run(ctx, agent.Envelope{Profile: in.Profile, Prompt: c.Prompt, Schema: schema(), StateRoot: root})
 	if res.Status != agent.StatusOK {
 		if ctx.Err() != nil {

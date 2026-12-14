@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"io"
 	"os"
 	"os/signal"
@@ -254,6 +255,7 @@ func tryModeration(cfg *config.Config, text string, stdout, stderr io.Writer) in
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx = commandCalls(ctx, calls.SourceTry)
 	x := readers.Moderation.Reader
 	started := time.Now()
 	found, err := x.Examine(ctx, text, "")
@@ -306,6 +308,7 @@ func tryOutbound(cfg *config.Config, text string, stdout, stderr io.Writer) int 
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx = commandCalls(ctx, calls.SourceTry)
 	started := time.Now()
 	out, verdicts, err := (&guard.Outbound{Reader: readers.Personal}).Mask(ctx, []string{text}, "awkit moderation try")
 	fmt.Fprintf(stdout, "Reader      %s\n", readers.Personal.Name())
@@ -459,6 +462,7 @@ func evalModeration(cfg *config.Config, o readersEval, stdout, stderr io.Writer)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx = commandCalls(ctx, calls.SourceEval)
 	readers := map[string]*guard.Examiner{}
 	reader := func(policy string) *guard.Examiner {
 		if readers[policy] == nil {
@@ -509,6 +513,7 @@ func evalOutbound(cfg *config.Config, o readersEval, stdout, stderr io.Writer) i
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx = commandCalls(ctx, calls.SourceEval)
 	out := &guard.Outbound{}
 	name := "the rules alone"
 	r := &evalReader{}

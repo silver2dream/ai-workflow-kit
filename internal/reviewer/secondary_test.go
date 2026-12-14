@@ -86,7 +86,7 @@ func TestHasErrorFindings(t *testing.T) {
 
 func TestRunSecondaryReview_EmptyDiff(t *testing.T) {
 	cfg := analyzer.SecondaryReviewerConfig{Model: "sonnet"}
-	_, _, err := RunSecondaryReview(cfg, "", 30*time.Second)
+	_, _, err := RunSecondaryReview(context.Background(), cfg, "", 30*time.Second)
 	if err == nil {
 		t.Error("expected error for empty diff")
 	}
@@ -94,7 +94,7 @@ func TestRunSecondaryReview_EmptyDiff(t *testing.T) {
 
 func TestRunSecondaryReview_EmptyModel(t *testing.T) {
 	cfg := analyzer.SecondaryReviewerConfig{Backend: "claude"}
-	_, _, err := RunSecondaryReview(cfg, "some diff", 30*time.Second)
+	_, _, err := RunSecondaryReview(context.Background(), cfg, "some diff", 30*time.Second)
 	if err == nil {
 		t.Error("expected error for empty model")
 	}
@@ -114,7 +114,7 @@ func TestRunSecondaryReview_MockedCLI(t *testing.T) {
 		Model:     "sonnet",
 		FocusArea: "architecture",
 	}
-	score, findings, err := RunSecondaryReview(cfg, "diff --git a/file.go b/file.go\n+some code", 30*time.Second)
+	score, findings, err := RunSecondaryReview(context.Background(), cfg, "diff --git a/file.go b/file.go\n+some code", 30*time.Second)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestRunSecondaryReview_CLIError(t *testing.T) {
 		Backend: "claude",
 		Model:   "sonnet",
 	}
-	_, _, err := RunSecondaryReview(cfg, "some diff", 30*time.Second)
+	_, _, err := RunSecondaryReview(context.Background(), cfg, "some diff", 30*time.Second)
 	if err == nil {
 		t.Error("expected error from CLI failure")
 	}

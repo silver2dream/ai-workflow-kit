@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"io"
 	"os"
 	"os/signal"
@@ -195,6 +196,7 @@ func evalClassifier(cfg *config.Config, kind string, o evalOptions, stdout, stde
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx = commandCalls(ctx, calls.SourceEval)
 
 	options := redteam.Options{}
 	name := ""
@@ -339,6 +341,7 @@ func tryClassifier(cfg *config.Config, kind, file string, stdin io.Reader, stdou
 	asked.Guardrails.Injection.Classifier = kind
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx = commandCalls(ctx, calls.SourceTry)
 	screen, err := engine.NewScreen(engine.ScreenOptions{
 		Root: ".", Cfg: &asked, Runner: classifierRunner,
 		Implementer: agents.Implementer, Reviewer: agents.Reviewer,
