@@ -200,9 +200,11 @@ type Result struct {
 }
 
 // ReadEvents reads the events `codex exec --json` wrote. A line that is no
-// event is passed over.
+// event is passed over, and a failure said again (an error, then the turn
+// that failed of it) is kept once.
 func ReadEvents(stdout []byte) Result {
 	var r Result
+	said := map[string]bool{}
 	scanner := bufio.NewScanner(bytes.NewReader(stdout))
 	scanner.Buffer(make([]byte, 0, 64*1024), 16<<20)
 	for scanner.Scan() {
@@ -223,10 +225,14 @@ func ReadEvents(stdout []byte) Result {
 		case e.Type == "item.completed" && e.Item != nil && e.Item.Type == "agent_message":
 			r.Text = e.Item.Text
 		case strings.HasSuffix(e.Type, "failed") || e.Type == "error":
-			msg := e.Message
+			msg := strings.TrimSpace(e.Message)
 			if e.Error != nil && e.Error.Message != "" {
-				msg = e.Error.Message
+				msg = strings.TrimSpace(e.Error.Message)
 			}
+			if msg != "" && said[msg] {
+				continue
+			}
+			said[msg] = true
 			r.Failed = append(r.Failed, strings.TrimSpace(e.Type+": "+msg))
 		}
 	}
