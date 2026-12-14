@@ -119,6 +119,11 @@ func readFile(path string, byID map[string]Record) error {
 		}
 		switch r.Kind {
 		case KindCall:
+			// A record of before 2026-12-14 kept a use of nothing for a call
+			// that ended badly and said nothing: it is read as not known.
+			if u := r.Usage; u != nil && r.Status != StatusOK && u.Input+u.Cached+u.Output == 0 && u.USD == 0 {
+				r.Usage = nil
+			}
 			byID[r.ID] = r
 		case KindStart:
 			if _, ended := byID[r.ID]; !ended {
@@ -315,4 +320,30 @@ func Prune(root string, before time.Time) (int, error) {
 		}
 	}
 	return removed, nil
+}
+
+// Holds says whether the query holds a call.
+func (q Query) Holds(r Record) bool { return q.holds(r) }
+
+// ParseWhen reads a time as a person gives it: a day (2026-12-09), a day and
+// a time (2026-12-09T10:00, in this computer's zone), RFC 3339, or a while
+// ago (2h, 3d), from now.
+func ParseWhen(s string, now time.Time) (time.Time, error) {
+	for _, layout := range []string{"2006-01-02", "2006-01-02T15:04", "2006-01-02 15:04"} {
+		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+			return t, nil
+		}
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		if n, err := strconv.Atoi(days); err == nil && n >= 0 {
+			return now.Add(-time.Duration(n) * 24 * time.Hour), nil
+		}
+	}
+	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
+		return now.Add(-d), nil
+	}
+	return time.Time{}, fmt.Errorf("%q is not a time: give 2026-12-09, 2026-12-09T10:00, or a while ago (2h, 3d)", s)
 }

@@ -64,3 +64,30 @@ func TestSessionCallIsRecorded(t *testing.T) {
 		t.Error("the meeting's calls were copied into the bodies")
 	}
 }
+
+// A step that names no role, as the owner's review names the owner's words,
+// is the role the caller says: the deciding role's, on the record.
+func TestSessionCall_TheRoleTheCallerSays(t *testing.T) {
+	root := t.TempDir()
+	stateDir := filepath.Join(root, ".ai", "state", "council", "20261208-three-js")
+	s, err := newSession(Asking{Provider: fixedProvider{provider.Answer{Text: "{}"}}}, Limits{Calls: 5, TimeoutSeconds: 60}, stateDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.roles = map[string]bool{"moderator": true, "product-owner": true, "tech-lead": true}
+	ctx := modelcalls.With(modelcalls.In(context.Background(), root), modelcalls.For{Source: modelcalls.SourceCouncil, Plan: "20261208-three-js"})
+	if _, err := s.call(modelcalls.With(ctx, modelcalls.For{Role: "product-owner"}), "owner W3, W4, W5 review", Voice{Model: "sonnet"}, "review"); err != nil {
+		t.Fatal(err)
+	}
+	// A step that names its role keeps it.
+	if _, err := s.call(ctx, "owner W3, W4, W5 documents tech-lead", Voice{Model: "sonnet"}, "reread"); err != nil {
+		t.Fatal(err)
+	}
+	all, err := modelcalls.Read(root, modelcalls.Query{}, nil)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("read %d, %v", len(all), err)
+	}
+	if all[0].For.Role != "product-owner" || all[1].For.Role != "tech-lead" {
+		t.Errorf("roles %q and %q", all[0].For.Role, all[1].For.Role)
+	}
+}

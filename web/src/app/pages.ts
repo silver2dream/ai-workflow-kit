@@ -1,4 +1,4 @@
-import { GraduationCap, Hand, HeartPulse, History, Kanban, MapIcon, Play, ShieldHalf, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
+import { Cpu, GraduationCap, Hand, HeartPulse, History, Kanban, MapIcon, Play, ShieldHalf, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
 
 export interface PageInfo {
   page: string;
@@ -18,6 +18,7 @@ export const PAGES: PageInfo[] = [
   { page: "activity", title: "活動紀錄", icon: History },
   { page: "lessons", title: "教訓", icon: GraduationCap },
   { page: "guard", title: "防護紀錄", icon: ShieldHalf },
+  { page: "calls", title: "AI 呼叫", icon: Cpu },
   { page: "settings", title: "設定", icon: SlidersHorizontal, group: "專案" },
   { page: "health", title: "健康檢查", icon: HeartPulse, group: "這台電腦" },
 ];

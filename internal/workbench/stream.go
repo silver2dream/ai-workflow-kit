@@ -39,7 +39,7 @@ var areas = []area{
 	// The run: its lock, its session, how many loops and failures, the
 	// result of each ticket. Not its logs and events, which grow all the
 	// time a run goes on.
-	{name: "status", dir: layout.StateDir, skip: []string{"logs", "events", "council", "tmp", "settings", "engine", "connect"}},
+	{name: "status", dir: layout.StateDir, skip: []string{"logs", "events", "council", "tmp", "settings", "engine", "connect", "calls"}},
 	// The engine: its run file (its beat and the step it is on), its lanes,
 	// its inbox and answers. Not what each of its agents was given, which
 	// grows with every step.
@@ -53,6 +53,9 @@ var areas = []area{
 	{name: "settings", dir: layout.StateDir + "/settings", only: []string{projectsettings.RecordFile}},
 	// The project going on GitHub (awkit connect).
 	{name: "connect", dir: layout.StateDir + "/connect", only: []string{connect.RecordFile}},
+	// The record of model calls: a call that began or ended. Not what each
+	// was asked and answered.
+	{name: "calls", dir: layout.StateDir + "/calls", skip: []string{"bodies"}},
 	// What the reviews taught: a new lesson, one held back, one decided on.
 	{name: "lessons", dir: layout.StateDir, file: "lessons.json"},
 }

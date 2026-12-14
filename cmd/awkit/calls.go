@@ -164,25 +164,7 @@ func runCalls(args []string, stdout, stderr io.Writer) int {
 
 // parseWhen reads a time a person writes: a day, a day and a time, a full
 // time, or a while ago (2h, 90m, 3d).
-func parseWhen(s string, now time.Time) (time.Time, error) {
-	for _, layout := range []string{"2006-01-02", "2006-01-02T15:04", "2006-01-02 15:04"} {
-		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
-			return t, nil
-		}
-	}
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
-	}
-	if days, ok := strings.CutSuffix(s, "d"); ok {
-		if n, err := strconv.Atoi(days); err == nil && n >= 0 {
-			return now.Add(-time.Duration(n) * 24 * time.Hour), nil
-		}
-	}
-	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
-		return now.Add(-d), nil
-	}
-	return time.Time{}, fmt.Errorf("%q is not a time: give 2026-12-09, 2026-12-09T10:00, or a while ago (2h, 3d)", s)
-}
+func parseWhen(s string, now time.Time) (time.Time, error) { return calls.ParseWhen(s, now) }
 
 const listedCalls = 50
 

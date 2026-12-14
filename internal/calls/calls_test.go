@@ -241,6 +241,22 @@ func TestAsk(t *testing.T) {
 	if got[StatusError] != 1 || got[StatusStopped] != 1 || got[StatusTimeout] != 1 {
 		t.Errorf("statuses = %v", got)
 	}
+	// What the ones that ended badly used was not said: not known, not 0.
+	for _, r := range all[1:] {
+		if r.Usage != nil {
+			t.Errorf("a %s call that said nothing of its use has %+v", r.Status, r.Usage)
+		}
+	}
+	if s := Stats(all, ""); s[0].UnknownUSD != 3 || s[0].USD != 0.01 {
+		t.Errorf("totals = %+v", s[0])
+	}
+	// One that failed after it said what it used keeps it.
+	if _, err := Ask(ctx, fakeProvider{answer: provider.Answer{Usage: provider.Usage{InputTokens: 5}}, err: errors.New("no JSON")}, provider.Request{Prompt: "p"}); err == nil {
+		t.Fatal("the provider's error was lost")
+	}
+	if all, _ := Read(root, Query{}, nil); all[len(all)-1].Usage == nil || all[len(all)-1].Usage.Input != 5 {
+		t.Errorf("a failed call's use is lost: %+v", all[len(all)-1].Usage)
+	}
 }
 
 func record(id, source, role, model string, issue int, usd float64, known bool, status string, at time.Time) Record {

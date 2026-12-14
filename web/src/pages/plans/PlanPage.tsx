@@ -19,6 +19,7 @@ import { SayBox } from "@/pages/plans/SayBox";
 import { headline } from "@/pages/plans/status";
 import { stageOf, stoppedWords } from "@/pages/plans/stage";
 import { TicketsTab } from "@/pages/plans/Tickets";
+import { MeetingCalls } from "@/pages/plans/MeetingCalls";
 import { OneAtATime } from "@/pages/plans/OneAtATime";
 import { useOtherMeeting, usePlan } from "@/pages/plans/usePlan";
 
@@ -271,6 +272,7 @@ function LiveView({ detail, entries, refresh }: { detail: PlanDetail; entries: R
           </div>
         </Panel>
         <Usage meeting={meeting} decisions={(detail.record?.decisions ?? []).filter((d) => !d.replaced_by && !d.withdrawn).length} documents={new Set((detail.record?.documents ?? []).map((d) => d.path)).size} />
+        <MeetingCalls planId={detail.id} topics={detail.agenda?.topics ?? []} />
       </div>
     </div>
   );
@@ -407,6 +409,7 @@ function OutcomeView({ detail, entries, refresh }: { detail: PlanDetail; entries
             </div>
           </Panel>
         )}
+        <MeetingCalls planId={detail.id} topics={detail.agenda?.topics ?? []} />
         {record && (
           <Panel>
             <dl className="grid grid-cols-2 gap-y-3 p-5 text-center">
