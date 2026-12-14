@@ -8,7 +8,7 @@
 
 ---
 
-- [ ] R1 角色各自選誰回答
+- [x] R1 角色各自選誰回答（#352）
   - 名冊：角色的 `provider`；補聲音的規則；想多深照角色的那一家檢查；`CheckProvider`、`UseModels`、`Providers()`。
   - `Voice` 帶 `Provider`；`Asking` 照聲音選；拿掉 `ClaudeCLI`。
   - `provider.Ready`；`awkit plan` 開會前建好並確認每一家。
