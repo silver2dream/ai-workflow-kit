@@ -189,7 +189,7 @@ func TestReadOnce(t *testing.T) {
 // The documents the reader is shown: each whole, in the order the items name
 // them, an item with all of its documents or with none.
 func TestGrounds_DocumentsToShow(t *testing.T) {
-	sizes := map[string]int{"docs/a.md": 40000, "docs/b.md": 40000, "docs/c.md": 40000, "docs/long.md": maxDocument + 1, "docs/whole.md": maxDocument, "docs/d.md": 100, "docs/e.md": 1}
+	sizes := map[string]int{"docs/a.md": 40000, "docs/b.md": 40000, "docs/c.md": 40000, "docs/long.md": maxEditable + 1, "docs/whole.md": maxEditable, "docs/d.md": 100, "docs/e.md": 1}
 	g := grounds{brief: []string{"A line."}, read: func(doc string) string { return strings.Repeat("x", sizes[doc]) }}
 	item := func(name string, sources ...string) Grounded { return g.of(name, name, sources) }
 	shown := func(items ...Grounded) (string, map[string]string) {
@@ -209,8 +209,8 @@ func TestGrounds_DocumentsToShow(t *testing.T) {
 	if got, _ := shown(item("t1", "docs/d.md", "B1"), item("t2", "docs/b.md", "docs/d.md"), item("t3", "B1")); got != "docs/d.md docs/b.md" {
 		t.Errorf("the documents of three items: %s", got)
 	}
-	// One as long as the council writes a document is shown; a longer one is
-	// not, and neither is what the item names beside it.
+	// One as long as the council may change a document is shown; a longer one
+	// is not, and neither is what the item names beside it.
 	if got, sums := shown(item("t1", "docs/whole.md"), item("t2", "docs/d.md", "docs/long.md"), item("t3", "docs/long.md")); got != "docs/whole.md" {
 		t.Errorf("a document that is too long: %s", got)
 	} else if item("t1", "docs/whole.md").readable(sums) != true || item("t2", "docs/d.md", "docs/long.md").readable(sums) || item("t3", "docs/long.md").readable(sums) {
@@ -219,8 +219,8 @@ func TestGrounds_DocumentsToShow(t *testing.T) {
 	// What no longer fits in one question is left out with its item. a, b and
 	// c are 40000 bytes each, and a question carries 120000: a, then c and b
 	// together, fill the room exactly, and nothing more goes in.
-	if maxReading != 120000 || maxDocument != 40000 {
-		t.Fatalf("the sizes of this test are for documents of 40000 bytes in a question that carries 120000, not %d in %d", maxDocument, maxReading)
+	if maxReading != 120000 {
+		t.Fatalf("the sizes of this test are for documents of 40000 bytes in a question that carries 120000, not %d", maxReading)
 	}
 	got, sums := shown(item("t1", "docs/a.md"), item("t2", "docs/c.md", "docs/b.md"), item("t3", "docs/c.md"), item("t4", "docs/b.md", "docs/d.md"), item("t5", "docs/d.md"))
 	if got != "docs/a.md docs/c.md docs/b.md" {
@@ -730,7 +730,7 @@ func TestRun_SourcesAreNamedAndRead(t *testing.T) {
 func TestRun_ADocumentTooLongForTheReader(t *testing.T) {
 	root := t.TempDir()
 	roster := mustRoster(t, testRoster)
-	putFile(t, root, "docs/reference/api.md", strings.Repeat("An endpoint.\n", maxDocument/13+1))
+	putFile(t, root, "docs/reference/api.md", strings.Repeat("An endpoint.\n", maxEditable/13+1))
 	base := sourced(roster, func(call) (string, error) { return block(`{"decisions": [], "tickets": []}`), nil })
 	work := strings.Replace(sourcedWork, `"sources": ["d3"]`, `"sources": ["d3", "docs/reference/api.md"]`, 1)
 	if work == sourcedWork {

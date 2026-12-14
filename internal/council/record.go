@@ -380,10 +380,51 @@ func writeDocuments(b *strings.Builder, roster *Roster, documents []WrittenDocum
 			fmt.Fprintf(b, "- `%s` handed in by %s: **not written**, %s\n", doc.Path, doc.Owner, doc.Refused)
 		case doc.Unchanged:
 			fmt.Fprintf(b, "- `%s` (%s): left as it was\n", doc.Path, doc.Owner)
+		case doc.Changes == 1:
+			fmt.Fprintf(b, "- `%s` (%s): 1 change\n", doc.Path, doc.Owner)
+		case doc.Changes > 1:
+			fmt.Fprintf(b, "- `%s` (%s): %d changes\n", doc.Path, doc.Owner, doc.Changes)
 		default:
 			fmt.Fprintf(b, "- `%s` (%s)\n", doc.Path, doc.Owner)
 		}
+		for _, why := range doc.NotMade {
+			fmt.Fprintf(b, "  - **not made**: %s\n", oneLine(why))
+		}
+		writeEdits(b, doc.Edits)
 	}
+}
+
+// writeEdits shows the changes made to a document, each passage as it was
+// and as it is now, folded away: a reader sees what changed, not only that
+// something did.
+func writeEdits(b *strings.Builder, edits []Edit) {
+	if len(edits) == 0 {
+		return
+	}
+	b.WriteString("\n  <details><summary>The changes</summary>\n\n")
+	for i, e := range edits {
+		fmt.Fprintf(b, "  %d. Was:\n\n%s\n  Now:\n\n%s\n", i+1, inBlock(e.Find), inBlock(e.Replace))
+	}
+	b.WriteString("  </details>\n\n")
+}
+
+// inBlock puts a passage in a code block, indented under a list item, with a
+// fence longer than any run of backticks in it.
+func inBlock(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return "  (nothing)\n"
+	}
+	fence := "```"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	var b strings.Builder
+	b.WriteString("  " + fence + "\n")
+	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+		b.WriteString("  " + line + "\n")
+	}
+	b.WriteString("  " + fence + "\n")
+	return b.String()
 }
 
 // writeRuleChecks puts on record which rules of the project the documents were

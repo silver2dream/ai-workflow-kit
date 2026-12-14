@@ -323,6 +323,11 @@ export function stepWords(
     s = s.slice(0, -" (again)".length);
     again = "（答案不能用，重問）";
   }
+  // What an answer left undone, asked for alone.
+  if (s.endsWith(" (the rest)")) {
+    s = s.slice(0, -" (the rest)".length);
+    again = `（補問沒做成的部分）${again}`;
+  }
   let m: RegExpMatchArray | null;
   if (s === "moderator sets the agenda") return `主持人排議程${again}`;
   if (s.startsWith("sources read")) return `核對出處${again}`;

@@ -124,6 +124,12 @@ describe("stepWords", () => {
     expect(stepWords("owner W1, W2 review (again)", name)).toBe(
       "照你的話重審決策（W1、W2）（答案不能用，重問）",
     );
+    expect(stepWords(`owner ${words} documents architect (the rest)`, name)).toBe(
+      "架構師照你的話重讀文件（W3–W19）（補問沒做成的部分）",
+    );
+    expect(stepWords("owner W1 documents architect (the rest) (again)", name)).toBe(
+      "架構師照你的話重讀文件（W1）（補問沒做成的部分）（答案不能用，重問）",
+    );
     expect(
       stepWords(
         "topic scope-and-audience documents product-owner",

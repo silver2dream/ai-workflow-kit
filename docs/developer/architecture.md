@@ -124,7 +124,7 @@ engine 的實作者步驟（`engine/implementer.go`）做的事；工作區、�
 | `rules` | 讀專案的規則檔（`.claude/rules/`）：標題、它適用的檔案（`paths:`）、內文；以及哪些規則對某個檔案生效（`For`、`Match`，語法照 Claude Code） |
 | `generate` | 從設定產生的檔案：`CLAUDE.md`、`AGENTS.md`、kit 的 git 規則、自訂 subagent、CI workflow、Claude Code 的本機權限 |
 | `migrate` | 設定檔格式的版本轉換，以及舊目錄結構的搬遷 |
-| `council` | `awkit plan`：名冊（新專案從 preset 的名冊寫起；`templates.go` 的 `RoleTemplates` 是工作台「加一個角色」的角色庫：每個 preset 名冊的角色照專案的 repo 寫出來，加上 `roles/library.yaml` 的前端、後端、UI 設計、資安）、會議的每一步、文件、票券清單、核可前的修改與核可；會議中擁有者的話、暫停、議程與提問（owner.go）、重審（review.go）、給外部讀的即時狀態與紀錄（live.go、record_json.go）、核可走到哪的紀錄（approval.go）、每條決策與每張票券的出處：存不存在的核對與排完票券後讀者的那一遍，被點名的文件整份給讀者看（sources.go，agent-engine design §9.4「設計（4.3）」與「實作（4.3）」） |
+| `council` | `awkit plan`：名冊（新專案從 preset 的名冊寫起；`templates.go` 的 `RoleTemplates` 是工作台「加一個角色」的角色庫：每個 preset 名冊的角色照專案的 repo 寫出來，加上 `roles/library.yaml` 的前端、後端、UI 設計、資安）、會議的每一步、文件、票券清單、核可前的修改與核可；會議中擁有者的話、暫停、議程與提問（owner.go）、重審（review.go）、給外部讀的即時狀態與紀錄（live.go、record_json.go）、核可走到哪的紀錄（approval.go）、每條決策與每張票券的出處：存不存在的核對與排完票券後讀者的那一遍，被點名的文件整份給讀者看（sources.go，agent-engine design §9.4「設計（4.3）」與「實作（4.3）」）；角色交文件（`handin.go`、`edits.go`，[議會的時間](specs/council-time/design.md) T1）：寫好的文件交修改（找原文、換成新的），還沒寫的整份交；能做的先做，做不成的（找不到的原文、漏答的文件、超過 `maxDocument` 的整份）只補問那幾項（步驟名稱加 ` (the rest)`），補問後還做不成的記在 `WrittenDocument.NotMade`；做不成的清單和答案一起記在 `answers.json`（鍵是步驟名稱加 ` (left)`），接著開會時照它補問；照擁有者的話重讀之後，文件還提到被取代或撤回的決策、已回答的假設，也併進補問 |
 | `landing` | 把替人做的修改送進整合分支：`awkit plan approve --merge-docs` 的議會文件（從工作目錄複製），與 `awkit settings apply` 的設定（`Edit`：直接改 worktree 裡整合分支版本的檔案）。在 `.ai/state/tmp/` 另開的 worktree 裡從 origin 的整合分支開分支、commit、push、開 PR、等 checks、合併；之後只在工作目錄位在整合分支、每個檔案都和合併進去的一致時，才把工作目錄快轉到整合分支。不繞過分支保護 |
 | `connect` | `awkit connect`：把專案放上 GitHub。用這台電腦的 gh 建私人 repo（`--create`，已經有同名的就不建）或接上人給的網址（`--remote`）當 `origin`，再推發版與整合分支裡 `origin` 沒有的（`git ls-remote` 比對；整合分支哪裡都沒有時從發版分支建）。`origin` 上已經有、內容不同的分支不動、記在紀錄裡；不 force push、不推別的分支；可以重做。讀的 `origin` 是設定值本身（`remote.origin.url`），不是 `insteadOf` 改寫後的。進度寫 `.ai/state/connect/connect.json`（工作台的串流區塊 `connect`） |
 | `settings` | 工作台設定頁與 `awkit settings apply`：名冊與設定檔中人會改的部分。改 YAML 節點而不重寫檔案（註解、空行、引號、頁面不管的鍵都留著）；寫之前用議會與 `config` 自己的檢查，以及 engine 的角色設定（`agent.FromConfig`）驗過；以頁面讀到的版本做三方合併，整合分支上別人同時改的欄位不被蓋掉 |
@@ -187,4 +187,5 @@ engine 的實作者步驟（`engine/implementer.go`）做的事；工作區、�
 - [貢獻](contributing.md)：建置、測試、commit 與發版
 - [學習迴圈的設計](specs/learning-loop/design.md)
 - [Agent Engine](specs/agent-engine/README.md)：以確定性的 engine 取代 LLM 主控、平行的線與合併佇列、角色設定、分層的 guardrail、容器隔離（已核可，P0 到 P5 都做完了：`awkit run` 由 engine 跑，多條線同時跑、由合併佇列合併，代理預設在容器裡；5.5 拿掉了 LLM 主控）
+- [議會的時間](specs/council-time/README.md)：議會改文件只交回修改、只補問做不成的；看得出時間花在哪
 - [Skills 與規則](../user/skills.md)：kit 的 skill 怎麼寫

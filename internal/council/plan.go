@@ -164,6 +164,14 @@ type WrittenDocument struct {
 	Unchanged bool `json:"unchanged,omitempty"`
 	// Refused says why the document was not written; empty when it was.
 	Refused string `json:"refused,omitempty"`
+	// Changes is how many changes were made to it, and Edits are those
+	// changes, when it was changed rather than written whole.
+	Changes int    `json:"changes,omitempty"`
+	Edits   []Edit `json:"edits,omitempty"`
+	// NotMade says what the owner handed in for it that could not be made,
+	// once it was asked again for that alone: the changes whose passage
+	// was not found, say.
+	NotMade []string `json:"not_made,omitempty"`
 }
 
 // RuleCheck is what reading one role's documents against the project's rules
@@ -331,11 +339,16 @@ func (p *planner) exists(doc string) bool {
 	return strings.TrimSpace(p.read(doc)) != ""
 }
 
-// maxDocument is how long, in bytes, a document may be for the council to
-// write it. A role writes a document whole, from the whole of what is there:
-// of a longer one it would be shown a part, and what it is not shown it would
-// drop.
+// maxDocument is how long, in bytes, a document a role hands in whole may
+// be: one that is not written yet. A document that is written is changed,
+// not written again, and may grow past it.
 const maxDocument = 40000
+
+// maxEditable is how long, in bytes, a written document may be for the
+// council to change it. A role reads the whole of a document to change it:
+// of a longer one it would be shown a part, and would change what it does
+// not see. It is as much as one question carries of the documents.
+const maxEditable = maxReading
 
 // headOf returns the beginning of a text, at most max bytes and ending with a
 // whole line, and whether anything was left out.
@@ -366,8 +379,8 @@ func tailOf(text string, max int) (string, bool) {
 // tooLong says why the council cannot write a document that is there: it is
 // longer than a role is shown. Empty when it can.
 func (p *planner) tooLong(doc string) string {
-	if size := len(p.read(doc)); size > maxDocument {
-		return fmt.Sprintf("it is %d bytes long, and the council writes a document whole, up to %d bytes: split it", size, maxDocument)
+	if size := len(p.read(doc)); size > maxEditable {
+		return fmt.Sprintf("it is %d bytes long, and the council reads a document whole to change it, up to %d bytes: split it", size, maxEditable)
 	}
 	return ""
 }

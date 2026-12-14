@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -367,6 +368,10 @@ func (p *planner) reread(ctx context.Context, plan *Plan, index int, docs []stri
 		seats = append(seats, at)
 	}
 	prefix := "owner " + wordIDs(review.Words)
+	// What the plan no longer holds: a document read again should not name
+	// it, and one that does may have been left as it was where it should
+	// have changed.
+	superseded := supersededNames(plan)
 	if len(seats) > 0 {
 		p.live.set(func(l *Live) {
 			l.Step, l.Speaker = prefix+" documents", ""
@@ -379,10 +384,22 @@ func (p *planner) reread(ctx context.Context, plan *Plan, index int, docs []stri
 		if len(at.asked) == 0 {
 			return nil
 		}
-		written, err := p.handIn(ctx, prefix+" documents "+role.ID, role, p.rereadPrompt(role, plan, review, at), at.asked, at.asked,
-			func(doc string) error {
-				return fmt.Errorf("%s was not answered for: hand it in rewritten, or leave it as it is with <<<UNCHANGED %s>>>", doc, doc)
-			})
+		written, err := p.handIn(ctx, handing{step: prefix + " documents " + role.ID, role: role, asked: at.asked, must: at.asked,
+			prompt: func(docs []string) string {
+				these := *at
+				these.asked = docs
+				return p.rereadPrompt(role, plan, review, &these)
+			},
+			missing: func(doc string) string {
+				return fmt.Sprintf("it was not answered for: answer with its changes, or leave it as it is with <<<UNCHANGED %s>>>", doc)
+			},
+			stale: func(text string) string {
+				left := namesLeft(text, superseded)
+				if left == "" {
+					return ""
+				}
+				return "it still names what no longer holds, " + left + ". Change what it says there; or, when it names it on purpose, leave the document as it is"
+			}})
 		if err != nil {
 			return err
 		}
@@ -401,19 +418,16 @@ func (p *planner) reread(ctx context.Context, plan *Plan, index int, docs []stri
 			at.check.Settled = true
 			return nil
 		}
-		revised, err := p.handIn(ctx, prefix+" documents revised "+role.ID, role, p.rereadFixPrompt(role, plan, at.asked, at.book, found), at.asked,
-			documentsOf(found), func(doc string) error {
-				return fmt.Errorf("%s was not answered for, and a finding names it: hand it in, or leave it as it is with <<<UNCHANGED %s>>>", doc, doc)
-			})
+		revised, err := p.handIn(ctx, handing{step: prefix + " documents revised " + role.ID, role: role, asked: at.asked, must: documentsOf(found),
+			prompt: func(docs []string) string {
+				return p.rereadFixPrompt(role, plan, docs, at.book, findingsAbout(found, docs))
+			},
+			missing: answerForFinding})
 		if err != nil {
 			return err
 		}
-		changed := false
-		for _, doc := range revised {
-			if doc.Refused == "" && !doc.Unchanged {
-				changed = true
-			}
-		}
+		changed := slices.ContainsFunc(revised, func(doc WrittenDocument) bool { return doc.Refused == "" && !doc.Unchanged })
+		at.written = addWritten(at.written, revised)
 		if !changed {
 			at.check.Open, at.check.Settled = found, true
 			return nil
@@ -593,15 +607,8 @@ Your task now: read each of these documents again, all of it, not only where a c
 		b.WriteString(gameDataForm)
 	}
 	b.WriteString(p.byTheRules(role, plan, at.book))
-	fmt.Fprintf(&b, `
-When the whole of a document still holds, answer for it with this single line:
-<<<UNCHANGED path/of/the/document.md>>>
-Otherwise hand it in, whole, at most %d bytes, between these two lines:
-<<<DOCUMENT path/of/the/document.md>>>
-(the whole document)
-<<<END>>>
-Answer for every document above, and with nothing else.
-`, maxDocument)
+	b.WriteString("\nAnswer for every document above.\n")
+	b.WriteString(p.documentForm(at.asked))
 	return b.String()
 }
 
@@ -625,15 +632,8 @@ func (p *planner) rereadFixPrompt(role *Role, plan *Plan, asked []string, book r
 	b.WriteString("\nThe project's rules that hold for the files you write (" + layout.RulesDir + "/):\n\n" + book.text() + p.facts(role, plan))
 	b.WriteString("\nYour documents were read against these rules. What the check found:\n" + findingsText(findings))
 	b.WriteString(`
-Your task now: put right what the check found. A finding that reads the rule the way it is written, you take in. Where it wants something moved to a document you do not own, take it out of yours and name that document in its place: its owner writes it there. A finding that misreads the rule, you leave: change nothing for it. Change nothing else in a document: what the meeting holds stands, and so does every word the findings are not about.
-
-Hand in each document you change, whole, between these two lines:
-<<<DOCUMENT path/of/the/document.md>>>
-(the whole document)
-<<<END>>>
-For a document a finding names and you leave as it is, answer with this single line instead:
-<<<UNCHANGED path/of/the/document.md>>>
-Answer with nothing else.
+Your task now: put right what the check found. A finding that reads the rule the way it is written, you take in. Where it wants something moved to a document you do not own, take it out of yours and name that document in its place: its owner writes it there. A finding that misreads the rule, you leave: change nothing for it. Change nothing else in a document: what the meeting holds stands, and so does every word the findings are not about. Answer for each document a finding names.
 `)
+	b.WriteString(p.documentForm(asked))
 	return b.String()
 }

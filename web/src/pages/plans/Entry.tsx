@@ -17,6 +17,7 @@ import type {
   Ticket,
   WrittenDocument,
 } from "@/lib/council";
+import { documentState } from "@/lib/council";
 import { when } from "@/lib/words";
 import { cn } from "@/lib/utils";
 import { RoleBadge, RoleName, useSeats } from "@/pages/plans/roles";
@@ -260,14 +261,51 @@ export function DocumentList({ documents, check }: { documents: WrittenDocument[
   return (
     <ul className="mt-2 grid gap-1.5">
       {documents.map((d, i) => (
-        <li key={`${d.path}-${i}`} className="flex flex-wrap items-center gap-2 text-[13.5px]">
-          <FileText className="size-3.5 text-muted-foreground" aria-hidden />
-          <span className="min-w-0 break-all font-mono text-[12.5px]">{d.path}</span>
-          {d.refused ? <Tag tone="caution">沒寫：{d.refused}</Tag> : d.unchanged ? <Tag>沒有改</Tag> : <Tag tone="go">寫好了</Tag>}
-          {open.filter((f) => f.document === d.path).length > 0 && <Tag tone="caution" icon={TriangleAlert}>{open.filter((f) => f.document === d.path).length} 處和規則不符</Tag>}
+        <li key={`${d.path}-${i}`} className="text-[13.5px]" data-document={d.path}>
+          <div className="flex flex-wrap items-center gap-2">
+            <FileText className="size-3.5 text-muted-foreground" aria-hidden />
+            <span className="min-w-0 break-all font-mono text-[12.5px]">{d.path}</span>
+            <Tag tone={d.refused ? "caution" : d.unchanged ? undefined : "go"}>{documentState(d)}</Tag>
+            {(d.not_made?.length ?? 0) > 0 && <Tag tone="caution" icon={TriangleAlert}>{d.not_made!.length} 處沒改成</Tag>}
+            {open.filter((f) => f.document === d.path).length > 0 && <Tag tone="caution" icon={TriangleAlert}>{open.filter((f) => f.document === d.path).length} 處和規則不符</Tag>}
+          </div>
+          {((d.edits?.length ?? 0) > 0 || (d.not_made?.length ?? 0) > 0) && <DocumentChanges doc={d} />}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** DocumentChanges shows what was changed in a document, each passage as it was and as it is now, and what could not be. */
+function DocumentChanges({ doc }: { doc: WrittenDocument }) {
+  return (
+    <details className="ml-5 mt-1" data-changes>
+      <summary className="cursor-pointer text-[13px] font-semibold text-muted-foreground hover:text-foreground">看改了什麼</summary>
+      <div className="mt-1.5 grid gap-2.5">
+        {(doc.not_made ?? []).map((why, j) => (
+          <p key={`not-${j}`} className="rounded-md border-l-4 border-caution bg-caution/10 px-2.5 py-1.5 text-[13px] leading-relaxed" data-not-made>
+            <span className="font-bold">沒改成：</span>
+            <span className="break-words">{why}</span>
+          </p>
+        ))}
+        {(doc.edits ?? []).map((edit, j) => (
+          <div key={`edit-${j}`} className="grid gap-1" data-edit>
+            <div className="text-[12.5px] font-bold text-muted-foreground">第 {j + 1} 處</div>
+            <Passage label="原本" text={edit.find} />
+            <Passage label="改成" text={edit.replace} />
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function Passage({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="grid gap-0.5">
+      <span className="text-[12px] text-muted-foreground">{label}</span>
+      <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-2.5 py-1.5 font-mono text-[12px] leading-relaxed">{text.trim() === "" ? "（刪掉）" : text}</pre>
+    </div>
   );
 }
 

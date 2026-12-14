@@ -121,26 +121,69 @@ var (
 	documentOpen      = regexp.MustCompile(`^<<<DOCUMENT[ \t]+(.+?)[ \t]*>>>[ \t]*$`)
 	documentClose     = regexp.MustCompile(`^<<<END>>>[ \t]*$`)
 	documentUnchanged = regexp.MustCompile(`^<<<UNCHANGED[ \t]+(.+?)[ \t]*>>>[ \t]*$`)
+	editOpen          = regexp.MustCompile(`^<<<EDIT[ \t]+(.+?)[ \t]*>>>[ \t]*$`)
+	editFind          = regexp.MustCompile(`^<<<FIND>>>[ \t]*$`)
+	editReplace       = regexp.MustCompile(`^<<<REPLACE>>>[ \t]*$`)
 )
 
-// document is a file a role handed in, or one it leaves as it is.
+// document is a file a role handed in, or one it leaves as it is, or the
+// changes it makes to one.
 type document struct {
 	Path    string
 	Content string
 	// Unchanged says the role leaves the document as it stands.
 	Unchanged bool
+	// Edits are the changes it makes to the document as it stands, in
+	// order; set, the document is not handed in whole.
+	Edits []Edit
 }
 
 // parseDocuments reads the documents of an answer. Documents are long and are
 // markdown themselves, so they do not travel inside JSON: each one sits
 // between a line that names its path and a line that ends it. A document the
-// role leaves as it is takes one line.
+// role leaves as it is takes one line. A change to a document sits between a
+// line that names the document and a line that ends it, with the passage it
+// finds and what that passage becomes; the changes to one document, in
+// however many blocks, are one document of the answer.
 func parseDocuments(answer string) ([]document, error) {
 	var docs []document
+	edited := map[string]int{}
 	lines := strings.Split(strings.ReplaceAll(answer, "\r\n", "\n"), "\n")
 	for i := 0; i < len(lines); i++ {
 		if unchanged := documentUnchanged.FindStringSubmatch(lines[i]); unchanged != nil {
 			docs = append(docs, document{Path: unchanged[1], Unchanged: true})
+			continue
+		}
+		if open := editOpen.FindStringSubmatch(lines[i]); open != nil {
+			path := open[1]
+			find, replace := -1, -1
+			start := i + 1
+			for i = start; i < len(lines) && !documentClose.MatchString(lines[i]); i++ {
+				switch {
+				case find < 0 && editFind.MatchString(lines[i]):
+					find = i
+				case find >= 0 && replace < 0 && editReplace.MatchString(lines[i]):
+					replace = i
+				}
+			}
+			switch {
+			case i == len(lines):
+				return nil, fmt.Errorf("a change to %s is not ended with <<<END>>>", path)
+			case find < 0 || replace < 0:
+				return nil, fmt.Errorf("a change to %s has no <<<FIND>>> line and <<<REPLACE>>> line after it: give the passage it finds after <<<FIND>>>, and what it becomes after <<<REPLACE>>>", path)
+			case strings.TrimSpace(strings.Join(lines[start:find], "")) != "":
+				return nil, fmt.Errorf("a change to %s has text before its <<<FIND>>> line", path)
+			}
+			e := Edit{
+				Find:    strings.Trim(strings.Join(lines[find+1:replace], "\n"), "\n"),
+				Replace: strings.Trim(strings.Join(lines[replace+1:i], "\n"), "\n"),
+			}
+			if at, ok := edited[path]; ok {
+				docs[at].Edits = append(docs[at].Edits, e)
+			} else {
+				edited[path] = len(docs)
+				docs = append(docs, document{Path: path, Edits: []Edit{e}})
+			}
 			continue
 		}
 		open := documentOpen.FindStringSubmatch(lines[i])
@@ -157,7 +200,7 @@ func parseDocuments(answer string) ([]document, error) {
 		docs = append(docs, document{Path: open[1], Content: content + "\n"})
 	}
 	if len(docs) == 0 {
-		return nil, errors.New("the answer holds no document: each one starts with a <<<DOCUMENT path>>> line and ends with <<<END>>>")
+		return nil, errors.New("the answer holds no document: each one is a <<<DOCUMENT path>>> block, <<<EDIT path>>> blocks, or an <<<UNCHANGED path>>> line")
 	}
 	return docs, nil
 }

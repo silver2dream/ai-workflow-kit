@@ -52,15 +52,17 @@ func TestRun_DocumentsThatAreAlreadyThere(t *testing.T) {
 	}
 
 	// A role is shown its document whole before it writes, and is told it may
-	// leave it; a role with nothing written yet is not offered that.
+	// leave it, or hand in only what changes in it; a role with nothing
+	// written yet is not offered that.
 	skeptic := model.promptOf("skeptic", "documents")
-	for _, want := range []string{"Your documents of this topic as they stand:\n===== docs/qa/risks.md\n# Risks\n\nThe database can be down.\n", "keep the rest as it is, word for word", "<<<UNCHANGED path/of/the/document.md>>>"} {
+	for _, want := range []string{"Your documents of this topic as they stand:\n===== docs/qa/risks.md\n# Risks\n\nThe database can be down.\n",
+		"What no change finds stays as it is, word for word.", "<<<UNCHANGED path/of/the/document.md>>>", "<<<EDIT path/of/the/document.md>>>\n<<<FIND>>>\n"} {
 		if !strings.Contains(skeptic, want) {
 			t.Errorf("the skeptic's question should say %q:\n%s", want, skeptic)
 		}
 	}
 	owner := model.promptOf("owner", "documents")
-	if !strings.Contains(owner, "- docs/product/requirements.md: not written yet\n") || strings.Contains(owner, "<<<UNCHANGED") {
+	if !strings.Contains(owner, "- docs/product/requirements.md: not written yet\n") || strings.Contains(owner, "<<<UNCHANGED") || strings.Contains(owner, "<<<EDIT") {
 		t.Errorf("a role with nothing written is offered to leave it unchanged:\n%s", owner)
 	}
 	// The planning role reads every document as it stands after the meeting.
@@ -88,15 +90,15 @@ func TestRun_DocumentsThatAreAlreadyThere(t *testing.T) {
 	}
 }
 
-// A document longer than a role is shown is not rewritten: the role would
-// drop what it did not see. It stays, the minutes say why, and the role still
+// A document longer than a role can read whole is not changed: the role would
+// change what it did not see. It stays, the minutes say why, and the role still
 // writes the others it owns.
-func TestRun_ADocumentTooLongToRewriteStays(t *testing.T) {
+func TestRun_ADocumentTooLongToChangeStays(t *testing.T) {
 	root := t.TempDir()
 	roster := mustRoster(t, strings.Replace(testRoster, "owns: [docs/qa/risks.md]", "owns: [docs/qa/risks.md, docs/qa/tests.md]", 1))
-	long := "# 風險\n\n" + strings.Repeat("資料庫可能連不上，健康檢查要能分辨。\n", maxDocument/40)
-	if len(long) <= maxDocument {
-		t.Fatalf("the document of the test is %d bytes, not longer than %d", len(long), maxDocument)
+	long := "# 風險\n\n" + strings.Repeat("資料庫可能連不上，健康檢查要能分辨。\n", maxEditable/40)
+	if len(long) <= maxEditable {
+		t.Fatalf("the document of the test is %d bytes, not longer than %d", len(long), maxEditable)
 	}
 	putFile(t, root, "docs/qa/risks.md", long)
 	base := agreeable(roster)
@@ -125,7 +127,7 @@ func TestRun_ADocumentTooLongToRewriteStays(t *testing.T) {
 			left = doc
 		}
 	}
-	if !strings.Contains(left.Refused, "bytes long, and the council writes a document whole, up to 40000 bytes: split it") {
+	if !strings.Contains(left.Refused, "bytes long, and the council reads a document whole to change it, up to 120000 bytes: split it") {
 		t.Errorf("the long document is on record as %+v", left)
 	}
 	if minutes := readFile(t, root, plan.Dir()+"/minutes.md"); !strings.Contains(minutes, "- `docs/qa/risks.md` (skeptic): **not written**, it is ") {
@@ -135,7 +137,7 @@ func TestRun_ADocumentTooLongToRewriteStays(t *testing.T) {
 	// The role is told so and is not asked for it; the roles of the topic
 	// read its beginning, cut at a line; the planning role sees it cut too.
 	asked := model.promptOf("skeptic", "documents")
-	for _, want := range []string{"Your task now: write your documents of this topic, as they read after it:\n- docs/qa/tests.md\n(docs/qa/risks.md is too long to be rewritten here. It stays as it is: do not hand it in.)\n",
+	for _, want := range []string{"Your task now: write your documents of this topic, as they read after it:\n- docs/qa/tests.md\n(docs/qa/risks.md is too long to be changed here. It stays as it is: do not answer for it.)\n",
 		"Your documents of this topic as they stand:\n- docs/qa/tests.md: not written yet\n"} {
 		if !strings.Contains(asked, want) {
 			t.Errorf("the skeptic's question should say %q:\n%s", want, asked[:min(len(asked), 3000)])
