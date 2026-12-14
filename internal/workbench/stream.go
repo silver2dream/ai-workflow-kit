@@ -10,10 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"github.com/silver2dream/ai-workflow-kit/internal/connect"
 	"github.com/silver2dream/ai-workflow-kit/internal/council"
+	"github.com/silver2dream/ai-workflow-kit/internal/engine"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	projectsettings "github.com/silver2dream/ai-workflow-kit/internal/settings"
 )
@@ -31,6 +35,12 @@ type area struct {
 	// file, when set, is the one file of dir the area is: nothing else of
 	// dir is looked at.
 	file string
+	// derived, when set, says what the server works out of the area that
+	// its files do not say: whether the process a file names is still
+	// there. A process that is gone changes no file; the area changes all
+	// the same, so that every page asks again and shows what the server
+	// says now, from the same functions the API answers with.
+	derived func(s *Server, root string) string
 }
 
 // areas are what a stream watches. The tickets are on GitHub, not on disk:
@@ -43,19 +53,20 @@ var areas = []area{
 	// The engine: its run file (its beat and the step it is on), its lanes,
 	// its inbox and answers. Not what each of its agents was given, which
 	// grows with every step.
-	{name: "engine", dir: layout.StateDir + "/engine", skip: []string{"runs"}},
+	{name: "engine", dir: layout.StateDir + "/engine", skip: []string{"runs"}, derived: (*Server).runDerived},
 	{name: "events", dir: layout.StateDir + "/events"},
 	{name: "plans", dir: council.PlansDir},
 	// A meeting that goes on: where it is, what was said, what the owner
 	// said. Not every prompt and answer it keeps, which grow all the time.
-	{name: "meeting", dir: layout.StateDir + "/council", only: []string{council.LiveFile, council.TranscriptFile, council.RecordFile, "owner.jsonl", "questions.json", council.ApprovalFile}},
+	{name: "meeting", dir: layout.StateDir + "/council", only: []string{council.LiveFile, council.TranscriptFile, council.RecordFile, "owner.jsonl", "questions.json", council.ApprovalFile},
+		derived: (*Server).meetingsDerived},
 	// A change of the settings on its way to the integration branch.
-	{name: "settings", dir: layout.StateDir + "/settings", only: []string{projectsettings.RecordFile}},
+	{name: "settings", dir: layout.StateDir + "/settings", only: []string{projectsettings.RecordFile}, derived: (*Server).applyDerived},
 	// The project going on GitHub (awkit connect).
-	{name: "connect", dir: layout.StateDir + "/connect", only: []string{connect.RecordFile}},
+	{name: "connect", dir: layout.StateDir + "/connect", only: []string{connect.RecordFile}, derived: (*Server).connectDerived},
 	// The record of model calls: a call that began or ended. Not what each
 	// was asked and answered.
-	{name: "calls", dir: layout.StateDir + "/calls", skip: []string{"bodies"}},
+	{name: "calls", dir: layout.StateDir + "/calls", skip: []string{"bodies"}, derived: (*Server).callsDerived},
 	// What the reviews taught: a new lesson, one held back, one decided on.
 	{name: "lessons", dir: layout.StateDir, file: "lessons.json"},
 }
@@ -80,7 +91,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, root strin
 	// connected: a change it makes, or sees made, after that is a change.
 	seen := map[string]string{}
 	for _, a := range areas {
-		seen[a.name] = fingerprint(root, a)
+		seen[a.name] = s.look(root, a)
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
@@ -106,7 +117,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, root strin
 		case <-poll.C:
 			var changed []string
 			for _, a := range areas {
-				if now := fingerprint(root, a); now != seen[a.name] {
+				if now := s.look(root, a); now != seen[a.name] {
 					seen[a.name] = now
 					changed = append(changed, a.name)
 				}
@@ -121,6 +132,82 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, root strin
 			flusher.Flush()
 		}
 	}
+}
+
+// look sums up an area as a page sees it: its files, and what the server
+// works out of them.
+func (s *Server) look(root string, a area) string {
+	sum := fingerprint(root, a)
+	if a.derived != nil {
+		sum += "\x00" + a.derived(s, root)
+	}
+	return sum
+}
+
+// meetingsDerived is where each plan's meeting and approval are, as the API
+// says: a meeting whose process is gone has stopped, though its file still
+// says it is meeting.
+func (s *Server) meetingsDerived(root string) string {
+	var b strings.Builder
+	for _, id := range planIDs(root) {
+		if meeting := s.meetingOf(root, id); meeting != nil {
+			fmt.Fprintf(&b, "%s m %s\n", id, meeting.State)
+		}
+		if approval := s.approvalOf(root, id); approval != nil {
+			fmt.Fprintf(&b, "%s a %s\n", id, approval.State)
+		}
+	}
+	return b.String()
+}
+
+// applyDerived is where the last change of the settings is, as the API says.
+func (s *Server) applyDerived(root string) string {
+	if record := s.applyOf(root); record != nil {
+		return record.State
+	}
+	return ""
+}
+
+// connectDerived is where putting the project on GitHub is, as the API says.
+func (s *Server) connectDerived(root string) string {
+	if record := s.connectOf(root); record != nil {
+		return record.State
+	}
+	return ""
+}
+
+// runDerived says whether the engine's run is going: its file stays when
+// its process is gone, and it stops beating.
+func (s *Server) runDerived(root string) string {
+	run, found := engine.ReadRun(root)
+	return fmt.Sprint(found && run.Alive(s.opts.Now()))
+}
+
+// callsDerived says which processes that keep a file of the record of model
+// calls are there, of the files of the last two days: a call under way whose
+// process is gone is lost, though its file still says it began. A process's
+// file is named for its id (package calls).
+func (s *Server) callsDerived(root string) string {
+	var b strings.Builder
+	now := s.opts.Now()
+	for _, day := range []time.Time{now.AddDate(0, 0, -1), now} {
+		dir := filepath.Join(calls.Dir(root), day.Local().Format("2006-01-02"))
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			name, ok := strings.CutSuffix(e.Name(), ".jsonl")
+			if !ok {
+				continue
+			}
+			_, pid, ok := strings.Cut(name, "-")
+			if n, err := strconv.Atoi(pid); ok && err == nil && s.opts.Alive(n) {
+				fmt.Fprintf(&b, "%s\n", name)
+			}
+		}
+	}
+	return b.String()
 }
 
 // fingerprint sums up the files of an area: their names, sizes and times. It

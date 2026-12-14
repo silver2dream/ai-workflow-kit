@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -100,12 +99,7 @@ func (c Claude) Ask(ctx context.Context, req Request) (Answer, error) {
 }
 
 func runCLI(ctx context.Context, args []string, stdin string) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, "claude", args...)
-	cmd.Stdin = strings.NewReader(stdin)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	return stdout.Bytes(), stderr.Bytes(), err
+	return runProgram(ctx, "claude", "", args, []byte(stdin), nil)
 }
 
 // said is the start of what a program said, for an error about it.

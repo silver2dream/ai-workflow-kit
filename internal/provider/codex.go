@@ -148,11 +148,5 @@ func (c Codex) Ask(ctx context.Context, req Request) (Answer, error) {
 }
 
 func runCodex(ctx context.Context, dir string, args []string, stdin string) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, codexcli.Program, args...)
-	cmd.Dir = dir
-	cmd.Stdin = strings.NewReader(stdin)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	return stdout.Bytes(), stderr.Bytes(), err
+	return runProgram(ctx, codexcli.Program, dir, args, []byte(stdin), nil)
 }
