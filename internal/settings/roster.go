@@ -39,6 +39,8 @@ type Limits struct {
 	Calls          *int `json:"calls"`
 	Parallel       *int `json:"parallel"`
 	TimeoutSeconds *int `json:"timeout_seconds"`
+	// WritingTimeoutSeconds bounds a call that writes or rereads documents.
+	WritingTimeoutSeconds *int `json:"writing_timeout_seconds"`
 }
 
 // Role is one seat at the table.
@@ -71,6 +73,7 @@ func DefaultsOfRoster() RosterDefaults {
 		Limits: Limits{
 			Topics: &limits.Topics, Disputes: &limits.Disputes, DisputeRounds: &limits.DisputeRounds,
 			Calls: &limits.Calls, Parallel: &limits.Parallel, TimeoutSeconds: &limits.TimeoutSeconds,
+			WritingTimeoutSeconds: &limits.WritingTimeoutSeconds,
 		},
 		Efforts: claudecli.Efforts,
 	}
@@ -92,6 +95,7 @@ func ReadRoster(data []byte) (*Roster, error) {
 			Calls          int `yaml:"calls"`
 			Parallel       int `yaml:"parallel"`
 			TimeoutSeconds int `yaml:"timeout_seconds"`
+			Writing        int `yaml:"writing_timeout_seconds"`
 		} `yaml:"limits"`
 		Roles []struct {
 			ID      string   `yaml:"id"`
@@ -119,6 +123,7 @@ func ReadRoster(data []byte) (*Roster, error) {
 			Topics: positive(file.Limits.Topics), Disputes: positive(file.Limits.Disputes),
 			DisputeRounds: positive(file.Limits.DisputeRounds), Calls: positive(file.Limits.Calls),
 			Parallel: positive(file.Limits.Parallel), TimeoutSeconds: positive(file.Limits.TimeoutSeconds),
+			WritingTimeoutSeconds: positive(file.Limits.Writing),
 		},
 		Roles: []Role{},
 	}
@@ -177,6 +182,7 @@ func ApplyRoster(data []byte, roster Roster) ([]byte, error) {
 		setOptionalInt(node, "calls", positiveOrNil(limits.Calls))
 		setOptionalInt(node, "parallel", positiveOrNil(limits.Parallel))
 		setOptionalInt(node, "timeout_seconds", positiveOrNil(limits.TimeoutSeconds))
+		setOptionalInt(node, "writing_timeout_seconds", positiveOrNil(limits.WritingTimeoutSeconds))
 		arrange(node, limitKeys, hadLimits)
 		if len(node.Content) == 0 {
 			remove(top, "limits")
@@ -232,7 +238,7 @@ func ApplyRoster(data []byte, roster Roster) ([]byte, error) {
 // this order puts it.
 var (
 	rosterKeys = []string{"language", "model", "effort", "provider", "limits", "roles"}
-	limitKeys  = []string{"topics", "disputes", "dispute_rounds", "calls", "parallel", "timeout_seconds"}
+	limitKeys  = []string{"topics", "disputes", "dispute_rounds", "calls", "parallel", "timeout_seconds", "writing_timeout_seconds"}
 	roleKeys   = []string{"id", "title", "model", "effort", "decides", "plans", "stance", "owns"}
 )
 

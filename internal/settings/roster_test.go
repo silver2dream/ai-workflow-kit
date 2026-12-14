@@ -95,6 +95,7 @@ func TestApplyRoster_ChangesInPlaceAndKeepsTheRest(t *testing.T) {
 	roster.Effort = "high"
 	roster.Limits.Topics = nil        // back to the default
 	roster.Limits.Parallel = intOf(5) // newly set
+	roster.Limits.WritingTimeoutSeconds = intOf(2400)
 	roster.Roles[1].Model = "opus"
 	roster.Roles[1].Stance = "You answer for how it is built,\nand in what order."
 	// The skeptic is renamed and moved first; a new role joins at the end.
@@ -116,6 +117,7 @@ effort: high
 limits:
   calls: 60
   parallel: 5
+  writing_timeout_seconds: 2400
 
 roles:
   - id: qa-lead
@@ -211,7 +213,8 @@ func TestApplyRoster_FromTheStartingRosterOrNothing(t *testing.T) {
 
 func TestDefaultsOfRoster(t *testing.T) {
 	defaults := DefaultsOfRoster()
-	if defaults.Model != council.DefaultModel || defaults.Limits.Topics == nil || *defaults.Limits.Topics != council.DefaultLimits().Topics || len(defaults.Efforts) == 0 {
+	if defaults.Model != council.DefaultModel || defaults.Limits.Topics == nil || *defaults.Limits.Topics != council.DefaultLimits().Topics || len(defaults.Efforts) == 0 ||
+		defaults.Limits.WritingTimeoutSeconds == nil || *defaults.Limits.WritingTimeoutSeconds != 1800 {
 		t.Errorf("defaults = %+v", defaults)
 	}
 }

@@ -621,7 +621,8 @@ limits:
   dispute_rounds: 2    # 每個爭點來回幾次
   calls: 200           # 一次規劃最多幾次模型呼叫
   parallel: 3          # 同時幾個呼叫
-  timeout_seconds: 600 # 每次呼叫的時間上限
+  timeout_seconds: 600 # 一次發言（提案、發言、對辯、裁定）最多等多久
+  writing_timeout_seconds: 1800 # 一次寫文件、對照規則、排工作清單、照你的意見重讀文件最多等多久；不會比上一項短
 roles:
   - id: producer
     title: Producer

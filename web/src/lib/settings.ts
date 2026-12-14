@@ -19,6 +19,7 @@ export interface Limits {
   calls: number | null;
   parallel: number | null;
   timeout_seconds: number | null;
+  writing_timeout_seconds: number | null;
 }
 
 export interface Role {

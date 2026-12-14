@@ -71,6 +71,10 @@ type Limits struct {
 	Parallel int `yaml:"parallel"`
 	// TimeoutSeconds bounds one call.
 	TimeoutSeconds int `yaml:"timeout_seconds"`
+	// WritingTimeoutSeconds bounds one call of a step that writes or reads
+	// documents (Writes): a role's documents, the rules check, the work list,
+	// the owner's review, the sources. Never shorter than TimeoutSeconds.
+	WritingTimeoutSeconds int `yaml:"writing_timeout_seconds"`
 }
 
 // Role is one seat at the table.
@@ -227,10 +231,12 @@ func DefaultLimits() Limits {
 		DisputeRounds: 2,
 		// Eight topics of five roles, with their documents read against the
 		// project's rules, and the work list.
-		Calls:    200,
-		Parallel: 3,
-		// A role that writes two documents answers at length.
+		Calls:          200,
+		Parallel:       3,
 		TimeoutSeconds: 600,
+		// A role that writes two documents answers at length, and a role
+		// that rereads them all for the owner's review longer still.
+		WritingTimeoutSeconds: 1800,
 	}
 }
 
@@ -251,11 +257,13 @@ func (r *Roster) applyDefaults() {
 		{&r.Limits.Calls, defaults.Calls},
 		{&r.Limits.Parallel, defaults.Parallel},
 		{&r.Limits.TimeoutSeconds, defaults.TimeoutSeconds},
+		{&r.Limits.WritingTimeoutSeconds, defaults.WritingTimeoutSeconds},
 	} {
 		if *limit.value <= 0 {
 			*limit.value = limit.fallback
 		}
 	}
+	r.Limits.WritingTimeoutSeconds = max(r.Limits.WritingTimeoutSeconds, r.Limits.TimeoutSeconds)
 	for i := range r.Roles {
 		if r.Roles[i].Model == "" {
 			r.Roles[i].Model = r.Model

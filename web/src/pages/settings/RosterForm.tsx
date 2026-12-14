@@ -18,7 +18,8 @@ const LIMITS: { key: keyof DraftRoster["limits"]; label: string; hint: string; u
   { key: "dispute_rounds", label: "每個爭點來回幾次", hint: "兩邊各說幾輪，才交給裁定。" },
   { key: "calls", label: "一場最多呼叫模型幾次", hint: "到了就停下來，避免花太多。" },
   { key: "parallel", label: "同時呼叫幾個", hint: "越多越快，但也越容易碰到用量限制。" },
-  { key: "timeout_seconds", label: "一次呼叫最多等多久", hint: "要寫兩份文件的角色會答很久。", unit: "秒" },
+  { key: "timeout_seconds", label: "一次發言最多等多久", hint: "提案、發言、對辯、裁定這類步驟。", unit: "秒" },
+  { key: "writing_timeout_seconds", label: "一次寫文件最多等多久", hint: "寫文件、對照規則、排工作清單、照你的意見重讀文件：要讀寫整份文件，會答很久。不會比上一項短。", unit: "秒" },
 ];
 
 /** OwnsEditor lists what only a role writes, and takes a path more. */

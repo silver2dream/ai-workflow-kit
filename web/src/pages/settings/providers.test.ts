@@ -79,7 +79,7 @@ const roster = (set: Partial<Roster> = {}): Roster => ({
   model: "",
   effort: "",
   provider: "",
-  limits: { topics: null, disputes: null, dispute_rounds: null, calls: null, parallel: null, timeout_seconds: null },
+  limits: { topics: null, disputes: null, dispute_rounds: null, calls: null, parallel: null, timeout_seconds: null, writing_timeout_seconds: null },
   roles: [
     { id: "owner", title: "", model: "", effort: "", stance: "s", owns: [], decides: true, plans: false },
     { id: "builder", title: "", model: "", effort: "", stance: "s", owns: [], decides: false, plans: true },

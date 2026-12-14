@@ -2,18 +2,19 @@ package council
 
 import (
 	"context"
-
 	"encoding/json"
 	"errors"
 	"fmt"
-	modelcalls "github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	modelcalls "github.com/silver2dream/ai-workflow-kit/internal/calls"
 )
 
 // ErrBudget is returned when a plan has made as many model calls as its
@@ -127,7 +128,7 @@ func (s *session) call(ctx context.Context, step string, voice Voice, prompt str
 
 	name := fmt.Sprintf("%03d-%s.md", seq, unsafeInName.ReplaceAllString(step, "-"))
 	file := filepath.Join(s.stateDir, "calls", name)
-	callCtx, cancel := context.WithTimeout(ctx, time.Duration(s.limits.TimeoutSeconds)*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, s.timeout(step))
 	defer cancel()
 	// The record of model calls says what the call was for, and points to
 	// the file below for what it was asked and answered.
@@ -143,6 +144,39 @@ func (s *session) call(ctx context.Context, step string, voice Voice, prompt str
 		return "", fmt.Errorf("%s: %w", step, err)
 	}
 	return answer, nil
+}
+
+// timeout is how long one call of a step may take: the writing limit for a
+// step that writes or reads documents, the other for the rest.
+func (s *session) timeout(step string) time.Duration {
+	seconds := s.limits.TimeoutSeconds
+	if s.writes(step) {
+		seconds = max(seconds, s.limits.WritingTimeoutSeconds)
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+// writingWords are the words of the steps that write or read documents: a
+// role's documents and game data, the rules check and recheck, the work list
+// and its review, the owner's review, the sources read.
+var writingWords = []string{"documents", "data", "rules", "list", "review", "sources"}
+
+// writes says whether a step writes or reads documents, and so answers at
+// length. The id of the step's topic is not one of its words: a topic called
+// "data" does not make its speeches long. A role's id is: a role called
+// "review" would wait longer than it needs to, which is the safe way to be
+// wrong, where the owner's review must never get the short limit.
+func (s *session) writes(step string) bool {
+	words := strings.Fields(step)
+	if len(words) > 1 && words[0] == "topic" {
+		words = words[2:]
+	}
+	for _, word := range words {
+		if slices.Contains(writingWords, word) {
+			return true
+		}
+	}
+	return false
 }
 
 // stepTopic is the topic a step is of ("topic <id> …"); "" for a step of the

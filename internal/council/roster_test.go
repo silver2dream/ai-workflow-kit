@@ -151,7 +151,7 @@ roles:
 	if err != nil {
 		t.Fatalf("ParseRoster: %v", err)
 	}
-	if want := (Limits{Topics: 8, Disputes: 2, DisputeRounds: 2, Calls: 200, Parallel: 3, TimeoutSeconds: 600}); roster.Limits != want {
+	if want := (Limits{Topics: 8, Disputes: 2, DisputeRounds: 2, Calls: 200, Parallel: 3, TimeoutSeconds: 600, WritingTimeoutSeconds: 1800}); roster.Limits != want {
 		t.Errorf("limits = %+v, want %+v", roster.Limits, want)
 	}
 	if a := roster.Role("a"); a.Model != "opus" || a.Title != "a" {
