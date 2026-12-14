@@ -46,7 +46,7 @@ func TestFindings(t *testing.T) {
 	}
 	records := append([]Record{first, again, speech, stopped}, carriers...)
 
-	found := Findings(records, stepOfTest)
+	found := Findings(records, nil, stepOfTest)
 	byKey := map[string]Finding{}
 	for _, f := range found {
 		byKey[f.Kind+"|"+f.Key] = f
@@ -60,7 +60,7 @@ func TestFindings(t *testing.T) {
 		t.Errorf("stopped: %+v", s)
 	}
 	// A call lost before it ended: of no use, its time and cost not known.
-	lost := Findings([]Record{{ID: "lost", Kind: KindStart, At: at, Status: Lost, For: For{Step: "reread architect"}}}, stepOfTest)
+	lost := Findings([]Record{{ID: "lost", Kind: KindStart, At: at, Status: Lost, For: For{Step: "reread architect"}}}, nil, stepOfTest)
 	if len(lost) != 1 || lost[0].Key != "lost" || lost[0].UnknownUSD != 1 || lost[0].USD != 0 || lost[0].MS != 0 {
 		t.Errorf("lost: %+v", lost)
 	}
@@ -93,7 +93,7 @@ func TestFindings(t *testing.T) {
 			t.Errorf("not by time: %s %d after %s %d", found[i].Kind, found[i].MS, found[i-1].Kind, found[i-1].MS)
 		}
 	}
-	if got := Findings(nil, stepOfTest); len(got) != 0 {
+	if got := Findings(nil, nil, stepOfTest); len(got) != 0 {
 		t.Errorf("no calls: %+v", got)
 	}
 }

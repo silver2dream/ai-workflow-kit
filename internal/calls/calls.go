@@ -369,15 +369,19 @@ func fileOf(root string, at time.Time) string {
 	return filepath.Join(Dir(root), at.Local().Format("2006-01-02"), fmt.Sprintf("%s-%d.jsonl", started.Format("150405"), os.Getpid()))
 }
 
-// write adds a line to this process's file. The file is opened and closed
-// for each line: a test's folder, or a project, is never held open.
-func write(root string, rec Record) error {
-	data, err := json.Marshal(rec)
+// write adds a record's line to this process's file.
+func write(root string, rec Record) error { return writeLine(root, rec.At, rec) }
+
+// writeLine adds a line to this process's file of the day of at. The file is
+// opened and closed for each line: a test's folder, or a project, is never
+// held open.
+func writeLine(root string, at time.Time, line any) error {
+	data, err := json.Marshal(line)
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
-	file := fileOf(root, rec.At)
+	file := fileOf(root, at)
 	writing.Lock()
 	defer writing.Unlock()
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {

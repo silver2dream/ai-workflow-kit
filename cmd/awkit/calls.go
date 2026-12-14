@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -19,8 +20,8 @@ import (
 
 // statKeys are what the calls are added up by: the record's keys, and the
 // kind of a meeting's step (or the role, or the part of awkit, of the
-// others), which package council says.
-var statKeys = append(append([]string(nil), calls.StatKeys...), "kind")
+// others), which package council says; and what their tools are added up by.
+var statKeys = append(append(append([]string(nil), calls.StatKeys...), "kind"), calls.ToolKeys...)
 
 func usageCalls() {
 	fmt.Fprint(os.Stderr, `Every call this project made to an AI model: who made it and for what, the
@@ -31,10 +32,12 @@ Usage:
   awkit calls show <id>               One call: every field, and where what it was
                                       asked and answered is kept
   awkit calls stats [--by <key>]      The calls added up by a key: `+strings.Join(statKeys, ", ")+`
-                                      (source unless said), and the room the record takes
+                                      (source unless said), and the room the record takes;
+                                      tool, path and command add up the tools the calls used
   awkit calls findings                What the calls show could be done better: answers of
                                       no use, steps that think at length, long calls,
-                                      documents carried into many questions, steps asked again
+                                      documents carried into many questions, steps asked again;
+                                      slow, failing and refused tools, files read again and again
   awkit calls prune --before <day>    Remove the record of the days before a day (YYYY-MM-DD)
 
 Options of list, stats and findings:
@@ -169,7 +172,7 @@ func runCalls(args []string, stdout, stderr io.Writer) int {
 	case "stats":
 		return callStats(root, records, *by, *asJSON, stdout, stderr)
 	case "findings":
-		return callFindings(records, *asJSON, stdout)
+		return callFindings(root, records, *asJSON, stdout, stderr)
 	}
 	return listCalls(records, *all, *asJSON, stdout)
 }
@@ -393,7 +396,39 @@ func showCall(root, id string, asJSON bool, stdout, stderr io.Writer) int {
 		row("redacted", fmt.Sprintf("%d credential(s) or piece(s) of personal data masked", r.Redacted))
 	}
 	w.Flush()
+	tools, err := calls.ToolsOf(root, []calls.Record{r})
+	if err != nil {
+		fmt.Fprintf(stderr, "awkit calls show: %v\n", err)
+		return 1
+	}
+	if len(tools) > 0 {
+		fmt.Fprintf(stdout, "\nTools (%d):\n", len(tools))
+		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		for _, t := range tools {
+			status := t.Status
+			if t.DeniedBy != "" {
+				status += " (" + t.DeniedBy + ")"
+			}
+			if t.Exit != nil {
+				status += fmt.Sprintf(" exit %d", *t.Exit)
+			}
+			fmt.Fprintf(tw, "  %d\t%s\t%s\t%s\t%s\t%s\n", t.Seq, t.At.Local().Format("15:04:05"), t.Name, callTook(t.MS), status, oneLineOf(t.Target(), 100))
+			if t.Error != "" {
+				fmt.Fprintf(tw, "  \t\t\t\t\t%s\n", oneLineOf(t.Error, 100))
+			}
+		}
+		tw.Flush()
+	}
 	return 0
+}
+
+// oneLineOf is a text on one line, at most n characters.
+func oneLineOf(text string, n int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if r := []rune(text); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return text
 }
 
 func callEffort(effort string) string {
@@ -439,6 +474,9 @@ func callStats(root string, records []calls.Record, by string, asJSON bool, stdo
 		fmt.Fprintf(stderr, "awkit calls stats: there is no --by %q (%s)\n", by, strings.Join(statKeys, ", "))
 		return 2
 	}
+	if slices.Contains(calls.ToolKeys, by) {
+		return toolStats(root, records, by, asJSON, stdout, stderr)
+	}
 	var groups []calls.Group
 	if by == "kind" {
 		groups = calls.StatsBy(records, func(r calls.Record) string { return council.CallStep(r).Kind })
@@ -483,9 +521,45 @@ func callStats(root string, records []calls.Record, by string, asJSON bool, stdo
 	return 0
 }
 
-// callFindings prints what the calls show could be done better.
-func callFindings(records []calls.Record, asJSON bool, stdout io.Writer) int {
-	found := calls.Findings(records, council.CallStep)
+// toolStats prints the tools of the calls added up by the tool, the file or
+// the command.
+func toolStats(root string, records []calls.Record, by string, asJSON bool, stdout, stderr io.Writer) int {
+	tools, err := calls.ToolsOf(root, records)
+	if err != nil {
+		fmt.Fprintf(stderr, "awkit calls stats: %v\n", err)
+		return 1
+	}
+	groups := calls.ToolStats(tools, by)
+	if asJSON {
+		if groups == nil {
+			groups = []calls.ToolGroup{}
+		}
+		data, _ := json.MarshalIndent(map[string]any{"by": by, "groups": groups}, "", "  ")
+		fmt.Fprintln(stdout, string(data))
+		return 0
+	}
+	if len(groups) == 0 {
+		fmt.Fprintln(stdout, "No tool on record.")
+		return 0
+	}
+	w := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(w, "%s\tUSES\tCALLS\tFAILED\tDENIED\tTIME\tLONGEST\n", strings.ToUpper(by))
+	for _, g := range groups {
+		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t%s\t%s\n", oneLineOf(g.Key, 80), g.Uses, g.Calls, g.Failed, g.Denied, callTook(g.MS), callTook(g.Longest))
+	}
+	w.Flush()
+	return 0
+}
+
+// callFindings prints what the calls and their tools show could be done
+// better.
+func callFindings(root string, records []calls.Record, asJSON bool, stdout, stderr io.Writer) int {
+	tools, err := calls.ToolsOf(root, records)
+	if err != nil {
+		fmt.Fprintf(stderr, "awkit calls findings: %v\n", err)
+		return 1
+	}
+	found := calls.Findings(records, tools, council.CallStep)
 	if asJSON {
 		if found == nil {
 			found = []calls.Finding{}
@@ -499,16 +573,30 @@ func callFindings(records []calls.Record, asJSON bool, stdout io.Writer) int {
 		return 0
 	}
 	for _, f := range found {
-		cost := fmt.Sprintf("$%.2f", f.USD)
-		if f.UnknownUSD > 0 {
-			cost += fmt.Sprintf(" and %d of unknown cost", f.UnknownUSD)
+		if calls.ToolFinding(f.Kind) {
+			// A finding of tools is of their uses, which cost nothing of
+			// their own: what they took is in the calls'.
+			fmt.Fprintf(stdout, "%s: %s — %d call(s)\n", f.Kind, f.Key, len(f.Calls))
+		} else {
+			cost := fmt.Sprintf("$%.2f", f.USD)
+			if f.UnknownUSD > 0 {
+				cost += fmt.Sprintf(" and %d of unknown cost", f.UnknownUSD)
+			}
+			fmt.Fprintf(stdout, "%s: %s — %d call(s), %s, %s\n", f.Kind, f.Key, len(f.Calls), callTook(f.MS), cost)
 		}
-		fmt.Fprintf(stdout, "%s: %s — %d call(s), %s, %s\n", f.Kind, f.Key, len(f.Calls), callTook(f.MS), cost)
 		switch f.Kind {
 		case calls.FindingThinking:
 			fmt.Fprintf(stdout, "  %s of the output was thinking%s\n", callCount(f.Thinking), callShare(f.Thinking, f.Output))
 		case calls.FindingInputs:
 			fmt.Fprintf(stdout, "  carried %s in all\n", callBytes(f.Bytes))
+		case calls.FindingSlowTool:
+			fmt.Fprintf(stdout, "  %d use(s), %s in all, the longest %s\n", f.Uses, callTook(f.MS), callTook(f.Longest))
+		case calls.FindingFailingTool:
+			fmt.Fprintf(stdout, "  failed %d time(s)\n", f.Uses)
+		case calls.FindingDeniedTool:
+			fmt.Fprintf(stdout, "  refused %d time(s)\n", f.Uses)
+		case calls.FindingRereadFile:
+			fmt.Fprintf(stdout, "  read %d time(s)\n", f.Uses)
 		}
 		for _, why := range f.Why {
 			fmt.Fprintf(stdout, "  why: %s\n", why)

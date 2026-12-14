@@ -123,11 +123,15 @@ const (
 )
 
 // Checked is one tool call the policy was asked about: its step in the
-// conversation, the tool, and whether it was allowed.
+// conversation, the tool, whether it was allowed and why not, and its input
+// as the record of model calls keeps it (picked and masked, package calls):
+// agy says a tool's input to its hook alone.
 type Checked struct {
-	Step    int    `json:"step"`
-	Tool    string `json:"tool"`
-	Allowed bool   `json:"allowed"`
+	Step    int               `json:"step"`
+	Tool    string            `json:"tool"`
+	Allowed bool              `json:"allowed"`
+	Why     string            `json:"why,omitempty"`
+	Input   map[string]string `json:"input,omitempty"`
 }
 
 // AppendChecked adds a call to the record at path.

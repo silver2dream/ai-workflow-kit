@@ -30,8 +30,12 @@ type CallsView struct {
 	// Span is the time from the first of the calls to the end of the last,
 	// and how many ran at once at most.
 	Span *CallSpan `json:"span,omitempty"`
-	// Findings are what the calls show could be done better.
+	// Findings are what the calls and their tools show could be done
+	// better.
 	Findings []calls.Finding `json:"findings"`
+	// Now is the tool each call under way is using, by the call's id: the
+	// last of its tools that began and has not ended.
+	Now map[string]calls.Tool `json:"now,omitempty"`
 	// Choices are the values the filters can take, from every call.
 	Choices CallChoices `json:"choices"`
 }
@@ -109,10 +113,18 @@ type StatsView struct {
 	Totals calls.Group   `json:"totals"`
 }
 
-// CallView is one call, and what it was asked and answered: once, when both
-// are kept in one file (a meeting's).
+// ToolStatsView is the tools of the calls a query holds, added up by a key:
+// the tool, the file, the command.
+type ToolStatsView struct {
+	By     string            `json:"by"`
+	Groups []calls.ToolGroup `json:"groups"`
+}
+
+// CallView is one call, its tools, and what it was asked and answered: once,
+// when both are kept in one file (a meeting's).
 type CallView struct {
 	Call   calls.Record `json:"call"`
+	Tools  []calls.Tool `json:"tools"`
 	Prompt *BodyView    `json:"prompt,omitempty"`
 	Answer *BodyView    `json:"answer,omitempty"`
 	// Both is the file that holds the prompt and the answer together.
@@ -199,10 +211,16 @@ func (s *Server) handleCalls(w http.ResponseWriter, r *http.Request, root string
 		view.Totals = totals[0]
 	}
 	view.Span = spanOf(held, s.opts.Now())
-	view.Findings = calls.Findings(held, council.CallStep)
+	tools, err := calls.ToolsOf(root, held)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "the record of model calls cannot be read: "+err.Error())
+		return
+	}
+	view.Findings = calls.Findings(held, tools, council.CallStep)
 	if view.Findings == nil {
 		view.Findings = []calls.Finding{}
 	}
+	view.Now = toolsNow(tools)
 	for i := len(held) - 1; i >= 0 && len(view.Calls) < limit; i-- {
 		view.Calls = append(view.Calls, held[i])
 	}
@@ -248,7 +266,15 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request, root string)
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	view := CallView{Call: rec}
+	tools, err := calls.ToolsOf(root, []calls.Record{rec})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "the record of model calls cannot be read: "+err.Error())
+		return
+	}
+	if tools == nil {
+		tools = []calls.Tool{}
+	}
+	view := CallView{Call: rec, Tools: tools}
 	switch {
 	case rec.Prompt != nil && rec.Answer != nil && rec.Prompt.Kept != "" && rec.Prompt.Kept == rec.Answer.Kept:
 		view.Both = bodyOf(root, rec.Prompt.Kept)
@@ -332,4 +358,55 @@ func choicesOf(all []calls.Record) CallChoices {
 	slices.Sort(choices.Issues)
 	slices.Reverse(choices.Plans)
 	return choices
+}
+
+// toolsNow is the tool each call is using now: of its tools that run, the one
+// that began last.
+func toolsNow(tools []calls.Tool) map[string]calls.Tool {
+	now := map[string]calls.Tool{}
+	for _, t := range tools {
+		if t.Status != calls.ToolRunning {
+			continue
+		}
+		if had, ok := now[t.Call]; !ok || t.At.After(had.At) {
+			now[t.Call] = t
+		}
+	}
+	if len(now) == 0 {
+		return nil
+	}
+	return now
+}
+
+// handleCallTools adds the tools of the calls a query holds up by the tool,
+// the file or the command.
+func (s *Server) handleCallTools(w http.ResponseWriter, r *http.Request, root string) {
+	q, err := s.queryOf(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	by := r.URL.Query().Get("by")
+	if by == "" {
+		by = "tool"
+	}
+	if !slices.Contains(calls.ToolKeys, by) {
+		writeError(w, http.StatusBadRequest, "tools are added up by "+strings.Join(calls.ToolKeys, ", "))
+		return
+	}
+	held, err := calls.Read(root, q, calls.Alive(s.opts.Alive))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "the record of model calls cannot be read: "+err.Error())
+		return
+	}
+	tools, err := calls.ToolsOf(root, held)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "the record of model calls cannot be read: "+err.Error())
+		return
+	}
+	groups := calls.ToolStats(tools, by)
+	if groups == nil {
+		groups = []calls.ToolGroup{}
+	}
+	writeJSON(w, http.StatusOK, ToolStatsView{By: by, Groups: groups})
 }

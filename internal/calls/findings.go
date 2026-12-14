@@ -2,6 +2,7 @@ package calls
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -26,7 +27,25 @@ const (
 	// FindingAgain: a kind of step asked again, or for what its answer left
 	// undone.
 	FindingAgain = "again"
+	// FindingSlowTool: a command, or a tool, that took long at a time.
+	FindingSlowTool = "slow tool"
+	// FindingFailingTool: a command, or a tool, that failed again and again.
+	FindingFailingTool = "failing tool"
+	// FindingDeniedTool: a command, or a tool, an agent was refused.
+	FindingDeniedTool = "denied tool"
+	// FindingRereadFile: a file a call read again and again.
+	FindingRereadFile = "reread file"
 )
+
+// ToolFinding says whether a kind of finding is of the uses of tools: of
+// their time and how they ended, not of the calls' cost.
+func ToolFinding(kind string) bool {
+	switch kind {
+	case FindingSlowTool, FindingFailingTool, FindingDeniedTool, FindingRereadFile:
+		return true
+	}
+	return false
+}
 
 // The limits of the rules.
 const (
@@ -40,6 +59,12 @@ const (
 	// inputsMinCalls of them, inputsMinBytes in all.
 	inputsMinCalls = 3
 	inputsMinBytes = 200 * 1000
+	// A tool is slow from slowToolMS at a time; one fails again and again
+	// from failingToolUses failures; a call reads a file again and again
+	// from rereadFileUses reads of it.
+	slowToolMS      = 2 * 60 * 1000
+	failingToolUses = 3
+	rereadFileUses  = 5
 )
 
 // Step is what a call's step is, for the findings: its kind (a step of a
@@ -72,6 +97,10 @@ type Finding struct {
 	Output   int64 `json:"output,omitempty"`
 	// Bytes is how much of the document the questions carried (inputs).
 	Bytes int64 `json:"bytes,omitempty"`
+	// Uses are the uses of the tool or the file it is about, and Longest
+	// the longest of them (the findings of tools).
+	Uses    int   `json:"uses,omitempty"`
+	Longest int64 `json:"longest,omitempty"`
 }
 
 // finding gathers the calls of one finding.
@@ -114,9 +143,10 @@ func (f *finding) why(text string) {
 	f.Why = append(f.Why, text)
 }
 
-// Findings are what the records show could be done better, the ones that took
-// the most time first. stepOf says what each call's step is.
-func Findings(records []Record, stepOf func(Record) Step) []Finding {
+// Findings are what the records and their uses of tools show could be done
+// better, the ones that took the most time first. stepOf says what each
+// call's step is.
+func Findings(records []Record, tools []Tool, stepOf func(Record) Step) []Finding {
 	groups := map[[2]string]*finding{}
 	get := func(kind, key string) *finding {
 		k := [2]string{kind, key}
@@ -190,6 +220,7 @@ func Findings(records []Record, stepOf func(Record) Step) []Finding {
 		f.USD = math.Round(f.USD*1e6) / 1e6
 		out = append(out, f.Finding)
 	}
+	out = append(out, toolFindings(tools)...)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].MS != out[j].MS {
 			return out[i].MS > out[j].MS
@@ -199,5 +230,100 @@ func Findings(records []Record, stepOf func(Record) Step) []Finding {
 		}
 		return out[i].Key < out[j].Key
 	})
+	return out
+}
+
+// toolKey is what a use of a tool is about, for the findings: the command it
+// ran, by its first words; the tool, when it ran none.
+func toolKey(t Tool) string {
+	if head := CommandHead(t.Input[InputCommand]); head != "" {
+		return head
+	}
+	return t.Name
+}
+
+// toolFinding gathers the uses of one finding of tools.
+type toolFinding struct {
+	Finding
+	calls map[string]bool
+}
+
+func (f *toolFinding) add(t Tool) {
+	if f.calls == nil {
+		f.calls = map[string]bool{}
+	}
+	if !f.calls[t.Call] {
+		f.calls[t.Call] = true
+		f.Calls = append(f.Calls, t.Call)
+	}
+	f.Uses++
+	f.MS += t.MS
+	f.Longest = max(f.Longest, t.MS)
+}
+
+func (f *toolFinding) why(text string) {
+	text = strings.TrimSpace(text)
+	if i := strings.IndexByte(text, '\n'); i >= 0 {
+		text = text[:i]
+	}
+	if text == "" || slices.Contains(f.Why, text) {
+		return
+	}
+	f.Why = append(f.Why, text)
+}
+
+// toolFindings are what the uses of tools show could be done better: a
+// command or a tool that took long, failed again and again, or was refused;
+// a file a call read again and again. The latest uses first.
+func toolFindings(tools []Tool) []Finding {
+	ordered := append([]Tool(nil), tools...)
+	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].At.After(ordered[j].At) })
+	groups := map[[2]string]*toolFinding{}
+	get := func(kind, key string) *toolFinding {
+		k := [2]string{kind, key}
+		if groups[k] == nil {
+			groups[k] = &toolFinding{Finding: Finding{Kind: kind, Key: key}}
+		}
+		return groups[k]
+	}
+	failures := map[string]int{}
+	reads := map[[2]string][]Tool{}
+	for _, t := range ordered {
+		key := toolKey(t)
+		if t.MS >= slowToolMS && t.Status != ToolRunning {
+			get(FindingSlowTool, key).add(t)
+		}
+		switch t.Status {
+		case ToolError:
+			failures[key]++
+			f := get(FindingFailingTool, key)
+			f.add(t)
+			f.why(t.Error)
+		case ToolDenied:
+			f := get(FindingDeniedTool, key)
+			f.add(t)
+			f.why(t.Error)
+		}
+		if t.Name == "Read" && t.Input[InputPath] != "" {
+			k := [2]string{t.Call, t.Input[InputPath]}
+			reads[k] = append(reads[k], t)
+		}
+	}
+	for k, uses := range reads {
+		if len(uses) < rereadFileUses {
+			continue
+		}
+		f := get(FindingRereadFile, k[1])
+		for _, t := range uses {
+			f.add(t)
+		}
+	}
+	var out []Finding
+	for k, f := range groups {
+		if k[0] == FindingFailingTool && failures[k[1]] < failingToolUses {
+			continue
+		}
+		out = append(out, f.Finding)
+	}
 	return out
 }

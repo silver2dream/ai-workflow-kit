@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/agycli"
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
 
@@ -162,7 +163,12 @@ func guardAgy(stdin io.Reader, stdout io.Writer, getenv func(string) string, pol
 	// held to it when it ends (design.md §5.5, 5.2b). A call that cannot
 	// be put on record is not allowed: the run would not be kept for it.
 	if record := getenv(agycli.EnvChecked); record != "" {
-		if err := agycli.AppendChecked(record, agycli.Checked{Step: in.Step, Tool: in.ToolCall.Name, Allowed: verdict.Result != guard.Block}); err != nil {
+		input, _ := calls.ToolInput(in.ToolCall.Args)
+		checked := agycli.Checked{Step: in.Step, Tool: in.ToolCall.Name, Allowed: verdict.Result != guard.Block, Input: input}
+		if !checked.Allowed {
+			checked.Why = verdict.Reason
+		}
+		if err := agycli.AppendChecked(record, checked); err != nil {
 			return answer("deny", "the check of the call could not be put on the run's record, so it is not allowed")
 		}
 	}

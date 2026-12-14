@@ -128,7 +128,16 @@ export interface CallSpan {
   most: number;
 }
 
-export type FindingKind = "wasted" | "thinking" | "long" | "inputs" | "again";
+export type FindingKind =
+  | "wasted"
+  | "thinking"
+  | "long"
+  | "inputs"
+  | "again"
+  | "slow tool"
+  | "failing tool"
+  | "denied tool"
+  | "reread file";
 
 /** Something the calls show could be done better, with its numbers and the calls it rests on. */
 export interface CallFinding {
@@ -142,6 +151,48 @@ export interface CallFinding {
   thinking?: number;
   output?: number;
   bytes?: number;
+  /** The uses of the tool or the file a finding of tools is about, and the longest of them. */
+  uses?: number;
+  longest?: number;
+}
+
+export type ToolStatus = "running" | "ok" | "error" | "denied" | "stopped" | "lost";
+
+/** One use of a tool within a call (package calls, Tool): what it was given, how long it took, how it ended. */
+export interface CallTool {
+  call: string;
+  seq: number;
+  at: string;
+  ended?: string;
+  ms?: number;
+  /** The tool, by the names Claude Code gives them (Bash, Read, Edit…); native, the backend's own name. */
+  tool: string;
+  native?: string;
+  /** What it was given, as far as a person reads it: command, path, pattern, url, query, or input (the rest, as JSON). */
+  input?: Record<string, string>;
+  status: ToolStatus;
+  denied_by?: string;
+  result_bytes?: number;
+  exit?: number;
+  error?: string;
+  parent?: string;
+  redacted?: number;
+}
+
+/** What the uses of one tool, file or command took. */
+export interface ToolGroup {
+  key: string;
+  uses: number;
+  failed: number;
+  denied: number;
+  ms: number;
+  longest: number;
+  calls: number;
+}
+
+export interface ToolStatsView {
+  by: string;
+  groups: ToolGroup[];
 }
 
 export interface CallsView {
@@ -150,6 +201,8 @@ export interface CallsView {
   totals: CallGroup;
   span?: CallSpan;
   findings: CallFinding[];
+  /** The tool each call under way is using now, by the call's id. */
+  now?: Record<string, CallTool>;
   choices: {
     sources: string[];
     plans: string[];
@@ -175,6 +228,7 @@ export interface BodyView {
 
 export interface CallView {
   call: CallRecord;
+  tools: CallTool[];
   prompt?: BodyView;
   answer?: BodyView;
   both?: BodyView;
@@ -218,6 +272,11 @@ export const callsAPI = {
     request<StatsView>(
       "GET",
       `${project(id)}/calls/stats${callParams(q, { by })}`,
+    ),
+  tools: (id: string, q: CallQuery, by: string) =>
+    request<ToolStatsView>(
+      "GET",
+      `${project(id)}/calls/tools${callParams(q, { by })}`,
     ),
   one: (id: string, call: string) =>
     request<CallView>(
@@ -278,6 +337,69 @@ export const BY: Record<string, string> = {
   plan: "規劃",
   issue: "工單",
 };
+
+/** TOOL_BY are the keys the tools of the calls are added up by (the server's /calls/tools). */
+export const TOOL_BY: Record<string, string> = {
+  tool: "工具",
+  command: "指令",
+  path: "檔案",
+};
+
+export const isToolBy = (by: string) => by in TOOL_BY;
+
+export const TOOL_STATUSES: Record<
+  ToolStatus,
+  { label: string; tone: "go" | "stop" | "caution" | "live" | "muted" }
+> = {
+  ok: { label: "完成", tone: "go" },
+  error: { label: "失敗", tone: "stop" },
+  denied: { label: "被擋下", tone: "stop" },
+  running: { label: "進行中", tone: "live" },
+  stopped: { label: "被停下", tone: "caution" },
+  lost: { label: "中斷", tone: "caution" },
+};
+
+/** DENIED_BY say what refused a tool: Claude Code's permission rules or mode, awkit's command policy (its hook, or
+ * agy's), codex's sandbox. */
+export const DENIED_BY: Record<string, string> = {
+  rule: "權限規則",
+  mode: "權限模式",
+  hook: "指令政策",
+  policy: "指令政策",
+  sandbox: "沙盒",
+};
+
+/** toolTarget is what a tool was used on, in a line: its command, path, pattern, address or query; its input when none. */
+export function toolTarget(t: Pick<CallTool, "input">): string {
+  const i = t.input ?? {};
+  return i.command ?? (i.pattern ? (i.path ? `${i.pattern}（${i.path}）` : i.pattern) : undefined) ?? i.path ?? i.url ?? i.query ?? i.input ?? "";
+}
+
+/** toolElapsed is how long a use of a tool took, or has taken while it runs; null when it is not known (lost, stopped
+ * without an end). */
+export function toolElapsed(t: CallTool, now: number): number | null {
+  if (t.status === "running") return Math.max(0, now - Date.parse(t.at));
+  if (t.ended) return t.ms ?? Math.max(0, Date.parse(t.ended) - Date.parse(t.at));
+  return null;
+}
+
+/** tookWords says how long a use of a tool took: under a second in milliseconds, which a tool's often is. */
+export function tookWords(ms: number): string {
+  const rounded = Math.round(ms);
+  return rounded < 1000 ? `${rounded} 毫秒` : durationWords(ms);
+}
+
+/** toolsWords says a call's tools in a line: how many, how many failed or were refused, and how long they took. */
+export function toolsWords(tools: CallTool[]): string {
+  const failed = tools.filter((t) => t.status === "error").length;
+  const denied = tools.filter((t) => t.status === "denied").length;
+  const ms = tools.reduce((sum, t) => sum + (t.ms ?? 0), 0);
+  const parts = [`${tools.length} 次`];
+  if (failed) parts.push(`失敗 ${failed} 次`);
+  if (denied) parts.push(`被擋下 ${denied} 次`);
+  if (ms > 0) parts.push(`共 ${durationWords(ms)}`);
+  return parts.join("，");
+}
 
 /** durationWords says how long something took: 12 分 31 秒, 45 秒, 1 小時 3 分. */
 export function durationWords(ms: number): string {
@@ -550,9 +672,39 @@ export interface FindingWords {
   advice: string;
 }
 
-/** findingWords says a finding in the owner's words. kindName names a kind of step; the key of inputs is a path. */
+/** findingWords says a finding in the owner's words. kindName names a kind of step; the key of inputs is a path, that
+ * of a finding of tools a command (its program and subcommand), a tool or a file. */
 export function findingWords(f: CallFinding, kindName: (kind: string) => string = (k) => k): FindingWords {
   const n = f.calls.length;
+  const uses = f.uses ?? 0;
+  // A finding of tools is of their uses, which cost nothing of their own.
+  const inCalls = n > 1 ? `，在 ${n} 次呼叫裡` : "";
+  switch (f.kind) {
+    case "slow tool":
+      return {
+        title: `${f.key} 跑得久：${uses} 次超過 2 分鐘`,
+        numbers: `共 ${durationWords(f.ms)}，最久一次 ${durationWords(f.longest ?? 0)}${inCalls}`,
+        advice: "代理等它的時間都算在呼叫裡：測試可以只跑跟改動有關的，建置可以用快取。",
+      };
+    case "failing tool":
+      return {
+        title: `${f.key} 一直失敗：${uses} 次`,
+        numbers: `失敗 ${uses} 次，共 ${durationWords(f.ms)}${inCalls}`,
+        advice: "下面是它說的錯誤。常見的是環境少了工具、或指令寫錯：把環境裝好，或在規則裡寫清楚該用的指令。",
+      };
+    case "denied tool":
+      return {
+        title: `${f.key} 被擋下 ${uses} 次`,
+        numbers: `${uses} 次${inCalls}`,
+        advice: "代理一直想做不被允許的事：在給它的指示裡說清楚不能做，或該怎麼做。",
+      };
+    case "reread file":
+      return {
+        title: n > 1 ? `${f.key} 在 ${n} 次呼叫裡都一讀再讀` : `${f.key} 在同一次呼叫裡讀了 ${uses} 次`,
+        numbers: n > 1 ? `共讀了 ${uses} 次（每次呼叫至少 5 次）` : `讀了 ${uses} 次`,
+        advice: "同一個檔案一讀再讀：可能是檔案太大、每次只讀一段，或代理忘了讀過。要用的部分可以直接放進題目。",
+      };
+  }
   const cost = groupCost({ usd: f.usd, unknown_usd: f.unknown_usd, calls: n });
   // A call that was lost did not say when it ended, nor what it used.
   const spent = f.kind === "wasted" && f.key === "lost" ? `${n} 次，時間與金額不明（它的程序不在了）` : `${n} 次、${durationWords(f.ms)}、${cost}`;

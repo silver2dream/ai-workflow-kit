@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -144,6 +146,10 @@ type answer struct {
 	// stopped at the spend limit.
 	failed string
 	budget bool
+	// thinking is how many of the output tokens were thinking, as the CLI
+	// said; phases how the run's time went, as far as its output says.
+	thinking *int
+	phases   *modelcalls.Phases
 }
 
 // adapter turns a role's settings into a CLI's invocation, and its output
@@ -151,6 +157,9 @@ type answer struct {
 type adapter interface {
 	prepare(env Envelope, files runFiles) (invocation, error)
 	parse(stdout, stderr []byte, files runFiles) (answer, error)
+	// watch follows a run's output as it comes, for the tools the run uses
+	// (watch.go); c is the run's call on the record.
+	watch(c *modelcalls.Call, files runFiles, env Envelope) watcher
 }
 
 // held is an adapter whose runs are held, when they end, to a record of the
@@ -362,8 +371,10 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 		call := modelcalls.Begin(callContext(ctx, env, try), p.Backend, modelcalls.ModeAgent, p.Model, p.Effort)
 		res.Calls = append(res.Calls, call.ID())
 		call.Asked(prompt)
+		// The tools the run uses go on the record as it uses them.
+		watch := ad.watch(call, files, env)
 		started := r.now()
-		stdout, stderr, runErr := r.exec(ctx, env.Dir, inv)
+		stdout, stderr, runErr := r.exec(ctx, env.Dir, inv, watch)
 		if container != "" {
 			removeContainer(container)
 		}
@@ -379,6 +390,7 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 				}}, env.Issue)
 			}
 		}
+		used := watch.end(ctx.Err() != nil)
 		ans.usage.DurationMS = r.now().Sub(started).Milliseconds()
 		res.Usage.add(ans.usage)
 		res.Denials += ans.denials
@@ -387,8 +399,18 @@ func (r *Runner) run(ctx context.Context, env Envelope) (res Result) {
 		if answer == "" && len(ans.output) > 0 {
 			answer = string(ans.output)
 		}
+		tools := modelcalls.Summary(used)
+		phases := ans.phases
+		if phases == nil && len(used) > 0 {
+			// What the run waited for its tools, where its output says no
+			// more of its time.
+			waited := toolsTime(used)
+			phases = &modelcalls.Phases{Tools: &waited}
+		}
+		usage := callUsage(ans.usage)
+		usage.Thinking = ans.thinking
 		ended := func(status string) {
-			call.End(modelcalls.Ended{Status: status, Error: res.Error, Answer: answer, Usage: callUsage(ans.usage), Tools: &modelcalls.Tools{Denied: ans.denials}})
+			call.End(modelcalls.Ended{Status: status, Error: res.Error, Answer: answer, Usage: usage, Tools: tools, Phases: phases})
 		}
 
 		switch {
@@ -557,35 +579,110 @@ func (r *Runner) runProvider(ctx context.Context, env Envelope, prov provider.Pr
 }
 
 // exec runs an invocation to its end, and the processes it started with it
-// when the time is up.
-func (r *Runner) exec(ctx context.Context, dir string, inv invocation) (stdout, stderr []byte, err error) {
+// when the time is up. watch is given its output a line at a time, as it
+// comes.
+func (r *Runner) exec(ctx context.Context, dir string, inv invocation, watch watcher) (stdout, stderr []byte, err error) {
 	cmd := exec.CommandContext(ctx, inv.program, inv.args...)
 	cmd.Dir = dir
 	cmd.Env = inv.env
 	cmd.Stdin = strings.NewReader(inv.stdin)
 	var out, errOut limitedBuffer
-	out.max, errOut.max = 32<<20, 1<<20
-	cmd.Stdout, cmd.Stderr = &out, &errOut
+	out.max, out.tail, errOut.max = 32<<20, 8<<20, 1<<20
+	lines := &lineSplitter{w: watch, now: r.now}
+	cmd.Stdout, cmd.Stderr = io.MultiWriter(&out, lines), &errOut
 	cmd.WaitDelay = 10 * time.Second
 	err = util.RunWithChildren(cmd)
+	lines.flush()
 	return out.Bytes(), errOut.Bytes(), err
 }
 
-// limitedBuffer keeps the first max bytes of what is written to it.
+// limitedBuffer keeps the first max bytes of what is written to it, and, when
+// tail is set, the last tail bytes after them: a CLI that says what it does
+// as it does it ends with its result, which is kept however long the run
+// went on.
 type limitedBuffer struct {
 	bytes.Buffer
-	max int
+	max  int
+	tail int
+	last []byte
+	cut  bool
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
+	n := len(p)
 	if room := b.max - b.Len(); room > 0 {
-		if len(p) > room {
-			b.Buffer.Write(p[:room])
-		} else {
+		if len(p) <= room {
 			b.Buffer.Write(p)
+			return n, nil
+		}
+		b.Buffer.Write(p[:room])
+		p = p[room:]
+	}
+	if b.tail <= 0 {
+		return n, nil
+	}
+	b.cut = true
+	b.last = append(b.last, p...)
+	// Cut down to the tail once it holds twice as much: each byte is
+	// copied a few times at most, however much the run writes.
+	if len(b.last) >= 2*b.tail {
+		b.last = append(b.last[:0:0], b.last[len(b.last)-b.tail:]...)
+	}
+	return n, nil
+}
+
+// Bytes is the head that was kept, and, when more was written, the tail
+// from its first whole line, after a line that says some was left out.
+func (b *limitedBuffer) Bytes() []byte {
+	if !b.cut {
+		return b.Buffer.Bytes()
+	}
+	tail := b.last
+	if over := len(tail) - b.tail; over > 0 {
+		tail = tail[over:]
+	}
+	if i := bytes.IndexByte(tail, '\n'); i >= 0 {
+		tail = tail[i+1:]
+	}
+	out := append([]byte(nil), b.Buffer.Bytes()...)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	out = append(out, "(awkit: the output was longer than it keeps; the middle of it is left out)\n"...)
+	return append(out, tail...)
+}
+
+// toolsTime is how long, of a run, a tool was under way: the tools' times
+// together, what two ran of the same moment counted once.
+func toolsTime(tools []modelcalls.Tool) int64 {
+	type span struct{ from, to time.Time }
+	var spans []span
+	for _, t := range tools {
+		if t.Ended != nil && t.Ended.After(t.At) {
+			spans = append(spans, span{t.At, *t.Ended})
 		}
 	}
-	return len(p), nil
+	sort.Slice(spans, func(i, j int) bool { return spans[i].from.Before(spans[j].from) })
+	var total time.Duration
+	var cur *span
+	for i := range spans {
+		s := spans[i]
+		switch {
+		case cur == nil:
+			cur = &s
+		case !s.from.After(cur.to):
+			if s.to.After(cur.to) {
+				cur.to = s.to
+			}
+		default:
+			total += cur.to.Sub(cur.from)
+			cur = &s
+		}
+	}
+	if cur != nil {
+		total += cur.to.Sub(cur.from)
+	}
+	return total.Milliseconds()
 }
 
 // failure says why a CLI that exited with an error did: the end of what it

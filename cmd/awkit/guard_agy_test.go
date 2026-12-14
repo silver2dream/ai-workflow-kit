@@ -115,9 +115,17 @@ func TestGuardTool_AgyRecordsWhatItChecked(t *testing.T) {
 		t.Fatalf("a push: %+v", a)
 	}
 	data, err := os.ReadFile(record)
-	want := []agycli.Checked{{Step: 2, Tool: "write_file", Allowed: true}, {Step: 4, Tool: "run_command", Allowed: false}}
-	if got := agycli.ReadChecked(data); err != nil || len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
-		t.Errorf("the record: %+v, %v", got, err)
+	got := agycli.ReadChecked(data)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("the record: %+v, %v", got, err)
+	}
+	// Each with what it was given, as the record of model calls keeps a
+	// tool's input: agy says it to its hook alone. A refused one says why.
+	if c := got[0]; c.Step != 2 || c.Tool != "write_file" || !c.Allowed || c.Input["path"] != filepath.Join(root, "a.go") || c.Why != "" {
+		t.Errorf("the write: %+v", c)
+	}
+	if c := got[1]; c.Step != 4 || c.Tool != "run_command" || c.Allowed || c.Input["command"] != "git push origin main" || c.Why == "" {
+		t.Errorf("the push: %+v", c)
 	}
 	// A call that cannot be read is no call, and is not on it.
 	if _, a := runGuardAgy(t, "not json", env, guard.Policy{}, ""); a.Decision != "deny" {

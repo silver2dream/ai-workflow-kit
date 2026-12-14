@@ -176,6 +176,10 @@ func (codexAdapter) parse(stdout, stderr []byte, files runFiles) (answer, error)
 	a.usage.InputTokens = r.Usage.InputTokens
 	a.usage.CachedTokens = r.Usage.CachedTokens
 	a.usage.OutputTokens = r.Usage.OutputTokens
+	if r.Usage.Turns > 0 {
+		thinking := r.Usage.Thinking
+		a.thinking = &thinking
+	}
 	said := r.Failed
 	if last, err := files.read("last-message.txt"); err == nil && len(bytes.TrimSpace(last)) > 0 {
 		a.text = strings.TrimSpace(string(last))

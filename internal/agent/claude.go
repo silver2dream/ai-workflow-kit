@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	modelcalls "github.com/silver2dream/ai-workflow-kit/internal/calls"
 	"github.com/silver2dream/ai-workflow-kit/internal/claudecli"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 )
@@ -15,7 +16,9 @@ import (
 // settings the runtime writes for the run and no others (not the person's,
 // not the project's), the tools of the role's level and no more, every tool
 // call held to the command policy by a PreToolUse hook, nothing asked, no
-// session kept, and the answer as JSON.
+// session kept, and what it does said as it does it (its events, the last of
+// them its result): the tools it uses go on the record of model calls as it
+// uses them.
 type claudeAdapter struct{}
 
 // What is asked of the claude CLI and of this awkit: variables for tests.
@@ -44,7 +47,7 @@ var claudeDenied = map[Tools][]string{
 func (claudeAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 	p := env.Profile
 	var missing, unenforced []string
-	for _, option := range []string{"--output-format", "--settings", "--setting-sources", "--tools"} {
+	for _, option := range []string{"--output-format", "--verbose", "--settings", "--setting-sources", "--tools"} {
 		if !env.claudeSupports(option) {
 			missing = append(missing, option)
 		}
@@ -88,7 +91,7 @@ func (claudeAdapter) prepare(env Envelope, files runFiles) (invocation, error) {
 		return invocation{}, err
 	}
 
-	args := []string{"--print", "--output-format", "json"}
+	args := append([]string{"--print"}, claudecli.StreamArgs...)
 	if p.Model != "" {
 		args = append(args, "--model", p.Model)
 	}
@@ -143,30 +146,18 @@ func policyHook(env Envelope) (guard.Hook, error) {
 	return guard.Hook{Awkit: exe, Role: env.Profile.guardRole(), StateRoot: env.StateRoot, AllowControl: env.AllowControl}, nil
 }
 
-// claudeResult is the part of `claude --print --output-format json` that is
-// read.
-type claudeResult struct {
-	Type             string          `json:"type"`
-	Subtype          string          `json:"subtype"`
-	IsError          bool            `json:"is_error"`
-	Result           string          `json:"result"`
-	StructuredOutput json.RawMessage `json:"structured_output"`
-	NumTurns         int             `json:"num_turns"`
-	TotalCostUSD     float64         `json:"total_cost_usd"`
-	Usage            struct {
-		InputTokens         int `json:"input_tokens"`
-		OutputTokens        int `json:"output_tokens"`
-		CacheReadTokens     int `json:"cache_read_input_tokens"`
-		CacheCreationTokens int `json:"cache_creation_input_tokens"`
-	} `json:"usage"`
-	PermissionDenials []json.RawMessage `json:"permission_denials"`
-}
-
+// parse reads the run's result, the last of its events, and how its time
+// went. The events are kept in events.jsonl and the result in answer.json,
+// as it was kept before the CLI said its events.
 func (claudeAdapter) parse(stdout, stderr []byte, files runFiles) (answer, error) {
-	_ = files.write("answer.json", stdout)
-	var r claudeResult
-	if err := json.Unmarshal(stdout, &r); err != nil || r.Type != "result" {
-		return answer{}, fmt.Errorf("the claude CLI did not answer with its JSON result: %s", head(stdout, stderr))
+	_ = files.write("events.jsonl", stdout)
+	stream, err := claudecli.ReadStream(stdout)
+	if err != nil {
+		return answer{}, fmt.Errorf("the claude CLI did not answer with its result: %s", head(stdout, stderr))
+	}
+	r := stream.Result
+	if raw := resultLine(stream); raw != nil {
+		_ = files.write("answer.json", raw)
 	}
 	a := answer{
 		text: r.Result,
@@ -175,6 +166,12 @@ func (claudeAdapter) parse(stdout, stderr []byte, files runFiles) (answer, error
 			CachedTokens: r.Usage.CacheReadTokens, OutputTokens: r.Usage.OutputTokens, CostUSD: r.TotalCostUSD,
 		},
 		denials: len(r.PermissionDenials),
+	}
+	if n, ok := r.Thinking(); ok {
+		a.thinking = &n
+	}
+	if ph := stream.Phases; ph.Known {
+		a.phases = &modelcalls.Phases{Thinking: &ph.Thinking, Writing: &ph.Writing, Tools: &ph.Tools}
 	}
 	if len(r.StructuredOutput) > 0 && string(r.StructuredOutput) != "null" {
 		a.output = r.StructuredOutput
@@ -186,6 +183,16 @@ func (claudeAdapter) parse(stdout, stderr []byte, files runFiles) (answer, error
 		a.failed = fmt.Sprintf("the claude CLI ended with %s: %s", r.Subtype, strings.TrimSpace(r.Result))
 	}
 	return a, nil
+}
+
+// resultLine is the result's own line, as the CLI wrote it.
+func resultLine(s claudecli.Stream) []byte {
+	for i := len(s.Events) - 1; i >= 0; i-- {
+		if s.Events[i].Type == "result" {
+			return append(s.Events[i].Raw(), '\n')
+		}
+	}
+	return nil
 }
 
 // head is the start of what a CLI said, for an error about it.
