@@ -194,6 +194,14 @@ func (p *planner) review(ctx context.Context, plan *Plan, words []OwnerWord, at 
 		assumptionIDs[assumption.ID] = true
 	}
 	p.session.say("  %s reads every decision of the plan again against what the owner said", decider.ID)
+	ids := make([]string, len(words))
+	for i, word := range words {
+		ids[i] = word.ID
+	}
+	p.live.set(func(l *Live) {
+		l.State, l.Phase, l.Words, l.Step, l.Speaker, l.Topic = LiveMeeting, PhaseOwner, ids, step, decider.ID, p.topic
+		l.Calls = p.session.callsMade()
+	})
 	got, err := settleJSON(ctx, p.session, step, decider.Voice(), p.reviewPrompt(decider, plan, words, decisions, assumptions), func(got *answer) error {
 		seen := map[string]bool{}
 		for _, item := range got.Replace {
@@ -355,6 +363,12 @@ func (p *planner) reread(ctx context.Context, plan *Plan, index int, docs []stri
 		seats = append(seats, at)
 	}
 	prefix := "owner " + wordIDs(review.Words)
+	if len(seats) > 0 {
+		p.live.set(func(l *Live) {
+			l.Step, l.Speaker = prefix+" documents", ""
+			l.Calls = p.session.callsMade()
+		})
+	}
 	err := p.session.each(len(seats), func(i int) error {
 		at := seats[i]
 		role := at.role

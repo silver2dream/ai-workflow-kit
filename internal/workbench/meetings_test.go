@@ -514,3 +514,17 @@ func TestMeetings_Roster(t *testing.T) {
 		t.Errorf("a roster that cannot be read: %d", w.Code)
 	}
 }
+
+// The page is told the part of the meeting it is at, or stopped at: the
+// owner's review, with the words it is of.
+func TestMeetings_ThePartOfTheMeeting(t *testing.T) {
+	s, root, base, _, _ := meetingProject(t, "")
+	live := council.Live{PID: 4242, State: council.LiveFailed, Topics: 2, Phase: council.PhaseOwner, Words: []string{"W3", "W4"},
+		Note: "the meeting stopped at the work list: owner W3, W4 review: context deadline exceeded", Calls: 1, Limit: 60}
+	data, _ := json.Marshal(live)
+	write(t, root, ".ai/state/council/p1/live.json", string(data))
+	meeting := decode[PlanDetail](t, do(t, s, http.MethodGet, base+"/plans/p1", "")).Meeting
+	if meeting == nil || meeting.State != council.LiveFailed || meeting.Phase != council.PhaseOwner || strings.Join(meeting.Words, ",") != "W3,W4" || meeting.Topic != 0 {
+		t.Errorf("meeting = %+v", meeting)
+	}
+}

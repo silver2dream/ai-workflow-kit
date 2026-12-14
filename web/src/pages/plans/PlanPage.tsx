@@ -12,11 +12,12 @@ import { marked } from "@/lib/grounding";
 import { href } from "@/lib/router";
 import { when } from "@/lib/words";
 import { AgendaEditor } from "@/pages/plans/AgendaEditor";
-import { liveTopic, Proceedings, Roundtable, TopicStrip, Usage } from "@/pages/plans/Meeting";
+import { liveTopic, PartPanel, Proceedings, Roundtable, TopicStrip, Usage } from "@/pages/plans/Meeting";
 import { Questions } from "@/pages/plans/Questions";
 import { AssumptionsTab, DecisionsTab, DocumentsTab, TranscriptTab } from "@/pages/plans/Record";
 import { SayBox } from "@/pages/plans/SayBox";
 import { headline } from "@/pages/plans/status";
+import { stageOf, stoppedWords } from "@/pages/plans/stage";
 import { TicketsTab } from "@/pages/plans/Tickets";
 import { OneAtATime } from "@/pages/plans/OneAtATime";
 import { useOtherMeeting, usePlan } from "@/pages/plans/usePlan";
@@ -123,6 +124,8 @@ function Controls({ detail, onChanged, onEditAgenda }: { detail: PlanDetail; onC
   const going = meeting.state === "meeting";
   const waiting = pendingWords(detail);
   const other = useOtherMeeting(detail.id);
+  const held = (detail.record?.topics ?? []).filter((t) => t.held).length;
+  const stage = stageOf(meeting, held);
 
   async function act(what: "pause" | "goOn") {
     setBusy(true);
@@ -151,13 +154,13 @@ function Controls({ detail, onChanged, onEditAgenda }: { detail: PlanDetail; onC
             {going && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
             {pausing ? "要暫停了" : info.label}
           </Tag>
-          {meeting.topics > 0 && (
-            <span className="ml-auto text-[13px] text-muted-foreground tnum">
-              第 {Math.min(Math.max(meeting.topic, 1), meeting.topics)} / {meeting.topics} 題
+          {stage && (
+            <span className="ml-auto text-right text-[13px] text-muted-foreground tnum" data-stage>
+              {stage.label}
             </span>
           )}
         </div>
-        <p className="text-[14px] leading-relaxed text-ink2">{pausing ? "正在發言的角色說完這一段就會停。" : info.means}</p>
+        <p className="text-[14px] leading-relaxed text-ink2">{pausing ? "正在發言的角色說完這一段就會停。" : meeting.state === "failed" ? stoppedWords(meeting, held) : info.means}</p>
         {meeting.state === "failed" && meeting.note && (
           <details className="rounded-md bg-destructive/5 px-3 py-2 text-[13px]">
             <summary className="cursor-pointer font-bold text-muted-foreground">awkit 說的原文</summary>
@@ -230,12 +233,16 @@ function LiveView({ detail, entries, refresh }: { detail: PlanDetail; entries: R
         <TopicStrip detail={detail} selected={shown} onSelect={(i) => setPicked(i === live ? null : i)} />
         {picked !== null && picked !== live && (
           <button type="button" onClick={() => setPicked(null)} className="-mt-2 cursor-pointer justify-self-start text-[13.5px] font-bold text-ring underline-offset-4 hover:underline">
-            回到{going ? "正在談" : "停下"}的那一題
+            {live === topics.length ? `回到${going ? "正在進行" : "停下"}的這一段` : `回到${going ? "正在談" : "停下"}的那一題`}
           </button>
         )}
         <Panel>
           <div className="p-5">
-            <Roundtable topic={topics[shown]} number={shown + 1} of={topics.length} speaking={going && shown === live ? meeting.speaker : undefined} />
+            {shown === topics.length ? (
+              <PartPanel detail={detail} />
+            ) : (
+              <Roundtable topic={topics[shown]} number={shown + 1} of={topics.length} speaking={going && shown === live ? meeting.speaker : undefined} />
+            )}
           </div>
         </Panel>
         <Proceedings detail={detail} entries={entries} topicIndex={shown} />

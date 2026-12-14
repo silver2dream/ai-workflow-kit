@@ -299,6 +299,8 @@ type planner struct {
 	// took them in, and taken names them.
 	words []OwnerWord
 	taken map[string]bool
+	// phase is the part of the meeting it is at (Live.Phase).
+	phase string
 	// plan is the plan being held; topic the topic it is at, from 1.
 	plan  *Plan
 	topic int
@@ -583,6 +585,7 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 // meet runs the meeting: the agenda, the owner's questions, the topics in
 // order, the work list.
 func (p *planner) meet(ctx context.Context, plan *Plan) error {
+	p.enter(PhaseAgenda)
 	if err := p.setAgenda(ctx, plan); err != nil {
 		return fmt.Errorf("the meeting stopped at the agenda: %w", err)
 	}
@@ -595,12 +598,14 @@ func (p *planner) meet(ctx context.Context, plan *Plan) error {
 	if p.marked(agendaReview) && !p.marked(agendaReleased) {
 		return &Waiting{State: LiveAgenda}
 	}
+	p.enter(PhaseQuestions)
 	if err := p.askOwner(ctx, plan); err != nil {
 		return fmt.Errorf("the meeting stopped at the owner's questions: %w", err)
 	}
 	if err := p.checkBudget(plan); err != nil {
 		return err
 	}
+	p.enter(PhaseTopics)
 	for i := range plan.Topics {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -620,10 +625,25 @@ func (p *planner) meet(ctx context.Context, plan *Plan) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	p.topic = 0
+	p.enter(PhaseWorkList)
 	if err := p.worklist(ctx, plan); err != nil {
 		return fmt.Errorf("the meeting stopped at the work list: %w", err)
 	}
+	p.enter(PhaseSources)
 	return p.readSources(ctx, plan)
+}
+
+// enter says that the meeting is at a part of it: live.json says so at once,
+// with no step yet.
+func (p *planner) enter(phase string) {
+	p.phase = phase
+	p.live.set(func(l *Live) {
+		l.Phase, l.Words, l.Topic = phase, nil, p.topic
+		if phase != PhaseTopics {
+			l.Step, l.Speaker = "", ""
+		}
+	})
 }
 
 // maxQuestions is how many questions are put to the owner at once.

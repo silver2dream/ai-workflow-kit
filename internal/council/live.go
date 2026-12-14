@@ -39,6 +39,19 @@ const (
 	LiveFailed = "failed"
 )
 
+// The parts of a meeting, as live.json says them (Live.Phase). The owner's
+// review can come between any two steps: what the owner said touches what was
+// settled, the deciding role reads every decision again, and the owners read
+// again the documents that rest on what changed.
+const (
+	PhaseAgenda    = "agenda"    // the moderator sets the agenda
+	PhaseQuestions = "questions" // the owner is asked what only they can answer
+	PhaseTopics    = "topics"    // the topics, one by one (Live.Topic)
+	PhaseOwner     = "owner"     // the owner's words are reviewed (Live.Words)
+	PhaseWorkList  = "worklist"  // the work list is laid out and looked at
+	PhaseSources   = "sources"   // what the decisions rest on is read
+)
+
 // Live is where a meeting is, as the process holding it last said.
 type Live struct {
 	// PID is the process that holds the meeting; whoever reads this checks
@@ -51,6 +64,11 @@ type Live struct {
 	// last. Topics is how many the agenda has.
 	Topic  int `json:"topic"`
 	Topics int `json:"topics"`
+	// Phase is the part of the meeting it is at; it stays when the meeting
+	// stops, to say where it stopped. Words are the owner's words a review
+	// is of, while the phase is the owner's review.
+	Phase string   `json:"phase,omitempty"`
+	Words []string `json:"words,omitempty"`
 	// Step is what it is at; Speaker the role that is asked, when one is.
 	Step    string `json:"step,omitempty"`
 	Speaker string `json:"speaker,omitempty"`

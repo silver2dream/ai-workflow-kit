@@ -463,3 +463,75 @@ func TestOwner_RefusesAPlanThatIsNotThere(t *testing.T) {
 		t.Errorf("words read back = %+v", check)
 	}
 }
+
+// live.json says which part of the meeting it is at: the agenda, the topics
+// (with the topic), the work list; the owner's review of what they said once
+// the topics were held, with the words it is of, and not "the first topic";
+// and, when the review stops on an error, that it stopped there.
+func TestOwner_LiveSaysThePart(t *testing.T) {
+	root := t.TempDir()
+	roster := mustRoster(t, testRoster)
+	type where struct {
+		phase string
+		topic int
+		words string
+	}
+	seen := map[string]where{}
+	broken := false
+	model := &table{}
+	model.answer = func(c call) (string, error) {
+		if live, err := ReadLive(root, ownerPlan); err == nil {
+			seen[c.Role+" "+c.Step] = where{live.Phase, live.Topic, strings.Join(live.Words, ",")}
+		}
+		if broken && c.Step == "ownerreview" {
+			return "", errors.New("context deadline exceeded")
+		}
+		return owning(roster)(c)
+	}
+	if _, err := holdPlan(t, root, roster, model, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	for call, want := range map[string]where{
+		"moderator agenda": {PhaseAgenda, 0, ""},
+		"owner propose":    {PhaseTopics, 1, ""},
+		"builder propose":  {PhaseTopics, 2, ""},
+		"builder worklist": {PhaseWorkList, 0, ""},
+	} {
+		if got, ok := seen[call]; !ok || got != want {
+			t.Errorf("at %q live said %+v, want %+v", call, got, want)
+		}
+	}
+
+	// The owner speaks once the meeting is over; going on, the review of it
+	// stops on an error.
+	if _, err := Say(root, ownerPlan, "It has to work on a phone.", "", fixedNow()); err != nil {
+		t.Fatal(err)
+	}
+	broken = true
+	if _, err := holdPlan(t, root, roster, model, Options{ID: ownerPlan}); err == nil {
+		t.Fatal("the review did not fail")
+	}
+	if got := seen["owner ownerreview"]; got != (where{PhaseOwner, 0, "W1"}) {
+		t.Errorf("during the review live said %+v", got)
+	}
+	live, err := ReadLive(root, ownerPlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live.State != LiveFailed || live.Phase != PhaseOwner || strings.Join(live.Words, ",") != "W1" || live.Topic != 0 || !strings.Contains(live.Note, "deadline exceeded") {
+		t.Errorf("after it stopped live = %+v", live)
+	}
+
+	// Gone on with again, it reviews, lays the list out again, and ends
+	// past the review.
+	broken = false
+	if _, err := holdPlan(t, root, roster, model, Options{ID: ownerPlan}); err != nil {
+		t.Fatal(err)
+	}
+	if got := seen["builder relist"]; got.phase != PhaseWorkList {
+		t.Errorf("laying the list out again, live said %+v", got)
+	}
+	if live, _ := ReadLive(root, ownerPlan); live.State != LiveFinished || live.Phase == PhaseOwner || len(live.Words) != 0 {
+		t.Errorf("at the end live = %+v", live)
+	}
+}

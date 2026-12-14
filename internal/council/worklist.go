@@ -461,6 +461,10 @@ func (p *planner) worklist(ctx context.Context, plan *Plan) error {
 		}
 		step := "work list after the owner " + wordIDs(words) + " " + planner.ID
 		p.session.say("  the owner said more after the list was laid out; %s lays it out again", planner.ID)
+		p.live.set(func(l *Live) {
+			l.State, l.Step, l.Speaker = LiveMeeting, step, planner.ID
+			l.Calls = p.session.callsMade()
+		})
 		final, err = settleJSON(ctx, p.session, step, planner.Voice(), p.worklistOwnerPrompt(planner, plan, final.Milestones, final.Tickets, since), check)
 		if err != nil {
 			return err

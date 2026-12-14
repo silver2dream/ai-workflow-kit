@@ -4,11 +4,18 @@ import { request } from "@/lib/api";
 /** Where a meeting is: the council's states, or stopped when its process is gone. */
 export type MeetingStateName = "meeting" | "agenda" | "questions" | "paused" | "finished" | "failed" | "stopped";
 
+/** The parts of a meeting (internal/council Phase…): the owner's review may come between any two steps. */
+export type MeetingPhase = "agenda" | "questions" | "topics" | "owner" | "worklist" | "sources";
+
 export interface MeetingState {
   state: MeetingStateName;
   note?: string;
   topic: number;
   topics: number;
+  /** The part it is at, or stopped at; none from a meeting before it said so. */
+  phase?: MeetingPhase;
+  /** The owner's words its review is of, in the owner's review. */
+  words?: string[];
   step?: string;
   speaker?: string;
   calls: number;

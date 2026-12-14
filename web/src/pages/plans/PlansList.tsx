@@ -7,11 +7,13 @@ import type { PlanView } from "@/lib/api";
 import { href, navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { headline, planStatus } from "@/pages/plans/status";
+import { stageOf } from "@/pages/plans/stage";
 
 function PlanRow({ plan }: { plan: PlanView }) {
   const { project } = useProject();
   const status = planStatus(plan);
   const meeting = plan.meeting;
+  const stage = meeting ? stageOf(meeting) : null;
   const approved = plan.tickets.filter((t) => t.issue).length;
   return (
     <li className="border-t border-border first:border-t-0">
@@ -26,11 +28,7 @@ function PlanRow({ plan }: { plan: PlanView }) {
             </Tag>
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[13.5px] text-muted-foreground">
-            {meeting && meeting.topics > 0 && ["meeting", "paused", "stopped", "failed"].includes(meeting.state) && (
-              <span className="tnum">
-                第 {Math.min(Math.max(meeting.topic, 1), meeting.topics)} / {meeting.topics} 題
-              </span>
-            )}
+            {meeting && stage && ["meeting", "paused", "stopped", "failed"].includes(meeting.state) && <span className="tnum">{stage.label}</span>}
             {plan.milestones.length > 0 && <span className="tnum">{plan.milestones.length} 個里程碑</span>}
             {plan.tickets.length > 0 && (
               <span className="tnum">

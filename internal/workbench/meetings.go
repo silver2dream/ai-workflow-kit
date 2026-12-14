@@ -28,10 +28,15 @@ type MeetingState struct {
 	// State is one of the council's (meeting, agenda, questions, paused,
 	// finished, failed), or stopped: it said it was meeting, and the process
 	// that held it is gone.
-	State   string    `json:"state"`
-	Note    string    `json:"note,omitempty"`
-	Topic   int       `json:"topic"`
-	Topics  int       `json:"topics"`
+	State  string `json:"state"`
+	Note   string `json:"note,omitempty"`
+	Topic  int    `json:"topic"`
+	Topics int    `json:"topics"`
+	// Phase is the part of the meeting it is at, or stopped at (the
+	// council's Phase…); empty from a meeting before it said so. Words are
+	// the owner's words its review is of.
+	Phase   string    `json:"phase,omitempty"`
+	Words   []string  `json:"words,omitempty"`
 	Step    string    `json:"step,omitempty"`
 	Speaker string    `json:"speaker,omitempty"`
 	Calls   int       `json:"calls"`
@@ -62,8 +67,8 @@ func (s *Server) meetingOf(root, id string) *MeetingState {
 			gone = true
 		}
 	}
-	state := &MeetingState{State: live.State, Note: live.Note, Topic: live.Topic, Topics: live.Topics, Step: live.Step,
-		Speaker: live.Speaker, Calls: live.Calls, Limit: live.Limit, Updated: live.Updated}
+	state := &MeetingState{State: live.State, Note: live.Note, Topic: live.Topic, Topics: live.Topics, Phase: live.Phase, Words: live.Words,
+		Step: live.Step, Speaker: live.Speaker, Calls: live.Calls, Limit: live.Limit, Updated: live.Updated}
 	if gone {
 		state.State = meetingStopped
 		state.Note = "the process that held the meeting is gone (it was stopped, or the computer was): go on with it"
