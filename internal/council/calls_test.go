@@ -32,10 +32,10 @@ func TestSessionCallIsRecorded(t *testing.T) {
 	s.roles = map[string]bool{"moderator": true, "skeptic": true, "product-owner": true}
 	ctx := modelcalls.With(modelcalls.In(context.Background(), root), modelcalls.For{Source: modelcalls.SourceCouncil, Plan: "20261209-tennis"})
 
-	if _, err := s.call(ctx, "topic scope-and-audience documents skeptic", Voice{Model: "sonnet", Effort: "high"}, "write it"); err != nil {
+	if _, _, err := s.call(ctx, "topic scope-and-audience documents skeptic", Voice{Model: "sonnet", Effort: "high"}, "write it"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.call(ctx, "moderator sets the agenda", Voice{Model: "sonnet"}, "set it"); err != nil {
+	if _, _, err := s.call(ctx, "moderator sets the agenda", Voice{Model: "sonnet"}, "set it"); err != nil {
 		t.Fatal(err)
 	}
 	all, err := modelcalls.Read(root, modelcalls.Query{}, nil)
@@ -76,11 +76,11 @@ func TestSessionCall_TheRoleTheCallerSays(t *testing.T) {
 	}
 	s.roles = map[string]bool{"moderator": true, "product-owner": true, "tech-lead": true}
 	ctx := modelcalls.With(modelcalls.In(context.Background(), root), modelcalls.For{Source: modelcalls.SourceCouncil, Plan: "20261208-three-js"})
-	if _, err := s.call(modelcalls.With(ctx, modelcalls.For{Role: "product-owner"}), "owner W3, W4, W5 review", Voice{Model: "sonnet"}, "review"); err != nil {
+	if _, _, err := s.call(modelcalls.With(ctx, modelcalls.For{Role: "product-owner"}), "owner W3, W4, W5 review", Voice{Model: "sonnet"}, "review"); err != nil {
 		t.Fatal(err)
 	}
 	// A step that names its role keeps it.
-	if _, err := s.call(ctx, "owner W3, W4, W5 documents tech-lead", Voice{Model: "sonnet"}, "reread"); err != nil {
+	if _, _, err := s.call(ctx, "owner W3, W4, W5 documents tech-lead", Voice{Model: "sonnet"}, "reread"); err != nil {
 		t.Fatal(err)
 	}
 	all, err := modelcalls.Read(root, modelcalls.Query{}, nil)

@@ -36,18 +36,32 @@ type Usage struct {
 	InputTokens  int
 	OutputTokens int
 	CachedTokens int
+	// ThinkingTokens are how many of the output tokens were thinking, as the
+	// provider said; nil when it did not say.
+	ThinkingTokens *int
 	// USD is what it cost, 0 when it is not known.
 	USD float64
+}
+
+// Phases are how a question's time went, in milliseconds, as far as the
+// provider said: the model thinking, writing, and waiting for tools. What is
+// nil is not known.
+type Phases struct {
+	Thinking, Writing, Tools *int64
 }
 
 // Answer is a model's answer.
 type Answer struct {
 	Text string
 	// Model is the model that answered, as the provider says it.
-	Model string
-	Usage Usage
-	Took  time.Duration
+	Model  string
+	Usage  Usage
+	Took   time.Duration
+	Phases *Phases
 }
+
+// thinking is a count of thinking tokens a provider said.
+func thinking(n int) *int { return &n }
 
 // Provider asks a model.
 type Provider interface {

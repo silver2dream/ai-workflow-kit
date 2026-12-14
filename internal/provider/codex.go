@@ -136,6 +136,9 @@ func (c Codex) Ask(ctx context.Context, req Request) (Answer, error) {
 		Text: text, Model: req.Model, Took: took,
 		Usage: Usage{InputTokens: r.Usage.InputTokens, CachedTokens: r.Usage.CachedTokens, OutputTokens: r.Usage.OutputTokens},
 	}
+	if r.Usage.Turns > 0 {
+		ans.Usage.ThinkingTokens = thinking(r.Usage.Thinking)
+	}
 	switch {
 	case len(r.Failed) > 0:
 		return ans, fmt.Errorf("codex ended with %s", strings.Join(r.Failed, "; "))

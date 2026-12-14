@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -35,25 +34,12 @@ var (
 )
 
 // ClaudeArgs are the arguments of one question: a single turn on the model,
-// with its effort when it has one, answered as the CLI's JSON result.
+// with its effort when it has one, the CLI saying what it does as it does it
+// (its events, the last of them its result): what the question's time went
+// to is read from them.
 func ClaudeArgs(model, effort string) []string {
 	args := append(oneShotArgs(model), effortArgs(effort)...)
-	return append(args, "--output-format", "json")
-}
-
-// claudeResult is the part of the CLI's JSON result a question reads.
-type claudeResult struct {
-	Type         string  `json:"type"`
-	Subtype      string  `json:"subtype"`
-	IsError      bool    `json:"is_error"`
-	Result       string  `json:"result"`
-	TotalCostUSD float64 `json:"total_cost_usd"`
-	Usage        struct {
-		InputTokens         int `json:"input_tokens"`
-		OutputTokens        int `json:"output_tokens"`
-		CacheReadTokens     int `json:"cache_read_input_tokens"`
-		CacheCreationTokens int `json:"cache_creation_input_tokens"`
-	} `json:"usage"`
+	return append(args, claudecli.StreamArgs...)
 }
 
 // Ask runs one `claude --print` with the prompt on its standard input. A
@@ -75,19 +61,26 @@ func (c Claude) Ask(ctx context.Context, req Request) (Answer, error) {
 	if ctx.Err() != nil {
 		return Answer{Took: took}, stopped(ctx)
 	}
-	var r claudeResult
-	if jerr := json.Unmarshal(stdout, &r); jerr != nil || r.Type != "result" {
+	stream, serr := claudecli.ReadStream(stdout)
+	if serr != nil {
 		if err != nil {
 			return Answer{Took: took}, fmt.Errorf("claude failed: %w: %s", err, said(stdout, stderr))
 		}
-		return Answer{Took: took}, fmt.Errorf("the claude CLI did not answer with its JSON result: %s", said(stdout, stderr))
+		return Answer{Took: took}, fmt.Errorf("the claude CLI did not answer with its result: %s", said(stdout, stderr))
 	}
+	r := stream.Result
 	a := Answer{
 		Text: r.Result, Model: req.Model, Took: took,
 		Usage: Usage{
 			InputTokens: r.Usage.InputTokens + r.Usage.CacheCreationTokens, CachedTokens: r.Usage.CacheReadTokens,
 			OutputTokens: r.Usage.OutputTokens, USD: r.TotalCostUSD,
 		},
+	}
+	if n, ok := r.Thinking(); ok {
+		a.Usage.ThinkingTokens = thinking(n)
+	}
+	if ph := stream.Phases; ph.Known {
+		a.Phases = &Phases{Thinking: &ph.Thinking, Writing: &ph.Writing, Tools: &ph.Tools}
 	}
 	if r.IsError || (r.Subtype != "" && r.Subtype != "success") {
 		return a, fmt.Errorf("the claude CLI ended with %s: %s", r.Subtype, strings.TrimSpace(r.Result))

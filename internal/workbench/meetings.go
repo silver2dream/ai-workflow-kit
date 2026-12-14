@@ -61,7 +61,7 @@ func (s *Server) meetingOf(root, id string) *MeetingState {
 		return nil
 	}
 	gone := false
-	if live.State == council.LiveMeeting && !s.opts.Alive(live.PID) {
+	if live.State == council.LiveMeeting && !s.opts.Alive(live.PID, live.Started) {
 		// A process that ends writes how it ended, and goes: it may have
 		// done both between the read above and the look at it. What it
 		// wrote last is read once more before it is said to have stopped.
@@ -360,7 +360,7 @@ func (s *Server) handlePause(w http.ResponseWriter, r *http.Request, root, id st
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	if s.opts.Alive(live.PID) {
+	if s.opts.Alive(live.PID, live.Started) {
 		if err := s.opts.Kill(live.PID); err != nil {
 			writeError(w, http.StatusInternalServerError, "the meeting did not stop, and its process could not be ended: "+err.Error())
 			return
@@ -527,7 +527,7 @@ func (s *Server) approvalOf(root, id string) *council.ApprovalRecord {
 	if err != nil {
 		return nil
 	}
-	if record.State == council.ApprovalWorking && !s.opts.Alive(record.PID) {
+	if record.State == council.ApprovalWorking && !s.opts.Alive(record.PID, record.Started) {
 		// As with a meeting: what the process wrote last is read once more.
 		if last, err := council.ReadApproval(root, id); err == nil && last.State != council.ApprovalWorking {
 			return last

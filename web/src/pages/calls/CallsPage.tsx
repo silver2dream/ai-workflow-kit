@@ -28,6 +28,7 @@ import {
   forWords,
   groupCost,
   groupTokens,
+  kindWords,
   SOURCES,
   STATUSES,
   stepWords,
@@ -37,10 +38,12 @@ import {
   type CallGroup,
   type CallQuery,
   type CallRecord,
+  type CallSpan,
   type CallStatus,
 } from "@/lib/calls";
 import { useResource } from "@/lib/resource";
 import { cn } from "@/lib/utils";
+import { CallFacts, CallSigns, Findings, PhaseBar, spanWords, thinkingTotal, Timeline } from "@/pages/calls/insight";
 import { useSeats } from "@/pages/plans/roles";
 
 /** WHEN are the stretches of time a person narrows the calls to. */
@@ -118,14 +121,18 @@ function Select({
   );
 }
 
-/** Totals say what the calls shown used, added up. */
+/** Totals say what the calls shown used, added up: what of it was of no use, and, for a meeting's or a ticket's calls
+ * (span), how long they took from the first to the end of the last. */
 export function Totals({
   totals,
   running,
+  span,
 }: {
   totals: CallGroup;
   running?: number;
+  span?: CallSpan;
 }) {
+  const thinking = thinkingTotal(totals);
   const tiles = [
     {
       label: "呼叫",
@@ -142,18 +149,30 @@ export function Totals({
       sub: groupCost(totals).split("，")[1],
     },
     {
-      label: "時間",
+      label: "AI 跑的時間",
       value: durationWords(totals.ms),
-      sub: "每次呼叫的時間加起來",
+      sub: span ? spanWords(span.ms, span.most) : "每次呼叫的時間加起來",
     },
     {
       label: "token",
       value: `${tokens(totals.input + totals.cached)} 進 · ${tokens(totals.output)} 出`,
-      sub: totals.cached ? `其中 ${tokens(totals.cached)} 讀自快取` : undefined,
+      sub:
+        thinking !== null
+          ? `寫出的有 ${thinking}% 是思考`
+          : totals.cached
+            ? `其中 ${tokens(totals.cached)} 讀自快取`
+            : undefined,
+    },
+    {
+      label: "白做",
+      value: `${totals.wasted ?? 0} 次`,
+      sub: totals.wasted
+        ? `${durationWords(totals.wasted_ms)}、${usdWords(totals.wasted_usd)}${totals.unused ? `；${totals.unused} 次答案不能用` : ""}`
+        : "每一次的答案都用上了",
     },
   ];
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-totals>
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5" data-totals>
       {tiles.map((t) => (
         <div
           key={t.label}
@@ -215,9 +234,10 @@ export function GroupTable({
             <span>{g.calls} 次</span>
             <span>{durationWords(g.ms)}</span>
             <span>{groupTokens(g)}</span>
-            {g.errors > 0 && (
-              <span className="font-bold text-destructive">
-                {g.errors} 次沒成功
+            {thinkingTotal(g) !== null && <span>思考 {thinkingTotal(g)}%</span>}
+            {g.wasted > 0 && (
+              <span className="font-bold text-destructive" data-group-wasted>
+                白做 {g.wasted} 次
               </span>
             )}
             {g.unfinished > 0 && <span>{g.unfinished} 次進行中或中斷</span>}
@@ -235,7 +255,7 @@ export function GroupTable({
         className="hidden overflow-x-auto px-5 pb-5 md:block"
         data-groups={by}
       >
-        <table className="w-full min-w-[560px] text-left text-[13.5px]">
+        <table className="w-full min-w-[720px] text-left text-[13.5px]">
           <thead>
             <tr className="border-b border-border text-[12.5px] text-muted-foreground">
               <th className="py-2 pr-3 font-bold">{BY[by] ?? by}</th>
@@ -243,6 +263,8 @@ export function GroupTable({
               <th className="py-2 pr-3 text-right font-bold">時間</th>
               <th className="py-2 pr-3 text-right font-bold">token 進</th>
               <th className="py-2 pr-3 text-right font-bold">token 出</th>
+              <th className="py-2 pr-3 text-right font-bold">思考</th>
+              <th className="py-2 pr-3 text-right font-bold">白做</th>
               <th className="py-2 text-right font-bold">花費</th>
             </tr>
           </thead>
@@ -257,11 +279,6 @@ export function GroupTable({
                   <span className="break-words font-bold">
                     {g.key === "(none)" ? "（沒有記到）" : nameOf(g.key)}
                   </span>
-                  {g.errors > 0 && (
-                    <span className="ml-1.5 text-[12px] font-bold text-destructive">
-                      {g.errors} 次沒成功
-                    </span>
-                  )}
                   {g.unfinished > 0 && (
                     <span className="ml-1.5 text-[12px] text-muted-foreground">
                       {g.unfinished} 次進行中或中斷
@@ -279,6 +296,12 @@ export function GroupTable({
                 </td>
                 <td className="py-2 pr-3 text-right align-top tnum">
                   {tokens(g.output)}
+                </td>
+                <td className="py-2 pr-3 text-right align-top tnum">
+                  {thinkingTotal(g) === null ? "—" : `${thinkingTotal(g)}%`}
+                </td>
+                <td className={cn("py-2 pr-3 text-right align-top tnum", g.wasted > 0 && "font-bold text-destructive")} data-group-wasted={g.wasted || undefined}>
+                  {g.wasted > 0 ? `${g.wasted} 次` : "—"}
                 </td>
                 <td className="py-2 text-right align-top tnum">
                   {groupCost(g)}
@@ -371,7 +394,9 @@ function CallRow({
           {call.tools && call.tools.count > 0 && (
             <span>工具 {call.tools.count} 次</span>
           )}
+          <CallSigns call={call} />
         </span>
+        <PhaseBar call={call} small />
       </button>
     </li>
   );
@@ -538,6 +563,7 @@ export function CallSheet({
                     </div>
                   ))}
               </dl>
+              <CallFacts call={call} />
               <Body title="問與答" body={one.data?.both} />
               <Body title="問了什麼" body={one.data?.prompt} />
               <Body title="答了什麼" body={one.data?.answer} />
@@ -570,8 +596,10 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
   const [ticketText, setTicketText] = useState(
     initial.issue ? String(initial.issue) : "",
   );
-  const [by, setBy] = useState(initial.plan ? "role" : "source");
+  const [by, setBy] = useState(initial.plan ? "kind" : "source");
   const [open, setOpen] = useState<string | null>(null);
+  // Some calls by their ids: the ones a finding rests on.
+  const [ids, setIds] = useState<string[]>(initial.ids ? initial.ids.split(",").filter(Boolean) : []);
   const issue = /^#?\d+$/.test(ticketText.trim())
     ? Number(ticketText.trim().replace("#", ""))
     : undefined;
@@ -583,11 +611,14 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
     status,
     issue,
     since: sinceOf(when),
+    ids: ids.join(","),
   };
   const key = JSON.stringify(query);
+  // A meeting's or a ticket's calls are read whole: the timeline shows all of them.
+  const whole = Boolean(plan || issue);
 
   const list = useResource(
-    () => callsAPI.list(project.id, query),
+    () => callsAPI.list(project.id, query, whole ? 2000 : 200),
     [project.id, key],
   );
   const stats = useResource(
@@ -607,7 +638,7 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
     (c) => c.status === "running",
   ).length;
   const now = useNow(running > 0);
-  const filtered = source || plan || role || status || when || ticketText;
+  const filtered = source || plan || role || status || when || ticketText || ids.length > 0;
   const clear = () => {
     setSource("");
     setPlan("");
@@ -615,7 +646,9 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
     setStatus("");
     setWhen("");
     setTicketText("");
+    setIds([]);
   };
+  const kindName = (k: string) => kindWords(k, (r) => roleName(r));
   const choices = view?.choices;
   const keep = (values: string[] = [], picked: string) =>
     picked && !values.includes(picked) ? [...values, picked] : values;
@@ -625,6 +658,7 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
     if (by === "status") return STATUSES[k as CallStatus]?.label ?? k;
     if (by === "issue") return `#${k}`;
     if (by === "step") return stepWords(k, (r) => roleName(r));
+    if (by === "kind") return kindName(k);
     return k;
   };
 
@@ -725,6 +759,14 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
               )}
             </div>
           </div>
+          {ids.length > 0 && (
+            <div className="col-span-full flex flex-wrap items-center gap-2" data-ids>
+              <Tag tone="review">只看 {ids.length} 次：可以改善的地方說的那幾次</Tag>
+              <Button size="sm" variant="ghost" onClick={() => setIds([])}>
+                看全部
+              </Button>
+            </div>
+          )}
           {filtered && (
             <div className="col-span-full">
               <Button size="sm" variant="ghost" onClick={clear}>
@@ -746,7 +788,34 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
       )}
       {view && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-          <Totals totals={view.totals} running={running} />
+          <Totals totals={view.totals} running={running} span={whole ? view.span : undefined} />
+
+          {ids.length === 0 && (
+            <Panel data-section="findings">
+              <PanelHead
+                title="可以改善的地方"
+                sub="照固定的規則從這些呼叫整理出來：白做的、大多在思考的、超過 15 分鐘的、文件被整份反覆帶進題目的、要重問或補問的。"
+              />
+              <Findings
+                findings={view.findings ?? []}
+                kindName={kindName}
+                onShow={(calls) => {
+                  setIds(calls);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              />
+            </Panel>
+          )}
+
+          {whole && view.calls.length > 0 && (
+            <Panel data-section="timeline">
+              <PanelHead
+                title="時間軸"
+                sub="每個角色一列，每次呼叫一條：看得出同時有哪些在跑、中間有沒有空檔、哪一次最久。點一條看那一次。"
+              />
+              <Timeline calls={view.calls} now={now} roleName={roleName} onOpen={(id) => setOpen(id)} />
+            </Panel>
+          )}
 
           <Panel data-section="groups">
             <PanelHead
@@ -823,18 +892,24 @@ export function CallsPage({ initial = {} }: { initial?: CallQuery }) {
   );
 }
 
-/** callsHref is the page of a project's calls, narrowed: a plan's, or a ticket's. */
-export function callsRest(q: { plan?: string; issue?: number }): string[] {
-  if (q.plan) return ["plan", q.plan];
-  if (q.issue) return ["issue", String(q.issue)];
-  return [];
+/** callsRest is the address of the page of a project's calls, narrowed: to a plan's, or a ticket's, and to some calls
+ * of them by their ids (the ones a finding rests on). */
+export function callsRest(q: { plan?: string; issue?: number; ids?: string[] }): string[] {
+  const rest: string[] = [];
+  if (q.plan) rest.push("plan", q.plan);
+  else if (q.issue) rest.push("issue", String(q.issue));
+  if (q.ids && q.ids.length > 0) rest.push("ids", q.ids.join(","));
+  return rest;
 }
 
 /** callsQueryOf reads what the page's address narrows the calls to. */
 export function callsQueryOf(rest: string[]): CallQuery {
-  const [kind, value] = rest;
-  if (kind === "plan" && value) return { plan: value };
-  if (kind === "issue" && /^\d+$/.test(value ?? ""))
-    return { issue: Number(value) };
-  return {};
+  const q: CallQuery = {};
+  for (let i = 0; i + 1 < rest.length; i += 2) {
+    const [kind, value] = [rest[i], rest[i + 1]];
+    if (kind === "plan" && value) q.plan = value;
+    if (kind === "issue" && /^\d+$/.test(value)) q.issue = Number(value);
+    if (kind === "ids" && value) q.ids = value;
+  }
+  return q;
 }

@@ -185,10 +185,7 @@ func (p *planner) documentsAsTheyStand(docs []string) string {
 	var b strings.Builder
 	for _, doc := range docs {
 		shown, cut := headOf(p.read(doc), maxEditable)
-		fmt.Fprintf(&b, "===== %s\n%s\n", doc, strings.TrimRight(shown, "\n"))
-		if cut {
-			b.WriteString("(cut here; the file has the rest)\n")
-		}
+		showDocument(&b, doc, "", shown, cut)
 	}
 	return b.String()
 }

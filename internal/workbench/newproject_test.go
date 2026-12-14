@@ -74,7 +74,7 @@ func newWorkbench(t *testing.T, tools ...string) (*Server, *[]startedWork) {
 			started = append(started, startedWork{root, args, log})
 			return 4242, nil
 		},
-		Alive: func(pid int) bool { return pid == 4242 },
+		Alive: func(pid int, _ time.Time) bool { return pid == 4242 },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -535,7 +535,7 @@ func TestConnectAPI(t *testing.T) {
 		t.Errorf("view = %+v, record %+v", view, view.Record)
 	}
 	// One whose process ended before it wrote has stopped.
-	s.opts.Alive = func(int) bool { return false }
+	s.opts.Alive = func(int, time.Time) bool { return false }
 	if view := decode[ConnectView](t, do(t, s, http.MethodGet, base, "")); view.Record.State != connectStopped {
 		t.Errorf("a process gone before it wrote: %+v", view.Record)
 	}

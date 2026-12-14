@@ -772,7 +772,7 @@ func (p *planner) sourceReadPrompt(plan *Plan, g grounds, decisions []Decision, 
 	if len(docs) > 0 {
 		b.WriteString("\nThe documents of the project that are named as sources, whole and as they stand:\n")
 		for _, doc := range docs {
-			fmt.Fprintf(&b, "===== %s\n%s\n", doc, strings.TrimRight(g.document(doc), "\n"))
+			showDocument(&b, doc, "", g.document(doc), false)
 		}
 	}
 

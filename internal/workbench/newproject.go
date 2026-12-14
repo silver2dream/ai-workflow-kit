@@ -559,7 +559,7 @@ func (s *Server) connectOf(root string) *connect.Record {
 	if err != nil {
 		return nil
 	}
-	if record.State == connect.Working && !s.opts.Alive(record.PID) {
+	if record.State == connect.Working && !s.opts.Alive(record.PID, record.Started) {
 		if last, err := connect.ReadRecord(root); err == nil && last.State != connect.Working {
 			return last
 		}

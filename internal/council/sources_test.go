@@ -569,7 +569,7 @@ func TestRun_SourcesAreNamedAndRead(t *testing.T) {
 		"t3  [feat] cache the answer\n    A cache in front of it.\n    Scope: cache\n    Accepted when: the second call is served from memory\n    Sources: (none)\n",
 		// The document a ticket names is shown whole, and the ticket is asked about.
 		"t2  [feat] serve the health endpoint\n    GET /healthz.\n    Scope: handler\n    Accepted when: GET /healthz answers 200\n    Sources: D1, docs/tech/architecture.md\n",
-		"\nThe documents of the project that are named as sources, whole and as they stand:\n===== docs/tech/architecture.md\n# docs/tech/architecture.md\n\nOwner: builder.\n\nWritten by builder.\n\nYour task: ",
+		"\nThe documents of the project that are named as sources, whole and as they stand:\n===== docs/tech/architecture.md\n# docs/tech/architecture.md\n\nOwner: builder.\n\nWritten by builder.\n===== end of docs/tech/architecture.md\n\nYour task: ",
 		"say which are not carried by what they name as their sources.\n- decisions: D1, D3, D5\n- tickets: t1, t2\nThe others are not yours to read",
 		"a choice of how something is built is carried by the line that asks for the thing",
 		"An assumption carries what it assumes, and a document what it sets out.",

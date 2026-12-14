@@ -293,6 +293,36 @@ func (r Result) Structured() json.RawMessage {
 	return r.StructuredOutput
 }
 
+// Thinking is how many of a run's output tokens were thinking: what each of
+// its answering steps says it thought, added up. False when no step said.
+func Thinking(stdout []byte) (int, bool) {
+	total, said := 0, false
+	for _, line := range bytes.Split(stdout, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		var event struct {
+			Event string `json:"event"`
+			Step  *struct {
+				Type  string `json:"step_type"`
+				State string `json:"state"`
+				Usage *struct {
+					Thinking *int `json:"thinking_tokens"`
+				} `json:"usage"`
+			} `json:"step_update"`
+		}
+		if json.Unmarshal(line, &event) != nil || event.Event != "step_update" || event.Step == nil {
+			continue
+		}
+		if s := event.Step; s.Type == "agent_response" && s.State == "DONE" && s.Usage != nil && s.Usage.Thinking != nil {
+			total += *s.Usage.Thinking
+			said = true
+		}
+	}
+	return total, said
+}
+
 // ErrNoResult is a run whose events end with no result.
 var ErrNoResult = errors.New("agy ended with no result")
 

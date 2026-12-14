@@ -7,10 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/calls"
+	"github.com/silver2dream/ai-workflow-kit/internal/council"
 )
 
 // The project's record of model calls (package calls), for the page "AI
@@ -24,8 +27,69 @@ type CallsView struct {
 	// More counts the older calls the query holds that are left out.
 	More   int         `json:"more"`
 	Totals calls.Group `json:"totals"`
+	// Span is the time from the first of the calls to the end of the last,
+	// and how many ran at once at most.
+	Span *CallSpan `json:"span,omitempty"`
+	// Findings are what the calls show could be done better.
+	Findings []calls.Finding `json:"findings"`
 	// Choices are the values the filters can take, from every call.
 	Choices CallChoices `json:"choices"`
+}
+
+// CallSpan is the time a set of calls took from the start of the first to
+// the end of the last (or now, for one that runs), and the most of them that
+// ran at once. A call that was lost is in neither: when it ended is not
+// known.
+type CallSpan struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+	MS   int64     `json:"ms"`
+	Most int       `json:"most"`
+}
+
+// spanOf is the span of calls; nil for none whose time is known.
+func spanOf(records []calls.Record, now time.Time) *CallSpan {
+	type edge struct {
+		at    time.Time
+		delta int
+	}
+	var edges []edge
+	span := &CallSpan{}
+	for _, r := range records {
+		end := now
+		switch {
+		case r.Ended != nil:
+			end = *r.Ended
+		case r.Status == calls.Lost:
+			continue
+		}
+		if span.From.IsZero() || r.At.Before(span.From) {
+			span.From = r.At
+		}
+		if end.After(span.To) {
+			span.To = end
+		}
+		edges = append(edges, edge{r.At, 1}, edge{end, -1})
+	}
+	// Ends before starts at the same moment: one call that follows
+	// another is not two at once.
+	sort.Slice(edges, func(i, j int) bool {
+		if !edges[i].at.Equal(edges[j].at) {
+			return edges[i].at.Before(edges[j].at)
+		}
+		return edges[i].delta < edges[j].delta
+	})
+	if len(edges) == 0 {
+		return nil
+	}
+	running := 0
+	for _, e := range edges {
+		running += e.delta
+		span.Most = max(span.Most, running)
+	}
+	span.Most = max(span.Most, 1)
+	span.MS = span.To.Sub(span.From).Milliseconds()
+	return span
 }
 
 // CallChoices are what the project's calls were for, by what a filter takes.
@@ -99,6 +163,11 @@ func (s *Server) queryOf(r *http.Request) (calls.Query, error) {
 		}
 		q.Issue = n
 	}
+	for _, id := range strings.Split(v.Get("ids"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			q.IDs = append(q.IDs, id)
+		}
+	}
 	return q, nil
 }
 
@@ -114,7 +183,7 @@ func (s *Server) handleCalls(w http.ResponseWriter, r *http.Request, root string
 			limit = n
 		}
 	}
-	all, err := calls.Read(root, calls.Query{}, s.opts.Alive)
+	all, err := calls.Read(root, calls.Query{}, calls.Alive(s.opts.Alive))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "the record of model calls cannot be read: "+err.Error())
 		return
@@ -128,6 +197,11 @@ func (s *Server) handleCalls(w http.ResponseWriter, r *http.Request, root string
 	}
 	if totals := calls.Stats(held, ""); len(totals) == 1 {
 		view.Totals = totals[0]
+	}
+	view.Span = spanOf(held, s.opts.Now())
+	view.Findings = calls.Findings(held, council.CallStep)
+	if view.Findings == nil {
+		view.Findings = []calls.Finding{}
 	}
 	for i := len(held) - 1; i >= 0 && len(view.Calls) < limit; i-- {
 		view.Calls = append(view.Calls, held[i])
@@ -146,16 +220,22 @@ func (s *Server) handleCallStats(w http.ResponseWriter, r *http.Request, root st
 	if by == "" {
 		by = "role"
 	}
-	if !slices.Contains(calls.StatKeys, by) {
-		writeError(w, http.StatusBadRequest, "calls are added up by "+strings.Join(calls.StatKeys, ", "))
+	if !slices.Contains(calls.StatKeys, by) && by != "kind" {
+		writeError(w, http.StatusBadRequest, "calls are added up by "+strings.Join(append(slices.Clone(calls.StatKeys), "kind"), ", "))
 		return
 	}
-	held, err := calls.Read(root, q, s.opts.Alive)
+	held, err := calls.Read(root, q, calls.Alive(s.opts.Alive))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "the record of model calls cannot be read: "+err.Error())
 		return
 	}
-	view := StatsView{By: by, Groups: calls.Stats(held, by)}
+	view := StatsView{By: by}
+	if by == "kind" {
+		// The kind of a step is the council's to say (package council).
+		view.Groups = calls.StatsBy(held, func(r calls.Record) string { return council.CallStep(r).Kind })
+	} else {
+		view.Groups = calls.Stats(held, by)
+	}
 	if totals := calls.Stats(held, ""); len(totals) == 1 {
 		view.Totals = totals[0]
 	}
@@ -163,7 +243,7 @@ func (s *Server) handleCallStats(w http.ResponseWriter, r *http.Request, root st
 }
 
 func (s *Server) handleCall(w http.ResponseWriter, r *http.Request, root string) {
-	rec, err := calls.Find(root, r.PathValue("call"), s.opts.Alive)
+	rec, err := calls.Find(root, r.PathValue("call"), calls.Alive(s.opts.Alive))
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return

@@ -71,7 +71,7 @@ func (s *Server) applyOf(root string) *projectsettings.Record {
 	if err != nil {
 		return nil
 	}
-	if record.State == projectsettings.Working && !s.opts.Alive(record.PID) {
+	if record.State == projectsettings.Working && !s.opts.Alive(record.PID, record.Started) {
 		// A process that ends writes how it ended, and goes: it may have
 		// done both between the read above and the look at it. What it
 		// wrote last is read once more before it is said to have stopped.

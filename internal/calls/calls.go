@@ -27,13 +27,20 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
-// Version is the version of the record's format.
-const Version = 1
+// Version is the version of the record's format. Version 2 adds what a
+// call's thinking took (Usage.Thinking), how its time went (Phases), the
+// documents its question carried (Files), and the outcome line: what became
+// of its answer. A record of version 1 is read as it is: what it lacks is not
+// known.
+const Version = 2
 
 // The kinds of a line.
 const (
 	KindStart = "start"
 	KindCall  = "call"
+	// KindOutcome says what became of a call's answer, once the one that
+	// asked has used it, or could not.
+	KindOutcome = "outcome"
 )
 
 // How a call is made.
@@ -132,14 +139,66 @@ type By struct {
 
 // Usage is what a call used.
 type Usage struct {
-	Input  int     `json:"input"`
-	Cached int     `json:"cached"`
-	Output int     `json:"output"`
-	Turns  int     `json:"turns,omitempty"`
-	USD    float64 `json:"usd"`
+	Input  int `json:"input"`
+	Cached int `json:"cached"`
+	Output int `json:"output"`
+	// Thinking is how many of the output tokens were thinking, as the one
+	// that answered said; nil when it did not say.
+	Thinking *int    `json:"thinking,omitempty"`
+	Turns    int     `json:"turns,omitempty"`
+	USD      float64 `json:"usd"`
 	// USDKnown says the provider said what the call cost: without it, USD
 	// is not known, which is not 0.
 	USDKnown bool `json:"usd_known"`
+}
+
+// Phases are how a call's time went, in milliseconds, as far as the one that
+// answered said: thinking; writing its answer and its tools' input; waiting
+// for its tools. What is nil is not known. The rest of the call's time is
+// starting, reading the question and waiting for the model.
+type Phases struct {
+	Thinking *int64 `json:"thinking_ms,omitempty"`
+	Writing  *int64 `json:"writing_ms,omitempty"`
+	Tools    *int64 `json:"tools_ms,omitempty"`
+}
+
+// File is a document a call's question carried: its path, how many bytes of
+// it were shown, and whether it was cut short.
+type File struct {
+	Path  string `json:"path"`
+	Bytes int    `json:"bytes"`
+	Cut   bool   `json:"cut,omitempty"`
+}
+
+// What became of a file an answer was about: FileOut.Did.
+const (
+	DidChanged   = "changed"
+	DidWritten   = "written"
+	DidUnchanged = "unchanged"
+	DidRefused   = "refused"
+	// DidMissing: the answer did not answer for a file it had to.
+	DidMissing = "missing"
+	// DidLeft: the answer answered for the file in a way that could not be
+	// taken (a whole document too long, an empty one).
+	DidLeft = "left"
+)
+
+// FileOut is what an answer did to a file: changed it (Changes, and NotMade
+// of its changes that could not be made), wrote it whole, left it, or was
+// turned away from it.
+type FileOut struct {
+	Path    string `json:"path"`
+	Did     string `json:"did"`
+	Changes int    `json:"changes,omitempty"`
+	NotMade int    `json:"not_made,omitempty"`
+}
+
+// Outcome is what became of a call's answer: used, or not and why, and what
+// it did to the files.
+type Outcome struct {
+	Used  bool      `json:"used"`
+	Why   string    `json:"why,omitempty"`
+	Files []FileOut `json:"files,omitempty"`
 }
 
 // Body is what a call was asked, or answered: its size, its hash, and the
@@ -175,13 +234,19 @@ type Record struct {
 	Model    string `json:"model,omitempty"`
 	Effort   string `json:"effort,omitempty"`
 	// AnsweredBy is the model the provider says answered, when it says.
-	AnsweredBy string `json:"answered_by,omitempty"`
-	Status     string `json:"status,omitempty"`
-	Error      string `json:"error,omitempty"`
-	Usage      *Usage `json:"usage,omitempty"`
-	Tools      *Tools `json:"tools,omitempty"`
-	Prompt     *Body  `json:"prompt,omitempty"`
-	Answer     *Body  `json:"answer,omitempty"`
+	AnsweredBy string  `json:"answered_by,omitempty"`
+	Status     string  `json:"status,omitempty"`
+	Error      string  `json:"error,omitempty"`
+	Usage      *Usage  `json:"usage,omitempty"`
+	Phases     *Phases `json:"phases,omitempty"`
+	Tools      *Tools  `json:"tools,omitempty"`
+	// Files are the documents the question carried.
+	Files  []File `json:"files,omitempty"`
+	Prompt *Body  `json:"prompt,omitempty"`
+	Answer *Body  `json:"answer,omitempty"`
+	// Outcome is what became of the answer: on its own line, and on the
+	// call once read.
+	Outcome *Outcome `json:"outcome,omitempty"`
 	// Redacted counts the credentials and personal data masked in what the
 	// record says (its error).
 	Redacted int `json:"redacted,omitempty"`
@@ -194,6 +259,16 @@ type scope struct {
 	root string
 	f    For
 	kept string
+	// reads are the documents the next call's question carries; noted is
+	// where the id of the call made with the context is told.
+	reads []File
+	noted *noted
+}
+
+// noted is the id of a call, told to the one that made it.
+type noted struct {
+	mu sync.Mutex
+	id string
 }
 
 func scopeOf(ctx context.Context) scope {
@@ -227,6 +302,42 @@ func KeptAt(ctx context.Context, path string) context.Context {
 	s := scopeOf(ctx)
 	s.kept = path
 	return context.WithValue(ctx, scopeKey{}, s)
+}
+
+// Reading says the next call made with the context carries these documents
+// in its question.
+func Reading(ctx context.Context, files []File) context.Context {
+	s := scopeOf(ctx)
+	s.reads = files
+	return context.WithValue(ctx, scopeKey{}, s)
+}
+
+// Noting returns a context whose call tells its id, and the way to ask for
+// it once the call began: the one that asked writes what became of the
+// answer under that id (Settled). The id is "" while no call began.
+func Noting(ctx context.Context) (context.Context, func() string) {
+	s := scopeOf(ctx)
+	n := &noted{}
+	s.noted = n
+	return context.WithValue(ctx, scopeKey{}, s), func() string {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return n.id
+	}
+}
+
+// Settled writes what became of the answer of the call of id, to the
+// project the context names. A call of no project, or no id, has none.
+func Settled(ctx context.Context, id string, o Outcome) error {
+	root := RootOf(ctx)
+	if root == "" || id == "" {
+		return nil
+	}
+	if o.Why != "" {
+		o.Why, _ = guard.Redact(o.Why)
+	}
+	at := now()
+	return write(root, Record{V: Version, Kind: KindOutcome, ID: id, At: at, By: By{Command: command, PID: os.Getpid()}, Outcome: &o})
 }
 
 // ForOf is what the context says the calls made with it are for.
@@ -309,7 +420,13 @@ func Begin(ctx context.Context, provider, mode, model, effort string) *Call {
 		V: Version, Kind: KindStart, ID: newID(at), At: at,
 		By: By{Command: command, PID: os.Getpid()}, For: s.f,
 		Provider: provider, Mode: mode, Model: model, Effort: effort,
+		Files: s.reads,
 	}}
+	if n := s.noted; n != nil {
+		n.mu.Lock()
+		n.id = c.rec.ID
+		n.mu.Unlock()
+	}
 	if c.root != "" {
 		_ = write(c.root, c.rec)
 	}
@@ -334,6 +451,8 @@ type Ended struct {
 	Answer     string
 	AnsweredBy string
 	Tools      *Tools
+	// Phases are how its time went, as far as the one that answered said.
+	Phases *Phases
 }
 
 // End writes how the call ended. A call is ended once; another End does
@@ -349,7 +468,7 @@ func (c *Call) End(e Ended) {
 	end := now()
 	rec := c.rec
 	rec.Kind, rec.Ended, rec.MS = KindCall, &end, end.Sub(rec.At).Milliseconds()
-	rec.Status, rec.AnsweredBy, rec.Tools = e.Status, e.AnsweredBy, e.Tools
+	rec.Status, rec.AnsweredBy, rec.Tools, rec.Phases = e.Status, e.AnsweredBy, e.Tools, e.Phases
 	if rec.Status == "" {
 		rec.Status = StatusOK
 	}

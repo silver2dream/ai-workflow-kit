@@ -64,8 +64,11 @@ type Options struct {
 	// Spawn starts awkit with args in a project folder, in a process of its
 	// own that outlives the workbench, and returns its pid; spawnAwkit when nil.
 	Spawn func(root string, args []string, log string) (int, error)
-	// Alive reports whether a process runs; kickoff.ProcessAlive when nil.
-	Alive func(pid int) bool
+	// Alive reports whether a process runs, and has run since a moment (the
+	// one a record says it was known to run at): the same process, not
+	// another given its id after it ended. kickoff.ProcessRunningSince when
+	// nil.
+	Alive func(pid int, since time.Time) bool
 	// Kill ends a process and what it started; killTree when nil.
 	Kill func(pid int) error
 	// StopWait is how long a stop waits for the engine to answer it; ten
@@ -132,7 +135,7 @@ func New(opts Options) (*Server, error) {
 		opts.Spawn = spawnAwkit
 	}
 	if opts.Alive == nil {
-		opts.Alive = kickoff.ProcessAlive
+		opts.Alive = kickoff.ProcessRunningSince
 	}
 	if opts.Models == nil {
 		opts.Models = readModels

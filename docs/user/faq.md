@@ -111,11 +111,13 @@ awkit calls                          # 最近 50 次（--all 看全部）
 awkit calls --plan 20261209-tennis   # 一場會的每一次
 awkit calls --issue 42 --status error
 awkit calls stats --by role          # 依角色加總：次數、token、花費、時間
+awkit calls stats --by kind          # 依步驟的種類加總（議會的發言、寫文件、照你的話重讀…）
+awkit calls findings                 # 可以改善的地方：白做的、大多在思考的、太久的、反覆帶進題目的文件
 awkit calls show <id>                # 一次的全部欄位，與提示詞、回答存在哪個檔
 awkit calls --json > calls.jsonl     # 整批匯出，給試算表或 jq 分析
 ```
 
-提示詞與回答不放進紀錄本身（裡面可能有專案的程式碼與資料），存成檔案，`show` 會說在哪裡。開始了、還沒結束的呼叫，程序還在就是 `running`，程序沒了（被停下或電腦重開）就是 `lost`。紀錄不會自己刪，`awkit calls prune --before 2026-11-01` 刪掉那天以前的。
+提示詞與回答不放進紀錄本身（裡面可能有專案的程式碼與資料），存成檔案，`show` 會說在哪裡。開始了、還沒結束的呼叫，程序還在就是 `running`，程序沒了（被停下或電腦重開）就是 `lost`；同一個 pid 後來給了別的程序，也算 `lost`（看那個程序是不是在呼叫開始之前就在跑）。紀錄不會自己刪，`awkit calls prune --before 2026-11-01` 刪掉那天以前的。
 
 ### 怎麼更新？
 

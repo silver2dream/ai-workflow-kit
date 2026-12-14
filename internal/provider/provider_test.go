@@ -292,8 +292,20 @@ func TestOpenAI_Retries(t *testing.T) {
 	}
 }
 
-// The Claude CLI is asked one turn, with its JSON result; what it cost is
-// what it says; what it says of a failure is said.
+// claudeStream is a question's events as the Claude CLI writes them
+// (measured on claude 2.1.332): it thought for 3 s, wrote its answer in the
+// 5 s after, and its result says 30 of its 40 output tokens were thinking.
+const claudeStream = `{"type":"system","subtype":"init","model":"claude-sonnet-5-5"}
+{"type":"system","subtype":"thinking_tokens","estimated_tokens":30,"estimated_tokens_delta":30}
+{"type":"assistant","message":{"content":[{"type":"thinking","thinking":""}]},"timestamp":"2026-12-14T11:41:46.000Z","thinking_duration_ms":3000}
+{"type":"assistant","message":{"content":[{"type":"text","text":"The answer."}]},"timestamp":"2026-12-14T11:41:51.000Z"}
+{"type":"result","subtype":"success","is_error":false,"result":"The answer.","duration_ms":9000,"total_cost_usd":0.0123,"usage":{"input_tokens":100,"cache_creation_input_tokens":20,"cache_read_input_tokens":300,"output_tokens":40,"output_tokens_details":{"thinking_tokens":30}}}
+`
+
+// The Claude CLI is asked one turn, saying what it does as it does it; what
+// it cost is what its result says, as is how much of its output was
+// thinking; how its time went is read from its events; what it says of a
+// failure is said.
 func TestClaude_Ask(t *testing.T) {
 	oneShotArgs = func(model string) []string { return []string{"--print", "--model", model} }
 	effortArgs = func(effort string) []string {
@@ -307,17 +319,30 @@ func TestClaude_Ask(t *testing.T) {
 	var gotStdin string
 	c := Claude{run: func(_ context.Context, args []string, stdin string) ([]byte, []byte, error) {
 		gotArgs, gotStdin = args, stdin
-		return []byte(`{"type":"result","subtype":"success","result":"The answer.","total_cost_usd":0.0123,"usage":{"input_tokens":100,"cache_creation_input_tokens":20,"cache_read_input_tokens":300,"output_tokens":40}}`), nil, nil
+		return []byte(claudeStream), nil, nil
 	}}
 	got, err := c.Ask(context.Background(), Request{Model: "sonnet", Effort: "high", Prompt: "Ask."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(gotArgs, " ") != "--print --model sonnet --effort high --output-format json" || gotStdin != "Ask." {
+	if strings.Join(gotArgs, " ") != "--print --model sonnet --effort high --output-format stream-json --verbose" || gotStdin != "Ask." {
 		t.Errorf("ran %q with %q", gotArgs, gotStdin)
 	}
 	if got.Text != "The answer." || got.Model != "sonnet" || got.Usage.USD != 0.0123 || got.Usage.InputTokens != 120 || got.Usage.CachedTokens != 300 || got.Usage.OutputTokens != 40 {
 		t.Errorf("the answer: %+v", got)
+	}
+	if got.Usage.ThinkingTokens == nil || *got.Usage.ThinkingTokens != 30 {
+		t.Errorf("thinking: %v", got.Usage.ThinkingTokens)
+	}
+	if ph := got.Phases; ph == nil || *ph.Thinking != 3000 || *ph.Writing != 5000 || *ph.Tools != 0 {
+		t.Errorf("phases: %+v", ph)
+	}
+	// The one JSON object of an older way of asking is read the same.
+	c = Claude{run: func(context.Context, []string, string) ([]byte, []byte, error) {
+		return []byte(`{"type":"result","subtype":"success","result":"Old.","total_cost_usd":0.01,"usage":{"input_tokens":1,"output_tokens":2}}`), nil, nil
+	}}
+	if old, err := c.Ask(context.Background(), Request{Model: "haiku"}); err != nil || old.Text != "Old." || old.Usage.ThinkingTokens != nil || old.Phases != nil {
+		t.Errorf("a JSON result: %+v, %v", old, err)
 	}
 	if c.Name() != ClaudeName {
 		t.Error("its name")
@@ -332,7 +357,7 @@ func TestClaude_Ask(t *testing.T) {
 	} {
 		c := Claude{run: func(context.Context, []string, string) ([]byte, []byte, error) { return run() }}
 		_, err := c.Ask(context.Background(), Request{Model: "haiku", Prompt: "x"})
-		says := map[string]string{"an error result": "ended with error_max_turns: too long", "no JSON": "did not answer with its JSON result: plain", "a failed process": "claude failed: exit status 1: not logged in"}[name]
+		says := map[string]string{"an error result": "ended with error_max_turns: too long", "no JSON": "did not answer with its result: plain", "a failed process": "claude failed: exit status 1: not logged in"}[name]
 		if err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%s: %v", name, err)
 		}
