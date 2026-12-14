@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/calls"
@@ -535,6 +536,7 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 	// the start holds for every run of the plan: it is kept as a mark.
 	if opts.ID != "" {
 		_ = os.Remove(p.stateFile(pauseFile))
+		_ = os.Remove(p.stateFile(stopNowFile))
 	}
 	for mark, wanted := range map[string]bool{agendaReview: opts.ReviewAgenda, questionsAsked: opts.AskInPage} {
 		if wanted && !p.marked(mark) {
@@ -552,7 +554,38 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 		return plan, err
 	}
 
-	meetingErr := p.meet(ctx, plan)
+	// The owner's word to stop at once is looked for while the meeting
+	// goes on: it cancels the calls under way.
+	meetCtx, stopMeeting := context.WithCancelCause(ctx)
+	watched, watching := make(chan struct{}), make(chan struct{})
+	var dropped atomic.Int64
+	every := stopNowEvery
+	go func() {
+		defer close(watching)
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+		for {
+			select {
+			case <-watched:
+				return
+			case <-tick.C:
+				if p.marked(stopNowFile) {
+					dropped.Store(int64(session.underWay()))
+					stopMeeting(ErrStoppedNow)
+					return
+				}
+			}
+		}
+	}()
+	meetingErr := p.meet(meetCtx, plan)
+	close(watched)
+	<-watching
+	stoppedNow := errors.Is(context.Cause(meetCtx), ErrStoppedNow)
+	stopMeeting(nil)
+	if stoppedNow {
+		p.session.say("The owner stopped the meeting at once: %d call(s) under way dropped, asked again when it goes on", dropped.Load())
+		meetingErr = &Waiting{State: LivePaused}
+	}
 	plan.Calls = session.callsMade()
 	p.topic = 0
 
@@ -568,6 +601,10 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 	}
 	p.live.set(func(l *Live) {
 		l.Calls, l.Step, l.Speaker, l.Note = plan.Calls, "", "", ""
+		l.StoppedNow, l.Dropped = stoppedNow, 0
+		if stoppedNow {
+			l.Dropped = int(dropped.Load())
+		}
 		var waiting *Waiting
 		switch {
 		case meetingErr == nil:

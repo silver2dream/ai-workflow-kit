@@ -35,6 +35,7 @@ type session struct {
 	answers map[string]string // step -> the answer that was used
 	asked   map[string]bool   // the steps this run had to ask the model for
 	calls   int               // model calls made in this run
+	running int               // model calls under way
 	seq     int
 	// roles are the ids of the roles at the table, and the moderator's: a
 	// step names the one asked.
@@ -133,7 +134,13 @@ func (s *session) call(ctx context.Context, step string, voice Voice, prompt str
 	// The record of model calls says what the call was for, and points to
 	// the file below for what it was asked and answered.
 	callCtx = modelcalls.KeptAt(modelcalls.With(callCtx, modelcalls.For{Step: step, Topic: stepTopic(step), Role: s.roleIn(step)}), file)
+	s.mu.Lock()
+	s.running++
+	s.mu.Unlock()
 	answer, err := s.model.Ask(callCtx, voice, prompt)
+	s.mu.Lock()
+	s.running--
+	s.mu.Unlock()
 
 	record := fmt.Sprintf("# %s (%s)\n\n## prompt\n\n%s\n\n## answer\n\n%s\n", step, voice, prompt, answer)
 	if err != nil {
@@ -311,6 +318,13 @@ func (s *session) isLive(next string) bool {
 		return !s.isRemembered(next)
 	}
 	return s.callsMade() > 0
+}
+
+// underWay is how many model calls are under way.
+func (s *session) underWay() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
 }
 
 func (s *session) callsMade() int {

@@ -11,6 +11,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/silver2dream/ai-workflow-kit/internal/calls"
 )
 
 func init() {
@@ -537,5 +540,86 @@ func TestOwner_LiveSaysThePart(t *testing.T) {
 	}
 	if live, _ := ReadLive(root, ownerPlan); live.State != LiveFinished || live.Phase == PhaseOwner || len(live.Words) != 0 {
 		t.Errorf("at the end live = %+v", live)
+	}
+}
+
+// stopping is a table that, asked for one step, stands for a role that
+// answers at length: the owner stops the meeting at once while it does,
+// and the call goes on until the meeting cancels it.
+type stopping struct {
+	*table
+	root, step string
+	waited     bool
+}
+
+func (s *stopping) Ask(ctx context.Context, voice Voice, prompt string) (string, error) {
+	if c := readCall(prompt); c.Role+" "+c.Step == s.step && !s.waited {
+		s.waited = true
+		if err := StopNow(s.root, ownerPlan); err != nil {
+			return "", err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(10 * time.Second):
+			return "", errors.New("the meeting did not stop")
+		}
+	}
+	return s.table.Ask(ctx, voice, prompt)
+}
+
+// Stopped at once, the meeting cancels the call under way and stops in a
+// moment, not when the call would have ended: it says it stopped at the
+// owner's word, the call is on the record as stopped, and going on asks that
+// step again and nothing before it.
+func TestOwner_StopNow(t *testing.T) {
+	was := stopNowEvery
+	stopNowEvery = 10 * time.Millisecond
+	t.Cleanup(func() { stopNowEvery = was })
+	root := t.TempDir()
+	roster := mustRoster(t, testRoster)
+	model := &stopping{table: &table{answer: owning(roster)}, root: root, step: "builder propose"}
+	started := time.Now()
+	_, err := Run(calls.In(context.Background(), root), Options{Root: root, Brief: "A health endpoint.", Name: ownerPlan, Roster: roster, Model: model, Repos: testRepos, Now: fixedNow})
+	var waiting *Waiting
+	if !errors.As(err, &waiting) || waiting.State != LivePaused {
+		t.Fatalf("err = %v, want a pause", err)
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("the meeting took %v to stop", took)
+	}
+	live, err := ReadLive(root, ownerPlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live.State != LivePaused || !live.StoppedNow || live.Dropped != 1 || live.Topic != 2 {
+		t.Errorf("live = %+v", live)
+	}
+	// The meeting keeps the call it dropped, and why. (The record of model
+	// calls says it was stopped: calls.StatusOf.)
+	files, _ := filepath.Glob(filepath.Join(StateDir(root, ownerPlan), "calls", "*-topic-build-builder-proposes.md"))
+	if len(files) != 1 {
+		t.Fatalf("the dropped call's files: %v", files)
+	}
+	if data, _ := os.ReadFile(files[0]); !strings.Contains(string(data), "## error") || !strings.Contains(string(data), "context canceled") {
+		t.Errorf("the dropped call says:\n%s", data)
+	}
+	if status, _ := calls.StatusOf(func() context.Context { c, cancel := context.WithCancel(context.Background()); cancel(); return c }(), context.Canceled); status != calls.StatusStopped {
+		t.Errorf("a call its meeting cancels is %s", status)
+	}
+
+	before := len(model.steps())
+	if _, err := Run(context.Background(), Options{Root: root, ID: ownerPlan, Roster: roster, Model: model, Repos: testRepos, Now: fixedNow}); err != nil {
+		t.Fatalf("going on: %v", err)
+	}
+	again := model.steps()[before:]
+	if len(again) == 0 || again[0] != "builder propose" || strings.Contains(strings.Join(again, ","), "owner propose") {
+		t.Errorf("going on asked %v", again)
+	}
+	if live, _ := ReadLive(root, ownerPlan); live.State != LiveFinished || live.StoppedNow || live.Dropped != 0 {
+		t.Errorf("at the end live = %+v", live)
+	}
+	if _, err := os.Stat(filepath.Join(StateDir(root, ownerPlan), stopNowFile)); !os.IsNotExist(err) {
+		t.Errorf("the word to stop is left: %v", err)
 	}
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, CirclePause, Gavel, ListOrdered, Loader2, Play, RefreshCcw, ScrollText, Ticket as TicketIcon, CircleHelp, FileText } from "lucide-react";
+import { ArrowLeft, CirclePause, CircleStop, Gavel, ListOrdered, Loader2, Play, RefreshCcw, ScrollText, Ticket as TicketIcon, CircleHelp, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -127,10 +127,13 @@ function Controls({ detail, onChanged, onEditAgenda }: { detail: PlanDetail; onC
   const held = (detail.record?.topics ?? []).filter((t) => t.held).length;
   const stage = stageOf(meeting, held);
 
-  async function act(what: "pause" | "goOn") {
+  async function act(what: "stop" | "pause" | "goOn") {
     setBusy(true);
     try {
-      if (what === "pause") {
+      if (what === "stop") {
+        await council.pause(project.id, detail.id, true);
+        toast.success("會議停下了", { description: "進行中的回答作廢，接著開會時那幾步重問；已經答完的都留著。" });
+      } else if (what === "pause") {
         await council.pause(project.id, detail.id);
         setPausing(true);
         toast.success("會暫停", { description: "正在發言的角色說完這一段就停，說過的都留著。" });
@@ -140,7 +143,7 @@ function Controls({ detail, onChanged, onEditAgenda }: { detail: PlanDetail; onC
       }
       onChanged();
     } catch (e) {
-      toast.error(what === "pause" ? "停不下來" : "開不起來", { description: (e as Error).message });
+      toast.error(what === "goOn" ? "開不起來" : "停不下來", { description: (e as Error).message });
     } finally {
       setBusy(false);
     }
@@ -160,7 +163,15 @@ function Controls({ detail, onChanged, onEditAgenda }: { detail: PlanDetail; onC
             </span>
           )}
         </div>
-        <p className="text-[14px] leading-relaxed text-ink2">{pausing ? "正在發言的角色說完這一段就會停。" : meeting.state === "failed" ? stoppedWords(meeting, held) : info.means}</p>
+        <p className="text-[14px] leading-relaxed text-ink2">
+          {pausing
+            ? "正在發言的角色說完這一段就會停；要現在就停，按「立刻停下」。"
+            : meeting.state === "failed"
+              ? stoppedWords(meeting, held)
+              : meeting.state === "paused" && meeting.stopped_now
+                ? `照你的意思立刻停下了：進行中的 ${meeting.dropped ?? 0} 個回答作廢，接著開會時那幾步重問；已經答完的都留著。`
+                : info.means}
+        </p>
         {meeting.state === "failed" && meeting.note && (
           <details className="rounded-md bg-destructive/5 px-3 py-2 text-[13px]">
             <summary className="cursor-pointer font-bold text-muted-foreground">awkit 說的原文</summary>
@@ -173,9 +184,14 @@ function Controls({ detail, onChanged, onEditAgenda }: { detail: PlanDetail; onC
         {!going && other && <OneAtATime other={other} />}
         <div className="flex flex-wrap gap-2">
           {going ? (
-            <Button variant="outline" onClick={() => act("pause")} disabled={busy || pausing}>
-              <CirclePause aria-hidden /> 暫停
-            </Button>
+            <>
+              <Button variant="destructive" onClick={() => act("stop")} disabled={busy} data-stop-now>
+                <CircleStop aria-hidden /> 立刻停下
+              </Button>
+              <Button variant="outline" onClick={() => act("pause")} disabled={busy || pausing}>
+                <CirclePause aria-hidden /> 這一段說完再停
+              </Button>
+            </>
           ) : (
             <Button onClick={() => act("goOn")} disabled={busy || !!other}>
               <Play aria-hidden /> 接著開會

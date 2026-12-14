@@ -528,3 +528,53 @@ func TestMeetings_ThePartOfTheMeeting(t *testing.T) {
 		t.Errorf("meeting = %+v", meeting)
 	}
 }
+
+// Stopped at once, a meeting is told to (council.StopNow) and stops by
+// itself in a moment; one whose process does not is ended, with what it
+// started.
+func TestMeetings_StopNow(t *testing.T) {
+	s, root, base, _, alive := meetingProject(t, council.LiveMeeting)
+	s.opts.StopWait = 2 * time.Second
+	var ended []int
+	s.opts.Kill = func(pid int) error {
+		ended = append(ended, pid)
+		*alive = false
+		return nil
+	}
+	mark := filepath.Join(council.StateDir(root, "p1"), "stop-now")
+	// The meeting sees the word and stops, as the council does.
+	go func() {
+		for range 100 {
+			if _, err := os.Stat(mark); err == nil {
+				live := council.Live{PID: 4242, State: council.LivePaused, StoppedNow: true, Dropped: 2, Topic: 1, Topics: 2, Calls: 3, Limit: 60}
+				data, _ := json.Marshal(live)
+				write(t, root, ".ai/state/council/p1/live.json", string(data))
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	w := do(t, s, http.MethodPost, base+"/plans/p1/pause", `{"now": true}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"now"`) || len(ended) != 0 {
+		t.Fatalf("stop at once: %d %s (ended %v)", w.Code, w.Body, ended)
+	}
+	meeting := decode[PlanDetail](t, do(t, s, http.MethodGet, base+"/plans/p1", "")).Meeting
+	if meeting.State != council.LivePaused || !meeting.StoppedNow || meeting.Dropped != 2 {
+		t.Errorf("meeting = %+v", meeting)
+	}
+
+	// A meeting that does not stop by itself is ended.
+	setLive(t, root, "p1", council.LiveMeeting)
+	*alive = true
+	s.opts.StopWait = 300 * time.Millisecond
+	w = do(t, s, http.MethodPost, base+"/plans/p1/pause", `{"now": true}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ended"`) || len(ended) != 1 || ended[0] != 4242 {
+		t.Errorf("a meeting that did not stop: %d %s (ended %v)", w.Code, w.Body, ended)
+	}
+	if meeting := decode[PlanDetail](t, do(t, s, http.MethodGet, base+"/plans/p1", "")).Meeting; meeting.State != meetingStopped {
+		t.Errorf("after it was ended: %+v", meeting)
+	}
+	if w := do(t, s, http.MethodPost, base+"/plans/p1/pause", `{"now": true}`); w.Code != http.StatusConflict {
+		t.Errorf("a meeting that is not going on: %d", w.Code)
+	}
+}

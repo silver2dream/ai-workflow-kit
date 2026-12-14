@@ -43,11 +43,16 @@ func waitsForOwner(root string, plan *council.Plan, waiting *council.Waiting) in
 		fmt.Printf("  %s\n", cyan("awkit plan --resume "+id+" --ask"))
 		return 0
 	default:
-		where := ""
-		if live, err := council.ReadLive(root, id); err == nil && live.Topic > 0 {
-			where = fmt.Sprintf(", in topic %d of %d", live.Topic, live.Topics)
+		where, dropped := "", ""
+		if live, err := council.ReadLive(root, id); err == nil {
+			if live.Topic > 0 {
+				where = fmt.Sprintf(", in topic %d of %d", live.Topic, live.Topics)
+			}
+			if live.StoppedNow {
+				dropped = fmt.Sprintf(" It stopped at once: %d call(s) under way were dropped, and are asked again.", live.Dropped)
+			}
 		}
-		fmt.Printf("The meeting paused, as you asked%s. What was said is kept: going on asks for none of it again.\n", where)
+		fmt.Printf("The meeting paused, as you asked%s. What was answered is kept: going on asks for none of it again.%s\n", where, dropped)
 		fmt.Println("Go on with:")
 	}
 	fmt.Printf("  %s\n", cyan("awkit plan --resume "+id))
@@ -92,6 +97,7 @@ func cmdPlanPause(args []string) int {
 	fs.SetOutput(os.Stderr)
 	fs.Usage = usagePlan
 	stateRoot := fs.String("state-root", "", "")
+	now := fs.Bool("now", false, "")
 	flags, words := splitFlags(args, map[string]bool{"--state-root": true, "-state-root": true})
 	if err := fs.Parse(flags); err != nil {
 		return 2
@@ -109,10 +115,18 @@ func cmdPlanPause(args []string) int {
 		errorf("the meeting of plan %s is not going on\n", id)
 		return 1
 	}
+	if *now {
+		if err := council.StopNow(root, id); err != nil {
+			errorf("%v\n", err)
+			return 1
+		}
+		success("The meeting of %s stops at once: the calls under way are dropped, and asked again when it goes on.\n", id)
+		return 0
+	}
 	if err := council.Pause(root, id); err != nil {
 		errorf("%v\n", err)
 		return 1
 	}
-	success("The meeting of %s stops after the step it is at.\n", id)
+	success("The meeting of %s stops after the step it is at (--now stops it at once).\n", id)
 	return 0
 }
