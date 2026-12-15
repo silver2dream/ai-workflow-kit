@@ -14,6 +14,9 @@ import {
   share,
   stepWords,
   thinkingShare,
+  timeScale,
+  timelineLanes,
+  GAP_MS,
   tookWords,
   TOOL_STATUSES,
   toolElapsed,
@@ -315,11 +318,7 @@ export function ToolNow({ tool, now }: { tool: CallTool; now: number }) {
   );
 }
 
-/** A lane of the timeline: one role's calls. */
-interface Lane {
-  role: string;
-  calls: CallRecord[];
-}
+
 
 /**
  * Timeline shows when calls ran: a lane a role, a bar a call, from when it began to when it ended (or now). It shows
@@ -340,18 +339,12 @@ export function Timeline({
 }) {
   const timed = calls.filter((c) => c.status !== "lost");
   if (timed.length === 0) return null;
-  const start = Math.min(...timed.map((c) => Date.parse(c.at)));
   const endOf = (c: CallRecord) => Date.parse(c.at) + elapsed(c, now);
-  const end = Math.max(...timed.map(endOf));
-  const span = Math.max(1, end - start);
-  const lanes: Lane[] = [];
-  for (const c of [...timed].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
-    const role = c.for.role ?? "";
-    let lane = lanes.find((l) => l.role === role);
-    if (!lane) lanes.push((lane = { role, calls: [] }));
-    lane.calls.push(c);
-  }
-  const at = (t: number) => `${((t - start) / span) * 100}%`;
+  const scale = timeScale(timed.map((c) => ({ from: Date.parse(c.at), to: endOf(c) })));
+  const { start, end } = scale;
+  const lanes = timelineLanes(timed, roleName);
+  const at = (t: number) => `${scale.x(t)}%`;
+  const paused = scale.gaps.reduce((sum, g) => sum + (g.to - g.from), 0);
   const toneOf = (c: CallRecord) =>
     c.status === "running" ? "bg-live" : wasteOf(c) ? "bg-destructive/80" : "bg-go";
   const clock = (t: number) => new Date(t).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -362,16 +355,32 @@ export function Timeline({
         <span>經過 {durationWords(end - start)}</span>
         <span>{clock(end)}</span>
       </div>
+      {scale.gaps.length > 0 && (
+        <p className="text-[12px] text-muted-foreground" data-timeline-gaps={scale.gaps.length}>
+          中間有 {scale.gaps.length} 段超過 {durationWords(GAP_MS)}沒有呼叫在跑（共 {durationWords(paused)}），收成虛線的窄格：
+          {scale.gaps.map((g) => `${clock(g.from)}–${clock(g.to)}`).join("、")}
+        </p>
+      )}
       <ul className="grid gap-1.5">
         {lanes.map((lane) => (
-          <li key={lane.role} className={cn("grid items-center gap-x-3 gap-y-0.5", compact ? "grid-cols-1" : "grid-cols-[minmax(0,9rem)_minmax(0,1fr)]")} data-lane={lane.role}>
-            <span className="truncate text-[12.5px] font-bold text-ink2" title={roleName(lane.role)}>
-              {roleName(lane.role)}
+          <li key={lane.key} className={cn("grid items-center gap-x-3 gap-y-0.5", compact ? "grid-cols-1" : "grid-cols-[minmax(0,9rem)_minmax(0,1fr)]")} data-lane={lane.key}>
+            <span className="truncate text-[12.5px] font-bold text-ink2" title={lane.name}>
+              {lane.name}
             </span>
             <span className="relative h-5 rounded bg-muted/70">
+              {scale.gaps.map((g) => (
+                <span
+                  key={g.from}
+                  aria-hidden
+                  data-gap={g.from}
+                  title={`沒有呼叫在跑：${durationWords(g.to - g.from)}`}
+                  className="absolute top-0 bottom-0 border-x border-dashed border-muted-foreground/50 bg-background/70"
+                  style={{ left: `${g.x}%`, width: `${g.width}%` }}
+                />
+              ))}
               {lane.calls.map((c) => {
                 const from = Date.parse(c.at);
-                const width = Math.max(((endOf(c) - from) / span) * 100, 0.6);
+                const width = Math.max(scale.x(endOf(c)) - scale.x(from), 0.6);
                 const label = `${c.for.step ? stepWords(c.for.step, (r) => roleName(r)) : roleName(c.for.role)}：${durationWords(elapsed(c, now))}${wasteOf(c) ? `，${WASTE[wasteOf(c)!] ?? ""}` : ""}`;
                 return (
                   <button
@@ -403,6 +412,12 @@ export function Timeline({
           <span className="size-2 rounded-sm bg-live" aria-hidden />
           進行中
         </span>
+        {scale.gaps.length > 0 && (
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2.5 border-x border-dashed border-muted-foreground/60" aria-hidden />
+            收起來的空檔
+          </span>
+        )}
       </div>
     </div>
   );

@@ -29,7 +29,6 @@ func TestSessionCall_WritingStepsGetTheLongerLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.roles = map[string]bool{"moderator": true, "skeptic": true}
 	steps := map[string]time.Duration{
 		"topic scope documents skeptic":                  30 * time.Minute,
 		"topic scope documents revised skeptic":          30 * time.Minute,

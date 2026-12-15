@@ -183,13 +183,13 @@ roles:
 	if err != nil {
 		t.Fatalf("ParseRoster: %v", err)
 	}
-	if got, want := roster.Voice(), (Voice{Provider: "claude", Model: "sonnet", Effort: "high"}); got != want {
+	if got, want := roster.Voice(), (Voice{Who: Moderator, Provider: "claude", Model: "sonnet", Effort: "high"}); got != want {
 		t.Errorf("the moderator answers with %+v, want %+v", got, want)
 	}
-	if got, want := roster.Role("a").Voice(), (Voice{Provider: "claude", Model: "sonnet", Effort: "high"}); got != want {
+	if got, want := roster.Role("a").Voice(), (Voice{Who: "a", Provider: "claude", Model: "sonnet", Effort: "high"}); got != want {
 		t.Errorf("role a answers with %+v, want the roster's %+v", got, want)
 	}
-	if got, want := roster.Role("b").Voice(), (Voice{Provider: "claude", Model: "opus", Effort: "max"}); got != want {
+	if got, want := roster.Role("b").Voice(), (Voice{Who: "b", Provider: "claude", Model: "opus", Effort: "max"}); got != want {
 		t.Errorf("role b answers with %+v, want its own %+v", got, want)
 	}
 
@@ -242,7 +242,7 @@ func TestParseRoster_OnAProvider(t *testing.T) {
 		t.Errorf("on a provider there is none of: %v", err)
 	}
 	roster.UseModels(map[string]config.Provider{"cheap": {Model: "gpt-small"}})
-	if roster.Voice() != (Voice{Provider: "cheap", Model: "gpt-small", Effort: "minimal"}) || roster.Role("a").Model != "gpt-small" || roster.Role("b").Model != "gpt-big" {
+	if roster.Voice() != (Voice{Who: Moderator, Provider: "cheap", Model: "gpt-small", Effort: "minimal"}) || roster.Role("a").Model != "gpt-small" || roster.Role("b").Model != "gpt-big" {
 		t.Errorf("the provider's model: %+v, %+v, %+v", roster.Voice(), roster.Role("a"), roster.Role("b"))
 	}
 	if err := roster.CheckProvider(map[string]config.Provider{"cheap": {}}); err != nil || len(roster.noModel("cheap")) != 0 {

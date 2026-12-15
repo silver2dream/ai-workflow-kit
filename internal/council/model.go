@@ -13,10 +13,13 @@ import (
 	"github.com/silver2dream/ai-workflow-kit/internal/provider"
 )
 
-// Voice is what a role answers with: who answers (a provider's name, as the
-// roster names it: claude, agy, codex or one of the configuration's), the
-// model, and the effort it thinks with (empty for the one's own default).
+// Voice is who speaks and what with: the one at the table (a role's id, the
+// moderator or the reader), the provider that answers for it (its name as
+// the roster names it: claude, agy, codex or one of the configuration's),
+// the model, and the effort it thinks with (empty for the provider's own
+// default). The record of model calls says of each call who spoke.
 type Voice struct {
+	Who      string
 	Provider string
 	Model    string
 	Effort   string

@@ -309,6 +309,7 @@ export const AGENT_ROLES: Record<string, string> = {
   interpreter: "白話指令",
   distiller: "濃縮教訓",
   moderator: "主持人",
+  reader: "不選邊的讀者",
 };
 
 export const STATUSES: Record<
@@ -399,6 +400,99 @@ export function toolsWords(tools: CallTool[]): string {
   if (denied) parts.push(`被擋下 ${denied} 次`);
   if (ms > 0) parts.push(`共 ${durationWords(ms)}`);
   return parts.join("，");
+}
+
+/** A lane of the timeline: the calls of one who spoke (a role, the moderator, the reader), or, of a record that did not
+ * say who, of one step. */
+export interface TimelineLane {
+  key: string;
+  name: string;
+  calls: CallRecord[];
+}
+
+/** baseStep is a step without what says it was asked again, or for the rest. */
+const baseStep = (step: string) => step.replace(/( \((again|the rest)\))+$/, "");
+
+/**
+ * timelineLanes are the lanes of a timeline, in the order their first calls began: a lane for each who spoke. A record
+ * of before the council kept who spoke (2026-12-15) names none: its calls have a lane of their step, which says what
+ * was done, and that the record does not say who did it.
+ */
+export function timelineLanes(calls: CallRecord[], roleName: (id?: string) => string): TimelineLane[] {
+  const lanes: TimelineLane[] = [];
+  for (const c of [...calls].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    const role = (c.for.role ?? "").trim();
+    const step = baseStep(c.for.step ?? "");
+    const key = role || `step:${step}`;
+    let lane = lanes.find((l) => l.key === key);
+    if (!lane) {
+      const name = role ? roleName(role) : `${stepWords(step, (r) => roleName(r))}（紀錄沒記是誰）`;
+      lanes.push((lane = { key, name, calls: [] }));
+    }
+    lane.calls.push(c);
+  }
+  return lanes;
+}
+
+/** GAP_MS is how long nothing runs before the timeline shrinks the stretch: the owner away, a meeting paused overnight. */
+export const GAP_MS = 10 * 60_000;
+
+/** GAP_WIDTH is the width, as a percent of the timeline, a shrunk stretch is drawn at; together they take a third at most. */
+const GAP_WIDTH = 3;
+
+/** A stretch of the timeline when nothing ran, drawn shrunk: when it was, and where on the timeline it is drawn. */
+export interface TimeGap {
+  from: number;
+  to: number;
+  x: number;
+  width: number;
+}
+
+/** TimeScale is where on a timeline (a percent of its width) a moment is drawn, and the stretches it shrinks. */
+export interface TimeScale {
+  start: number;
+  end: number;
+  x: (t: number) => number;
+  gaps: TimeGap[];
+}
+
+/**
+ * timeScale lays the time of some spans (when calls ran) along a timeline: where something ran, at the same scale
+ * throughout; a stretch longer than gapMS when nothing ran, at a small width of its own, so that hours of a meeting
+ * paused do not crush the calls to its two ends.
+ */
+export function timeScale(spans: { from: number; to: number }[], gapMS = GAP_MS): TimeScale {
+  const sorted = spans.filter((s) => s.to >= s.from).sort((a, b) => a.from - b.from);
+  if (sorted.length === 0) return { start: 0, end: 0, x: () => 0, gaps: [] };
+  // When something ran: the spans, merged where they meet.
+  const busy: { from: number; to: number }[] = [];
+  for (const s of sorted) {
+    const last = busy[busy.length - 1];
+    if (last && s.from <= last.to) last.to = Math.max(last.to, s.to);
+    else busy.push({ from: s.from, to: s.to });
+  }
+  const start = busy[0].from;
+  const end = busy[busy.length - 1].to;
+  const long: { from: number; to: number }[] = [];
+  for (let i = 1; i < busy.length; i++) {
+    if (busy[i].from - busy[i - 1].to > gapMS) long.push({ from: busy[i - 1].to, to: busy[i].from });
+  }
+  const gapWidth = long.length > 0 ? Math.min(GAP_WIDTH, 33 / long.length) : 0;
+  const kept = end - start - long.reduce((sum, g) => sum + (g.to - g.from), 0);
+  const perMS = (100 - gapWidth * long.length) / Math.max(kept, 1);
+  const x = (t: number) => {
+    let at = 0;
+    let from = start;
+    for (const g of long) {
+      if (t <= g.from) return Math.max(0, at + (t - from) * perMS);
+      at += (g.from - from) * perMS;
+      if (t < g.to) return at + ((t - g.from) / (g.to - g.from)) * gapWidth;
+      at += gapWidth;
+      from = g.to;
+    }
+    return Math.max(0, Math.min(100, at + (Math.min(t, end) - from) * perMS));
+  };
+  return { start, end, x, gaps: long.map((g) => ({ ...g, x: x(g.from), width: gapWidth })) };
 }
 
 /** durationWords says how long something took: 12 分 31 秒, 45 秒, 1 小時 3 分. */

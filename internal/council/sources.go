@@ -884,7 +884,7 @@ func (p *planner) readSources(ctx context.Context, plan *Plan) error {
 		asked["ticket "+ticket.Key] = true
 	}
 	p.session.say("Sources: a reader reads whether %d decision(s) and %d ticket(s) are carried by what they name, and is shown %d document(s) they name", len(decisions), len(tickets), len(docs))
-	got, err := settleJSON(ctx, p.session, step, p.roster.Voice(), p.sourceReadPrompt(plan, g, decisions, tickets, docs), func(got *answer) error {
+	got, err := settleJSON(ctx, p.session, step, p.roster.ReaderVoice(), p.sourceReadPrompt(plan, g, decisions, tickets, docs), func(got *answer) error {
 		for _, item := range got.Decisions {
 			if !asked["decision "+strings.TrimSpace(item.ID)] {
 				return fmt.Errorf("a finding names the decision %q, which is not one of the decisions to read", item.ID)

@@ -29,13 +29,12 @@ func TestSessionCallIsRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.roles = map[string]bool{"moderator": true, "skeptic": true, "product-owner": true}
 	ctx := modelcalls.With(modelcalls.In(context.Background(), root), modelcalls.For{Source: modelcalls.SourceCouncil, Plan: "20261209-tennis"})
 
-	if _, _, err := s.call(ctx, "topic scope-and-audience documents skeptic", Voice{Model: "sonnet", Effort: "high"}, "write it"); err != nil {
+	if _, _, err := s.call(ctx, "topic scope-and-audience documents skeptic", Voice{Who: "skeptic", Model: "sonnet", Effort: "high"}, "write it"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.call(ctx, "moderator sets the agenda", Voice{Model: "sonnet"}, "set it"); err != nil {
+	if _, _, err := s.call(ctx, "moderator sets the agenda", Voice{Who: Moderator, Model: "sonnet"}, "set it"); err != nil {
 		t.Fatal(err)
 	}
 	all, err := modelcalls.Read(root, modelcalls.Query{}, nil)
@@ -65,29 +64,42 @@ func TestSessionCallIsRecorded(t *testing.T) {
 	}
 }
 
-// A step that names no role, as the owner's review names the owner's words,
-// is the role the caller says: the deciding role's, on the record.
-func TestSessionCall_TheRoleTheCallerSays(t *testing.T) {
+// Who spoke is on the record as the voice says it, whatever the step's name
+// says: the deciding role of the owner's review, whose step names the owner's
+// words; the reader of a role's documents against the rules, whose step
+// names the role; the reader of the sources, whose step names no one.
+func TestSessionCall_WhoSpoke(t *testing.T) {
 	root := t.TempDir()
 	stateDir := filepath.Join(root, ".ai", "state", "council", "20261208-three-js")
 	s, err := newSession(Asking{Providers: map[string]provider.Provider{"claude": fixedProvider{provider.Answer{Text: "{}"}}}}, Limits{Calls: 5, TimeoutSeconds: 60}, stateDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.roles = map[string]bool{"moderator": true, "product-owner": true, "tech-lead": true}
 	ctx := modelcalls.With(modelcalls.In(context.Background(), root), modelcalls.For{Source: modelcalls.SourceCouncil, Plan: "20261208-three-js"})
-	if _, _, err := s.call(modelcalls.With(ctx, modelcalls.For{Role: "product-owner"}), "owner W3, W4, W5 review", Voice{Model: "sonnet"}, "review"); err != nil {
-		t.Fatal(err)
-	}
-	// A step that names its role keeps it.
-	if _, _, err := s.call(ctx, "owner W3, W4, W5 documents tech-lead", Voice{Model: "sonnet"}, "reread"); err != nil {
-		t.Fatal(err)
+	for _, c := range []struct{ step, who string }{
+		{"owner W3, W4, W5 review", "product-owner"},
+		{"owner W3, W4, W5 documents tech-lead", "tech-lead"},
+		{"topic netcode rules check tech-lead", Reader},
+		{"sources read after the owner W1, W2", Reader},
+	} {
+		if _, _, err := s.call(ctx, c.step, Voice{Who: c.who, Model: "sonnet"}, "x"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	all, err := modelcalls.Read(root, modelcalls.Query{}, nil)
-	if err != nil || len(all) != 2 {
+	if err != nil || len(all) != 4 {
 		t.Fatalf("read %d, %v", len(all), err)
 	}
-	if all[0].For.Role != "product-owner" || all[1].For.Role != "tech-lead" {
-		t.Errorf("roles %q and %q", all[0].For.Role, all[1].For.Role)
+	spoke := map[string]string{}
+	for _, r := range all {
+		spoke[r.For.Step] = r.For.Role
+	}
+	for step, want := range map[string]string{
+		"owner W3, W4, W5 review": "product-owner", "owner W3, W4, W5 documents tech-lead": "tech-lead",
+		"topic netcode rules check tech-lead": Reader, "sources read after the owner W1, W2": Reader,
+	} {
+		if spoke[step] != want {
+			t.Errorf("%s spoke as %q, want %q", step, spoke[step], want)
+		}
 	}
 }

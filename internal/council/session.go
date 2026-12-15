@@ -37,9 +37,6 @@ type session struct {
 	calls   int               // model calls made in this run
 	running int               // model calls under way
 	seq     int
-	// roles are the ids of the roles at the table, and the moderator's: a
-	// step names the one asked.
-	roles map[string]bool
 	// outs are what the answer of a step did to the files, as the one that
 	// used it said (did), for the record of model calls.
 	outs map[string][]modelcalls.FileOut
@@ -183,7 +180,9 @@ func (s *session) call(ctx context.Context, step string, voice Voice, prompt str
 	defer cancel()
 	// The record of model calls says what the call was for, and points to
 	// the file below for what it was asked and answered.
-	callCtx = modelcalls.KeptAt(modelcalls.With(callCtx, modelcalls.For{Step: step, Topic: stepTopic(step), Role: s.roleIn(step)}), file)
+	// Who spoke is the voice's: a role, the moderator or the reader, whatever
+	// the step's name says of whose documents it is about.
+	callCtx = modelcalls.KeptAt(modelcalls.With(callCtx, modelcalls.For{Step: step, Topic: stepTopic(step), Role: voice.Who}), file)
 	callCtx = modelcalls.Reading(callCtx, documentsIn(prompt))
 	callCtx, idOf := modelcalls.Noting(callCtx)
 	s.mu.Lock()
@@ -270,17 +269,6 @@ func stepTopic(step string) string {
 	words := strings.Fields(step)
 	if len(words) > 1 && words[0] == "topic" {
 		return words[1]
-	}
-	return ""
-}
-
-// roleIn is the role a step names: the first of its words that is the id of
-// a role at the table, or the moderator.
-func (s *session) roleIn(step string) string {
-	for _, word := range strings.Fields(step) {
-		if s.roles[word] {
-			return word
-		}
 	}
 	return ""
 }

@@ -226,6 +226,15 @@ func ParseRoster(data []byte) (*Roster, error) {
 	return roster, nil
 }
 
+// Who speaks at every table besides the roles: the moderator, who sets the
+// agenda, picks the disputes and sums up, and the reader, who reads what was
+// written against the project's rules and the sources. Neither takes a side,
+// and both speak with the roster's voice. No role takes their names.
+const (
+	Moderator = "moderator"
+	Reader    = "reader"
+)
+
 // DefaultModel answers for a roster that names no model.
 const DefaultModel = "sonnet"
 
@@ -337,6 +346,9 @@ func (r *Roster) Validate() error {
 	for _, role := range r.Roles {
 		if !roleID.MatchString(role.ID) {
 			return fmt.Errorf("role id %q: use lower-case letters, digits and hyphens, starting with a letter", role.ID)
+		}
+		if role.ID == Moderator || role.ID == Reader {
+			return fmt.Errorf("role id %q: the %s sits at every table, and the record of the meeting names it so: name the role otherwise", role.ID, role.ID)
 		}
 		if seen[role.ID] {
 			return fmt.Errorf("role %q is in the roster twice", role.ID)
@@ -520,16 +532,23 @@ func (r *Roster) Who() map[string][]string {
 	return who
 }
 
-// Voice is what the moderator answers with: the roster's provider, model
-// and effort.
+// Voice is the moderator's: the roster's provider, model and effort.
 func (r *Roster) Voice() Voice {
-	return Voice{Provider: cliName(r.Provider), Model: r.Model, Effort: r.Effort}
+	return Voice{Who: Moderator, Provider: cliName(r.Provider), Model: r.Model, Effort: r.Effort}
 }
 
-// Voice is what the role answers with: its provider, model and effort, as
-// the roster read gives them (applyDefaults).
+// ReaderVoice is the reader's: the roster's provider, model and effort, as
+// the moderator's.
+func (r *Roster) ReaderVoice() Voice {
+	v := r.Voice()
+	v.Who = Reader
+	return v
+}
+
+// Voice is the role's: its provider, model and effort, as the roster read
+// gives them (applyDefaults).
 func (r *Role) Voice() Voice {
-	return Voice{Provider: cliName(r.Provider), Model: r.Model, Effort: r.Effort}
+	return Voice{Who: r.ID, Provider: cliName(r.Provider), Model: r.Model, Effort: r.Effort}
 }
 
 // Role returns the role with an id, or nil.
