@@ -7,7 +7,7 @@
 
 ---
 
-- [ ] C1 檢查說得對、說中文、做得到
+- [x] C1 檢查說得對、說中文、做得到（#354）
   - `internal/healthcheck`：`Check`、`Kind[F]`、`Find`、`Said`、`Catalog`。
   - `kickoff` 與 `doctor` 的每一項檢查改用它；`doctor.Setup` 照代號說 git status；寫入權限問不到帳號時留空。
   - 目錄寫成 `web/src/lib/checks.catalog.json`（Go 測試對它）。
