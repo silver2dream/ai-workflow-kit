@@ -170,28 +170,35 @@ func (s *Server) handleEngine(w http.ResponseWriter, r *http.Request, root strin
 	writeJSON(w, http.StatusOK, engine.Look(root, cfg, s.opts.Now()))
 }
 
-// RunLogView is a log of a run that can be read. There is one: the run's own,
-// of a run started from the page. The Principal's log and its Workers' went
-// with the Principal's workflow (task 5.5); the engine's agents say what
-// they do in the run's log and in its events.
+// RunLogView is a log the page can read: the run's own, of a run started
+// from the page (run), and what the build of the agent image the page
+// started said (image). The Principal's log and its Workers' went with the
+// Principal's workflow (task 5.5); the engine's agents say what they do in
+// the run's log and in its events.
 type RunLogView struct {
 	Name    string    `json:"name"`
 	Size    int64     `json:"size"`
 	Updated time.Time `json:"updated"`
 }
 
-// runLogFile is the file of a log by its name: run.
+// runLogFile is the file of a log by its name: run, or image.
 func runLogFile(root, name string) (string, bool) {
-	if name == "run" {
+	switch name {
+	case "run":
 		return runLog(root), true
+	case "image":
+		return imageLog(root), true
 	}
 	return "", false
 }
 
 func (s *Server) handleRunLogs(w http.ResponseWriter, r *http.Request, root string) {
 	logs := []RunLogView{}
-	if info, err := os.Stat(runLog(root)); err == nil && !info.IsDir() {
-		logs = append(logs, RunLogView{Name: "run", Size: info.Size(), Updated: info.ModTime()})
+	for _, name := range []string{"run", "image"} {
+		file, _ := runLogFile(root, name)
+		if info, err := os.Stat(file); err == nil && !info.IsDir() {
+			logs = append(logs, RunLogView{Name: name, Size: info.Size(), Updated: info.ModTime()})
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"logs": logs})
 }
@@ -217,7 +224,7 @@ var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
 func (s *Server) handleRunOutput(w http.ResponseWriter, r *http.Request, root string) {
 	file, ok := runLogFile(root, r.URL.Query().Get("log"))
 	if !ok {
-		writeError(w, http.StatusBadRequest, "name a log: run")
+		writeError(w, http.StatusBadRequest, "name a log: run, or image")
 		return
 	}
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)

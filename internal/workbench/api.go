@@ -15,7 +15,6 @@ import (
 
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
 	"github.com/silver2dream/ai-workflow-kit/internal/council"
-	"github.com/silver2dream/ai-workflow-kit/internal/doctor"
 	"github.com/silver2dream/ai-workflow-kit/internal/engine"
 	"github.com/silver2dream/ai-workflow-kit/internal/guard"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
@@ -38,6 +37,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/projects/{id}/tickets", s.project(s.handleTickets))
 	s.mux.HandleFunc("GET /api/projects/{id}/events", s.project(s.handleEvents))
 	s.mux.HandleFunc("GET /api/projects/{id}/health", s.project(s.handleHealth))
+	s.mux.HandleFunc("POST /api/projects/{id}/health/clean", s.project(s.handleClean))
+	s.mux.HandleFunc("GET /api/projects/{id}/image", s.project(s.handleImage))
+	s.mux.HandleFunc("POST /api/projects/{id}/image/build", s.project(s.handleBuildImage))
+	s.mux.HandleFunc("POST /api/projects/{id}/image/stop", s.project(s.handleStopImage))
 	s.mux.HandleFunc("GET /api/projects/{id}/plans", s.project(s.handlePlans))
 	s.mux.HandleFunc("POST /api/projects/{id}/plans", s.project(s.handleStartPlan))
 	s.mux.HandleFunc("GET /api/projects/{id}/roster", s.project(s.handleRoster))
@@ -372,32 +375,6 @@ func knownSession(reader *trace.EventReader, name string) string {
 		}
 	}
 	return ""
-}
-
-// CheckView is one check of `awkit doctor`.
-type CheckView struct {
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	Message string `json:"message"`
-	// CanClean says awkit reset clears what the check found.
-	CanClean bool `json:"can_clean,omitempty"`
-}
-
-// handleHealth is awkit doctor, both halves: what a run needs (setup), and
-// what earlier runs left behind (state).
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request, root string) {
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-	defer cancel()
-	view := func(results []doctor.CheckResult) []CheckView {
-		checks := []CheckView{}
-		for _, c := range results {
-			checks = append(checks, CheckView{Name: c.Name, Status: c.Status, Message: c.Message, CanClean: c.CanClean})
-		}
-		return checks
-	}
-	setup := view(doctor.Setup(s.opts.SetupProbe(root)))
-	state := view(doctor.New(root).RunAll(ctx))
-	writeJSON(w, http.StatusOK, map[string]any{"setup": setup, "state": state})
 }
 
 // PlanView is a plan of the council: what it was asked, how far it went, and

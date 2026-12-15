@@ -24,7 +24,6 @@ var (
 // is not signed in says so at once. A project that uses no agy has no such
 // check (its Name is empty).
 func (p *PreflightChecker) CheckAgyCLI() CheckResult {
-	const name = "agy CLI"
 	root := layout.ProjectOf(p.configPath)
 	cfg, err := config.Load(root)
 	if err != nil {
@@ -35,14 +34,40 @@ func (p *PreflightChecker) CheckAgyCLI() CheckResult {
 	if len(users) == 0 {
 		return CheckResult{}
 	}
-	who := "used by " + strings.Join(users, ", ")
+	who := "used by " + usersWords(users)
+	facts := AgyFacts{Users: users, Lacks: []string{}}
 	if _, err := agyLookPath(agycli.Program); err != nil {
-		return CheckResult{Name: name, Message: "agy is not on the PATH (" + who + "): install it (https://antigravity.google/download), and run agy once to sign in"}
+		return failed(AgyNotInstalled.With(facts), "agy is not on the PATH ("+who+"): install it (https://antigravity.google/download), and run agy once to sign in")
 	}
 	if missing := agyMissing(); len(missing) > 0 {
-		return CheckResult{Name: name, Message: "this agy lacks " + strings.Join(missing, ", ") + ", which awkit gives it (" + who + "): update it (agy update)"}
+		facts.Lacks = missing
+		return failed(AgyOutdated.With(facts), "this agy lacks "+strings.Join(missing, ", ")+", which awkit gives it ("+who+"): update it (agy update)")
 	}
-	return CheckResult{Name: name, Passed: true, Message: "agy installed (" + who + "); a run that is not signed in says so"}
+	return passed(AgyInstalled.With(facts), "agy installed ("+who+"); a run that is not signed in says so")
+}
+
+// The roles a check names as the users of a backend or a provider, by the
+// codes the workbench knows them by.
+const (
+	UserImplementer = "implementer"
+	UserReviewer    = "reviewer"
+	UserResolver    = "resolver"
+	UserTester      = "tester"
+	UserJudge       = "judge"
+	UserTriage      = "triage"
+	UserInterpreter = "interpreter"
+	UserDistiller   = "distiller"
+	UserCouncil     = "council"
+)
+
+// usersWords are the users a check names, in the terminal's words: "the
+// implementer, the council".
+func usersWords(users []string) string {
+	words := make([]string, len(users))
+	for i, u := range users {
+		words[i] = "the " + u
+	}
+	return strings.Join(words, ", ")
 }
 
 // agyUsers are the roles that run on agy: the engine's agents as the engine
@@ -54,9 +79,9 @@ func agyUsers(cfg *config.Config, root string) []string {
 			name    string
 			backend string
 		}{
-			{"the implementer", agents.Implementer.Backend}, {"the reviewer", agents.Reviewer.Backend},
-			{"the resolver", agents.Resolver.Backend}, {"the tester", agents.Tester.Backend}, {"the judge", agents.Judge.Backend},
-			{"the triage", agents.Triage.Backend}, {"the interpreter", agents.Interpreter.Backend},
+			{UserImplementer, agents.Implementer.Backend}, {UserReviewer, agents.Reviewer.Backend},
+			{UserResolver, agents.Resolver.Backend}, {UserTester, agents.Tester.Backend}, {UserJudge, agents.Judge.Backend},
+			{UserTriage, agents.Triage.Backend}, {UserInterpreter, agents.Interpreter.Backend},
 		} {
 			if r.backend == agent.Agy {
 				users = append(users, r.name)
@@ -64,10 +89,10 @@ func agyUsers(cfg *config.Config, root string) []string {
 		}
 	}
 	if cfg.Lessons.Distiller.Provider == config.AgyProvider {
-		users = append(users, "the distiller")
+		users = append(users, UserDistiller)
 	}
 	if slices.Contains(council.RosterProviders(root), config.AgyProvider) {
-		users = append(users, "the council")
+		users = append(users, UserCouncil)
 	}
 	return users
 }

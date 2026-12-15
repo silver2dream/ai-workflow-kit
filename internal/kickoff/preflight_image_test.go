@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -73,15 +74,16 @@ func TestCheckAgentImage(t *testing.T) {
 	defer func() { agentImageDocker = was }()
 	check := func() CheckResult { return NewPreflightChecker(layout.Config(root), "").In(root).CheckAgentImage() }
 
-	if r := check(); !r.Passed || !r.Warning || !strings.Contains(r.Message, "docker does not answer") || !strings.Contains(r.Message, "Container mode, which runs the agents in "+plan.Image+", needs it") {
+	if r := check(); !ImageNoDocker.Is(r.Said) || r.Facts.(ImageErrorFacts).Image != plan.Image || !strings.Contains(r.Facts.(ImageErrorFacts).Error, "docker does not answer") ||
+		!r.Passed || !r.Warning || !strings.Contains(r.Message, "docker does not answer") || !strings.Contains(r.Message, "Container mode, which runs the agents in "+plan.Image+", needs it") {
 		t.Errorf("no docker: %+v", r)
 	}
 	d.down = false
-	if r := check(); !r.Passed || !r.Warning || r.Message != plan.Image+" is not built: awkit image build builds it" {
+	if r := check(); !ImageNotBuilt.Is(r.Said) || r.Facts != (ImageFacts{Image: plan.Image}) || !r.Passed || !r.Warning || r.Message != plan.Image+" is not built: awkit image build builds it" {
 		t.Errorf("not built: %+v", r)
 	}
 	d.images[plan.Image] = true
-	if r := check(); !r.Passed || r.Warning || r.Message != plan.Image+" is built; awkit image build tries what it runs" {
+	if r := check(); !ImageBuiltUntried.Is(r.Said) || r.Facts != (ImageFacts{Image: plan.Image}) || !r.Passed || r.Warning || r.Message != plan.Image+" is built; awkit image build tries what it runs" {
 		t.Errorf("built, untried: %+v", r)
 	}
 	state := filepath.Join(root, filepath.FromSlash(container.StateFile))
@@ -92,7 +94,8 @@ func TestCheckAgentImage(t *testing.T) {
 	if err := os.WriteFile(state, []byte(built), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if r := check(); !r.Passed || r.Warning || r.Message != plan.Image+" is built (claude 2.1.332, codex 0.171.0, go 1.27.4, node 22.23.5)" {
+	if r := check(); !ImageBuilt.Is(r.Said) || !reflect.DeepEqual(r.Facts, ImageBuiltFacts{Image: plan.Image, Tools: []string{"claude 2.1.332", "codex 0.171.0", "go 1.27.4", "node 22.23.5"}}) ||
+		!r.Passed || r.Warning || r.Message != plan.Image+" is built (claude 2.1.332, codex 0.171.0, go 1.27.4, node 22.23.5)" {
 		t.Errorf("built: %+v", r)
 	}
 	if d.ran {
@@ -109,11 +112,11 @@ func TestCheckAgentImage(t *testing.T) {
 			t.Fatal(err)
 		}
 		d.down, d.images = false, map[string]bool{}
-		if r := check(); r.Passed || r.Warning || !strings.Contains(r.Message, "awkit image build builds it") || !strings.Contains(r.Message, "Or, to run the agents on this computer instead") || !strings.Contains(r.Message, "set `isolation: host` in .ai/config.yaml") {
+		if r := check(); !ImageNotBuilt.Is(r.Said) || r.Passed || r.Warning || !strings.Contains(r.Message, "awkit image build builds it") || !strings.Contains(r.Message, "Or, to run the agents on this computer instead") || !strings.Contains(r.Message, "set `isolation: host` in .ai/config.yaml") {
 			t.Errorf("%s: not built: %+v", name, r)
 		}
 		d.down = true
-		if r := check(); r.Passed || !strings.Contains(r.Message, "docker does not answer") || !strings.Contains(r.Message, "set `isolation: host`") {
+		if r := check(); !ImageNoDocker.Is(r.Said) || r.Passed || !strings.Contains(r.Message, "docker does not answer") || !strings.Contains(r.Message, "set `isolation: host`") {
 			t.Errorf("%s: no docker: %+v", name, r)
 		}
 		d.down, d.images[plan.Image] = false, true

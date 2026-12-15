@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,5 +61,24 @@ func TestKillTree_EndsWhatTheProcessStarted(t *testing.T) {
 	}
 	if kickoff.ProcessAlive(child) {
 		t.Error("the process it started was not ended")
+	}
+}
+
+// An error of the tool that ended a tree counts only while some of the tree
+// still runs: taskkill fails the whole when one of it ended by itself while
+// it went, and the stop the page asked for was done.
+func TestTreeEnded(t *testing.T) {
+	failed := errors.New("taskkill: exit status 255")
+	alive := map[int]bool{}
+	running := func(pid int) bool { return alive[pid] }
+	if err := treeEnded([]int{10, 11, 12}, nil, running); err != nil {
+		t.Errorf("ended without an error: %v", err)
+	}
+	if err := treeEnded([]int{10, 11, 12}, failed, running); err != nil {
+		t.Errorf("the tool failed, and none of the tree runs: %v", err)
+	}
+	alive[12] = true
+	if err := treeEnded([]int{10, 11, 12}, failed, running); err == nil || !strings.Contains(err.Error(), "still running: 12") || !strings.Contains(err.Error(), "exit status 255") {
+		t.Errorf("one of the tree still runs: %v", err)
 	}
 }

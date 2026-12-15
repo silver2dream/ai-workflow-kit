@@ -561,6 +561,9 @@ func (c *Resetter) ResetGitHubLabel(ctx context.Context, fromLabel, toLabel stri
 		"--state", "open",
 		"--json", "number",
 		"--limit", "50")
+	// The project's repository: the workbench clears projects it was not
+	// started in.
+	cmd.Dir = c.StateRoot
 
 	output, err := cmd.Output()
 	if err != nil {
@@ -606,6 +609,7 @@ func (c *Resetter) ResetGitHubLabel(ctx context.Context, fromLabel, toLabel stri
 			fmt.Sprintf("%d", issue.Number),
 			"--remove-label", fromLabel,
 			"--add-label", toLabel)
+		editCmd.Dir = c.StateRoot
 
 		if err := editCmd.Run(); err != nil {
 			results = append(results, Result{

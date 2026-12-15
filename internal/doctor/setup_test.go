@@ -6,11 +6,38 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/healthcheck"
 	"github.com/silver2dream/ai-workflow-kit/internal/kickoff"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 )
 
-const workerBackendCheck = "codex CLI (the implementer's backend: codex)"
+const workerBackendCheck = "Implementer CLI"
+
+// some is a finding of a kind, with its facts left empty.
+func some[F any](k healthcheck.Kind[F]) healthcheck.Said {
+	var facts F
+	return k.With(facts)
+}
+
+// findings are what the fake probe says each check found, by the check's
+// name: when it passes, and when it fails.
+var findings = map[string][2]healthcheck.Said{
+	"gh CLI":               {some(kickoff.GhInstalled), some(kickoff.GhMissing)},
+	"gh Auth":              {some(kickoff.GhSignedIn), some(kickoff.GhSignedOut)},
+	"claude CLI":           {some(kickoff.ClaudeInstalled), some(kickoff.ClaudeMissing)},
+	"Config":               {some(kickoff.ConfigValid), some(kickoff.ConfigInvalid)},
+	"Repo Paths":           {some(kickoff.RepoPathsExist), some(kickoff.RepoPathsMissing)},
+	"Integration Branch":   {some(kickoff.BranchOnOrigin), some(kickoff.BranchMissing)},
+	"GitHub Repo":          {some(kickoff.RepoFound), some(kickoff.RepoUnknown)},
+	"Repo Write Access":    {some(kickoff.WriteCan), some(kickoff.WriteReadOnly)},
+	"Agent image":          {some(kickoff.ImageBuilt), some(kickoff.ImageNotBuilt)},
+	"Agent logins":         {some(kickoff.LoginsBorrowed), some(kickoff.LoginsMissing)},
+	"Injection classifier": {some(kickoff.ClassifierJudge), some(kickoff.ClassifierUnknown)},
+	"agy CLI":              {some(kickoff.AgyInstalled), some(kickoff.AgyNotInstalled)},
+	"Providers":            {some(kickoff.ProvidersAnswer), some(kickoff.ProvidersFailing)},
+	"Container runtime":    {some(kickoff.RuncFixed), some(kickoff.RuncBehind)},
+	"Git Remote":           {some(kickoff.RemoteOrigin), some(kickoff.RemoteNoOrigin)},
+}
 
 // fakeProbe answers the doctor's questions from a table, and writes down
 // which ones were asked.
@@ -25,14 +52,20 @@ type fakeProbe struct {
 	// providers: the project has providers of other vendors to check.
 	providers bool
 	agy       bool
+	// gitBroken: git cannot be asked about the working tree.
+	gitBroken bool
 }
 
 func (f *fakeProbe) answer(name string) kickoff.CheckResult {
 	f.asked = append(f.asked, name)
-	if message, ok := f.failing[name]; ok {
-		return kickoff.CheckResult{Name: name, Message: message}
+	said, ok := findings[name]
+	if !ok {
+		panic("the fake probe has no finding of " + name)
 	}
-	return kickoff.CheckResult{Name: name, Passed: true, Message: "fine"}
+	if message, ok := f.failing[name]; ok {
+		return kickoff.CheckResult{Said: said[1], Message: message}
+	}
+	return kickoff.CheckResult{Said: said[0], Passed: true, Message: "fine"}
 }
 
 func (f *fakeProbe) CheckGhCLI() kickoff.CheckResult     { return f.answer("gh CLI") }
@@ -76,18 +109,22 @@ func (f *fakeProbe) CheckGitRemote() kickoff.CheckResult { return f.answer("Git 
 
 func (f *fakeProbe) CheckCodexCLI() kickoff.CheckResult {
 	f.asked = append(f.asked, "implementer backend")
+	facts := kickoff.ImplementerFacts{Backend: "codex", Program: "codex"}
 	if f.noWorker {
-		return kickoff.CheckResult{Name: workerBackendCheck, Passed: true, Warning: true, Message: "codex not installed (the tickets cannot be written)"}
+		return kickoff.CheckResult{Said: kickoff.ImplementerMissing.With(facts), Passed: true, Warning: true, Message: "codex not installed (the tickets cannot be written)"}
 	}
-	return kickoff.CheckResult{Name: workerBackendCheck, Passed: true, Message: "codex installed"}
+	return kickoff.CheckResult{Said: kickoff.ImplementerInstalled.With(facts), Passed: true, Message: "codex installed"}
 }
 
 func (f *fakeProbe) CheckGitClean() kickoff.CheckResult {
 	f.asked = append(f.asked, "Git Status")
-	if f.unclean {
-		return kickoff.CheckResult{Name: "Git Status", Message: "Working directory not clean. Please commit or stash changes."}
+	switch {
+	case f.gitBroken:
+		return kickoff.CheckResult{Said: kickoff.GitUnreadable.With(kickoff.ErrorFacts{Error: "fatal: not a git repository"}), Message: "Failed to check git status: exit status 128"}
+	case f.unclean:
+		return kickoff.CheckResult{Said: kickoff.GitChanges.With(kickoff.ChangesFacts{Files: []string{"main.go"}}), Message: "Working directory not clean. Please commit or stash changes."}
 	}
-	return kickoff.CheckResult{Name: "Git Status", Passed: true, Message: "Working directory clean"}
+	return kickoff.CheckResult{Said: kickoff.GitClean.With(kickoff.NoFacts{}), Passed: true, Message: "Working directory clean"}
 }
 
 // totals counts what a list of checks found.
@@ -249,5 +286,46 @@ func TestSetupChecks_SkipsWhatCannotBeAnswered(t *testing.T) {
 				t.Errorf("%s: %s was not asked", tc.name, name)
 			}
 		}
+	}
+}
+
+// Every line the doctor says of what a run needs names its check and what it
+// found, as the catalog has it: the workbench says each in its own words.
+func TestSetupChecks_SayWhatEachFound(t *testing.T) {
+	declared := map[string]bool{}
+	for _, e := range healthcheck.Catalog() {
+		declared[e.Check+"/"+e.Found] = true
+	}
+	for _, probe := range []*fakeProbe{
+		{providers: true, agy: true},
+		{providers: true, agy: true, unclean: true, noWorker: true, failing: map[string]string{"gh Auth": "x", "Agent image": "y", "Providers": "z"}},
+		{gitBroken: true},
+	} {
+		for _, r := range Setup(probe) {
+			if !declared[r.ID+"/"+r.Found] {
+				t.Errorf("%q says %s/%s, which is not in the catalog", r.Name, r.ID, r.Found)
+			}
+		}
+	}
+}
+
+// git that cannot be asked about the working tree is not said to have
+// changes: it is said as what it is, with what git said.
+func TestSetupChecks_GitThatCannotBeAsked(t *testing.T) {
+	var git *CheckResult
+	results := Setup(&fakeProbe{gitBroken: true})
+	for i := range results {
+		if results[i].ID == "git-status" {
+			git = &results[i]
+		}
+	}
+	if git == nil {
+		t.Fatal("git that cannot be asked is not said")
+	}
+	if !kickoff.GitUnreadable.Is(git.Said) || git.Status != "warning" {
+		t.Errorf("git that cannot be asked: %s/%s (%s)", git.ID, git.Found, git.Status)
+	}
+	if strings.Contains(git.Message, "has changes") || git.Facts != (kickoff.ErrorFacts{Error: "fatal: not a git repository"}) {
+		t.Errorf("git that cannot be asked is said as %q with %+v", git.Message, git.Facts)
 	}
 }
