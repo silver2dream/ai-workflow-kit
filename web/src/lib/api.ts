@@ -87,12 +87,44 @@ export interface EventsView {
   events: TraceEvent[];
 }
 
+/** A check of awkit doctor: which, what it found and its facts (said by lib/checks), and the terminal's words. */
 export interface Check {
+  /** The check's code: "agent-image". */
+  id: string;
+  /** What it found, among its check's: "not-built". */
+  found: string;
+  facts: Record<string, unknown> | null;
+  /** The check's name in the terminal. */
   name: string;
   status: "ok" | "warning" | "error" | string;
+  /** What the terminal says of it, in English. */
   message: string;
-  /** awkit reset clears what it found. */
+  /** The page clears what it found, by clean_key, as awkit reset does. */
   can_clean?: boolean;
+  clean_key?: string;
+}
+
+/** What clearing did: each thing cleared, or not, with what awkit reset said. */
+export interface CleanView {
+  results: { name: string; done: boolean; message: string }[];
+}
+
+/** Where the project's agent image is (internal/workbench/image.go). */
+export interface ImageView {
+  /** The image's name; "" when the configuration makes none (problem says why). */
+  image: string;
+  /** The agents run in containers: no run starts without the image. */
+  containers: boolean;
+  /** The build the page started goes on, since started_at. */
+  building: boolean;
+  started_at?: string;
+  /** docker has the image. */
+  built: boolean;
+  /** What keeps docker from being asked. */
+  docker?: string;
+  problem?: string;
+  /** The build the page started last said something: the log named image. */
+  log: boolean;
 }
 
 /** awkit doctor, both halves. */
@@ -509,6 +541,10 @@ export const api = {
   tickets: (id: string, fresh = false) => request<TicketsView>("GET", `${project(id)}/tickets${fresh ? "?fresh=1" : ""}`),
   events: (id: string, last = 300) => request<EventsView>("GET", `${project(id)}/events?last=${last}`),
   health: (id: string) => request<Health>("GET", `${project(id)}/health`),
+  clean: (id: string, cleanKey: string) => request<CleanView>("POST", `${project(id)}/health/clean`, { clean_key: cleanKey }),
+  image: (id: string) => request<ImageView>("GET", `${project(id)}/image`),
+  buildImage: (id: string) => request<void>("POST", `${project(id)}/image/build`),
+  stopImage: (id: string) => request<void>("POST", `${project(id)}/image/stop`),
   plans: (id: string) => request<{ plans: PlanView[] }>("GET", `${project(id)}/plans`),
   startRun: (id: string, issue?: number) => request<void>("POST", `${project(id)}/run`, { issue: issue ?? 0 }),
   stopRun: (id: string, now: boolean) => request<StopView>("POST", `${project(id)}/run/stop`, { now }),

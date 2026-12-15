@@ -28,17 +28,16 @@ var reachProvider = func(ctx context.Context, p provider.Provider) error {
 // question fails. One nothing uses is said, and warned of. A project with no
 // providers has no such check (its Name is empty).
 func (p *PreflightChecker) CheckProviders() CheckResult {
-	const name = "Providers"
 	cfg, err := config.Load(layout.ProjectOf(p.configPath))
 	if err != nil {
-		return CheckResult{Name: name, Passed: true, Warning: true, Message: "the configuration cannot be read: " + err.Error()}
+		return warned(ProvidersConfigUnreadable.With(ErrorFacts{Error: err.Error()}), "the configuration cannot be read: "+err.Error())
 	}
 	if len(cfg.Providers) == 0 {
 		return CheckResult{}
 	}
 	all, err := provider.FromConfig(cfg)
 	if err != nil {
-		return CheckResult{Name: name, Message: err.Error()}
+		return failed(ProvidersInvalid.With(ErrorFacts{Error: err.Error()}), err.Error())
 	}
 	users := providerUsers(cfg, layout.ProjectOf(p.configPath))
 	names := make([]string, 0, len(all))
@@ -47,30 +46,41 @@ func (p *PreflightChecker) CheckProviders() CheckResult {
 	}
 	sort.Strings(names)
 	var said []string
-	failed, warned := false, false
+	failing, unused := false, false
+	facts := ProvidersFacts{Providers: []ProviderFacts{}}
 	for _, n := range names {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		err := reachProvider(ctx, all[n])
 		cancel()
+		one := ProviderFacts{Name: n, KeyEnv: cfg.Providers[n].KeyEnv, Users: append([]string{}, users[n]...)}
+		if err != nil {
+			one.Error = err.Error()
+		}
+		facts.Providers = append(facts.Providers, one)
 		who := "nothing uses it"
 		if len(users[n]) > 0 {
-			who = "used by " + strings.Join(users[n], ", ")
+			who = "used by " + usersWords(users[n])
+		} else {
+			unused = true
 		}
 		switch {
 		case err == nil:
 			said = append(said, fmt.Sprintf("%s answers with %s (%s)", n, cfg.Providers[n].KeyEnv, who))
 		case len(users[n]) > 0:
-			failed = true
+			failing = true
 			said = append(said, fmt.Sprintf("%s: %v (%s, whose every question fails)", n, err, who))
 		default:
-			warned = true
 			said = append(said, fmt.Sprintf("%s: %v (%s)", n, err, who))
 		}
-		if len(users[n]) == 0 && err == nil {
-			warned = true
-		}
 	}
-	return CheckResult{Name: name, Passed: !failed, Warning: !failed && warned, Message: strings.Join(said, "; ")}
+	message := strings.Join(said, "; ")
+	switch {
+	case failing:
+		return failed(ProvidersFailing.With(facts), message)
+	case unused:
+		return warned(ProvidersUnused.With(facts), message)
+	}
+	return passed(ProvidersAnswer.With(facts), message)
 }
 
 // providerUsers are the roles that name each provider: the judge
@@ -81,20 +91,20 @@ func (p *PreflightChecker) CheckProviders() CheckResult {
 func providerUsers(cfg *config.Config, root string) map[string][]string {
 	users := map[string][]string{}
 	if b := cfg.Agents.Judge.Backend; cfg.IsProvider(b) {
-		users[b] = append(users[b], "the judge")
+		users[b] = append(users[b], UserJudge)
 	}
 	if b := cfg.Agents.Triage.Backend; cfg.IsProvider(b) {
-		users[b] = append(users[b], "the triage")
+		users[b] = append(users[b], UserTriage)
 	}
 	if b := cfg.Agents.Interpreter.Backend; cfg.IsProvider(b) {
-		users[b] = append(users[b], "the interpreter")
+		users[b] = append(users[b], UserInterpreter)
 	}
 	if n := cfg.Lessons.Distiller.Provider; cfg.IsProvider(n) {
-		users[n] = append(users[n], "the distiller")
+		users[n] = append(users[n], UserDistiller)
 	}
 	for _, n := range council.RosterProviders(root) {
 		if cfg.IsProvider(n) {
-			users[n] = append(users[n], "the council")
+			users[n] = append(users[n], UserCouncil)
 		}
 	}
 	return users

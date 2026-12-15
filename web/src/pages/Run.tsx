@@ -6,13 +6,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Empty, PageHead, Panel, PanelHead, Problem } from "@/components/bits";
 import { useProject } from "@/app/project";
 import { api, ApiError, type EngineStep, type StopView } from "@/lib/api";
+import { blockedWords, blocking } from "@/lib/checks";
 import { endedWords, startable, stepWords, workingSteps } from "@/lib/engine";
 import { laneRefusedWords, laneSentWords, MAX_PARALLEL } from "@/lib/lanes";
 import { useResource } from "@/lib/resource";
 import { href } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { when } from "@/lib/words";
-import { Checks } from "@/pages/Health";
+import { Checks } from "@/pages/health/CheckList";
+import { Console } from "@/pages/run/Console";
 import { RecentActivity } from "@/pages/Overview";
 import { headline } from "@/pages/plans/status";
 import { titleOf } from "@/lib/tickets";
@@ -30,65 +32,6 @@ const ENDED: Record<string, string> = {
   aborted: "上一輪沒有正常結束。",
 };
 
-
-/** Console follows one log of the run, a piece at a time, scrolled to its end while the person does not scroll up. */
-function Console({ log, going }: { log: string; going: boolean }) {
-  const { project } = useProject();
-  const [text, setText] = useState("");
-  const [missing, setMissing] = useState(false);
-  const next = useRef(0);
-  const box = useRef<HTMLPreElement>(null);
-  const follow = useRef(true);
-
-  useEffect(() => {
-    let alive = true;
-    next.current = 0;
-    follow.current = true;
-    setText("");
-    setMissing(false);
-    const read = async () => {
-      try {
-        const out = await api.runOutput(project.id, log, next.current);
-        if (!alive) return;
-        setMissing(!out.exists);
-        if (out.exists) {
-          next.current = out.next;
-          if (out.fresh) setText(out.text);
-          else if (out.text) setText((t) => (t + out.text).slice(-200_000));
-        }
-      } catch {
-        // Read again with the next tick.
-      }
-    };
-    void read();
-    const timer = going ? window.setInterval(read, 2000) : undefined;
-    return () => {
-      alive = false;
-      if (timer) window.clearInterval(timer);
-    };
-  }, [project.id, log, going]);
-
-  useEffect(() => {
-    const el = box.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [text]);
-
-  if (missing) return <Empty icon={TerminalSquare} title="這份輸出還沒有內容">開始工作之後，engine 和執行者說的話會出現在這裡。</Empty>;
-  return (
-    <pre
-      ref={box}
-      tabIndex={0}
-      aria-label="輸出"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-      }}
-      className="max-h-[520px] min-h-[220px] overflow-auto whitespace-pre-wrap break-words bg-rail px-4 py-3 font-mono text-[12.5px] leading-relaxed text-white/85 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-    >
-      {text || "…"}
-    </pre>
-  );
-}
 
 /** Output is what the run says: the engine's words, of a run started from the page. */
 function Output({ going, prefer }: { going: boolean; prefer?: string }) {
@@ -277,7 +220,7 @@ export function RunPage({ preset }: { preset?: number }) {
   const health = useResource(() => (going ? Promise.resolve(undefined) : api.health(project.id)), [project.id, going]);
   // What a run's own checks stop at: the errors of the health check, and a
   // working tree that is not clean, which the health check only warns of.
-  const setupProblems = (health.data?.setup ?? []).filter((c) => c.status === "error" || (c.status === "warning" && c.name === "Git Status"));
+  const setupProblems = blocking(health.data?.setup ?? []);
   // A run started here that never got as far as its session stopped at its own checks.
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const sessionAt = run?.session.started_at ? Date.parse(run.session.started_at) : 0;
@@ -296,7 +239,7 @@ export function RunPage({ preset }: { preset?: number }) {
     : approving
       ? `「${headline(approving.brief, approving.id)}」正在核可，工單還沒準備好：等它做完再開始。`
       : setupProblems.length > 0
-        ? `開工前的檢查有 ${setupProblems.length} 項沒過，先處理它們。`
+        ? blockedWords(setupProblems.length)
         : undefined;
 
   useEffect(() => {
@@ -408,17 +351,14 @@ export function RunPage({ preset }: { preset?: number }) {
             </div>
             {!going && setupProblems.length > 0 && (
               <div className="border-t border-border">
-                <div className="flex items-center gap-2 px-5 pt-4 text-[14px] font-bold">
+                <div className="flex items-center gap-2 px-5 py-3 text-[14px] font-bold">
                   <TriangleAlert className="size-4 text-destructive" aria-hidden />
                   開工前要先處理
                   <a href={href({ project: project.id, page: "health", rest: [] })} className="ml-auto text-[13.5px] text-ring underline-offset-4 hover:underline">
                     看全部檢查
                   </a>
                 </div>
-                <p className="px-5 pt-1 text-[13.5px] text-muted-foreground">
-                  「Git Status」沒過，通常是專案資料夾有還沒 commit 的變更：議會寫的文件，到規劃頁按「核可」就會送進整合分支；其他的要自己處理。
-                </p>
-                <Checks checks={setupProblems} loading={false} />
+                <Checks checks={setupProblems} loading={false} onChanged={health.reload} />
               </div>
             )}
             {health.error && !going && (

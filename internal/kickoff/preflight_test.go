@@ -936,22 +936,23 @@ func TestCheckCodexCLI_ChecksTheConfiguredBackend(t *testing.T) {
 		return path
 	}
 	tests := []struct {
-		name, content, want, program string
+		name, content, backend, program string
 	}{
-		{"claude-code", "agents: {implementer: {backend: claude-code}}\n", "claude CLI (the implementer's backend: claude-code)", "claude"},
-		{"codex", "agents: {implementer: {backend: codex}}\n", "codex CLI (the implementer's backend: codex)", "codex"},
-		{"agy", "agents: {implementer: {backend: agy}}\n", "agy CLI (the implementer's backend: agy)", "agy"},
-		{"claude-code, under the key of before", "worker: {backend: claude-code}\n", "claude CLI (the implementer's backend: claude-code)", "claude"},
-		{"both keys: the new one counts", "agents: {implementer: {backend: codex}}\nworker: {backend: claude-code}\n", "codex CLI (the implementer's backend: codex)", "codex"},
-		{"no backend named", "project: {name: demo}\n", "codex CLI (the implementer's backend: codex)", "codex"},
-		{"a file that is not valid", "worker: [claude-code\n", "codex CLI (the implementer's backend: codex)", "codex"},
-		{"no file", "", "codex CLI (the implementer's backend: codex)", "codex"},
+		{"claude-code", "agents: {implementer: {backend: claude-code}}\n", "claude-code", "claude"},
+		{"codex", "agents: {implementer: {backend: codex}}\n", "codex", "codex"},
+		{"agy", "agents: {implementer: {backend: agy}}\n", "agy", "agy"},
+		{"claude-code, under the key of before", "worker: {backend: claude-code}\n", "claude-code", "claude"},
+		{"both keys: the new one counts", "agents: {implementer: {backend: codex}}\nworker: {backend: claude-code}\n", "codex", "codex"},
+		{"no backend named", "project: {name: demo}\n", "codex", "codex"},
+		{"a file that is not valid", "worker: [claude-code\n", "codex", "codex"},
+		{"no file", "", "codex", "codex"},
 	}
 	for _, tt := range tests {
 		checker := NewPreflightChecker(write(tt.content), "")
 		result := checker.CheckCodexCLI()
-		if result.Name != tt.want || !result.Passed {
-			t.Errorf("%s: the check is %q (passed %v), want %q and never fatal", tt.name, result.Name, result.Passed, tt.want)
+		want := ImplementerFacts{Backend: tt.backend, Program: tt.program}
+		if result.ID != "implementer-cli" || result.Facts != want || !result.Passed {
+			t.Errorf("%s: the check is %s with %+v (passed %v), want %+v and never fatal", tt.name, result.ID, result.Facts, result.Passed, want)
 		}
 		// The program that is looked for is the one of that backend, whether
 		// it is installed here or not.
@@ -965,15 +966,15 @@ func TestCheckCodexCLI_ChecksTheConfiguredBackend(t *testing.T) {
 	loaded := &Config{}
 	loaded.Agents.Implementer.Backend, loaded.Worker.Backend = "claude-code", "codex"
 	checker.config = loaded
-	if result := checker.CheckCodexCLI(); result.Name != "claude CLI (the implementer's backend: claude-code)" {
-		t.Errorf("with a loaded configuration the check is %q", result.Name)
+	if result := checker.CheckCodexCLI(); result.Facts != (ImplementerFacts{Backend: "claude-code", Program: "claude"}) {
+		t.Errorf("with a loaded configuration the check looks for %+v", result.Facts)
 	}
 
 	// A program that is not installed is a warning, never a reason to stop.
 	t.Setenv("PATH", "")
 	for backend, program := range map[string]string{"claude-code": "claude", "codex": "codex", "agy": "agy"} {
 		result := NewPreflightChecker(write("worker: {backend: "+backend+"}\n"), "").CheckCodexCLI()
-		if !result.Passed || !result.Warning || result.Message != program+" not installed (the tickets cannot be written)" {
+		if !ImplementerMissing.Is(result.Said) || !result.Passed || !result.Warning || result.Message != program+" not installed (the tickets cannot be written)" {
 			t.Errorf("%s without its program: %+v, want a warning that names %s", backend, result, program)
 		}
 	}

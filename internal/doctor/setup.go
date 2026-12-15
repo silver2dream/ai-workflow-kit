@@ -78,18 +78,18 @@ func Setup(p SetupProbe) []CheckResult {
 		add(p.CheckAgentImage())
 		// What runs the containers: said only where the agents run in
 		// them and docker answers.
-		if runtime := p.CheckContainerRuntime(); runtime.Name != "" {
+		if runtime := p.CheckContainerRuntime(); runtime.ID != "" {
 			add(runtime)
 		}
 		add(p.CheckAgentLogins())
 		add(p.CheckClassifier())
 		// The providers of other vendors: said only where the project has
 		// any.
-		if providers := p.CheckProviders(); providers.Name != "" {
+		if providers := p.CheckProviders(); providers.ID != "" {
 			add(providers)
 		}
 		// agy (design.md §5.5, 5.2): said only where a role runs on it.
-		if agy := p.CheckAgyCLI(); agy.Name != "" {
+		if agy := p.CheckAgyCLI(); agy.ID != "" {
 			add(agy)
 		}
 	}
@@ -106,13 +106,15 @@ func Setup(p SetupProbe) []CheckResult {
 	}
 
 	// A run starts from a clean working tree. That is no fault of the
-	// project, so it is a warning here.
+	// project, so it is a warning here; and git that cannot be asked says
+	// what it said.
 	if clean := p.CheckGitClean(); !clean.Passed {
-		results = append(results, CheckResult{
-			Name:    clean.Name,
-			Status:  "warning",
-			Message: "the working tree has changes; a run starts from a clean one. Commit them (git add -A && git commit) or stash them",
-		})
+		said := fromPreflight(clean)
+		said.Status = "warning"
+		if kickoff.GitChanges.Is(clean.Said) {
+			said.Message = "the working tree has changes; a run starts from a clean one. Commit them (git add -A && git commit) or stash them"
+		}
+		results = append(results, said)
 	}
 	return results
 }
@@ -126,5 +128,5 @@ func fromPreflight(r kickoff.CheckResult) CheckResult {
 	case r.Warning:
 		status = "warning"
 	}
-	return CheckResult{Name: r.Name, Status: status, Message: r.Message}
+	return CheckResult{Said: r.Said, Status: status, Message: r.Message}
 }

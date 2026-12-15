@@ -1,0 +1,578 @@
+[
+  {
+    "check": "agent-image",
+    "found": "built",
+    "facts": [
+      "image",
+      "tools"
+    ]
+  },
+  {
+    "check": "agent-image",
+    "found": "built-untried",
+    "facts": [
+      "image"
+    ]
+  },
+  {
+    "check": "agent-image",
+    "found": "config-unreadable",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "agent-image",
+    "found": "no-docker",
+    "facts": [
+      "image",
+      "error"
+    ]
+  },
+  {
+    "check": "agent-image",
+    "found": "not-built",
+    "facts": [
+      "image"
+    ]
+  },
+  {
+    "check": "agent-image",
+    "found": "unplanned",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "agent-logins",
+    "found": "borrowed",
+    "facts": [
+      "logins"
+    ]
+  },
+  {
+    "check": "agent-logins",
+    "found": "config-unreadable",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "agent-logins",
+    "found": "missing",
+    "facts": [
+      "logins"
+    ]
+  },
+  {
+    "check": "agy-cli",
+    "found": "installed",
+    "facts": [
+      "users",
+      "lacks"
+    ]
+  },
+  {
+    "check": "agy-cli",
+    "found": "missing",
+    "facts": [
+      "users",
+      "lacks"
+    ]
+  },
+  {
+    "check": "agy-cli",
+    "found": "outdated",
+    "facts": [
+      "users",
+      "lacks"
+    ]
+  },
+  {
+    "check": "attempts",
+    "found": "left",
+    "facts": [
+      "file",
+      "count"
+    ]
+  },
+  {
+    "check": "classifier",
+    "found": "agents-unreadable",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "classifier",
+    "found": "config-unreadable",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "classifier",
+    "found": "judge",
+    "facts": [
+      "backend",
+      "model",
+      "block_at"
+    ]
+  },
+  {
+    "check": "classifier",
+    "found": "judge-unreadable",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "classifier",
+    "found": "off",
+    "facts": []
+  },
+  {
+    "check": "classifier",
+    "found": "removed",
+    "facts": [
+      "kind",
+      "why",
+      "choices"
+    ]
+  },
+  {
+    "check": "classifier",
+    "found": "unknown",
+    "facts": [
+      "kind",
+      "why",
+      "choices"
+    ]
+  },
+  {
+    "check": "claude-cli",
+    "found": "installed",
+    "facts": []
+  },
+  {
+    "check": "claude-cli",
+    "found": "missing",
+    "facts": []
+  },
+  {
+    "check": "config",
+    "found": "invalid",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "config",
+    "found": "unreadable",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "config",
+    "found": "valid",
+    "facts": [
+      "project",
+      "unread",
+      "renamed"
+    ]
+  },
+  {
+    "check": "config-version",
+    "found": "old",
+    "facts": [
+      "version",
+      "latest"
+    ]
+  },
+  {
+    "check": "container-runtime",
+    "found": "runc-behind",
+    "facts": [
+      "engine",
+      "runc",
+      "reviewed",
+      "escapes"
+    ]
+  },
+  {
+    "check": "container-runtime",
+    "found": "runc-fixed",
+    "facts": [
+      "engine",
+      "runc",
+      "reviewed",
+      "escapes"
+    ]
+  },
+  {
+    "check": "container-runtime",
+    "found": "runc-unreadable",
+    "facts": [
+      "engine",
+      "runc",
+      "reviewed",
+      "escapes"
+    ]
+  },
+  {
+    "check": "container-runtime",
+    "found": "runc-unsaid",
+    "facts": [
+      "engine",
+      "runc",
+      "reviewed",
+      "escapes"
+    ]
+  },
+  {
+    "check": "deprecated-file",
+    "found": "left",
+    "facts": [
+      "file"
+    ]
+  },
+  {
+    "check": "gh-auth",
+    "found": "signed-in",
+    "facts": []
+  },
+  {
+    "check": "gh-auth",
+    "found": "signed-out",
+    "facts": []
+  },
+  {
+    "check": "gh-cli",
+    "found": "installed",
+    "facts": []
+  },
+  {
+    "check": "gh-cli",
+    "found": "missing",
+    "facts": []
+  },
+  {
+    "check": "git-remote",
+    "found": "no-origin",
+    "facts": []
+  },
+  {
+    "check": "git-remote",
+    "found": "not-a-repository",
+    "facts": []
+  },
+  {
+    "check": "git-remote",
+    "found": "origin",
+    "facts": [
+      "url"
+    ]
+  },
+  {
+    "check": "git-status",
+    "found": "changes",
+    "facts": [
+      "files"
+    ]
+  },
+  {
+    "check": "git-status",
+    "found": "clean",
+    "facts": []
+  },
+  {
+    "check": "git-status",
+    "found": "unreadable",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "github-repo",
+    "found": "no-gh",
+    "facts": []
+  },
+  {
+    "check": "github-repo",
+    "found": "repo",
+    "facts": [
+      "repo"
+    ]
+  },
+  {
+    "check": "github-repo",
+    "found": "unknown",
+    "facts": []
+  },
+  {
+    "check": "implementer-cli",
+    "found": "installed",
+    "facts": [
+      "backend",
+      "program"
+    ]
+  },
+  {
+    "check": "implementer-cli",
+    "found": "missing",
+    "facts": [
+      "backend",
+      "program"
+    ]
+  },
+  {
+    "check": "integration-branch",
+    "found": "missing",
+    "facts": [
+      "branch"
+    ]
+  },
+  {
+    "check": "integration-branch",
+    "found": "not-pushed",
+    "facts": [
+      "branch"
+    ]
+  },
+  {
+    "check": "integration-branch",
+    "found": "on-origin",
+    "facts": [
+      "branch"
+    ]
+  },
+  {
+    "check": "integration-branch",
+    "found": "unasked-here",
+    "facts": [
+      "branch"
+    ]
+  },
+  {
+    "check": "integration-branch",
+    "found": "unasked-missing",
+    "facts": [
+      "branch"
+    ]
+  },
+  {
+    "check": "integration-branch",
+    "found": "unchecked",
+    "facts": []
+  },
+  {
+    "check": "integration-branch",
+    "found": "unset",
+    "facts": []
+  },
+  {
+    "check": "jittest-calibration",
+    "found": "suggest-block",
+    "facts": [
+      "rate",
+      "runs"
+    ]
+  },
+  {
+    "check": "label-in-progress",
+    "found": "open",
+    "facts": [
+      "count",
+      "issues"
+    ]
+  },
+  {
+    "check": "label-needs-human-review",
+    "found": "open",
+    "facts": [
+      "count",
+      "issues"
+    ]
+  },
+  {
+    "check": "label-review-failed",
+    "found": "open",
+    "facts": [
+      "count",
+      "issues"
+    ]
+  },
+  {
+    "check": "label-worker-failed",
+    "found": "open",
+    "facts": [
+      "count",
+      "issues"
+    ]
+  },
+  {
+    "check": "layout",
+    "found": "old",
+    "facts": []
+  },
+  {
+    "check": "lock",
+    "found": "free",
+    "facts": []
+  },
+  {
+    "check": "lock",
+    "found": "held",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "lock",
+    "found": "none",
+    "facts": []
+  },
+  {
+    "check": "lock",
+    "found": "present",
+    "facts": []
+  },
+  {
+    "check": "lock",
+    "found": "stale",
+    "facts": [
+      "minutes"
+    ]
+  },
+  {
+    "check": "lock",
+    "found": "stale-cleared",
+    "facts": []
+  },
+  {
+    "check": "loop-count",
+    "found": "left",
+    "facts": [
+      "count"
+    ]
+  },
+  {
+    "check": "orphan-tmp",
+    "found": "left",
+    "facts": [
+      "count"
+    ]
+  },
+  {
+    "check": "providers",
+    "found": "answer",
+    "facts": [
+      "providers"
+    ]
+  },
+  {
+    "check": "providers",
+    "found": "config-unreadable",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "providers",
+    "found": "failing",
+    "facts": [
+      "providers"
+    ]
+  },
+  {
+    "check": "providers",
+    "found": "invalid",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "providers",
+    "found": "unused",
+    "facts": [
+      "providers"
+    ]
+  },
+  {
+    "check": "repo-paths",
+    "found": "exist",
+    "facts": []
+  },
+  {
+    "check": "repo-paths",
+    "found": "missing",
+    "facts": [
+      "error"
+    ]
+  },
+  {
+    "check": "repo-paths",
+    "found": "unchecked",
+    "facts": []
+  },
+  {
+    "check": "session-files",
+    "found": "many",
+    "facts": [
+      "count"
+    ]
+  },
+  {
+    "check": "stop-marker",
+    "found": "left",
+    "facts": [
+      "reason"
+    ]
+  },
+  {
+    "check": "stop-marker",
+    "found": "none",
+    "facts": []
+  },
+  {
+    "check": "temp-tickets",
+    "found": "many",
+    "facts": [
+      "count"
+    ]
+  },
+  {
+    "check": "write-access",
+    "found": "can-write",
+    "facts": [
+      "login",
+      "repo"
+    ]
+  },
+  {
+    "check": "write-access",
+    "found": "no-gh",
+    "facts": []
+  },
+  {
+    "check": "write-access",
+    "found": "read-only",
+    "facts": [
+      "login",
+      "repo"
+    ]
+  },
+  {
+    "check": "write-access",
+    "found": "unasked",
+    "facts": [
+      "repo"
+    ]
+  },
+  {
+    "check": "write-access",
+    "found": "unknown-repo",
+    "facts": []
+  }
+]

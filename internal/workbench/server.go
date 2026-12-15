@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/silver2dream/ai-workflow-kit/internal/container"
 	"github.com/silver2dream/ai-workflow-kit/internal/doctor"
 	"github.com/silver2dream/ai-workflow-kit/internal/interpret"
 	"github.com/silver2dream/ai-workflow-kit/internal/kickoff"
@@ -71,6 +72,9 @@ type Options struct {
 	Alive func(pid int, since time.Time) bool
 	// Kill ends a process and what it started; killTree when nil.
 	Kill func(pid int) error
+	// Docker is the docker asked about a project's agent image; the docker
+	// on PATH when nil.
+	Docker container.Docker
 	// StopWait is how long a stop waits for the engine to answer it; ten
 	// seconds when zero. An approval or a return waits as long.
 	StopWait time.Duration
@@ -113,6 +117,12 @@ type Server struct {
 	interpreting map[string]bool
 	// newMu has new projects set up one at a time.
 	newMu sync.Mutex
+	// imageMu has a project's image started building, or stopped, one
+	// request at a time.
+	imageMu sync.Mutex
+	// cleanMu has what earlier runs left behind cleared one request at a
+	// time.
+	cleanMu sync.Mutex
 	// modelsCache is the models of the CLIs as last read.
 	modelsCache modelsCache
 }
@@ -139,6 +149,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Models == nil {
 		opts.Models = readModels
+	}
+	if opts.Docker == nil {
+		opts.Docker = container.CLI{}
 	}
 	if opts.Kill == nil {
 		opts.Kill = killTree

@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/silver2dream/ai-workflow-kit/internal/config"
+	"github.com/silver2dream/ai-workflow-kit/internal/healthcheck"
 	"github.com/silver2dream/ai-workflow-kit/internal/jittest"
+	"github.com/silver2dream/ai-workflow-kit/internal/kickoff"
 	"github.com/silver2dream/ai-workflow-kit/internal/layout"
 	"github.com/silver2dream/ai-workflow-kit/internal/migrate"
 	"github.com/silver2dream/ai-workflow-kit/internal/stopmark"
@@ -24,9 +26,11 @@ const (
 	orphanTmpMaxAge          = time.Hour
 )
 
-// CheckResult represents the result of a single check
+// CheckResult is what a check found: which check and which kind of finding,
+// with its facts (healthcheck.Said, which the workbench says in its own
+// words), how it stands, and what the terminal prints of it.
 type CheckResult struct {
-	Name     string
+	healthcheck.Said
 	Status   string // "ok", "warning", "error"
 	Message  string
 	CanClean bool   // true if this can be cleaned up
@@ -91,7 +95,7 @@ func (d *Doctor) CheckLayout() []CheckResult {
 		return nil
 	}
 	return []CheckResult{{
-		Name:    "Layout",
+		Said:    LayoutOld.With(kickoff.NoFacts{}),
 		Status:  "error",
 		Message: "the project keeps files where an earlier awkit put them; run 'awkit upgrade' to move them ('awkit upgrade --dry-run' shows every step first)",
 	}}
@@ -108,7 +112,7 @@ func (d *Doctor) CheckLoopCount() []CheckResult {
 	count, _ := strconv.Atoi(strings.TrimSpace(string(data)))
 	if count > 0 {
 		return []CheckResult{{
-			Name:     "Loop Count",
+			Said:     LoopCountLeft.With(CountFacts{Count: count}),
 			Status:   "warning",
 			Message:  fmt.Sprintf("loop_count = %d (previous session state)", count),
 			CanClean: true,
@@ -138,7 +142,7 @@ func (d *Doctor) CheckAttempts() []CheckResult {
 		count, _ := strconv.Atoi(strings.TrimSpace(string(data)))
 		if count > 0 {
 			results = append(results, CheckResult{
-				Name:     "Attempt Tracking",
+				Said:     AttemptsLeft.With(AttemptFacts{File: entry.Name(), Count: count}),
 				Status:   "warning",
 				Message:  fmt.Sprintf("%s = %d attempts", entry.Name(), count),
 				CanClean: true,
@@ -157,7 +161,7 @@ func (d *Doctor) CheckStopMarker() CheckResult {
 			message = fmt.Sprintf("the last run stopped (%s); the next run clears its STOP marker", reason)
 		}
 		return CheckResult{
-			Name:     "Stop Marker",
+			Said:     kickoff.StopLeft.With(kickoff.StopFacts{Reason: reason}),
 			Status:   "ok",
 			Message:  message,
 			CanClean: true,
@@ -165,7 +169,7 @@ func (d *Doctor) CheckStopMarker() CheckResult {
 		}
 	}
 	return CheckResult{
-		Name:    "Stop Marker",
+		Said:    kickoff.StopNone.With(kickoff.NoFacts{}),
 		Status:  "ok",
 		Message: "No stop marker",
 	}
@@ -177,25 +181,25 @@ func (d *Doctor) CheckLockFile() CheckResult {
 	info, err := os.Stat(lockFile)
 	if err != nil {
 		return CheckResult{
-			Name:    "Lock File",
+			Said:    LockNone.With(kickoff.NoFacts{}),
 			Status:  "ok",
 			Message: "No lock file",
 		}
 	}
 
 	// Check if lock is stale (older than 1 hour)
-	if time.Since(info.ModTime()) > time.Hour {
+	if age := time.Since(info.ModTime()); age > time.Hour {
 		return CheckResult{
-			Name:     "Lock File",
+			Said:     LockStale.With(AgeFacts{Minutes: int(age.Minutes())}),
 			Status:   "warning",
-			Message:  fmt.Sprintf("Stale lock file (age: %v)", time.Since(info.ModTime()).Round(time.Minute)),
+			Message:  fmt.Sprintf("Stale lock file (age: %v)", age.Round(time.Minute)),
 			CanClean: true,
 			CleanKey: "lock",
 		}
 	}
 
 	return CheckResult{
-		Name:    "Lock File",
+		Said:    LockPresent.With(kickoff.NoFacts{}),
 		Status:  "error",
 		Message: "Lock file exists (another instance may be running)",
 	}
@@ -205,24 +209,15 @@ func (d *Doctor) CheckLockFile() CheckResult {
 func (d *Doctor) CheckGitHubLabels(ctx context.Context) []CheckResult {
 	var results []CheckResult
 
-	labels := []struct {
-		name        string
-		desc        string
-		canReset    bool
-		resetTo     string
-		humanAction string
-	}{
-		{"needs-human-review", "Issues requiring human intervention", false, "", "manually review and close/merge"},
-		{"review-failed", "Issues with failed review", true, "pr-ready", ""},
-		{"worker-failed", "Issues with failed worker", false, "", "investigate and retry or close"},
-		{"in-progress", "Issues currently in progress", false, "", "wait for completion or manually reset"},
-	}
-
-	for _, label := range labels {
-		count, issues := d.countIssuesWithLabel(ctx, label.name)
+	for _, label := range labelChecks {
+		count, numbers := d.countIssuesWithLabel(ctx, label.label)
 		if count > 0 {
 			status := "warning"
-			message := fmt.Sprintf("%d issue(s) with '%s' label", count, label.name)
+			message := fmt.Sprintf("%d issue(s) with '%s' label", count, label.label)
+			issues := make([]string, len(numbers))
+			for i, n := range numbers {
+				issues[i] = strconv.Itoa(n)
+			}
 			if len(issues) > 0 && len(issues) <= 3 {
 				message += fmt.Sprintf(": #%s", strings.Join(issues, ", #"))
 			}
@@ -234,11 +229,11 @@ func (d *Doctor) CheckGitHubLabels(ctx context.Context) []CheckResult {
 			}
 
 			results = append(results, CheckResult{
-				Name:     "GitHub: " + label.desc,
+				Said:     label.kind.With(LabelFacts{Count: count, Issues: numbers}),
 				Status:   status,
 				Message:  message,
 				CanClean: label.canReset,
-				CleanKey: "label:" + label.name,
+				CleanKey: "label:" + label.label,
 			})
 		}
 	}
@@ -246,7 +241,7 @@ func (d *Doctor) CheckGitHubLabels(ctx context.Context) []CheckResult {
 	return results
 }
 
-func (d *Doctor) countIssuesWithLabel(ctx context.Context, label string) (int, []string) {
+func (d *Doctor) countIssuesWithLabel(ctx context.Context, label string) (int, []int) {
 	ctx, cancel := context.WithTimeout(ctx, d.Timeout)
 	defer cancel()
 
@@ -255,6 +250,9 @@ func (d *Doctor) countIssuesWithLabel(ctx context.Context, label string) (int, [
 		"--state", "open",
 		"--json", "number",
 		"--limit", "10")
+	// The project's repository: the workbench checks projects it was not
+	// started in.
+	cmd.Dir = d.StateRoot
 
 	output, err := cmd.Output()
 	if err != nil {
@@ -268,9 +266,9 @@ func (d *Doctor) countIssuesWithLabel(ctx context.Context, label string) (int, [
 		return 0, nil
 	}
 
-	var nums []string
+	nums := []int{}
 	for _, issue := range issues {
-		nums = append(nums, strconv.Itoa(issue.Number))
+		nums = append(nums, issue.Number)
 	}
 
 	return len(issues), nums
@@ -288,7 +286,7 @@ func (d *Doctor) CheckDeprecatedFiles() []CheckResult {
 		path := filepath.Join(d.StateRoot, f)
 		if _, err := os.Stat(path); err == nil {
 			results = append(results, CheckResult{
-				Name:     "Deprecated File",
+				Said:     DeprecatedLeft.With(FileFacts{File: f}),
 				Status:   "warning",
 				Message:  fmt.Sprintf("%s (should be removed)", f),
 				CanClean: true,
@@ -310,7 +308,7 @@ func (d *Doctor) CheckTempTickets() []CheckResult {
 
 	if len(matches) > ticketFileWarnThreshold {
 		return []CheckResult{{
-			Name:     "Temp Tickets",
+			Said:     TempTicketsMany.With(CountFacts{Count: len(matches)}),
 			Status:   "warning",
 			Message:  fmt.Sprintf("%d ticket file(s) in "+layout.TempDir+"/ (run 'awkit reset --temp' to clean)", len(matches)),
 			CanClean: true,
@@ -337,7 +335,7 @@ func (d *Doctor) CheckSessionFiles() []CheckResult {
 
 	if count > sessionFileWarnThreshold {
 		return []CheckResult{{
-			Name:     "Session Files",
+			Said:     SessionFilesMany.With(CountFacts{Count: count}),
 			Status:   "warning",
 			Message:  fmt.Sprintf("%d session file(s) in .ai/state/principal/sessions/ (run 'awkit reset --sessions' to clean)", count),
 			CanClean: true,
@@ -378,7 +376,7 @@ func (d *Doctor) CheckOrphanTmpFiles() []CheckResult {
 
 	if count > 0 {
 		return []CheckResult{{
-			Name:     "Orphan .tmp Files",
+			Said:     OrphansLeft.With(CountFacts{Count: count}),
 			Status:   "warning",
 			Message:  fmt.Sprintf("%d orphaned .tmp file(s) older than 1 hour (run 'awkit reset --orphans' to clean)", count),
 			CanClean: true,
@@ -397,7 +395,7 @@ func (d *Doctor) CheckJiTTestCalibration() []CheckResult {
 
 	if stats.ShouldSuggestBlock() {
 		return []CheckResult{{
-			Name:   "JiTTest Calibration",
+			Said:   JiTTestSuggestBlock.With(JiTTestFacts{Rate: strconv.FormatFloat(stats.FalsePositiveRate(), 'f', 1, 64), Runs: stats.TotalRuns}),
 			Status: "warning",
 			Message: fmt.Sprintf(
 				"JiTTest FP rate %.1f%% across %d runs. Consider upgrading failure_policy to \"block\" in "+layout.ConfigFile+".",
@@ -421,7 +419,7 @@ func (d *Doctor) CheckConfigVersion() []CheckResult {
 	}
 
 	return []CheckResult{{
-		Name:   "Config Version",
+		Said:   ConfigVersionOld.With(VersionFacts{Version: currentVersion, Latest: migrate.LatestVersion}),
 		Status: "warning",
 		Message: fmt.Sprintf(
 			layout.ConfigFile+" is version %s (latest: %s). Run 'awkit upgrade' to migrate.",

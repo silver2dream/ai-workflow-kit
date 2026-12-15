@@ -66,6 +66,13 @@ func TestCheckAgentLogins(t *testing.T) {
 	if !r.Passed || !r.Warning || !strings.Contains(r.Message, "Codex: Codex is not signed in on this computer") || !strings.Contains(r.Message, "borrows the CLIs' logins") {
 		t.Errorf("codex not signed in: %+v", r)
 	}
+	// The page is given each login by its backend and kind, and why there
+	// is none.
+	if logins, _ := r.Facts.(LoginFacts); !LoginsMissing.Is(r.Said) || len(logins.Logins) != 2 ||
+		logins.Logins[0].Backend != "claude-code" || logins.Logins[0].Kind != "subscription" || logins.Logins[0].Plan != "team" ||
+		logins.Logins[1].Backend != "codex" || logins.Logins[1].Kind != "" || !strings.Contains(logins.Logins[1].Problem, "not signed in") {
+		t.Errorf("codex not signed in, said to the page: %s/%s %+v", r.ID, r.Found, r.Facts)
+	}
 	// A tester on Codex needs Codex's login only where the project has
 	// tests written of a change (review.jittest).
 	withTester := func(enabled string) string {
@@ -91,10 +98,14 @@ func TestCheckAgentLogins(t *testing.T) {
 	if !r.Passed || r.Warning || r.Message != "container mode borrows Claude Code with your team subscription and Codex with your ChatGPT login" {
 		t.Errorf("both: %+v", r)
 	}
+	facts, _ := json.Marshal(r.Facts)
 	for _, secret := range []string{"secret-token", "secret-access", "secret-account"} {
-		if strings.Contains(r.Message, secret) {
-			t.Fatalf("the check shows a login: %s", r.Message)
+		if strings.Contains(r.Message, secret) || strings.Contains(string(facts), secret) {
+			t.Fatalf("the check shows a login: %s %s", r.Message, facts)
 		}
+	}
+	if logins, _ := r.Facts.(LoginFacts); !LoginsBorrowed.Is(r.Said) || len(logins.Logins) != 2 || logins.Logins[1].Kind != "chatgpt" {
+		t.Errorf("both, said to the page: %s/%s %+v", r.ID, r.Found, r.Facts)
 	}
 	broken := t.TempDir()
 	if r := check(broken); !r.Passed || !r.Warning {
